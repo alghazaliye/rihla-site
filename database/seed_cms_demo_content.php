@@ -9,6 +9,7 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/../includes/bootstrap.php';
 
+use App\Includes\CmsMenuService;
 use App\Includes\CmsService;
 
 $cms = new CmsService($database);
@@ -27,24 +28,24 @@ $section = static function (string $type, string $arTitle, string $enTitle, arra
 };
 $text = static fn(string $value): array => ['text' => $value];
 $hero = static fn(string $arTitle, string $enTitle, string $arText, string $enText, string $arButton = '', string $enButton = '', string $link = '#'): array =>
-    $section('hero', $arTitle, $enTitle, [
-        'text' => $arText,
-        'btn_text' => $arButton,
-        'btn_link' => $link,
-        'background_color' => '#174a7e',
-        'text_color' => '#ffffff',
-    ], [
-        'text' => $enText,
-        'btn_text' => $enButton,
-        'btn_link' => $link,
-        'background_color' => '#174a7e',
-        'text_color' => '#ffffff',
-    ]);
+$section('hero', $arTitle, $enTitle, [
+    'text' => $arText,
+    'btn_text' => $arButton,
+    'btn_link' => $link,
+    'background_color' => '#174a7e',
+    'text_color' => '#ffffff',
+], [
+    'text' => $enText,
+    'btn_text' => $enButton,
+    'btn_link' => $link,
+    'background_color' => '#174a7e',
+    'text_color' => '#ffffff',
+]);
 $services = static function (array $arItems, array $enItems) use ($section): array {
     return $section('services', 'مميزات المنصة', 'Platform features', ['items' => $arItems], ['items' => $enItems]);
 };
 $html = static fn(string $arTitle, string $enTitle, string $arMarkup, string $enMarkup): array =>
-    $section('html', $arTitle, $enTitle, ['html' => $arMarkup], ['html' => $enMarkup]);
+$section('html', $arTitle, $enTitle, ['html' => $arMarkup], ['html' => $enMarkup]);
 
 $devEndpointsAr = <<<'HTML'
 <section class="developer-section"><div class="developer-section-head"><span>القراءة العامة</span><h2>مسارات API المتاحة</h2></div><div class="developer-table-wrap"><table class="developer-table"><thead><tr><th>المورد</th><th>الطريقة والمسار</th><th>الغرض</th></tr></thead><tbody><tr><td>حالة الخدمة</td><td dir="ltr">GET ?route=health</td><td>حالة API وإصدارها.</td></tr><tr><td>الدول والمدن</td><td dir="ltr">GET ?route=countries / cities</td><td>الدول والمدن النشطة.</td></tr><tr><td>الشركات والمسارات</td><td dir="ltr">GET ?route=companies / routes</td><td>الشركات والمسارات المنشورة.</td></tr><tr><td>الرحلات القادمة</td><td dir="ltr">GET ?route=trips/upcoming&amp;limit=20</td><td>حتى 50 رحلة مفتوحة وقادمة.</td></tr><tr><td>البحث</td><td dir="ltr">GET ?route=trips/search</td><td>استخدم origin_city_id وdestination_city_id وdate=YYYY-MM-DD وbus_type اختياري.</td></tr><tr><td>تفاصيل الرحلة والمقاعد</td><td dir="ltr">GET ?route=trips/ID و trips/ID/seats</td><td>تفاصيل الرحلة والمقاعد المتاحة للمقطع.</td></tr></tbody></table></div><p class="developer-note">عنوان API الأساسي: <code dir="ltr">api/v1/index.php</code>. أرسل ترويسة <code dir="ltr">Accept: application/json</code> واقرأ غلاف success وdata من الاستجابة.</p></section>
@@ -260,4 +261,67 @@ foreach ($pages as $slug => $definition) {
 echo 'Seeded pages: ' . implode(', ', $seeded) . PHP_EOL;
 if ($skipped) {
     echo 'Skipped pages: ' . implode(', ', $skipped) . PHP_EOL;
+}
+
+// Seed the default site navigation into cms_menus (only when the table is empty).
+$cmsMenus = new CmsMenuService($database);
+$menuCount = (int) $database->pdo()->query('SELECT COUNT(*) FROM cms_menus')->fetchColumn();
+if ($menuCount === 0) {
+    $menuPlan = [
+        'header' => [
+            ['title' => 'من نحن', 'slug' => 'about', 'icon' => 'bi-info-circle'],
+            ['title' => 'اتصل بنا', 'slug' => 'contact', 'icon' => 'bi-headset'],
+            ['title' => 'السياسة والخصوصية', 'slug' => 'privacy', 'icon' => 'bi-shield-check'],
+            ['title' => 'مركز المطورين / API', 'slug' => 'developers', 'icon' => 'bi-code-slash'],
+        ],
+        'footer' => [
+            ['title' => 'الرئيسية', 'slug' => 'home'],
+            ['title' => 'من نحن', 'slug' => 'about'],
+            ['title' => 'اتصل بنا', 'slug' => 'contact'],
+            ['title' => 'السياسة والخصوصية', 'slug' => 'privacy'],
+            ['title' => 'مركز المطورين / API', 'slug' => 'developers'],
+            ['title' => 'البحث عن رحلة', 'url' => 'customer.php'],
+        ],
+        'services' => [
+            ['title' => 'خدمات المنصة', 'slug' => 'services', 'icon' => 'bi-grid-3x3-gap'],
+            ['title' => 'الأسئلة الشائعة', 'slug' => 'faq', 'icon' => 'bi-question-circle'],
+            ['title' => 'توثيق واجهة API', 'slug' => 'api-docs', 'icon' => 'bi-code-slash'],
+        ],
+        'contact' => [
+            ['title' => 'اتصل بنا', 'slug' => 'contact', 'icon' => 'bi-headset'],
+        ],
+        'quick' => [
+            ['title' => 'الرئيسية', 'slug' => 'home', 'icon' => 'bi-house-door'],
+            ['title' => 'حجوزاتي', 'url' => 'customer.php', 'icon' => 'bi-ticket-perforated'],
+        ],
+    ];
+    $menuSeeded = 0;
+    foreach ($menuPlan as $location => $rows) {
+        $sort = 0;
+        foreach ($rows as $row) {
+            $payload = ['title_ar' => $row['title'], 'location' => $location, 'sort_order' => ++$sort, 'is_active' => 1, 'target' => '_self'];
+            if (!empty($row['icon'])) {
+                $payload['icon'] = $row['icon'];
+            }
+            if (isset($row['slug'])) {
+                $page = $cms->getPageBySlug((string) $row['slug']);
+                if ($page) {
+                    $payload['page_id'] = (int) $page['id'];
+                } else {
+                    $payload['url'] = $row['slug'] . '.php';
+                }
+            } else {
+                $payload['url'] = (string) ($row['url'] ?? '');
+            }
+            try {
+                $cmsMenus->create($actor, $payload);
+                $menuSeeded++;
+            } catch (\Throwable $e) {
+                echo 'Menu skipped: ' . $row['title'] . ' (' . $e->getMessage() . ')' . PHP_EOL;
+            }
+        }
+    }
+    echo 'Seeded menus: ' . $menuSeeded . PHP_EOL;
+} else {
+    echo 'Menus already present, skipped.' . PHP_EOL;
 }

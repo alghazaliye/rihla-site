@@ -45,7 +45,7 @@ final class AdminService
         $subrouteCompanyAmount = $canViewInternalPrices ? 'sr.company_amount' : 'NULL AS company_amount';
         $tripCompanyAmount = $canViewInternalPrices ? 'COALESCE((SELECT tsp_fin.company_amount FROM trip_segment_prices tsp_fin INNER JOIN route_subroute_links price_link_fin ON price_link_fin.route_segment_id = tsp_fin.route_segment_id WHERE tsp_fin.trip_id = entity.id AND price_link_fin.route_id = entity.route_id AND price_link_fin.subroute_id = entity.route_subroute_id ORDER BY price_link_fin.stop_order LIMIT 1), selected_subroute.company_amount)' : 'NULL';
         return [
-            'cities' => $this->all('SELECT ci.id, ci.country_id, ci.name_ar, ci.is_active, co.name_ar AS country_name FROM cities ci INNER JOIN countries co ON co.id = ci.country_id ORDER BY co.name_ar, ci.name_ar', []),
+            'cities' => $this->all('SELECT ci.id, ci.country_id, ci.name_ar, ci.translations_json, ci.is_active, co.name_ar AS country_name FROM cities ci INNER JOIN countries co ON co.id = ci.country_id ORDER BY co.name_ar, ci.name_ar', []),
             'companies' => $this->all("SELECT co.id, co.trade_name, co.legal_name, co.country_id, co.city_id, co.address, co.base_currency_id, co.phone, co.email, co.latitude, co.longitude, co.logo_path, co.cover_image_path, co.status, ci.name_ar AS city_name, cu.code AS currency_code FROM companies co LEFT JOIN cities ci ON ci.id = co.city_id INNER JOIN currencies cu ON cu.id = co.base_currency_id WHERE {$companyWhere} ORDER BY co.trade_name", $params),
             'company_images' => $this->all("SELECT image.id, image.company_id, image.image_path, image.image_order, image.status, co.trade_name AS company_name FROM company_images image INNER JOIN companies co ON co.id = image.company_id WHERE {$companyWhere} ORDER BY image.company_id, image.image_order", $params),
             'routes' => $this->all("SELECT entity.id, entity.company_id, entity.code, entity.name_ar, entity.route_type, entity.journey_type, entity.status, entity.created_at, co.trade_name AS company_name, (SELECT COUNT(*) FROM route_subroute_links link WHERE link.route_id = entity.id) AS subroute_count FROM routes entity INNER JOIN companies co ON co.id = entity.company_id WHERE {$entityWhere} ORDER BY entity.created_at DESC", $params),
@@ -154,25 +154,25 @@ final class AdminService
                     if (!isset($existingIds[$seat['id']])) Response::error('أحد المقاعد لا ينتمي إلى هذا الباص.', 'VALIDATION_ERROR', 422);
                     $kept[$seat['id']] = true;
                     $stmt = $pdo->prepare('UPDATE bus_seats SET seat_code=:code, seat_row=:row, column_code=:column_code, x_position=:x, y_position=:y, rotation=:rotation, side_code=:side, floor_no=:floor, seat_type=:type, is_active=:active WHERE id=:id AND bus_id=:bus_id');
-                    $stmt->execute(['code'=>$seat['code'],'row'=>$seat['row'],'column_code'=>$seat['column'],'x'=>$seat['x'],'y'=>$seat['y'],'rotation'=>$seat['rotation'],'side'=>$seat['side'],'floor'=>$seat['floor'],'type'=>$seat['type'],'active'=>$seat['active'],'id'=>$seat['id'],'bus_id'=>$busId]);
+                    $stmt->execute(['code' => $seat['code'], 'row' => $seat['row'], 'column_code' => $seat['column'], 'x' => $seat['x'], 'y' => $seat['y'], 'rotation' => $seat['rotation'], 'side' => $seat['side'], 'floor' => $seat['floor'], 'type' => $seat['type'], 'active' => $seat['active'], 'id' => $seat['id'], 'bus_id' => $busId]);
                 } else {
                     $stmt = $pdo->prepare('INSERT INTO bus_seats (bus_id, seat_code, seat_row, column_code, x_position, y_position, rotation, side_code, floor_no, seat_type, is_active) VALUES (:bus_id,:code,:row,:column_code,:x,:y,:rotation,:side,:floor,:type,:active)');
-                    $stmt->execute(['bus_id'=>$busId,'code'=>$seat['code'],'row'=>$seat['row'],'column_code'=>$seat['column'],'x'=>$seat['x'],'y'=>$seat['y'],'rotation'=>$seat['rotation'],'side'=>$seat['side'],'floor'=>$seat['floor'],'type'=>$seat['type'],'active'=>$seat['active']]);
+                    $stmt->execute(['bus_id' => $busId, 'code' => $seat['code'], 'row' => $seat['row'], 'column_code' => $seat['column'], 'x' => $seat['x'], 'y' => $seat['y'], 'rotation' => $seat['rotation'], 'side' => $seat['side'], 'floor' => $seat['floor'], 'type' => $seat['type'], 'active' => $seat['active']]);
                 }
             }
             foreach (array_keys($existingIds) as $oldId) {
                 if (isset($kept[$oldId])) continue;
                 $used = (int) $pdo->query('SELECT COUNT(*) FROM booking_seats WHERE bus_seat_id=' . (int) $oldId)->fetchColumn();
                 if ($used > 0) Response::error('لا يمكن حذف مقعد مرتبط بحجز. جمّده بدلاً من حذفه.', 'VALIDATION_ERROR', 422);
-                $pdo->prepare('DELETE FROM bus_seats WHERE id=:id AND bus_id=:bus_id')->execute(['id'=>$oldId,'bus_id'=>$busId]);
+                $pdo->prepare('DELETE FROM bus_seats WHERE id=:id AND bus_id=:bus_id')->execute(['id' => $oldId, 'bus_id' => $busId]);
             }
-            $pdo->prepare('DELETE FROM bus_layout_elements WHERE bus_id=:bus_id')->execute(['bus_id'=>$busId]);
+            $pdo->prepare('DELETE FROM bus_layout_elements WHERE bus_id=:bus_id')->execute(['bus_id' => $busId]);
             $insert = $pdo->prepare('INSERT INTO bus_layout_elements (bus_id, element_type, label_ar, x_position, y_position, width_units, height_units, rotation, floor_no, metadata_json, sort_order) VALUES (:bus_id,:type,:label,:x,:y,:width,:height,:rotation,:floor,:metadata,:sort_order)');
             foreach ($elements as $index => $element) {
                 $type = strtolower(trim((string) ($element['element_type'] ?? 'custom')));
                 if (!in_array($type, $allowedElements, true)) $type = 'custom';
                 $labelInput = trim((string) ($element['label_ar'] ?? ''));
-                $insert->execute(['bus_id'=>$busId,'type'=>$type,'label'=>$labelInput !== '' ? Security::cleanText($labelInput, 160) : null,'x'=>max(0,min(11,(int)($element['x_position']??0))),'y'=>max(0,min(99,(int)($element['y_position']??0))),'width'=>max(1,min(12,(int)($element['width_units']??2))),'height'=>max(1,min(8,(int)($element['height_units']??1))),'rotation'=>((int)($element['rotation']??0)%360+360)%360,'floor'=>max(1,min($floorCount,(int)($element['floor_no']??1))),'metadata'=>isset($element['metadata'])?json_encode($element['metadata'],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES):null,'sort_order'=>(int)$index]);
+                $insert->execute(['bus_id' => $busId, 'type' => $type, 'label' => $labelInput !== '' ? Security::cleanText($labelInput, 160) : null, 'x' => max(0, min(11, (int)($element['x_position'] ?? 0))), 'y' => max(0, min(99, (int)($element['y_position'] ?? 0))), 'width' => max(1, min(12, (int)($element['width_units'] ?? 2))), 'height' => max(1, min(8, (int)($element['height_units'] ?? 1))), 'rotation' => ((int)($element['rotation'] ?? 0) % 360 + 360) % 360, 'floor' => max(1, min($floorCount, (int)($element['floor_no'] ?? 1))), 'metadata' => isset($element['metadata']) ? json_encode($element['metadata'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null, 'sort_order' => (int)$index]);
             }
             $this->audit->log((int) $actor['id'], (int) $companyId, 'bus_layout_updated', 'bus', $busId, null, ['seats' => count($normalized), 'elements' => count($elements)]);
             return ['bus_id' => $busId, 'seats' => count($normalized), 'elements' => count($elements)];
@@ -423,19 +423,27 @@ final class AdminService
             Response::error('لا تملك صلاحية إدارة المدن.', 'FORBIDDEN', 403);
         }
         $countryId = filter_var($input['country_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        $name = Security::cleanText($input['name_ar'] ?? null, 140);
+        $translations = $this->normalizeCityTranslations($input['translations'] ?? []);
+        $defaultCode = $this->defaultLanguageCode();
+        $name = $this->safeCityName($input['name_ar'] ?? null);
+        if (mb_strlen($name) < 2 && isset($translations[$defaultCode])) {
+            $name = $translations[$defaultCode];
+        }
         $status = ($input['status'] ?? 'active') === 'inactive' ? 'inactive' : 'active';
+        if ($name !== '' && !isset($translations[$defaultCode])) {
+            $translations[$defaultCode] = $name;
+        }
         if ($countryId === false || mb_strlen($name) < 2 || $this->one($this->database->pdo(), 'SELECT id FROM countries WHERE id = :id AND is_active = 1', ['id' => $countryId]) === null) {
             Response::error('بيانات المدينة أو الدولة غير صالحة.', 'VALIDATION_ERROR', 422);
         }
         if ($this->one($this->database->pdo(), 'SELECT id FROM cities WHERE country_id = :country_id AND name_ar = :name_ar LIMIT 1', ['country_id' => $countryId, 'name_ar' => $name]) !== null) {
             Response::error('هذه المدينة موجودة مسبقًا في الدولة المختارة.', 'DUPLICATE_CITY', 409);
         }
-        $statement = $this->database->pdo()->prepare('INSERT INTO cities (country_id, name_ar, is_active) VALUES (:country_id, :name_ar, :is_active)');
-        $statement->execute(['country_id' => $countryId, 'name_ar' => $name, 'is_active' => $status === 'active' ? 1 : 0]);
+        $statement = $this->database->pdo()->prepare('INSERT INTO cities (country_id, name_ar, translations_json, is_active) VALUES (:country_id, :name_ar, :translations_json, :is_active)');
+        $statement->execute(['country_id' => $countryId, 'name_ar' => $name, 'translations_json' => $this->encodeCityTranslations($translations), 'is_active' => $status === 'active' ? 1 : 0]);
         $id = (int) $this->database->pdo()->lastInsertId();
-        $this->audit->log((int) $actor['id'], null, 'city_created', 'city', $id, null, ['status' => $status]);
-        return ['id' => $id, 'country_id' => $countryId, 'name_ar' => $name, 'status' => $status];
+        $this->audit->log((int) $actor['id'], null, 'city_created', 'city', $id, null, ['status' => $status, 'languages' => array_keys($translations)]);
+        return ['id' => $id, 'country_id' => $countryId, 'name_ar' => $name, 'translations' => $translations, 'status' => $status];
     }
 
     /** @return array<string, mixed> */
@@ -463,17 +471,25 @@ final class AdminService
         if (!in_array('super_admin', $actor['roles'], true) && !in_array('manage_countries', $actor['permissions'] ?? [], true)) {
             Response::error('لا تملك صلاحية إدارة المدن.', 'FORBIDDEN', 403);
         }
-        $name = Security::cleanText($input['name_ar'] ?? null, 140);
+        $translations = $this->normalizeCityTranslations($input['translations'] ?? []);
+        $defaultCode = $this->defaultLanguageCode();
+        $name = $this->safeCityName($input['name_ar'] ?? null);
+        if (mb_strlen($name) < 2 && isset($translations[$defaultCode])) {
+            $name = $translations[$defaultCode];
+        }
         if (mb_strlen($name) < 2) {
             Response::error('اسم المدينة غير صالح.', 'VALIDATION_ERROR', 422);
         }
-        $statement = $this->database->pdo()->prepare('UPDATE cities SET name_ar = :name_ar WHERE id = :id');
-        $statement->execute(['name_ar' => $name, 'id' => $cityId]);
+        if (!isset($translations[$defaultCode])) {
+            $translations[$defaultCode] = $name;
+        }
+        $statement = $this->database->pdo()->prepare('UPDATE cities SET name_ar = :name_ar, translations_json = :translations_json WHERE id = :id');
+        $statement->execute(['name_ar' => $name, 'translations_json' => $this->encodeCityTranslations($translations), 'id' => $cityId]);
         if ($statement->rowCount() === 0 && $this->one($this->database->pdo(), 'SELECT id FROM cities WHERE id = :id', ['id' => $cityId]) === null) {
             Response::error('المدينة غير موجودة.', 'NOT_FOUND', 404);
         }
-        $this->audit->log((int) $actor['id'], null, 'city_updated', 'city', $cityId, null, ['name_ar' => $name]);
-        return ['id' => $cityId, 'name_ar' => $name];
+        $this->audit->log((int) $actor['id'], null, 'city_updated', 'city', $cityId, null, ['name_ar' => $name, 'languages' => array_keys($translations)]);
+        return ['id' => $cityId, 'name_ar' => $name, 'translations' => $translations];
     }
 
     /** @return array<string, mixed> */
@@ -499,6 +515,56 @@ final class AdminService
         $this->audit->log((int) $actor['id'], null, 'city_deleted', 'city', $cityId, $city, []);
         $pdo->prepare('DELETE FROM cities WHERE id = :id')->execute(['id' => $cityId]);
         return ['id' => $cityId, 'deleted' => true];
+    }
+
+    private function safeCityName(mixed $value): string
+    {
+        $text = trim((string) $value);
+        if ($text === '') {
+            return '';
+        }
+        try {
+            return Security::cleanText($text, 140);
+        } catch (\Throwable) {
+            return '';
+        }
+    }
+
+    /** @return array<string, string> */
+    private function normalizeCityTranslations(mixed $raw): array
+    {
+        if (!is_array($raw)) {
+            return [];
+        }
+        $normalized = [];
+        foreach ($raw as $code => $value) {
+            $code = strtolower(trim((string) $code));
+            if (preg_match('/^[a-z]{2}(-[a-z]{2})?$/', $code) !== 1 || !is_scalar($value)) {
+                continue;
+            }
+            $text = trim((string) $value);
+            if (mb_strlen($text) < 2) {
+                continue;
+            }
+            try {
+                $normalized[$code] = Security::cleanText($text, 140);
+            } catch (\Throwable) {
+                continue;
+            }
+        }
+        return $normalized;
+    }
+
+    /** @param array<string, string> $translations */
+    private function encodeCityTranslations(array $translations): ?string
+    {
+        return $translations === [] ? null : json_encode($translations, JSON_UNESCAPED_UNICODE);
+    }
+
+    private function defaultLanguageCode(): string
+    {
+        $row = $this->one($this->database->pdo(), 'SELECT code FROM languages WHERE is_active = 1 ORDER BY is_default DESC, id ASC LIMIT 1', []);
+        return $row !== null && isset($row['code']) ? strtolower((string) $row['code']) : 'ar';
     }
 
     /** @return array<string, mixed> */
@@ -1787,8 +1853,9 @@ final class AdminService
         $isSuper = in_array('super_admin', $actor['roles'], true);
         $catalog = [
             'countries' => $this->allPdo($pdo, $isSuper ? 'SELECT id, code, name_ar, phone_code, is_active FROM countries ORDER BY name_ar' : 'SELECT id, code, name_ar, phone_code, is_active FROM countries WHERE is_active = 1 ORDER BY name_ar', []),
-            'cities' => $this->allPdo($pdo, $isSuper ? 'SELECT id, country_id, name_ar, is_active FROM cities ORDER BY name_ar' : 'SELECT id, country_id, name_ar, is_active FROM cities WHERE is_active = 1 ORDER BY name_ar', []),
+            'cities' => $this->allPdo($pdo, $isSuper ? 'SELECT id, country_id, name_ar, translations_json, is_active FROM cities ORDER BY name_ar' : 'SELECT id, country_id, name_ar, translations_json, is_active FROM cities WHERE is_active = 1 ORDER BY name_ar', []),
             'currencies' => $this->allPdo($pdo, 'SELECT id, code, name_ar FROM currencies WHERE is_active = 1 ORDER BY code', []),
+            'languages' => $this->allPdo($pdo, 'SELECT id, code, name_native, is_default FROM languages WHERE is_active = 1 ORDER BY is_default DESC, name_native', []),
         ];
         if (!$isSuper) {
             return $catalog;
@@ -1811,7 +1878,6 @@ final class AdminService
                 (SELECT COUNT(DISTINCT p.id) FROM user_roles ur INNER JOIN role_permissions rp ON rp.role_id = ur.role_id INNER JOIN permissions p ON p.id = rp.permission_id WHERE ur.user_id = u.id) AS permission_count
                 FROM users u ORDER BY u.full_name", []),
             'roles' => $this->allPdo($pdo, 'SELECT id, code, name_ar FROM roles ORDER BY id', []),
-            'languages' => $this->allPdo($pdo, 'SELECT id, code, name_native, is_default FROM languages WHERE is_active = 1 ORDER BY is_default DESC, name_native', []),
             'password_policy' => [PasswordPolicy::settings($this->database)],
             'permissions' => $this->allPdo($pdo, 'SELECT id, code, name_ar, module_code FROM permissions ORDER BY module_code, name_ar', []),
             'role_permissions' => $this->allPdo($pdo, 'SELECT role_id, permission_id FROM role_permissions ORDER BY role_id, permission_id', []),

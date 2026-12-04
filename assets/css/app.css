@@ -333,10 +333,11 @@ html.modal-open,body.modal-open{overflow:hidden!important}
 .cms-section-item{display:flex;align-items:stretch;gap:0;padding:0;overflow:hidden;transition:border-color .16s ease,box-shadow .16s ease}
 .cms-section-item .panel-head{flex:1;align-items:center;gap:12px;min-width:0}
 .cms-section-item .panel-head h3{display:flex;align-items:center;gap:8px;margin:0;font-size:.95rem}
-.cms-section-handle{display:grid;place-items:center;width:42px;flex:0 0 42px;cursor:grab;color:var(--dash-muted,#64748b);background:var(--dash-bg,#f1f5f9);border-inline-end:1px solid var(--dash-border,#e2e8f0)}
+.cms-section-handle{display:grid;place-items:center;width:42px;flex:0 0 42px;cursor:grab;color:var(--dash-muted,#64748b);background:var(--dash-bg,#f1f5f9);border-inline-end:1px solid var(--dash-border,#e2e8f0);-webkit-user-select:none;user-select:none}
 .cms-section-handle:active{cursor:grabbing}
 .cms-section-item.dragging{opacity:.65;border-color:var(--primary-light,#3b82f6);box-shadow:0 10px 24px rgb(23 74 126/.18)}
-.cms-section-tools{display:flex;gap:6px;align-items:center;flex:0 0 auto}
+.cms-section-item.is-hidden{opacity:.7;border-style:dashed}
+.cms-section-tools{display:flex;gap:6px;align-items:center;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end}
 .cms-builder-footer{display:flex;justify-content:center;padding-top:4px}
 .cms-builder-footer .btn{min-width:280px;max-width:100%}
 .cms-add-section-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:6px 0 4px}

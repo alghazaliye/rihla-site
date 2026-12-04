@@ -406,7 +406,7 @@
       refreshCustomerNotifications();
     } catch (error) { showToast(error.message || 'تعذر تحميل الإشعارات.', 'error'); }
   }
-  function cityOptions(selected = '') { return `<option value="">اختر المدينة</option>${state.cities.map((city) => `<option value="${city.id}" ${String(city.id) === String(selected) ? 'selected' : ''}>${esc(city.name_ar)}</option>`).join('')}`; }
+  function cityOptions(selected = '') { return `<option value="">اختر المدينة</option>${state.cities.map((city) => `<option value="${city.id}" ${String(city.id) === String(selected) ? 'selected' : ''}>${esc(city.name || city.name_ar)}</option>`).join('')}`; }
   function companyCards() { return state.companies.map((company) => { const logo=mediaPath(company.logo_path);const cover=mediaPath(company.cover_image_path);const gallery=companyGalleryMarkup(company.gallery_images,company.trade_name,'company-gallery-strip',3);return `<article class="card company-card">${cover?`<img class="company-card-cover" src="${cover}" alt="صورة ${esc(company.trade_name)}">`:'<div class="company-card-cover company-card-cover-empty">صورة الشركة</div>'}<div class="company-card-logo-wrap">${logo?`<img class="company-avatar company-logo" src="${logo}" alt="شعار ${esc(company.trade_name)}">`:'<div class="company-avatar">🚌</div>'}</div><h3>${esc(company.trade_name)}</h3><p class="muted">عملة التشغيل: ${esc(company.currency_code)} · ${esc(company.currency_symbol)}</p>${gallery}</article>`; }).join('') || empty('لا توجد شركات نقل متاحة حاليًا.'); }
   function routeCards() { return state.routes.map((route) => { const [from = 'مدينة الانطلاق', ...tail] = route.name_ar.split('←'); const to = tail.at(-1) || 'الوجهة'; return `<article class="card route-card"><div class="route-card-top"><span class="route-card-kicker">مسار متاح للحجز</span><div class="route-cities"><span>${esc(from.trim())}</span><b aria-hidden="true">←</b><span>${esc(to.trim())}</span></div></div><div class="route-card-body"><div class="route-row"><span>شركة النقل</span><b>${esc(route.company_name)}</b></div><div class="route-row"><span>رقم المسار</span><b dir="ltr">${esc(route.code)}</b></div><div class="route-price">اختر رحلتك بسهولة</div></div></article>`; }).join('') || empty('لا توجد مسارات متاحة حاليًا.'); }
   function loadingCards(count = 2) { return Array.from({ length: count }, () => `<article class="card loading-card" aria-label="جارٍ تحميل البيانات"><span></span><span></span><span></span></article>`).join(''); }
@@ -824,7 +824,7 @@
       if(preferredCountry&&countrySelect&&citySelect){
         countrySelect.value=String(preferredCountry.id);
         const preferredCities=state.cities.filter(city=>Number(city.country_id)===Number(preferredCountry.id));
-        citySelect.innerHTML='<option value="">اختر المدينة</option>'+preferredCities.map(city=>'<option value="'+city.id+'">'+esc(city.name_ar)+'</option>').join('');
+        citySelect.innerHTML='<option value="">اختر المدينة</option>'+preferredCities.map(city=>'<option value="'+city.id+'">'+esc(city.name||city.name_ar)+'</option>').join('');
       }
       countrySelect?.closest('.field')?.setAttribute('hidden','hidden');
       citySelect?.closest('.field')?.setAttribute('hidden','hidden');
@@ -997,6 +997,39 @@
       }catch(error){showToast(error.message,'error');}
     });
   }
+  function parseCityTranslations(item){
+    if(!item)return {};
+    if(item.translations&&typeof item.translations==='object')return item.translations;
+    const raw=item.translations_json;
+    if(typeof raw==='string'&&raw.trim()){
+      try{const parsed=JSON.parse(raw);return parsed&&typeof parsed==='object'?parsed:{};}catch{return {};}
+    }
+    return {};
+  }
+  function cityTranslationFields(languages,item){
+    const list=Array.isArray(languages)?languages:[];
+    if(!list.length)return `<div class="field"><label>اسم المدينة</label><input name="name_ar" required value="${esc(item?.name_ar||'')}" placeholder="مثال: ذمار"></div>`;
+    const defaultLang=list.find(lang=>Number(lang.is_default)===1)||list[0];
+    const stored=parseCityTranslations(item);
+    return list.map(lang=>{
+      const code=String(lang.code||'').toLowerCase();
+      const label=`اسم المدينة — ${esc(lang.name_native||code)}`;
+      if(String(defaultLang.code||'').toLowerCase()===code){
+        return `<div class="field"><label>${label}</label><input name="name_ar" required value="${esc(item?.name_ar||'')}" placeholder="مثال: ذمار"></div>`;
+      }
+      return `<div class="field"><label>${label}</label><input name="translations[${esc(code)}]" value="${esc(stored[code]||'')}" placeholder="اكتب اسم المدينة بهذه اللغة"></div>`;
+    }).join('');
+  }
+  function collectCityBody(form){
+    const entries=Object.fromEntries(new FormData(form));
+    const translations={};
+    Object.keys(entries).forEach(key=>{
+      const match=key.match(/^translations\[([a-z]{2}(?:-[a-z]{2})?)\]$/i);
+      if(match){const value=String(entries[key]||'').trim();if(value)translations[match[1].toLowerCase()]=value;delete entries[key];}
+    });
+    entries.translations=translations;
+    return entries;
+  }
   function openEntityEditor(entity,item,ctx){
     const selected=(value,current)=>String(value)===String(current)?'selected':'';
     const cityOptions=ctx.catalog.cities.map(city=>`<option value="${city.id}" data-country="${city.country_id}" ${selected(city.id,entity==='company'?item.city_id:item.origin_city_id)}>${esc(city.name_ar)}</option>`).join('');
@@ -1007,7 +1040,7 @@
       fields=`<div class="field"><label>الاسم القانوني</label><input name="legal_name" required value="${esc(item.legal_name)}"></div><div class="field"><label>الاسم التجاري</label><input name="trade_name" required value="${esc(item.trade_name)}"></div><div class="field"><label>الدولة</label><select name="country_id" id="company-country" required>${ctx.catalog.countries.map(country=>`<option value="${country.id}" ${selected(country.id,item.country_id)}>${esc(country.name_ar)}</option>`).join('')}</select></div><div class="field"><label>المدينة</label><select name="city_id" id="company-city" required>${cityOptions}</select></div><div class="field"><label>العملة الأساسية</label><select name="base_currency_id" required>${currencyOptions}</select></div><div class="field"><label>الهاتف</label><input name="phone" value="${esc(item.phone||'')}"></div><div class="field"><label>البريد الإلكتروني</label><input name="email" type="email" value="${esc(item.email||'')}"></div><div class="field wide"><label>العنوان</label><textarea name="address" rows="2" placeholder="عنوان الشركة">${esc(item.address||'')}</textarea></div><div class="field wide company-edit-media-preview"><label>وسائط الشركة الحالية</label><div class="company-edit-media-grid">${item.logo_path?`<figure><img src="${mediaPath(item.logo_path)}" alt="شعار الشركة"><figcaption>الشعار</figcaption></figure>`:`<span class="muted">لا يوجد شعار</span>`}${item.cover_image_path?`<figure><img src="${mediaPath(item.cover_image_path)}" alt="الصورة التعريفية"><figcaption>الصورة التعريفية</figcaption></figure>`:`<span class="muted">لا توجد صورة تعريفية</span>`}${(ctx.operations.company_images||[]).filter(image=>Number(image.company_id)===Number(item.id)).sort((a,b)=>Number(a.image_order)-Number(b.image_order)).map(image=>`<figure><img src="${mediaPath(image.image_path)}" alt="صورة المعرض ${image.image_order}"><figcaption>معرض ${image.image_order}</figcaption></figure>`).join('')||'<span class="muted">لا توجد صور معرض</span>'}</div><small class="muted">اختر أي ملف من خيارات الاستبدال أدناه لتحديث الصورة المقابلة مباشرة.</small></div>`;
     }else if(entity==='city'){
       title='تعديل المدينة';
-      fields=`<div class="field wide"><label>اسم المدينة</label><input name="name_ar" required value="${esc(item.name_ar)}"></div><p class="muted wide">يبقى ربط المدينة بالدولة كما هو لحماية البيانات التشغيلية.</p>`;
+      fields=`${cityTranslationFields(ctx.catalog.languages||[],item)}<p class="muted wide">يمكنك تعديل اسم المدينة بكل لغة نشطة في النظام. يبقى ربط المدينة بالدولة كما هو لحماية البيانات التشغيلية.</p>`;
     }else if(entity==='route'){
       title='تعديل المسار الرئيسي';
       fields=`<div class="field"><label>رمز المسار</label><input name="code" required value="${esc(item.code)}"></div><div class="field"><label>اسم المسار</label><input name="name_ar" required value="${esc(item.name_ar)}"></div><p class="muted wide">يمكن تعديل الاسم والرمز فقط؛ تبقى المدن والمقاطع والأسعار كما هي لحماية بيانات التشغيل.</p>`;
@@ -1023,7 +1056,7 @@
       fields=`<div class="field"><label>رقم الرحلة</label><input name="trip_number" required value="${esc(item.trip_number)}"></div><div class="field"><label>المغادرة</label><input name="departure_at" type="datetime-local" required value="${esc(String(item.departure_at||'').replace(' ','T').slice(0,16))}"></div><div class="field"><label>الوصول</label><input name="arrival_at" type="datetime-local" required value="${esc(String(item.arrival_at||'').replace(' ','T').slice(0,16))}"></div><p class="muted wide">لا يمكن تعديل المسار أو الباص هنا، ولا تعديل موعد رحلة لديها حجوزات.</p>`;
     }
     const backdrop=modal(`<h3>${title}</h3><p class="muted">احفظ التعديلات لتحديث البيانات المباشرة.</p><form id="entity-edit-form" class="form-grid">${fields}<div class="field wide"><button class="btn btn-primary" type="submit">حفظ التعديلات</button></div></form>`,'entity-editor');
-    $('#entity-edit-form',backdrop)?.addEventListener('submit',async(event)=>{event.preventDefault();try{const body=Object.fromEntries(new FormData(event.currentTarget));if(entity==='trip')['departure_at','arrival_at'].forEach(field=>{if(String(body[field]||'').includes('T'))body[field]=`${String(body[field]).replace('T',' ')}:00`;});const resources={company:'companies',city:'cities',route:'routes',subroute:'subroutes',bus:'buses',trip:'trips'};const pages={company:'companies',city:'cities',route:'routes',subroute:'route_stops',bus:'buses',trip:'trips'};await api(`admin/${resources[entity]}/${item.id}`,{method:'PUT',body:JSON.stringify(body)});closeModal();showToast('تم حفظ التعديلات.','success');loadDashboardPage(pages[entity]);}catch(error){showToast(error.message,'error');}});
+    $('#entity-edit-form',backdrop)?.addEventListener('submit',async(event)=>{event.preventDefault();try{const body=entity==='city'?collectCityBody(event.currentTarget):Object.fromEntries(new FormData(event.currentTarget));if(entity==='trip')['departure_at','arrival_at'].forEach(field=>{if(String(body[field]||'').includes('T'))body[field]=`${String(body[field]).replace('T',' ')}:00`;});const resources={company:'companies',city:'cities',route:'routes',subroute:'subroutes',bus:'buses',trip:'trips'};const pages={company:'companies',city:'cities',route:'routes',subroute:'route_stops',bus:'buses',trip:'trips'};await api(`admin/${resources[entity]}/${item.id}`,{method:'PUT',body:JSON.stringify(body)});closeModal();showToast('تم حفظ التعديلات.','success');loadDashboardPage(pages[entity]);}catch(error){showToast(error.message,'error');}});
   }
   const baseOpenEntityEditorWithLocationMedia = openEntityEditor;
   openEntityEditor = function(entity,item,ctx){
@@ -1705,7 +1738,9 @@ catch(error){showToast(error.message,'error');}}
   dashboardCities = async function(host){
     await baseDashboardCities(host);
     if(!(state.user?.roles?.includes('super_admin')||state.user?.permissions?.includes('manage_countries')))return;
-    separateCreateForm(host,{formId:'city-page-create',title:'إضافة مدينة',buttonText:'إضافة مدينة',bind:(form)=>bindSeparatedCreateForm(form,'admin/cities',host,dashboardCities)});
+    const ctx=await operationContext();
+    const languages=ctx.catalog.languages||[];
+    separateCreateForm(host,{formId:'city-page-create',title:'إضافة مدينة',buttonText:'إضافة مدينة',afterOpen:(form)=>{const nameInput=form.querySelector('input[name="name_ar"]');const field=nameInput?.closest('.field');if(field){field.insertAdjacentHTML('beforebegin',cityTranslationFields(languages,null));field.remove();}},bind:(form)=>bindSeparatedCreateForm(form,'admin/cities',host,dashboardCities,(current)=>collectCityBody(current))});
     const titleArea=host.querySelector('.dash-title');
     const search=document.createElement('input');
     search.className='city-search';
@@ -2276,21 +2311,28 @@ catch(error){showToast(error.message,'error');}}
       bindEditorActions();
     };
 
-    const renderSectionItem = (s, idx) => `
-      <div class="cms-section-item panel" data-section-index="${idx}">
-        <div class="cms-section-handle"><i class="bi bi-grip-vertical"></i></div>
+    const renderSectionItem = (s, idx) => {
+      const isActive = Number(s.is_active ?? 1) !== 0;
+      return `
+      <div class="cms-section-item panel ${isActive ? '' : 'is-hidden'}" data-section-index="${idx}" draggable="true">
+        <div class="cms-section-handle" title="اسحب لإعادة الترتيب"><i class="bi bi-grip-vertical"></i></div>
         <div class="panel-head">
           <div>
-            <h3>${getSectionIcon(s.type)} ${esc(getSectionLabel(s.type))}</h3>
+            <h3>${getSectionIcon(s.type)} ${esc(getSectionLabel(s.type))} ${isActive ? '' : '<span class="status inactive">مخفي</span>'}</h3>
             <span class="muted">${esc(s.title_ar || 'بدون عنوان فرعي')} · ${(Object.keys(s.translations || {}).length || 1)} لغة</span>
           </div>
           <div class="cms-section-tools">
+            <button class="btn btn-sm btn-outline" data-section-move="up" data-section-index="${idx}" title="تحريك لأعلى" ${idx === 0 ? 'disabled' : ''}><i class="bi bi-arrow-up"></i></button>
+            <button class="btn btn-sm btn-outline" data-section-move="down" data-section-index="${idx}" title="تحريك لأسفل" ${idx === sections.length - 1 ? 'disabled' : ''}><i class="bi bi-arrow-down"></i></button>
+            <button class="btn btn-sm btn-outline" data-section-toggle="${idx}" title="${isActive ? 'إخفاء القسم عن الزوار' : 'إظهار القسم للزوار'}"><i class="bi ${isActive ? 'bi-eye-slash' : 'bi-eye'}"></i></button>
+            <button class="btn btn-sm btn-outline" data-section-duplicate="${idx}" title="تكرار القسم"><i class="bi bi-copy"></i></button>
             <button class="btn btn-sm btn-outline" data-section-edit="${idx}"><i class="bi bi-gear"></i> الإعدادات</button>
             <button class="btn btn-sm btn-danger-outline" data-section-delete="${idx}"><i class="bi bi-trash"></i></button>
           </div>
         </div>
       </div>
     `;
+    };
 
     const getSectionLabel = (type) => ({
       hero: 'عنوان رئيسي (Hero)',
@@ -2358,32 +2400,67 @@ catch(error){showToast(error.message,'error');}}
         openSectionSettingsModal(sections[idx], idx);
       }));
 
+      $$('[data-section-move]', host).forEach(btn => btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.sectionIndex);
+        const target = btn.dataset.sectionMove === 'up' ? idx - 1 : idx + 1;
+        if (target < 0 || target >= sections.length) return;
+        [sections[idx], sections[target]] = [sections[target], sections[idx]];
+        renderEditor();
+      }));
+
+      $$('[data-section-toggle]', host).forEach(btn => btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.sectionToggle);
+        const section = sections[idx];
+        if (!section) return;
+        const wasActive = Number(section.is_active ?? 1) !== 0;
+        section.is_active = wasActive ? 0 : 1;
+        showToast(wasActive ? 'تم إخفاء القسم عن الزوار. لا تنسَ الحفظ.' : 'تم إظهار القسم للزوار. لا تنسَ الحفظ.', 'success');
+        renderEditor();
+      }));
+
+      $$('[data-section-duplicate]', host).forEach(btn => btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.sectionDuplicate);
+        const source = sections[idx];
+        if (!source) return;
+        const clone = JSON.parse(JSON.stringify(source));
+        delete clone.id;
+        clone.is_active = Number(clone.is_active ?? 1) !== 0 ? 1 : 0;
+        sections.splice(idx + 1, 0, clone);
+        showToast('تم تكرار القسم. لا تنسَ الحفظ.', 'success');
+        renderEditor();
+      }));
+
       $$('[data-section-delete]', host).forEach(btn => btn.addEventListener('click', () => {
         const idx = Number(btn.dataset.sectionDelete);
         sections.splice(idx, 1);
         renderEditor();
       }));
 
-      // Basic Drag and Drop (Simple sort order update)
+      // Drag and drop reordering
       const container = $('#cms-sections-container', host);
-      let draggedIdx = null;
       container?.querySelectorAll('.cms-section-item').forEach(item => {
-        item.addEventListener('dragstart', () => { draggedIdx = Number(item.dataset.sectionIndex); item.classList.add('dragging'); });
-        item.addEventListener('dragend', () => { item.classList.remove('dragging'); draggedIdx = null; });
+        item.addEventListener('dragstart', (e) => {
+          item.classList.add('dragging');
+          if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', item.dataset.sectionIndex); }
+        });
+        item.addEventListener('dragend', () => { item.classList.remove('dragging'); });
       });
       container?.addEventListener('dragover', e => {
         e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
         const afterElement = getDragAfterElement(container, e.clientY);
         const dragging = $('.dragging', container);
+        if (!dragging) return;
         if (afterElement == null) {
           container.appendChild(dragging);
         } else {
           container.insertBefore(dragging, afterElement);
         }
       });
-      container?.addEventListener('drop', () => {
+      container?.addEventListener('drop', (e) => {
+        e.preventDefault();
         const newOrder = Array.from(container.querySelectorAll('.cms-section-item')).map(item => Number(item.dataset.sectionIndex));
-        const newSections = newOrder.map(idx => sections[idx]);
+        const newSections = newOrder.map(idx => sections[idx]).filter(Boolean);
         sections.length = 0;
         sections.push(...newSections);
         renderEditor();
@@ -2831,12 +2908,24 @@ catch(error){showToast(error.message,'error');}}
   async function renderCmsMenusSection(host, navigation) {
     const { items, pages } = await api('admin/cms/menus');
     const pageMap = new Map((Array.isArray(pages) ? pages : []).map((p) => [String(p.id), p]));
+    const staticPagePaths = { home: 'customer.php', about: 'about.php', contact: 'contact.php', privacy: 'privacy.php', developers: 'developers.php' };
+    const menuDestination = (m) => {
+      if (m.page_id) {
+        const page = pageMap.get(String(m.page_id));
+        if (!page) return { text: `#${m.page_id}`, missing: true };
+        return { text: `/${staticPagePaths[page.slug] || `page.php?slug=${page.slug}`}`, missing: false };
+      }
+      return { text: String(m.url || ''), missing: false };
+    };
     const render = () => {
       const panels = CMS_LOCATIONS.map(([loc, label]) => {
         const list = items.filter((m) => m.location === loc).sort((a, b) => Number(a.sort_order) - Number(b.sort_order) || Number(a.id) - Number(b.id));
         const rows = list.length ? list.map((m, i) => {
-          const target = m.page_id ? (pageMap.get(String(m.page_id)) ? `/${esc(pageMap.get(String(m.page_id)).slug)}` : `#${m.page_id}`) : esc(m.url || '');
-          return `<tr><td>${i + 1}</td><td><strong>${esc(m.title_ar)}</strong>${m.icon ? ` <i class="bi ${esc(m.icon)}"></i>` : ''}</td><td dir="ltr" class="muted">${target}</td><td>${Number(m.is_active) === 1 ? '<span class="status active">ظاهر</span>' : '<span class="status inactive">مخفي</span>'}</td><td><div class="table-actions"><button class="btn btn-outline btn-sm" type="button" data-menu-move="${m.id}" data-dir="-1" ${i === 0 ? 'disabled' : ''}><i class="bi bi-arrow-up"></i></button><button class="btn btn-outline btn-sm" type="button" data-menu-move="${m.id}" data-dir="1" ${i === list.length - 1 ? 'disabled' : ''}><i class="bi bi-arrow-down"></i></button><button class="btn btn-outline btn-sm" type="button" data-menu-edit="${m.id}"><i class="bi bi-pencil"></i></button><button class="btn btn-danger-outline btn-sm" type="button" data-menu-delete="${m.id}"><i class="bi bi-trash"></i></button></div></td></tr>`;
+          const dest = menuDestination(m);
+          const destination = dest.text
+            ? `<span dir="ltr" class="muted">${esc(dest.text)}</span>${m.target === '_blank' ? ' <i class="bi bi-box-arrow-up-right" title="يفتح في نافذة جديدة"></i>' : ''}${dest.missing ? ' <span class="status inactive">صفحة غير منشورة</span>' : ''}`
+            : '<span class="muted">—</span>';
+          return `<tr><td>${i + 1}</td><td><strong>${esc(m.title_ar)}</strong>${m.icon ? ` <i class="bi ${esc(m.icon)}"></i>` : ''}</td><td>${destination}</td><td>${Number(m.is_active) === 1 ? '<span class="status active">ظاهر</span>' : '<span class="status inactive">مخفي</span>'}</td><td><div class="table-actions"><button class="btn btn-outline btn-sm" type="button" data-menu-move="${m.id}" data-dir="-1" ${i === 0 ? 'disabled' : ''}><i class="bi bi-arrow-up"></i></button><button class="btn btn-outline btn-sm" type="button" data-menu-move="${m.id}" data-dir="1" ${i === list.length - 1 ? 'disabled' : ''}><i class="bi bi-arrow-down"></i></button><button class="btn btn-outline btn-sm" type="button" data-menu-edit="${m.id}"><i class="bi bi-pencil"></i></button><button class="btn btn-danger-outline btn-sm" type="button" data-menu-delete="${m.id}"><i class="bi bi-trash"></i></button></div></td></tr>`;
         }).join('') : `<tr><td colspan="5">${empty('لا توجد عناصر في هذا الموقع.')}</td></tr>`;
         return `<section class="panel"><div class="panel-head"><h3>${label}</h3><button class="btn btn-primary btn-sm" type="button" data-menu-add="${loc}"><i class="bi bi-plus-lg"></i> إضافة رابط</button></div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>#</th><th>العنوان</th><th>الوجهة</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>${rows}</tbody></table></div></div></section>`;
       }).join('');

@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace App\Includes;
@@ -12,24 +13,47 @@ final class ReferenceService
     {
         $this->ensureBrokerColumns();
         $this->ensureBusFeatureColumns();
+        $this->ensureCityTranslationColumn();
+    }
+
+    private function ensureCityTranslationColumn(): void
+    {
+        $pdo = $this->database->pdo();
+        if ($pdo->query("SHOW COLUMNS FROM cities LIKE 'translations_json'")->fetchColumn() === false) {
+            $pdo->exec('ALTER TABLE cities ADD COLUMN translations_json JSON NULL AFTER name_ar');
+        }
     }
 
     private function ensureBrokerColumns(): void
     {
         $pdo = $this->database->pdo();
-        if ($pdo->query("SHOW COLUMNS FROM buses LIKE 'is_virtual'")->fetchColumn() === false) { $pdo->exec('ALTER TABLE buses ADD COLUMN is_virtual TINYINT(1) NOT NULL DEFAULT 0 AFTER status'); }
-        if ($pdo->query("SHOW COLUMNS FROM trips LIKE 'trip_type'")->fetchColumn() === false) { $pdo->exec("ALTER TABLE trips ADD COLUMN trip_type VARCHAR(30) NOT NULL DEFAULT 'local' AFTER trip_number"); }
-        if ($pdo->query("SHOW COLUMNS FROM trips LIKE 'bus_type'")->fetchColumn() === false) { $pdo->exec("ALTER TABLE trips ADD COLUMN bus_type VARCHAR(100) NULL AFTER trip_type"); }
-        if ($pdo->query("SHOW COLUMNS FROM trips LIKE 'seat_count'")->fetchColumn() === false) { $pdo->exec("ALTER TABLE trips ADD COLUMN seat_count SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER bus_type"); }
+        if ($pdo->query("SHOW COLUMNS FROM buses LIKE 'is_virtual'")->fetchColumn() === false) {
+            $pdo->exec('ALTER TABLE buses ADD COLUMN is_virtual TINYINT(1) NOT NULL DEFAULT 0 AFTER status');
+        }
+        if ($pdo->query("SHOW COLUMNS FROM trips LIKE 'trip_type'")->fetchColumn() === false) {
+            $pdo->exec("ALTER TABLE trips ADD COLUMN trip_type VARCHAR(30) NOT NULL DEFAULT 'local' AFTER trip_number");
+        }
+        if ($pdo->query("SHOW COLUMNS FROM trips LIKE 'bus_type'")->fetchColumn() === false) {
+            $pdo->exec("ALTER TABLE trips ADD COLUMN bus_type VARCHAR(100) NULL AFTER trip_type");
+        }
+        if ($pdo->query("SHOW COLUMNS FROM trips LIKE 'seat_count'")->fetchColumn() === false) {
+            $pdo->exec("ALTER TABLE trips ADD COLUMN seat_count SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER bus_type");
+        }
     }
 
     private function ensureBusFeatureColumns(): void
     {
         $pdo = $this->database->pdo();
-        if ($pdo->query("SHOW COLUMNS FROM buses LIKE 'is_air_conditioned'")->fetchColumn() === false) { $pdo->exec("ALTER TABLE buses ADD COLUMN is_air_conditioned TINYINT(1) NOT NULL DEFAULT 0 AFTER bus_type"); }
-        if ($pdo->query("SHOW COLUMNS FROM buses LIKE 'has_usb_charging'")->fetchColumn() === false) { $pdo->exec("ALTER TABLE buses ADD COLUMN has_usb_charging TINYINT(1) NOT NULL DEFAULT 0 AFTER is_air_conditioned"); }
+        if ($pdo->query("SHOW COLUMNS FROM buses LIKE 'is_air_conditioned'")->fetchColumn() === false) {
+            $pdo->exec("ALTER TABLE buses ADD COLUMN is_air_conditioned TINYINT(1) NOT NULL DEFAULT 0 AFTER bus_type");
+        }
+        if ($pdo->query("SHOW COLUMNS FROM buses LIKE 'has_usb_charging'")->fetchColumn() === false) {
+            $pdo->exec("ALTER TABLE buses ADD COLUMN has_usb_charging TINYINT(1) NOT NULL DEFAULT 0 AFTER is_air_conditioned");
+        }
         foreach (['has_wifi' => 'has_usb_charging', 'has_toilet' => 'has_wifi', 'has_entertainment' => 'has_toilet', 'has_power_outlet' => 'has_entertainment', 'has_seat_belts' => 'has_power_outlet'] as $column => $after) {
-            if ($pdo->query("SHOW COLUMNS FROM buses LIKE '{$column}'")->fetchColumn() === false) { $pdo->exec("ALTER TABLE buses ADD COLUMN {$column} TINYINT(1) NOT NULL DEFAULT 0 AFTER {$after}"); }
+            if ($pdo->query("SHOW COLUMNS FROM buses LIKE '{$column}'")->fetchColumn() === false) {
+                $pdo->exec("ALTER TABLE buses ADD COLUMN {$column} TINYINT(1) NOT NULL DEFAULT 0 AFTER {$after}");
+            }
         }
     }
 
@@ -46,9 +70,37 @@ final class ReferenceService
     }
 
     /** @return list<array<string, mixed>> */
-    public function cities(int $countryId): array
+    public function cities(int $countryId, ?string $languageCode = null): array
     {
-        return $this->all('SELECT id, country_id, name_ar FROM cities WHERE country_id = :country_id AND is_active = 1 ORDER BY name_ar', ['country_id' => $countryId]);
+        $rows = $this->all('SELECT id, country_id, name_ar, translations_json FROM cities WHERE country_id = :country_id AND is_active = 1 ORDER BY name_ar', ['country_id' => $countryId]);
+        $code = $languageCode === null ? '' : strtolower(trim($languageCode));
+        return array_map(function (array $row) use ($code): array {
+            $row['name'] = $this->localizedCityName($row, $code);
+            unset($row['translations_json']);
+            return $row;
+        }, $rows);
+    }
+
+    /** @param array<string, mixed> $row */
+    private function localizedCityName(array $row, string $code): string
+    {
+        $name = (string) ($row['name_ar'] ?? '');
+        $raw = $row['translations_json'] ?? null;
+        if ($code === '' || !is_string($raw) || trim($raw) === '') {
+            return $name;
+        }
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded)) {
+            return $name;
+        }
+        $baseCode = explode('-', $code, 2)[0];
+        foreach ([$code, $baseCode] as $candidate) {
+            $value = $decoded[$candidate] ?? null;
+            if (is_string($value) && trim($value) !== '') {
+                return $value;
+            }
+        }
+        return $name;
     }
 
     /** @return list<array<string, mixed>> */
@@ -71,7 +123,9 @@ final class ReferenceService
              GROUP BY co.id, co.trade_name, co.legal_name, co.phone, co.email, co.latitude, co.longitude, co.logo_path, co.cover_image_path, cu.code, cu.symbol_ar
              ORDER BY co.trade_name"
         );
-        foreach ($items as &$item) { $item['gallery_images'] = $this->companyImages((int) $item['id']); }
+        foreach ($items as &$item) {
+            $item['gallery_images'] = $this->companyImages((int) $item['id']);
+        }
         unset($item);
         return $items;
     }
@@ -115,7 +169,16 @@ final class ReferenceService
         );
         $statement->execute(['travel_date' => $date, 'origin_city_id' => $originCityId, 'destination_city_id' => $destinationCityId, 'bus_type_filter' => $busType, 'bus_type_value' => $busType]);
         $items = $statement->fetchAll();
-        foreach ($items as &$item) { $this->addBusFeatures($item); $item['gallery_images'] = $this->companyImages((int) $item['company_id']); if (!empty($item['origin_station_address'])) { $item['origin_station_name'] .= ' — ' . $item['origin_station_address']; } if (!empty($item['destination_station_address'])) { $item['destination_station_name'] .= ' — ' . $item['destination_station_address']; } }
+        foreach ($items as &$item) {
+            $this->addBusFeatures($item);
+            $item['gallery_images'] = $this->companyImages((int) $item['company_id']);
+            if (!empty($item['origin_station_address'])) {
+                $item['origin_station_name'] .= ' — ' . $item['origin_station_address'];
+            }
+            if (!empty($item['destination_station_address'])) {
+                $item['destination_station_name'] .= ' — ' . $item['destination_station_address'];
+            }
+        }
         unset($item);
         return $items;
     }
@@ -157,7 +220,16 @@ final class ReferenceService
              WHERE t.status = 'open' AND t.departure_at > CURRENT_TIMESTAMP
              ORDER BY t.departure_at ASC, tsp.amount ASC LIMIT {$limit}"
         );
-        foreach ($items as &$item) { $this->addBusFeatures($item); $item['gallery_images'] = $this->companyImages((int) $item['company_id']); if (!empty($item['origin_station_address'])) { $item['origin_station_name'] .= ' — ' . $item['origin_station_address']; } if (!empty($item['destination_station_address'])) { $item['destination_station_name'] .= ' — ' . $item['destination_station_address']; } }
+        foreach ($items as &$item) {
+            $this->addBusFeatures($item);
+            $item['gallery_images'] = $this->companyImages((int) $item['company_id']);
+            if (!empty($item['origin_station_address'])) {
+                $item['origin_station_name'] .= ' — ' . $item['origin_station_address'];
+            }
+            if (!empty($item['destination_station_address'])) {
+                $item['destination_station_name'] .= ' — ' . $item['destination_station_address'];
+            }
+        }
         unset($item);
         return $items;
     }
@@ -219,7 +291,9 @@ final class ReferenceService
         $item['has_power_outlet'] = 0;
         $item['has_seat_belts'] = 0;
         $busId = filter_var($item['bus_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        if ($busId === false) { return; }
+        if ($busId === false) {
+            return;
+        }
         $statement = $this->database->pdo()->prepare('SELECT is_air_conditioned, has_usb_charging, has_wifi, has_toilet, has_entertainment, has_power_outlet, has_seat_belts FROM buses WHERE id = :id LIMIT 1');
         $statement->execute(['id' => $busId]);
         $features = $statement->fetch();

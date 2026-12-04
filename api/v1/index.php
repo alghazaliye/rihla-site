@@ -308,7 +308,7 @@ if ($route === 'cities' && $method === 'GET') {
     if ($countryId === false) {
         Response::error('معرّف الدولة مطلوب وصالح.', 'VALIDATION_ERROR', 422);
     }
-    Response::success('تم جلب المدن.', ['items' => $references->cities($countryId)]);
+    Response::success('تم جلب المدن.', ['items' => $references->cities($countryId, (string) ($languageService->context()['code'] ?? 'ar'))]);
 }
 
 if ($route === 'stations' && $method === 'GET') {
