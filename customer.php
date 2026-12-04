@@ -25,11 +25,18 @@ $iconPath = (string) ($siteSettings['icon_path'] ?? '');
 // --- صفحات المحتوى الديناميكية المُدارة من لوحة التحكم (Full CMS) ---
 $cmsSlug = '';
 $cmsPage = null;
+$managedPage = null;
+$cmsService = null;
 $cmsNotFound = false;
 if ($publicPage === 'cms') {
   $cmsSlug = (string) preg_replace('/[^a-z0-9\-]/', '', strtolower(trim((string) ($_GET['cms_slug'] ?? ''))));
   if ($cmsSlug !== '') {
-    $cmsPage = (new \App\Includes\CmsService($database))->getPublishedPageBySlug($cmsSlug);
+    $cmsService = new \App\Includes\CmsService($database, false);
+    try {
+      $cmsPage = $cmsService->getPublishedPageBySlug($cmsSlug);
+    } catch (\Throwable) {
+      $cmsPage = null;
+    }
   }
   if ($cmsPage !== null && (string) $cmsPage['slug'] !== $cmsSlug) {
     // الرابط القديم تمت إعادة توجيهه لمحتوى منشور؛ نُصدر إعادة توجيه دائم لتحسين SEO.
@@ -48,8 +55,27 @@ if ($publicPage === 'cms') {
       http_response_code(404);
     }
   }
-  $cmsTitle = $cmsPage !== null ? trim((string) ($cmsPage['seo_title'] ?: $cmsPage['title_ar'])) : '';
+  if ($cmsPage !== null) {
+    $cmsPage = $cmsService->localizePage($cmsPage, $languageCode);
+    $managedPage = $cmsPage;
+  }
+  $cmsTitle = $managedPage !== null ? trim((string) (($managedPage['seo_title'] ?? '') ?: ($managedPage['title_ar'] ?? ''))) : '';
   $pageTitle = $cmsTitle !== '' ? $cmsTitle . ' | منصة رحلة' : 'الصفحة غير متاحة | منصة رحلة';
+} elseif (in_array($publicPage, ['', 'about', 'contact', 'privacy', 'developers', 'terms'], true)) {
+  $managedSlug = $publicPage !== '' ? $publicPage : 'home';
+  $cmsService = new \App\Includes\CmsService($database, false);
+  try {
+    $managedPage = $cmsService->getPublishedPageBySlug($managedSlug);
+  } catch (\Throwable) {
+    $managedPage = null;
+  }
+  if ($managedPage !== null) {
+    $managedPage = $cmsService->localizePage($managedPage, $languageCode);
+    $managedTitle = trim((string) (($managedPage['seo_title'] ?? '') ?: ($managedPage['title_ar'] ?? '')));
+    if ($managedTitle !== '') {
+      $pageTitle = $managedTitle . ' | ' . (string) ($siteSettings['site_name'] ?? 'منصة رحلة');
+    }
+  }
 }
 $seoDescriptions = [
   '' => 'احجز رحلات الباصات بين المدن بسهولة وأمان مع منصة رِحلة. ابحث عن الرحلة، اختر مقعدك، وتابع حجزك من حسابك.',
@@ -73,28 +99,38 @@ $seoInput = [
   'description' => $seoDescriptions[$publicPage] ?? $seoDescriptions[''],
   'path' => $seoPath,
   'page_type' => $publicPage === '' ? 'home' : 'public',
+  'language' => $languageCode,
 ];
-if ($publicPage === 'cms' && $cmsPage !== null) {
-  $cmsSeoTitle = trim((string) ($cmsPage['seo_title'] ?: $cmsPage['og_title'] ?: ''));
-  $cmsSeoDescription = trim((string) ($cmsPage['seo_description'] ?: $cmsPage['og_description'] ?: ''));
+if ($managedPage !== null) {
+  $cmsSeoTitle = trim((string) (($managedPage['seo_title'] ?? '') ?: ($managedPage['og_title'] ?? '')));
+  $cmsSeoDescription = trim((string) (($managedPage['seo_description'] ?? '') ?: ($managedPage['og_description'] ?? '')));
   if ($cmsSeoTitle !== '') {
-    $seoInput['title'] = $cmsSeoTitle . ' | منصة رحلة';
+    $seoInput['title'] = $cmsSeoTitle . ' | ' . (string) ($siteSettings['site_name'] ?? 'منصة رحلة');
   }
   if ($cmsSeoDescription !== '') {
     $seoInput['description'] = $cmsSeoDescription;
   }
-  if (!empty($cmsPage['seo_keywords'])) {
-    $seoInput['keywords'] = (string) $cmsPage['seo_keywords'];
+  if (!empty($managedPage['seo_keywords'])) {
+    $seoInput['keywords'] = (string) $managedPage['seo_keywords'];
   }
-  if (!empty($cmsPage['canonical_url'])) {
-    $seoInput['canonical'] = (string) $cmsPage['canonical_url'];
+  if (!empty($managedPage['canonical_url'])) {
+    $seoInput['canonical'] = (string) $managedPage['canonical_url'];
   }
-  if (!empty($cmsPage['robots'])) {
-    $seoInput['robots'] = (string) $cmsPage['robots'];
+  if (!empty($managedPage['robots'])) {
+    $seoInput['robots'] = (string) $managedPage['robots'];
   }
-  if (!empty($cmsPage['og_image'])) {
-    $ogImage = (string) $cmsPage['og_image'];
+  if (empty($managedPage['allow_search'])) {
+    $seoInput['robots'] = 'noindex,nofollow';
+  }
+  if (!empty($managedPage['og_image'])) {
+    $ogImage = (string) $managedPage['og_image'];
     $seoInput['image'] = preg_match('#^https?://#i', $ogImage) === 1 ? $ogImage : 'https://rihla.kesug.com/' . ltrim($ogImage, '/');
+  }
+  if (!empty($managedPage['og_title'])) {
+    $seoInput['title'] = (string) $managedPage['og_title'];
+  }
+  if (!empty($managedPage['og_description'])) {
+    $seoInput['description'] = (string) $managedPage['og_description'];
   }
 } elseif ($publicPage === 'cms' && $cmsNotFound) {
   $seoInput['title'] = 'الصفحة غير متاحة | منصة رحلة';
@@ -125,8 +161,8 @@ $iconHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $ico
   <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="<?= Security::escape($bootstrapCss) ?>">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/app.css?v=20261203-08">
-  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/public-template.css?v=20261204-01">
+  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/app.css?v=20261204-03">
+  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/public-template.css?v=20261204-02">
   <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/bus-features.css?v=20261203-04">
   <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/design-system.css?v=20261203-03">
 </head>
@@ -145,10 +181,9 @@ $iconHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $ico
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/qrcode.min.js?v=1" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/qrcode-compat.js?v=1" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/trip-sort.js?v=20260824-1" defer></script>
-  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/developer-center.js?v=20260828-1" defer></script>
-  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/public-template.js?v=20261204-01" defer></script>
+  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/public-template.js?v=20261204-02" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/i18n.js?v=20260901-account" defer></script>
-  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/app.js?v=20261204-06" defer></script>
+  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/app.js?v=20261204-07" defer></script>
 </body>
 
 </html>

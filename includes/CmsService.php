@@ -12,9 +12,11 @@ final class CmsService
     private const STATUSES = ['published', 'draft', 'disabled'];
     private const MENU_LOCATIONS = ['header', 'footer', 'services', 'contact', 'social', 'quick'];
 
-    public function __construct(private Database $database)
+    public function __construct(private Database $database, bool $ensureSchema = true)
     {
-        $this->ensureTables();
+        if ($ensureSchema) {
+            $this->ensureTables();
+        }
     }
 
     private function ensureTables(): void
@@ -26,6 +28,7 @@ final class CmsService
                 id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
                 slug VARCHAR(100) NOT NULL UNIQUE,
                 title_ar VARCHAR(255) NOT NULL,
+                title_en VARCHAR(255) NULL,
                 status ENUM('published', 'draft', 'disabled') NOT NULL DEFAULT 'draft',
                 show_in_header TINYINT(1) NOT NULL DEFAULT 0,
                 show_in_footer TINYINT(1) NOT NULL DEFAULT 0,
@@ -52,6 +55,7 @@ final class CmsService
                 page_id INT UNSIGNED NOT NULL,
                 type VARCHAR(50) NOT NULL,
                 title_ar VARCHAR(255) NULL,
+                title_en VARCHAR(255) NULL,
                 content_json JSON NULL,
                 sort_order INT NOT NULL DEFAULT 0,
                 is_active TINYINT(1) NOT NULL DEFAULT 1,
@@ -168,7 +172,11 @@ final class CmsService
             "ALTER TABLE cms_pages ADD COLUMN IF NOT EXISTS published_at DATETIME NULL",
             "ALTER TABLE cms_pages ADD COLUMN IF NOT EXISTS is_home TINYINT(1) NOT NULL DEFAULT 0",
             "ALTER TABLE cms_pages ADD COLUMN IF NOT EXISTS updated_by BIGINT UNSIGNED NULL",
+            "ALTER TABLE cms_pages ADD COLUMN IF NOT EXISTS title_en VARCHAR(255) NULL",
+            "ALTER TABLE cms_pages ADD COLUMN IF NOT EXISTS translations_json JSON NULL",
             "ALTER TABLE cms_sections ADD COLUMN IF NOT EXISTS updated_by BIGINT UNSIGNED NULL",
+            "ALTER TABLE cms_sections ADD COLUMN IF NOT EXISTS title_en VARCHAR(255) NULL",
+            "ALTER TABLE cms_sections ADD COLUMN IF NOT EXISTS translations_json JSON NULL",
             "ALTER TABLE cms_media ADD COLUMN IF NOT EXISTS folder_id INT UNSIGNED NULL",
             "ALTER TABLE cms_media ADD COLUMN IF NOT EXISTS title_ar VARCHAR(255) NULL",
             "ALTER TABLE cms_media ADD COLUMN IF NOT EXISTS media_type ENUM('image','document','video','other') NOT NULL DEFAULT 'image'",
@@ -265,12 +273,36 @@ final class CmsService
     /** @return array<int, array<string, mixed>> */
     public function getPages(bool $publishedOnly = false): array
     {
-        $sql = "SELECT * FROM cms_pages";
+        $sql = "SELECT p.*, (SELECT COUNT(*) FROM cms_sections s WHERE s.page_id = p.id) AS section_count FROM cms_pages p";
         if ($publishedOnly) {
-            $sql .= " WHERE status = 'published'";
+            $sql .= " WHERE p.status = 'published'";
         }
-        $sql .= " ORDER BY is_home DESC, sort_order ASC, id ASC";
-        return $this->database->pdo()->query($sql)->fetchAll(PDO::FETCH_ASSOC);
+        $sql .= " ORDER BY p.is_home DESC, p.sort_order ASC, p.id ASC";
+        return array_map(fn(array $page): array => $this->decodePageTranslations($page), $this->database->pdo()->query($sql)->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    /** @return list<array{id:int,code:string,name_ar:string,name_native:string,direction:string}> */
+    public function getLanguages(): array
+    {
+        try {
+            $rows = $this->database->pdo()->query(
+                "SELECT id, code, name_ar, name_native, direction FROM languages WHERE is_active = 1 ORDER BY is_default DESC, id"
+            )->fetchAll(PDO::FETCH_ASSOC);
+            if ($rows) {
+                return array_map(static fn(array $row): array => [
+                    'id' => (int) $row['id'],
+                    'code' => (string) $row['code'],
+                    'name_ar' => (string) $row['name_ar'],
+                    'name_native' => (string) $row['name_native'],
+                    'direction' => (string) $row['direction'],
+                ], $rows);
+            }
+        } catch (\Throwable) {
+        }
+        return [
+            ['id' => 0, 'code' => 'ar', 'name_ar' => 'العربية', 'name_native' => 'العربية', 'direction' => 'rtl'],
+            ['id' => 0, 'code' => 'en', 'name_ar' => 'الإنجليزية', 'name_native' => 'English', 'direction' => 'ltr'],
+        ];
     }
 
     /** @return array<int, array<string, mixed>> */
@@ -286,6 +318,7 @@ final class CmsService
         $stmt->execute(['id' => $id]);
         $page = $stmt->fetch(PDO::FETCH_ASSOC);
         if ($page) {
+            $page = $this->decodePageTranslations($page);
             $page['sections'] = $this->getPageSections($id);
         }
         return $page ?: null;
@@ -314,6 +347,7 @@ final class CmsService
             $stmt->execute(['slug' => $slug]);
             $page = $stmt->fetch(PDO::FETCH_ASSOC);
             if ($page) {
+                $page = $this->decodePageTranslations($page);
                 $page['sections'] = $this->getPageSections((int) $page['id']);
                 return $page;
             }
@@ -337,9 +371,56 @@ final class CmsService
             if (!is_array($section['content'])) {
                 $section['content'] = [];
             }
+            $section['translations'] = $this->decodeJsonObject($section['translations_json'] ?? null);
+            if (!empty($section['title_en'])) {
+                $section['translations']['en'] ??= [];
+                $section['translations']['en']['title'] ??= (string) $section['title_en'];
+            }
         }
         unset($section);
         return $sections;
+    }
+
+    /**
+     * Return public-facing legacy fields resolved to the visitor language.
+     * The stored per-language maps remain available for editor and preview clients.
+     *
+     * @param array<string, mixed> $page
+     * @return array<string, mixed>
+     */
+    public function localizePage(array $page, string $languageCode): array
+    {
+        $translations = is_array($page['translations'] ?? null) ? $page['translations'] : [];
+        $selected = $this->localizedValues($translations, $languageCode, [
+            'title' => (string) ($page['title_ar'] ?? ''),
+            'seo_title' => (string) ($page['seo_title'] ?? ''),
+            'seo_description' => (string) ($page['seo_description'] ?? ''),
+            'seo_keywords' => (string) ($page['seo_keywords'] ?? ''),
+            'og_title' => (string) ($page['og_title'] ?? ''),
+            'og_description' => (string) ($page['og_description'] ?? ''),
+        ]);
+        $page['title_ar'] = (string) ($selected['title'] ?? $page['title_ar'] ?? '');
+        $page['seo_title'] = (string) ($selected['seo_title'] ?? $page['seo_title'] ?? '');
+        $page['seo_description'] = (string) ($selected['seo_description'] ?? $page['seo_description'] ?? '');
+        $page['seo_keywords'] = (string) ($selected['seo_keywords'] ?? $page['seo_keywords'] ?? '');
+        $page['og_title'] = (string) ($selected['og_title'] ?? $page['og_title'] ?? '');
+        $page['og_description'] = (string) ($selected['og_description'] ?? $page['og_description'] ?? '');
+        if (isset($page['sections']) && is_array($page['sections'])) {
+            foreach ($page['sections'] as &$section) {
+                $sectionTranslations = is_array($section['translations'] ?? null) ? $section['translations'] : [];
+                $resolved = $this->localizedValues($sectionTranslations, $languageCode, [
+                    'title' => (string) ($section['title_ar'] ?? ''),
+                    'content' => (array) ($section['content'] ?? []),
+                ]);
+                $section['title_ar'] = (string) ($resolved['title'] ?? $section['title_ar'] ?? '');
+                $section['content'] = array_replace(
+                    (array) ($section['content'] ?? []),
+                    is_array($resolved['content'] ?? null) ? $resolved['content'] : []
+                );
+            }
+            unset($section);
+        }
+        return $page;
     }
 
     /** @param array<string, mixed> $actor @param array<string, mixed> $data @return array<string, mixed> */
@@ -347,15 +428,16 @@ final class CmsService
     {
         $this->assertCanManage($actor);
         $slug = $this->normalizeSlug($data['slug'] ?? '');
-        $title = Security::cleanText($data['title_ar'] ?? '', 255);
-        $titleEn = $this->nullable($data['title_en'] ?? null, 255);
+        $translations = $this->normalizePageTranslations($data);
+        $title = Security::cleanText($translations['ar']['title'] ?? $data['title_ar'] ?? '', 255);
+        $titleEn = $this->nullable($translations['en']['title'] ?? $data['title_en'] ?? null, 255);
         $status = $this->sanitizeStatus($data['status'] ?? 'draft');
 
         $stmt = $this->database->pdo()->prepare(
-            "INSERT INTO cms_pages (slug, title_ar, title_en, status, show_in_header, show_in_footer, allow_search,
+            "INSERT INTO cms_pages (slug, title_ar, title_en, translations_json, status, show_in_header, show_in_footer, allow_search,
                 seo_title, seo_description, seo_keywords, og_image, canonical_url, og_title, og_description, robots,
                 is_home, sort_order, published_at, updated_by)
-             VALUES (:slug, :title_ar, :title_en, :status, :show_in_header, :show_in_footer, :allow_search,
+             VALUES (:slug, :title_ar, :title_en, :translations_json, :status, :show_in_header, :show_in_footer, :allow_search,
                 :seo_title, :seo_description, :seo_keywords, :og_image, :canonical_url, :og_title, :og_description, :robots,
                 :is_home, :sort_order, :published_at, :updated_by)"
         );
@@ -363,17 +445,18 @@ final class CmsService
             'slug' => $slug,
             'title_ar' => $title,
             'title_en' => $titleEn,
+            'translations_json' => json_encode($translations, JSON_UNESCAPED_UNICODE),
             'status' => $status,
             'show_in_header' => $this->bool($data['show_in_header'] ?? 0),
             'show_in_footer' => $this->bool($data['show_in_footer'] ?? 0),
             'allow_search' => $this->bool($data['allow_search'] ?? 1),
-            'seo_title' => $this->nullable($data['seo_title'] ?? null, 255),
-            'seo_description' => $this->nullable($data['seo_description'] ?? null, 5000),
-            'seo_keywords' => $this->nullable($data['seo_keywords'] ?? null, 255),
+            'seo_title' => $this->nullable($translations['ar']['seo_title'] ?? $data['seo_title'] ?? null, 255),
+            'seo_description' => $this->nullable($translations['ar']['seo_description'] ?? $data['seo_description'] ?? null, 5000),
+            'seo_keywords' => $this->nullable($translations['ar']['seo_keywords'] ?? $data['seo_keywords'] ?? null, 255),
             'og_image' => $this->nullable($data['og_image'] ?? null, 255),
             'canonical_url' => $this->nullable($data['canonical_url'] ?? null, 255),
-            'og_title' => $this->nullable($data['og_title'] ?? null, 255),
-            'og_description' => $this->nullable($data['og_description'] ?? null, 5000),
+            'og_title' => $this->nullable($translations['ar']['og_title'] ?? $data['og_title'] ?? null, 255),
+            'og_description' => $this->nullable($translations['ar']['og_description'] ?? $data['og_description'] ?? null, 5000),
             'robots' => $this->nullable($data['robots'] ?? 'index,follow', 50) ?? 'index,follow',
             'is_home' => $this->bool($data['is_home'] ?? 0),
             'sort_order' => (int) ($data['sort_order'] ?? 0),
@@ -397,7 +480,9 @@ final class CmsService
             Response::error('الصفحة غير موجودة.', 'NOT_FOUND', 404);
         }
         $slug = $this->normalizeSlug($data['slug'] ?? $current['slug']);
-        $title = Security::cleanText($data['title_ar'] ?? $current['title_ar'], 255);
+        $translations = $this->normalizePageTranslations($data, (array) ($current['translations'] ?? []));
+        $title = Security::cleanText($translations['ar']['title'] ?? $data['title_ar'] ?? $current['title_ar'], 255);
+        $titleEn = $this->nullable($translations['en']['title'] ?? $data['title_en'] ?? $current['title_en'] ?? null, 255);
         $status = $this->sanitizeStatus($data['status'] ?? $current['status']);
         $isHome = $this->bool($data['is_home'] ?? $current['is_home']);
 
@@ -417,7 +502,7 @@ final class CmsService
 
         $stmt = $this->database->pdo()->prepare(
             "UPDATE cms_pages SET
-                slug = :slug, title_ar = :title_ar, status = :status,
+                slug = :slug, title_ar = :title_ar, title_en = :title_en, translations_json = :translations_json, status = :status,
                 show_in_header = :show_in_header, show_in_footer = :show_in_footer, allow_search = :allow_search,
                 seo_title = :seo_title, seo_description = :seo_description, seo_keywords = :seo_keywords,
                 og_image = :og_image, canonical_url = :canonical_url, og_title = :og_title, og_description = :og_description,
@@ -428,17 +513,19 @@ final class CmsService
             'id' => $id,
             'slug' => $slug,
             'title_ar' => $title,
+            'title_en' => $titleEn,
+            'translations_json' => json_encode($translations, JSON_UNESCAPED_UNICODE),
             'status' => $status,
             'show_in_header' => $this->bool($data['show_in_header'] ?? $current['show_in_header']),
             'show_in_footer' => $this->bool($data['show_in_footer'] ?? $current['show_in_footer']),
             'allow_search' => $this->bool($data['allow_search'] ?? $current['allow_search']),
-            'seo_title' => $this->nullable($data['seo_title'] ?? $current['seo_title'], 255),
-            'seo_description' => $this->nullable($data['seo_description'] ?? $current['seo_description'], 5000),
-            'seo_keywords' => $this->nullable($data['seo_keywords'] ?? $current['seo_keywords'], 255),
+            'seo_title' => $this->nullable($translations['ar']['seo_title'] ?? $data['seo_title'] ?? $current['seo_title'], 255),
+            'seo_description' => $this->nullable($translations['ar']['seo_description'] ?? $data['seo_description'] ?? $current['seo_description'], 5000),
+            'seo_keywords' => $this->nullable($translations['ar']['seo_keywords'] ?? $data['seo_keywords'] ?? $current['seo_keywords'], 255),
             'og_image' => $this->nullable($data['og_image'] ?? $current['og_image'], 255),
             'canonical_url' => $this->nullable($data['canonical_url'] ?? $current['canonical_url'], 255),
-            'og_title' => $this->nullable($data['og_title'] ?? $current['og_title'], 255),
-            'og_description' => $this->nullable($data['og_description'] ?? $current['og_description'], 5000),
+            'og_title' => $this->nullable($translations['ar']['og_title'] ?? $data['og_title'] ?? $current['og_title'], 255),
+            'og_description' => $this->nullable($translations['ar']['og_description'] ?? $data['og_description'] ?? $current['og_description'], 5000),
             'robots' => $this->nullable($data['robots'] ?? $current['robots'], 50) ?? 'index,follow',
             'is_home' => $isHome,
             'sort_order' => (int) ($data['sort_order'] ?? $current['sort_order']),
@@ -520,6 +607,8 @@ final class CmsService
             'page_id' => $pageId,
             'type' => $type,
             'title_ar' => $this->nullable($data['title_ar'] ?? null, 255),
+            'title_en' => $this->nullable($data['translations']['en']['title'] ?? null, 255),
+            'translations_json' => json_encode($this->normalizeSectionTranslations($type, (array) ($data['translations'] ?? []), (array) ($data['content'] ?? []), (string) ($data['title_ar'] ?? '')), JSON_UNESCAPED_UNICODE),
             'content_json' => json_encode($content, JSON_UNESCAPED_UNICODE),
             'sort_order' => (int) ($data['sort_order'] ?? 0),
             'is_active' => $this->bool($data['is_active'] ?? 1),
@@ -529,7 +618,7 @@ final class CmsService
         if (isset($data['id']) && (int) $data['id'] > 0) {
             $payload['id'] = (int) $data['id'];
             $stmt = $this->database->pdo()->prepare(
-                "UPDATE cms_sections SET type = :type, title_ar = :title_ar, content_json = :content_json,
+                "UPDATE cms_sections SET type = :type, title_ar = :title_ar, title_en = :title_en, translations_json = :translations_json, content_json = :content_json,
                     sort_order = :sort_order, is_active = :is_active, updated_by = :updated_by
                  WHERE id = :id AND page_id = :page_id"
             );
@@ -537,8 +626,8 @@ final class CmsService
             $id = (int) $data['id'];
         } else {
             $stmt = $this->database->pdo()->prepare(
-                "INSERT INTO cms_sections (page_id, type, title_ar, content_json, sort_order, is_active, updated_by)
-                 VALUES (:page_id, :type, :title_ar, :content_json, :sort_order, :is_active, :updated_by)"
+                "INSERT INTO cms_sections (page_id, type, title_ar, title_en, translations_json, content_json, sort_order, is_active, updated_by)
+                 VALUES (:page_id, :type, :title_ar, :title_en, :translations_json, :content_json, :sort_order, :is_active, :updated_by)"
             );
             $stmt->execute($payload);
             $id = (int) $this->database->pdo()->lastInsertId();
@@ -551,6 +640,7 @@ final class CmsService
         if (!is_array($section['content'])) {
             $section['content'] = [];
         }
+        $section['translations'] = $this->decodeJsonObject($section['translations_json'] ?? null);
         return $section;
     }
 
@@ -659,14 +749,18 @@ final class CmsService
         try {
             $page = $snapshot['page'];
             $update = $pdo->prepare(
-                "UPDATE cms_pages SET title_ar = :title_ar, status = :status, show_in_header = :show_in_header,
+                "UPDATE cms_pages SET title_ar = :title_ar, title_en = :title_en, translations_json = :translations_json, status = :status, show_in_header = :show_in_header,
                     show_in_footer = :show_in_footer, allow_search = :allow_search, seo_title = :seo_title,
                     seo_description = :seo_description, seo_keywords = :seo_keywords, og_image = :og_image,
+                    canonical_url = :canonical_url, og_title = :og_title, og_description = :og_description, robots = :robots,
                     sort_order = :sort_order, updated_by = :updated_by WHERE id = :id"
             );
+            $pageTranslations = $this->decodeJsonObject($page['translations_json'] ?? null);
             $update->execute([
                 'id' => $pageId,
                 'title_ar' => (string) ($page['title_ar'] ?? ''),
+                'title_en' => $this->nullable($page['title_en'] ?? null, 255),
+                'translations_json' => json_encode($pageTranslations, JSON_UNESCAPED_UNICODE),
                 'status' => $this->sanitizeStatus($page['status'] ?? 'draft'),
                 'show_in_header' => $this->bool($page['show_in_header'] ?? 0),
                 'show_in_footer' => $this->bool($page['show_in_footer'] ?? 0),
@@ -675,13 +769,17 @@ final class CmsService
                 'seo_description' => $this->nullable($page['seo_description'] ?? null, 5000),
                 'seo_keywords' => $this->nullable($page['seo_keywords'] ?? null, 255),
                 'og_image' => $this->nullable($page['og_image'] ?? null, 255),
+                'canonical_url' => $this->nullable($page['canonical_url'] ?? null, 255),
+                'og_title' => $this->nullable($page['og_title'] ?? null, 255),
+                'og_description' => $this->nullable($page['og_description'] ?? null, 5000),
+                'robots' => $this->nullable($page['robots'] ?? 'index,follow', 50),
                 'sort_order' => (int) ($page['sort_order'] ?? 0),
                 'updated_by' => (int) ($actor['id'] ?? 0) ?: null,
             ]);
             $pdo->prepare("DELETE FROM cms_sections WHERE page_id = :page_id")->execute(['page_id' => $pageId]);
             $insert = $pdo->prepare(
-                "INSERT INTO cms_sections (page_id, type, title_ar, content_json, sort_order, is_active, updated_by)
-                 VALUES (:page_id, :type, :title_ar, :content_json, :sort_order, :is_active, :updated_by)"
+                "INSERT INTO cms_sections (page_id, type, title_ar, title_en, translations_json, content_json, sort_order, is_active, updated_by)
+                 VALUES (:page_id, :type, :title_ar, :title_en, :translations_json, :content_json, :sort_order, :is_active, :updated_by)"
             );
             $sections = is_array($snapshot['sections'] ?? null) ? $snapshot['sections'] : [];
             $i = 0;
@@ -693,6 +791,8 @@ final class CmsService
                     'page_id' => $pageId,
                     'type' => (string) ($section['type'] ?? 'text'),
                     'title_ar' => $this->nullable($section['title_ar'] ?? null, 255),
+                    'title_en' => $this->nullable($section['translations']['en']['title'] ?? null, 255),
+                    'translations_json' => json_encode($this->decodeJsonObject($section['translations_json'] ?? null) ?: (array) ($section['translations'] ?? []), JSON_UNESCAPED_UNICODE),
                     'content_json' => json_encode($section['content'] ?? [], JSON_UNESCAPED_UNICODE),
                     'sort_order' => $i++,
                     'is_active' => $this->bool($section['is_active'] ?? 1),
@@ -770,6 +870,138 @@ final class CmsService
     }
 
     // ---------- أدوات داخلية ----------
+
+    /** @return array<string, mixed> */
+    private function decodePageTranslations(array $page): array
+    {
+        $translations = $this->decodeJsonObject($page['translations_json'] ?? null);
+        if (!isset($translations['ar']) || !is_array($translations['ar'])) {
+            $translations['ar'] = [];
+        }
+        $translations['ar'] += [
+            'title' => (string) ($page['title_ar'] ?? ''),
+            'seo_title' => (string) ($page['seo_title'] ?? ''),
+            'seo_description' => (string) ($page['seo_description'] ?? ''),
+            'seo_keywords' => (string) ($page['seo_keywords'] ?? ''),
+            'og_title' => (string) ($page['og_title'] ?? ''),
+            'og_description' => (string) ($page['og_description'] ?? ''),
+        ];
+        if (!empty($page['title_en']) && (!isset($translations['en']) || !is_array($translations['en']) || empty($translations['en']['title']))) {
+            $translations['en'] = is_array($translations['en'] ?? null) ? $translations['en'] : [];
+            $translations['en']['title'] = (string) $page['title_en'];
+        }
+        $page['translations'] = $translations;
+        return $page;
+    }
+
+    /** @return array<string, mixed> */
+    private function decodeJsonObject(mixed $value): array
+    {
+        if (is_array($value)) {
+            return $value;
+        }
+        if (!is_string($value) || trim($value) === '') {
+            return [];
+        }
+        $decoded = json_decode($value, true);
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    /** @param array<string, mixed> $translations @param array<string, mixed> $fallback @return array<string, mixed> */
+    private function localizedValues(array $translations, string $languageCode, array $fallback): array
+    {
+        $defaultCode = 'ar';
+        try {
+            $configured = $this->database->pdo()->query("SELECT default_language_code FROM site_settings WHERE id = 1")->fetchColumn();
+            if (is_string($configured) && $configured !== '') {
+                $defaultCode = $configured;
+            }
+        } catch (\Throwable) {
+        }
+        $codes = array_values(array_unique([$languageCode, $defaultCode, 'ar']));
+        foreach (array_reverse($codes) as $code) {
+            $candidate = $translations[$code] ?? null;
+            if (is_array($candidate)) {
+                foreach ($candidate as $key => $value) {
+                    if ($value !== null && $value !== '' && (!isset($fallback[$key]) || $fallback[$key] === '')) {
+                        $fallback[$key] = $value;
+                    } elseif ($value !== null && $value !== '') {
+                        $fallback[$key] = $value;
+                    }
+                }
+            }
+        }
+        return $fallback;
+    }
+
+    /** @param array<string, mixed> $input @param array<string, mixed> $current @return array<string, array<string, string>> */
+    private function normalizePageTranslations(array $input, array $current = []): array
+    {
+        $translations = $this->decodeJsonObject($input['translations'] ?? $current);
+        foreach ($this->getLanguages() as $language) {
+            $translations[(string) $language['code']] ??= [];
+        }
+        $legacy = [
+            'ar' => [
+                'title' => $input['title_ar'] ?? null,
+                'seo_title' => $input['seo_title'] ?? null,
+                'seo_description' => $input['seo_description'] ?? null,
+                'seo_keywords' => $input['seo_keywords'] ?? null,
+                'og_title' => $input['og_title'] ?? null,
+                'og_description' => $input['og_description'] ?? null,
+            ],
+            'en' => ['title' => $input['title_en'] ?? null],
+        ];
+        $limits = ['title' => 255, 'seo_title' => 255, 'seo_description' => 5000, 'seo_keywords' => 255, 'og_title' => 255, 'og_description' => 5000];
+        foreach ($legacy as $code => $values) {
+            foreach ($values as $key => $value) {
+                if ($value !== null && !array_key_exists($key, (array) ($input['translations'][$code] ?? []))) {
+                    $translations[$code][$key] = (string) $value;
+                }
+            }
+        }
+        foreach ($translations as $code => $values) {
+            if (!preg_match('/^[a-z0-9-]{2,16}$/i', (string) $code) || !is_array($values)) {
+                unset($translations[$code]);
+                continue;
+            }
+            $normalized = [];
+            foreach ($limits as $key => $limit) {
+                if (array_key_exists($key, $values)) {
+                    $normalized[$key] = mb_substr(trim((string) $values[$key]), 0, $limit);
+                }
+            }
+            $translations[$code] = $normalized;
+        }
+        return $translations;
+    }
+
+    /** @param array<string, mixed> $input @param array<string, mixed> $baseContent @return array<string, array<string, mixed>> */
+    private function normalizeSectionTranslations(string $type, array $input, array $baseContent, string $baseTitle): array
+    {
+        $translations = $this->decodeJsonObject($input);
+        foreach ($this->getLanguages() as $language) {
+            $code = (string) $language['code'];
+            $translations[$code] ??= [];
+        }
+        $translations['ar'] = array_replace(
+            ['title' => $baseTitle, 'content' => $baseContent],
+            is_array($translations['ar'] ?? null) ? $translations['ar'] : []
+        );
+        foreach ($translations as $code => &$translation) {
+            if (!preg_match('/^[a-z0-9-]{2,16}$/i', (string) $code) || !is_array($translation)) {
+                unset($translations[$code]);
+                continue;
+            }
+            $translation['title'] = mb_substr(trim((string) ($translation['title'] ?? '')), 0, 255);
+            $translation['content'] = $this->sanitizeSectionContent(
+                $type,
+                is_array($translation['content'] ?? null) ? $translation['content'] : []
+            );
+        }
+        unset($translation);
+        return $translations;
+    }
 
     private function enforceSingleHome(int $pageId, int $isHome): void
     {

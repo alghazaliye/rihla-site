@@ -21,6 +21,12 @@ final class Seo
         $image = $imageInput !== '' ? $imageInput : 'https://rihla.kesug.com/uploads/site/logo.png';
         $keywords = trim((string) ($input['keywords'] ?? ''));
         $type = (string) ($input['type'] ?? 'website');
+        $language = strtolower(trim((string) ($input['language'] ?? 'ar')));
+        $locale = match (true) {
+            str_starts_with($language, 'ar') => 'ar_YE',
+            str_starts_with($language, 'en') => 'en_US',
+            default => str_replace('-', '_', $language),
+        };
         $robots = (string) ($input['robots'] ?? 'index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1');
         $json = [
             '@context' => 'https://schema.org',
@@ -39,7 +45,7 @@ final class Seo
                     '@id' => 'https://rihla.kesug.com/#website',
                     'url' => 'https://rihla.kesug.com/',
                     'name' => $siteName,
-                    'inLanguage' => 'ar-YE',
+                    'inLanguage' => $language,
                     'publisher' => ['@id' => 'https://rihla.kesug.com/#organization'],
                 ],
             ],
@@ -68,7 +74,7 @@ final class Seo
             '<meta property="og:url" content="' . $e($canonical) . '">',
             '<meta property="og:image" content="' . $e($image) . '">',
             '<meta property="og:image:alt" content="' . $e($siteName) . '">',
-            '<meta property="og:locale" content="ar_YE">',
+            '<meta property="og:locale" content="' . $e($locale) . '">',
             '<meta name="twitter:card" content="summary_large_image">',
             '<meta name="twitter:title" content="' . $e($title) . '">',
             '<meta name="twitter:description" content="' . $e($description) . '">',

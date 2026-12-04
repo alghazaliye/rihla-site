@@ -2043,8 +2043,9 @@ catch(error){showToast(error.message,'error');}}
     render();
   }
   async function renderPublicPageSettings(host, navigation) {
-    const { items } = await api('admin/cms/pages');
+    const { items, languages = [] } = await api('admin/cms/pages');
     const pages = Array.isArray(items) ? items : [];
+    const cmsLanguages = Array.isArray(languages) && languages.length ? languages : [{ code: 'ar', name_ar: 'العربية', name_native: 'العربية', direction: 'rtl' }];
 
     const statusLabel = (s) => ({
       published: '<span class="status active">منشور</span>',
@@ -2053,7 +2054,7 @@ catch(error){showToast(error.message,'error');}}
     }[s] || s);
 
     // روابط المعاينة للصفحات الثابتة الحالية، مع الاعتماد على صفحة العرض الديناميكية للصفحات المخصصة.
-    const staticPreview = { about: '../about.php', contact: '../contact.php', privacy: '../privacy.php', developers: '../developers.php' };
+    const staticPreview = { home: '../', about: '../about.php', contact: '../contact.php', privacy: '../privacy.php', developers: '../developers.php' };
     const previewUrl = (page) => staticPreview[page.slug] || `../page.php?slug=${encodeURIComponent(page.slug)}`;
 
     const cards = pages.map((page, idx) => `
@@ -2069,7 +2070,7 @@ catch(error){showToast(error.message,'error');}}
           <div class="cms-page-actions">
             <button class="btn btn-outline btn-sm" data-cms-move="up" data-page-id="${page.id}" title="تحريك لأعلى" ${idx === 0 ? 'disabled' : ''}><i class="bi bi-arrow-up"></i></button>
             <button class="btn btn-outline btn-sm" data-cms-move="down" data-page-id="${page.id}" title="تحريك لأسفل" ${idx === pages.length - 1 ? 'disabled' : ''}><i class="bi bi-arrow-down"></i></button>
-            <button class="btn btn-primary btn-sm" data-cms-edit="${page.id}"><i class="bi bi-pencil-square"></i> تحرير المحتوى</button>
+            <button class="btn btn-primary btn-sm" data-cms-edit="${page.id}"><i class="bi bi-pencil-square"></i> تحرير المحتوى <small>${Number(page.section_count || 0)} قسم</small></button>
             <button class="btn btn-outline btn-sm" data-cms-settings="${page.id}"><i class="bi bi-gear"></i> الإعدادات و SEO</button>
             <button class="btn btn-outline btn-sm" data-cms-status="${page.id}" data-current-status="${page.status}">
               ${page.status === 'published' ? '<i class="bi bi-eye-slash"></i> إيقاف' : '<i class="bi bi-eye"></i> تفعيل'}
@@ -2092,10 +2093,10 @@ catch(error){showToast(error.message,'error');}}
     `;
 
     // Bind Actions
-    $('#cms-add-page', host)?.addEventListener('click', () => openPageSettingsModal(null, host, navigation));
+    $('#cms-add-page', host)?.addEventListener('click', () => openPageSettingsModal(null, host, navigation, cmsLanguages));
     $$('[data-cms-settings]', host).forEach(btn => btn.addEventListener('click', () => {
       const page = pages.find(p => String(p.id) === btn.dataset.cmsSettings);
-      openPageSettingsModal(page, host, navigation);
+      openPageSettingsModal(page, host, navigation, cmsLanguages);
     }));
     $$('[data-cms-edit]', host).forEach(btn => btn.addEventListener('click', () => {
       const page = pages.find(p => String(p.id) === btn.dataset.cmsEdit);
@@ -2136,14 +2137,28 @@ catch(error){showToast(error.message,'error');}}
     }));
   }
 
-  function openPageSettingsModal(page, host, navigation) {
+  function openPageSettingsModal(page, host, navigation, cmsLanguages = [{ code: 'ar', name_ar: 'العربية', name_native: 'العربية', direction: 'rtl' }]) {
     const isEdit = !!page;
+    const pageTranslations = page?.translations || {};
+    const translationFields = cmsLanguages.map((language, index) => {
+      const code = String(language.code || 'ar');
+      const value = pageTranslations[code] || {};
+      return `<fieldset class="cms-language-panel" data-cms-language-panel="${esc(code)}" ${index ? 'hidden' : ''}><legend>${esc(language.name_native || language.name_ar || code)} <small dir="ltr">${esc(code.toUpperCase())}</small></legend>
+        <div class="field wide"><label>عنوان الصفحة</label><input data-page-translation="title" data-language-code="${esc(code)}" value="${esc(value.title || (code === 'ar' ? page?.title_ar : (code === 'en' ? page?.title_en : '')) || '')}" ${code === 'ar' ? 'required' : ''}></div>
+        <div class="field wide"><label>عنوان SEO (Meta Title)</label><input data-page-translation="seo_title" data-language-code="${esc(code)}" value="${esc(value.seo_title || (code === 'ar' ? page?.seo_title : '') || '')}"></div>
+        <div class="field wide"><label>وصف SEO (Meta Description)</label><textarea data-page-translation="seo_description" data-language-code="${esc(code)}" rows="2">${esc(value.seo_description || (code === 'ar' ? page?.seo_description : '') || '')}</textarea></div>
+        <div class="field wide"><label>الكلمات المفتاحية</label><input data-page-translation="seo_keywords" data-language-code="${esc(code)}" value="${esc(value.seo_keywords || (code === 'ar' ? page?.seo_keywords : '') || '')}" placeholder="كلمة، كلمة أخرى"></div>
+        <div class="field wide"><label>عنوان المشاركة (OG Title)</label><input data-page-translation="og_title" data-language-code="${esc(code)}" value="${esc(value.og_title || (code === 'ar' ? page?.og_title : '') || '')}"></div>
+        <div class="field wide"><label>وصف المشاركة (OG Description)</label><textarea data-page-translation="og_description" data-language-code="${esc(code)}" rows="2">${esc(value.og_description || (code === 'ar' ? page?.og_description : '') || '')}</textarea></div>
+      </fieldset>`;
+    }).join('');
     const layer = modal(`
       <h3>${isEdit ? 'إعدادات الصفحة والـ SEO' : 'إضافة صفحة جديدة'}</h3>
       <form id="cms-page-settings-form" class="form-grid">
         <div class="field wide">
-          <label>عنوان الصفحة (يظهر في المتصفح والقوائم)</label>
-          <input name="title_ar" value="${esc(page?.title_ar || '')}" required placeholder="مثلاً: من نحن">
+          <label>تحرير محتوى الصفحة وSEO حسب اللغة النشطة</label>
+          <div class="cms-language-tabs">${cmsLanguages.map((language, index) => `<button type="button" class="btn ${index ? 'btn-outline' : 'btn-primary'} btn-sm" data-cms-language-tab="${esc(language.code)}">${esc(language.name_native || language.name_ar || language.code)}</button>`).join('')}</div>
+          ${translationFields}
         </div>
         <div class="field wide">
           <label>رابط الصفحة (Slug)</label>
@@ -2168,30 +2183,6 @@ catch(error){showToast(error.message,'error');}}
           <label class="checkbox-line"><input type="checkbox" name="allow_search" value="1" ${page?.allow_search !== 0 ? 'checked' : ''}> السماح بالأرشفة في محركات البحث</label>
           <label class="checkbox-line"><input type="checkbox" name="is_home" value="1" ${page?.is_home ? 'checked' : ''}> تعيين كصفحة رئيسية للموقع</label>
         </div>
-        <div class="field wide">
-          <hr>
-          <h4>إعدادات SEO</h4>
-        </div>
-        <div class="field wide">
-          <label>عنوان SEO (Meta Title)</label>
-          <input name="seo_title" value="${esc(page?.seo_title || '')}">
-        </div>
-        <div class="field wide">
-          <label>وصف SEO (Meta Description)</label>
-          <textarea name="seo_description" rows="2">${esc(page?.seo_description || '')}</textarea>
-        </div>
-        <div class="field wide">
-          <label>الكلمات المفتاحية</label>
-          <input name="seo_keywords" value="${esc(page?.seo_keywords || '')}" placeholder="كلمة، كلمة أخرى">
-        </div>
-        <div class="field wide">
-          <label>عنوان المشاركة (OG Title)</label>
-          <input name="og_title" value="${esc(page?.og_title || '')}" placeholder="يظهر عند مشاركة الرابط على وسائل التواصل">
-        </div>
-        <div class="field wide">
-          <label>وصف المشاركة (OG Description)</label>
-          <textarea name="og_description" rows="2">${esc(page?.og_description || '')}</textarea>
-        </div>
         <div class="field">
           <label>الرابط الأساسي (Canonical)</label>
           <input name="canonical_url" dir="ltr" value="${esc(page?.canonical_url || '')}" placeholder="https://example.com/page">
@@ -2212,9 +2203,28 @@ catch(error){showToast(error.message,'error');}}
     `, 'cms-page-settings-dialog');
 
     $('[data-modal-close]', layer)?.addEventListener('click', closeModal);
+    $$('[data-cms-language-tab]', layer).forEach(button => button.addEventListener('click', () => {
+      const code = button.dataset.cmsLanguageTab;
+      $$('[data-cms-language-panel]', layer).forEach(panel => { panel.hidden = panel.dataset.cmsLanguagePanel !== code; });
+      $$('[data-cms-language-tab]', layer).forEach(tab => tab.classList.toggle('btn-primary', tab === button));
+      $$('[data-cms-language-tab]', layer).forEach(tab => tab.classList.toggle('btn-outline', tab !== button));
+    }));
     $('#cms-page-settings-form', layer)?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const body = Object.fromEntries(new FormData(e.currentTarget));
+      body.translations = {};
+      cmsLanguages.forEach(language => {
+        const code = String(language.code || 'ar');
+        body.translations[code] = {};
+        $$(`[data-language-code="${code}"]`, layer).forEach(input => { body.translations[code][input.dataset.pageTranslation] = input.value; });
+      });
+      body.title_ar = body.translations.ar?.title || '';
+      body.title_en = body.translations.en?.title || '';
+      body.seo_title = body.translations.ar?.seo_title || '';
+      body.seo_description = body.translations.ar?.seo_description || '';
+      body.seo_keywords = body.translations.ar?.seo_keywords || '';
+      body.og_title = body.translations.ar?.og_title || '';
+      body.og_description = body.translations.ar?.og_description || '';
       body.show_in_header = body.show_in_header ? 1 : 0;
       body.show_in_footer = body.show_in_footer ? 1 : 0;
       body.allow_search = body.allow_search ? 1 : 0;
@@ -2235,8 +2245,9 @@ catch(error){showToast(error.message,'error');}}
 
   async function openPageEditor(pageData, host, navigation) {
     const { page } = await api(`admin/cms/pages/${pageData.id}`);
+    const cmsLanguages = (await api('admin/cms/languages')).items || [{ code: 'ar', name_ar: 'العربية', name_native: 'العربية', direction: 'rtl' }];
     const sections = page.sections || [];
-    const staticPreview = { about: '../about.php', contact: '../contact.php', privacy: '../privacy.php', developers: '../developers.php' };
+    const staticPreview = { home: '../', about: '../about.php', contact: '../contact.php', privacy: '../privacy.php', developers: '../developers.php' };
     const previewHref = staticPreview[page.slug] || `../page.php?slug=${encodeURIComponent(page.slug)}`;
 
     const renderEditor = () => {
@@ -2271,7 +2282,7 @@ catch(error){showToast(error.message,'error');}}
         <div class="panel-head">
           <div>
             <h3>${getSectionIcon(s.type)} ${esc(getSectionLabel(s.type))}</h3>
-            <span class="muted">${esc(s.title_ar || 'بدون عنوان فرعي')}</span>
+            <span class="muted">${esc(s.title_ar || 'بدون عنوان فرعي')} · ${(Object.keys(s.translations || {}).length || 1)} لغة</span>
           </div>
           <div class="cms-section-tools">
             <button class="btn btn-sm btn-outline" data-section-edit="${idx}"><i class="bi bi-gear"></i> الإعدادات</button>
@@ -2403,7 +2414,7 @@ catch(error){showToast(error.message,'error');}}
 
       $$('.cms-add-section-btn', layer).forEach(btn => btn.addEventListener('click', () => {
         const type = btn.dataset.type;
-        sections.push({ type, title_ar: '', content: {}, is_active: 1 });
+        sections.push({ type, title_ar: '', content: {}, translations: { ar: { title: '', content: {} } }, is_active: 1 });
         closeModal();
         renderEditor();
         openSectionSettingsModal(sections[sections.length - 1], sections.length - 1);
@@ -2495,8 +2506,15 @@ catch(error){showToast(error.message,'error');}}
       });
     };
 
-    const openSectionSettingsModal = (s, idx) => {
-      const content = s.content || {};
+    const openSectionSettingsModal = (s, idx, languageCode = 'ar') => {
+      s.translations = s.translations || {};
+      if (!s.translations[languageCode]) {
+        const source = s.translations.ar || { title: s.title_ar || '', content: s.content || {} };
+        s.translations[languageCode] = JSON.parse(JSON.stringify(source));
+      }
+      const localized = s.translations[languageCode] || {};
+      const content = localized.content || s.content || {};
+      const localizedTitle = localized.title ?? s.title_ar ?? '';
       const draft = JSON.parse(JSON.stringify(content));
       if (!Array.isArray(draft.items)) draft.items = [];
       const repeater = cmsRepeaterDefs[s.type] ? s.type : null;
@@ -2513,14 +2531,16 @@ catch(error){showToast(error.message,'error');}}
       let fields = `
         <div class="field wide">
           <label>عنوان القسم (اختياري)</label>
-          <input name="title_ar" value="${esc(s.title_ar || '')}" placeholder="يظهر كعنوان للقسم في الصفحة">
+          <input name="title_ar" value="${esc(localizedTitle)}" placeholder="يظهر كعنوان للقسم في الصفحة">
         </div>`;
 
       if (s.type === 'hero') {
         fields += `
           <div class="field wide"><label>نص العنوان الرئيسي</label><textarea name="text" rows="4" required>${esc(content.text || '')}</textarea></div>
           <div class="field"><label>نص الزر (اختياري)</label><input name="btn_text" value="${esc(content.btn_text || '')}"></div>
-          <div class="field"><label>رابط الزر</label><input name="btn_link" value="${esc(content.btn_link || '')}" placeholder="# أو https://..."></div>`;
+          <div class="field"><label>رابط الزر</label><input name="btn_link" value="${esc(content.btn_link || '')}" placeholder="# أو https://..."></div>
+          <div class="field"><label>لون الخلفية</label><input name="background_color" type="color" value="${/^#[0-9a-f]{6}$/i.test(content.background_color || '') ? content.background_color : '#174a7e'}"></div>
+          <div class="field"><label>لون النص</label><input name="text_color" type="color" value="${/^#[0-9a-f]{6}$/i.test(content.text_color || '') ? content.text_color : '#ffffff'}"></div>`;
       } else if (s.type === 'text') {
         fields += `
           <div class="field wide"><label>المحتوى النصي</label><textarea name="text" rows="6" required>${esc(content.text || '')}</textarea><small class="muted">يدعم أسطراً متعددة. للعناصر المتقدمة استخدم قسم HTML الآمن.</small></div>`;
@@ -2559,6 +2579,7 @@ catch(error){showToast(error.message,'error');}}
       const layer = modal(`
         <h3>إعدادات قسم: ${getSectionLabel(s.type)}</h3>
         <form id="cms-section-settings-form" class="form-grid">
+          <div class="field wide"><label>لغة محتوى هذا القسم</label><select data-section-language>${cmsLanguages.map(language => `<option value="${esc(language.code)}" ${String(language.code) === languageCode ? 'selected' : ''}>${esc(language.name_native || language.name_ar || language.code)} (${esc(language.code)})</option>`).join('')}</select><small class="muted">يحفظ كل إصدار لغوي مستقلاً، مع بقاء إعدادات الأقسام القديمة صالحة.</small></div>
           ${fields}
           <div class="modal-actions wide">
             <button class="btn btn-primary" type="submit">تحديث القسم</button>
@@ -2615,10 +2636,9 @@ catch(error){showToast(error.message,'error');}}
       }
 
       $('[data-modal-close]', layer)?.addEventListener('click', closeModal);
-      $('#cms-section-settings-form', layer)?.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const data = Object.fromEntries(new FormData(e.currentTarget));
-        s.title_ar = data.title_ar;
+      const collectSectionValues = (form) => {
+        const data = Object.fromEntries(new FormData(form));
+        const title = data.title_ar || '';
         delete data.title_ar;
         if (repeater) {
           const items = [];
@@ -2629,7 +2649,21 @@ catch(error){showToast(error.message,'error');}}
           });
           data.items = items;
         }
-        s.content = data;
+        return { title, content: data };
+      };
+      $('[data-section-language]', layer)?.addEventListener('change', (event) => {
+        const form = $('#cms-section-settings-form', layer);
+        const current = collectSectionValues(form);
+        s.translations[languageCode] = current;
+        if (languageCode === 'ar') { s.title_ar = current.title; s.content = current.content; }
+        closeModal();
+        openSectionSettingsModal(s, idx, event.currentTarget.value);
+      });
+      $('#cms-section-settings-form', layer)?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const current = collectSectionValues(e.currentTarget);
+        s.translations[languageCode] = current;
+        if (languageCode === 'ar') { s.title_ar = current.title; s.content = current.content; }
         closeModal();
         renderEditor();
       });

@@ -721,7 +721,9 @@ if (preg_match('#^tickets/(\d+)$#', $route, $matches) === 1 && $method === 'GET'
 // --- CMS Routes (Public) ---
 
 if ($route === 'cms/pages' && $method === 'GET') {
-    Response::success('تم جلب الصفحات العامة.', ['items' => $cms->getPages(true)]);
+    $languageCode = (string) ($languageService->resolve()['code'] ?? 'ar');
+    $items = array_map(fn(array $page): array => $cms->localizePage($page, $languageCode), $cms->getPages(true));
+    Response::success('تم جلب الصفحات العامة.', ['items' => $items]);
 }
 
 if ($route === 'cms/menus' && $method === 'GET') {
@@ -741,6 +743,7 @@ if (preg_match('#^cms/pages/([a-z0-9-]+)$#', $route, $matches) === 1 && $method 
     if (!$page) {
         Response::error('الصفحة المطلوبة غير موجودة أو معطلة.', 'NOT_FOUND', 404);
     }
+    $page = $cms->localizePage($page, (string) ($languageService->resolve()['code'] ?? 'ar'));
     Response::success('تم جلب بيانات الصفحة.', ['page' => $page]);
 }
 
@@ -748,7 +751,12 @@ if (preg_match('#^cms/pages/([a-z0-9-]+)$#', $route, $matches) === 1 && $method 
 
 if ($route === 'admin/cms/pages' && $method === 'GET') {
     $auth->requirePermissions(['manage_settings']);
-    Response::success('تم جلب قائمة صفحات الإدارة.', ['items' => $cms->getPages(), 'stats' => $cms->stats()]);
+    Response::success('تم جلب قائمة صفحات الإدارة.', ['items' => $cms->getPages(), 'stats' => $cms->stats(), 'languages' => $cms->getLanguages()]);
+}
+
+if ($route === 'admin/cms/languages' && $method === 'GET') {
+    $auth->requirePermissions(['manage_settings']);
+    Response::success('تم جلب لغات المحتوى النشطة.', ['items' => $cms->getLanguages()]);
 }
 
 if ($route === 'admin/cms/pages' && $method === 'POST') {
