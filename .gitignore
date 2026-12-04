@@ -8,6 +8,7 @@
 !/database/schema.sql
 !/database/*_migration.sql
 !/database/seed_cms_demo_content.php
+!/database/seed_demo.sql
 /database/rihla_local_dump.sql
 /database/seed.sql
 *.dump
