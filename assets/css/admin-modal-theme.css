@@ -1,0 +1,76 @@
+body.dashboard-page .modal-backdrop .modal-shell{background:var(--ui-surface,#fff)!important;color:var(--ui-text,#172a3b)!important;border:1px solid var(--ui-line,#dbe5ee)!important;max-width:min(760px,calc(100vw - 24px))!important;max-height:90vh!important;overflow:auto!important}
+body.dashboard-page .modal-backdrop .modal-shell h2,body.dashboard-page .modal-backdrop .modal-shell h3,body.dashboard-page .modal-backdrop .modal-shell label,body.dashboard-page .modal-backdrop .modal-shell b{color:var(--ui-text,#172a3b)!important}
+body.dashboard-page .modal-backdrop .modal-shell p,body.dashboard-page .modal-backdrop .modal-shell .muted,body.dashboard-page .modal-backdrop .modal-shell small{color:var(--ui-muted,#66788a)!important}
+body.dashboard-page .modal-backdrop .modal-shell input,body.dashboard-page .modal-backdrop .modal-shell select,body.dashboard-page .modal-backdrop .modal-shell textarea{background:var(--ui-solid,#fff)!important;color:var(--ui-text,#172a3b)!important;border-color:var(--ui-line,#dbe5ee)!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell{background:#172a3b!important;color:#edf7f7!important;border-color:#31515b!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell h2,body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell h3,body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell label,body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell b,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell h2,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell h3,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell label,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell b{color:#edf7f7!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell p,body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell .muted,body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell small,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell p,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell .muted,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell small{color:#a5c0c8!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell input,body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell select,body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell textarea,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell input,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell select,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell textarea{background:#203f4b!important;color:#edf7f7!important;border-color:#3b6471!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell option,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell option{background:#203f4b!important;color:#edf7f7!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-map-dialog-head,body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-dialog-head{background:linear-gradient(135deg,#122a4d,#172554 60%,#12352f)!important;border-color:#29415f!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-map-dialog-form,body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-dialog-form{background:#172a3b!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-map-search-row label,body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-search-row label{background:#203f4b!important;border-color:#3b6471!important;color:#a5c0c8!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-map-search-row input,body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-search-row input{background:transparent!important;color:#edf7f7!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-map-result,body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-result{background:#203f4b!important;color:#edf7f7!important;border-color:#3b6471!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-map-frame-wrap,body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-frame-wrap{background:#203f4b!important;border-color:#3b6471!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .file-picker,body.dashboard-page[data-theme="dark"] .modal-backdrop .file-picker{background:#203f4b!important;color:#edf7f7!important;border-color:#527684!important}
+@media(max-width:640px){body.dashboard-page .modal-backdrop .modal-shell{width:calc(100vw - 18px)!important;padding:18px!important;border-radius:18px!important}body.dashboard-page .modal-backdrop .modal-shell .form-grid{grid-template-columns:1fr!important}}
+
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-detail-route,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-detail-route,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-customer-card,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-customer-card,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-detail-grid>div,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-detail-grid>div,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-location-card,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-location-card,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-location-point,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-location-point,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-cancellation-reason,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-cancellation-reason{background:#203f4b!important;border-color:#3b6471!important;color:#edf7f7!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-detail-route strong,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-detail-route strong,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-customer-card strong,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-customer-card strong,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-detail-grid strong,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-detail-grid strong,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passenger-main strong,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passenger-main strong,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-location-point>strong,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-location-point>strong{color:#d9efff!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-detail-route span,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-detail-route span,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-customer-card span,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-customer-card span,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-customer-card small,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-customer-card small,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-detail-grid span,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-detail-grid span,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passenger-fields span,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passenger-fields span,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-location-point>span,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-location-point>span,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-location-point>small,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-location-point>small{color:#a5c0c8!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passenger-detail,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passenger-detail{border-color:#31515b!important;background:transparent!important;color:#edf7f7!important}
+
+/* Passenger details inside the booking dialog must keep the dark surface too. */
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passengers-panel,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passengers-panel,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passengers-panel .panel-head,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passengers-panel .panel-head,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passengers-panel .panel-body,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passengers-panel .panel-body{background:#203f4b!important;border-color:#3b6471!important;color:#edf7f7!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passengers-panel h3,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passengers-panel h3,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passenger-main b,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passenger-main b,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passengers-panel .summary-total,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passengers-panel .summary-total{color:#d9efff!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passenger-fields,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passenger-fields{color:#c6dbe2!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passenger-fields span,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passenger-fields span{color:#b7d0d8!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passengers-panel .status.active,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passengers-panel .status.active{background:#244a67!important;color:#d9efff!important;border-color:#4b83a2!important}

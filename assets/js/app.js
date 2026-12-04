@@ -1,0 +1,3259 @@
+(() => {
+  'use strict';
+  const root = document.querySelector('#app');
+  const role = root?.dataset.role || 'customer';
+  // Keep the public header/footer styles active during the seat and passenger steps too.
+  root?.classList.add('rihla-public');
+  const adminIconMap = { home:'speedometer2', bookings:'calendar-check', operations:'grid-1x2', system_setup:'sliders2-vertical', company_finance:'journal-check', countries:'globe2', cities:'geo-alt', currencies:'cash-stack', exchange_rates:'arrow-left-right', companies:'building', routes:'signpost-2', route_stops:'diagram-3', stations:'pin-map', buses:'bus-front', trips:'calendar2-week', agents:'person-badge', agent_finance:'wallet2', agent_credit:'credit-card', agent_transactions:'receipt', wallet:'wallet2', transactions:'journal-text', customers:'people', manage:'person-gear', permissions:'shield-lock', settings:'gear', otp_settings:'shield-check', contact_messages:'envelope', reports:'bar-chart-line', tickets:'ticket-perforated', notifications:'bell', logout:'box-arrow-right' };
+  function normalizeAdminIcons(scope = document) { if (role !== 'admin') return; scope.querySelectorAll('[data-dash] .template-nav-icon,[data-system-setup] .template-nav-icon').forEach((node) => { const owner = node.closest('[data-dash],[data-system-setup]'); const id = owner?.dataset.dash || (owner?.hasAttribute('data-system-setup') ? 'system_setup' : ''); const icon = adminIconMap[id]; if (icon && node.dataset.iconReady !== '1') { node.innerHTML = `<i class="bi bi-${icon}" aria-hidden="true"></i>`; node.dataset.iconReady = '1'; } }); scope.querySelectorAll('.template-sidebar .template-logo').forEach((node) => { if (node.dataset.iconReady !== '1') { node.innerHTML = '<i class="bi bi-bus-front-fill" aria-hidden="true"></i>'; node.dataset.iconReady = '1'; } }); scope.querySelectorAll('#menu-toggle,#template-sidebar-toggle,#template-theme-toggle,#open-notifications').forEach((node) => { if (node.dataset.iconReady === '1') return; const icons = { 'menu-toggle':'list', 'template-sidebar-toggle':'layout-sidebar-inset', 'template-theme-toggle':'moon-stars', 'open-notifications':'bell' }; const icon = icons[node.id]; if (icon) { node.innerHTML = `<i class="bi bi-${icon}" aria-hidden="true"></i>`; node.dataset.iconReady = '1'; } }); }
+  if (role === 'admin' && root) { const iconObserver = new MutationObserver(() => normalizeAdminIcons(document)); iconObserver.observe(root, { childList: true, subtree: true }); }
+  function normalizeAdminActionIcons(scope = document) { if (role !== 'admin') return; const actions = { '[data-entity-edit]':'pencil-square', '[data-entity-delete]':'trash3', '[data-entity-status]':'power', '[data-entity-view]':'eye', '[data-company-gallery-view]':'images' }; Object.entries(actions).forEach(([selector, icon]) => scope.querySelectorAll(selector).forEach((node) => { if (node.dataset.iconReady === '1') return; node.insertAdjacentHTML('afterbegin', `<i class="bi bi-${icon}" aria-hidden="true"></i>`); node.dataset.iconReady = '1'; })); }
+  if (role === 'admin' && root) { const actionIconObserver = new MutationObserver(() => normalizeAdminActionIcons(root)); actionIconObserver.observe(root, { childList: true, subtree: true }); }
+  const apiBase = document.body.dataset.apiBase || 'api/v1';
+  const appBasePath = new URL(apiBase, location.href).pathname.replace(/\/api\/v1\/?$/, '') || '';
+  const fixedAdminPage = root?.dataset.adminPage || '';
+  const fixedPublicPage = root?.dataset.publicPage || '';
+  const fixedBookingPage = root?.dataset.bookingPage || '';
+  const fixedTripId = Number(root?.dataset.tripId || 0);
+  const fixedSegmentId = Number(root?.dataset.segmentId || 0);
+  const fixedBookingId = Number(root?.dataset.bookingId || 0);
+  const customerLocation = () => {
+    const pathname = location.pathname.startsWith(appBasePath) ? location.pathname.slice(appBasePath.length) : location.pathname;
+    const path = pathname.replace(/\/+$/, '') || '/';
+    let match = path.match(/^\/choose-seats\/([1-9]\d*)\/([1-9]\d*)$/);
+    if (match) return { page: 'seats', tripId: Number(match[1]), segmentId: Number(match[2]) };
+    match = path.match(/^\/passenger-details\/([1-9]\d*)\/([1-9]\d*)$/);
+    if (match) return { page: 'passengers', tripId: Number(match[1]), segmentId: Number(match[2]) };
+    match = path.match(/^\/ticket\/([1-9]\d*)$/);
+    if (match) return { page: 'ticket', bookingId: Number(match[1]) };
+    if (path === '/payment') return { page: 'payment' };
+    if (path === '/search') return { page: 'search' };
+    if (path === '/bookings') return { page: 'bookings' };
+    return { page: 'home' };
+  };
+  function customerRoutePath(page, params = {}) {
+    const base = appBasePath.replace(/\/$/, '');
+    const rootPath = `${base}/`;
+    if (page === 'seats') return `${base}/choose-seats/${Number(params.tripId)}/${Number(params.segmentId)}/`;
+    if (page === 'passengers') return `${base}/passenger-details/${Number(params.tripId)}/${Number(params.segmentId)}/`;
+    if (page === 'payment') return `${base}/payment/`;
+    if (page === 'ticket') return `${base}/ticket/${Number(params.bookingId)}/`;
+    if (page === 'bookings') return `${base}/bookings/`;
+    if (page === 'search') {
+      const query = new URLSearchParams();
+      ['origin_city_id', 'destination_city_id', 'date', 'bus_type'].forEach((key) => {
+        if (params[key] != null && String(params[key]) !== '') query.set(key, String(params[key]));
+      });
+      return `${base}/search/${query.size ? `?${query}` : ''}`;
+    }
+    return rootPath;
+  }
+  let routerReplacing = false;
+  function updateCustomerRoute(page, params = {}, replace = false) {
+    if (role !== 'customer') return;
+    const next = customerRoutePath(page, params);
+    if (`${location.pathname}${location.search}` === next) return;
+    history[(replace || routerReplacing) ? 'replaceState' : 'pushState']({ rihlaPage: page }, '', next);
+  }
+  const state = { csrf: document.querySelector('meta[name="csrf-token"]')?.content || '', user: null, countries: [], cities: [], companies: [], routes: [], contactChannels: [], settings: null, pageSettings: {}, tripDisplay: null, search: null, trip: null, seats: [], selectedSeats: [], pendingPassengerValues: null, customerNotifications: { items: [], unread_count: 0 }, customerProfile: null, customerProfileLoaded: false, customerNotificationTimer: null, adminNotificationTimer: null, dashboardPage: role==='customer'?'home':(fixedAdminPage || sessionStorage.getItem('bus-dashboard-page')||'home') };
+  const bookingCheckpointKey = 'rihla_customer_booking_checkpoint_v1';
+  const isCustomerUser = (user = state.user) => Boolean(user && (Number(user.customer_id || 0) > 0 || (Array.isArray(user.roles) && user.roles.includes('customer'))));
+  function saveBookingCheckpoint(screen = 'seats', bookingId = null) { if (role !== 'customer' || !state.trip) return; const payload = { screen, tripId: Number(state.trip.id), segmentId: Number(state.trip.segmentId), selectedSeats: [...state.selectedSeats], pendingPassengerValues: state.pendingPassengerValues || null, bookingId: bookingId ? Number(bookingId) : null, savedAt: Date.now() }; try { sessionStorage.setItem(bookingCheckpointKey, JSON.stringify(payload)); } catch {} }
+  function clearBookingCheckpoint() { try { sessionStorage.removeItem(bookingCheckpointKey); } catch {} }
+  async function restoreBookingCheckpoint(expected = {}) { if (role !== 'customer') return false; let saved; try { saved = JSON.parse(sessionStorage.getItem(bookingCheckpointKey) || 'null'); } catch { saved = null; } if (!saved || Date.now() - Number(saved.savedAt || 0) > 12 * 60 * 60 * 1000) { if (saved) clearBookingCheckpoint(); return false; } if ((expected.tripId && Number(saved.tripId) !== Number(expected.tripId)) || (expected.segmentId && Number(saved.segmentId) !== Number(expected.segmentId))) return false; if (saved.screen === 'ticket') return false; try { const [{ item: trip }, seats] = await Promise.all([api(`trips/${saved.tripId}`), api(`trips/${saved.tripId}/seats?segment_id=${saved.segmentId}`)]); const segment = (trip.segments || []).find((item) => Number(item.id) === Number(saved.segmentId)); if (!segment) throw new Error('مقطع الرحلة المطلوب غير متاح.'); state.trip = { ...trip, segmentId: Number(saved.segmentId), segment }; state.seats = seats.items || []; state.selectedSeats = Array.isArray(saved.selectedSeats) ? saved.selectedSeats.filter((seat) => state.seats.some((item) => String(item.seat_code) === String(seat) && Number(item.is_booked) !== 1)) : []; state.pendingPassengerValues = saved.pendingPassengerValues || null; const screen = expected.page || saved.screen; if (screen === 'payment' && state.selectedSeats.length && state.pendingPassengerValues) { saveBookingCheckpoint('payment'); await openPaymentSelection(passengersFromValues(state.pendingPassengerValues), state.pendingPassengerValues); } else if (screen === 'passengers' && state.selectedSeats.length) renderPassengerForm(); else renderSeatSelection(); return true; } catch { clearBookingCheckpoint(); return false; } }
+  const agentDashboardPages = new Set(['home','bookings','wallet','transactions','commissions','tickets']);
+  const superAdminOnlyPages = new Set(['manage','permissions','currencies','exchange_rates']);
+  const $ = (selector, parent = document) => parent.querySelector(selector);
+  const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)];
+  const esc = (value) => String(value ?? '').replace(/[&<>'"]/g, (char) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#39;', '"':'&quot;' }[char]));
+  const uiLocale = () => (document.documentElement.lang || document.body?.dataset?.languageCode || 'ar').toLowerCase().startsWith('en') ? 'en-US' : 'ar-YE';
+  const money = (amount, symbol = '') => `${new Intl.NumberFormat(uiLocale(), { maximumFractionDigits: 2 }).format(Number(amount || 0))} ${esc(symbol)}`;
+  const seatLabel = (value) => { const raw = String(value ?? '').trim(); const match = raw.match(/(\d+)$/); return match ? new Intl.NumberFormat(uiLocale(), { useGrouping: false }).format(Number(match[1])) : raw.replace(/^V/i, ''); };
+  const genderLabel = (value) => ({ male: 'ذكر', female: 'أنثى' }[String(value || '')] || '—');
+  const paymentLabel = (value, channel = '') => { const normalized = String(value || ''); if (normalized === 'paid') return ({ agent: 'مدفوع للوكيل', company: 'مستلم في الشركة', bank_transfer: 'تحويل بنكي مؤكد' }[String(channel || '')] || 'مدفوع'); return ({ unpaid: 'غير مسدد', pending: 'قيد المراجعة', refunded: 'مسترد' }[normalized] || normalized || '—'); };
+  const dateTime = (value) => value ? new Intl.DateTimeFormat(uiLocale(), { dateStyle:'medium', timeStyle:'short' }).format(new Date(value.replace(' ', 'T'))) : '—';
+  const routeUrl = (route) => {
+    const [path, query = ''] = route.split('?');
+    return `${apiBase}/index.php?route=${encodeURIComponent(path)}${query ? `&${query}` : ''}`;
+  };
+  const csrfHeaders = () => state.csrf ? { 'X-CSRF-Token': state.csrf } : {};
+  const showToast = (message, type = 'info', title = '') => {
+    if(type==='error'&&/البريد الإلكتروني|رقم الهاتف|حساب.*(?:مسجل|موجود)/.test(String(message||''))){showExistingAccountDialog('البيانات المدخلة');return;}
+    const labels = { success: 'تمت العملية', error: 'تعذر إتمام العملية', warning: 'تنبيه', info: 'معلومة' };
+    const icons = { success: 'check-circle-fill', error: 'x-octagon-fill', warning: 'exclamation-triangle-fill', info: 'info-circle-fill' };
+    let container = $('.toast-wrap');
+    if (!container) { container = document.createElement('div'); container.className = 'toast-wrap'; document.body.append(container); }
+    const toast = document.createElement('div'); toast.className = `toast toast-${type}`; toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    toast.innerHTML = `<span class="toast-icon"><i class="bi bi-${icons[type] || icons.info}" aria-hidden="true"></i></span><span class="toast-body"><strong>${esc(title || labels[type] || labels.info)}</strong><span>${esc(message)}</span></span><button class="toast-close" type="button" aria-label="إغلاق"><i class="bi bi-x" aria-hidden="true"></i></button>`;
+    $('.toast-close', toast)?.addEventListener('click', () => toast.remove()); container.append(toast);
+    setTimeout(() => toast.remove(), 5200);
+  };
+  function showExistingAccountDialog(identifier) {
+    const layer = modal('<h3>الحساب موجود مسبقًا</h3><p class="muted">البريد الإلكتروني أو رقم الهاتف الذي أدخلته مرتبط بحساب موجود.</p><div class="modal-actions duplicate-account-actions"><button class="btn btn-primary" type="button" data-existing-login>تسجيل الدخول</button><button class="btn btn-outline" type="button" data-existing-recovery>استعادة كلمة السر</button></div>', 'duplicate-account-dialog');
+    $('[data-existing-login]', layer)?.addEventListener('click', () => openAuth('login', 'الحساب المرتبط بـ ' + identifier + ' موجود. أدخل كلمة المرور للمتابعة.'));
+    $('[data-existing-recovery]', layer)?.addEventListener('click', () => showToast('لاستعادة كلمة السر، تواصل مع مدير المنصة لتعيين كلمة مرور جديدة.', 'info'));
+  }
+  const api = async (route, options = {}) => {
+    const headers = { Accept: 'application/json', ...csrfHeaders(), ...(options.headers || {}) };
+    if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+    const response = await fetch(routeUrl(route), { credentials: 'same-origin', cache: options.cache || 'no-store', ...options, headers });
+    let payload;
+    try { payload = await response.json(); } catch { throw new Error('تعذر قراءة استجابة الخادم.'); }
+    if (payload?.data?.csrf_token) state.csrf = payload.data.csrf_token;
+    if (!response.ok || !payload.success) {
+      if (response.status === 401 && role !== 'customer') renderLoginGate();
+      const error = new Error(payload.message || 'تعذر إتمام العملية.');
+      error.code = payload.error_code || '';
+      throw error;
+    }
+    return payload.data || {};
+  };
+  let mediaRevision = Date.now();
+  const mediaPath = (path) => /^uploads\/[a-z0-9_\/-]+\.(jpg|jpeg|png|webp)$/i.test(String(path || '')) ? `${appBasePath}/${esc(path)}?v=${mediaRevision}` : '';
+  const cmsAssetUrl = (path) => { const value = String(path || ''); if (!value) return ''; if (/^https?:\/\//i.test(value) || value.startsWith('//')) return value; return `${appBasePath}/${esc(value.replace(/^\/+/, ''))}`; };
+  const companyGallery = (images, limit = 6) => (Array.isArray(images) ? images : []).filter((image) => mediaPath(image?.image_path)).sort((a, b) => Number(a.image_order) - Number(b.image_order)).slice(0, limit);
+  const companyGalleryMarkup = (images, companyName, className = 'company-gallery-strip', limit = 6) => { const items = companyGallery(images, limit); return items.length ? `<div class="${className}" aria-label="معرض صور ${esc(companyName)}">${items.map((image) => `<img src="${mediaPath(image.image_path)}" alt="صورة ${esc(companyName)} رقم ${esc(image.image_order)}" loading="lazy">`).join('')}</div>` : ''; };
+  const uploadMedia = async (route, slot, file, fields = {}) => {
+    if (!file) throw new Error('اختر صورة أولًا.');
+    const form = new FormData(); form.append('slot', slot); Object.entries(fields).forEach(([key, value]) => form.append(key, String(value))); form.append('file', file);
+    const response = await fetch(routeUrl(route), { method:'POST', credentials:'same-origin', headers:{ Accept:'application/json', ...csrfHeaders() }, body:form });
+    const payload = await response.json().catch(() => null);
+    if (payload?.data?.csrf_token) state.csrf = payload.data.csrf_token;
+    if (!response.ok || !payload?.success) throw new Error(payload?.message || 'تعذر رفع الصورة.');
+    mediaRevision = Date.now();
+    return payload.data.media;
+  };
+  function openCompanyGalleryModal(company,images){const logo=mediaPath(company.logo_path);const cover=mediaPath(company.cover_image_path);const gallery=companyGallery(images,6);const media=[logo?{src:logo,label:'الشعار',kind:'logo'}:null,cover?{src:cover,label:'الصورة التعريفية',kind:'cover'}:null,...gallery.map((image)=>({src:mediaPath(image.image_path),label:`صورة المعرض ${image.image_order}`,kind:'gallery'}))].filter(Boolean);const cards=media.map((image,index)=>`<figure class="company-gallery-item company-gallery-item--${image.kind}"><img src="${image.src}" alt="${esc(image.label)} ${esc(company.trade_name)}" loading="eager"><figcaption><span>${esc(image.label)}</span><b>${index+1}</b></figcaption></figure>`).join('');modal(`<section class="company-gallery-dialog"><header><div><h3>معرض صور ${esc(company.trade_name)}</h3><p class="muted">الشعار والصورة التعريفية وصور المعرض في مكان واحد.</p></div><span class="company-gallery-count">${media.length} ${media.length===1?'صورة':'صور'}</span></header>${cards?`<div class="company-gallery-modal-grid">${cards}</div>`:empty('لا توجد صور مسجلة لهذه الشركة بعد.')}</section>`,'company-gallery-modal');}
+  const closeModal = () => { $$('.modal-backdrop').forEach((layer) => layer.remove()); document.body.classList.remove('modal-open'); document.documentElement.classList.remove('modal-open'); document.body.style.removeProperty('overflow'); };
+  const confirmDialog = (message, title = 'تأكيد العملية') => new Promise((resolve) => {
+    const layer = modal(`<div class="confirm-dialog-content"><span class="confirm-dialog-icon"><i class="bi bi-question-circle" aria-hidden="true"></i></span><h3>${esc(title)}</h3><p class="muted">${esc(message)}</p><div class="modal-actions confirm-dialog-actions"><button class="btn btn-primary" type="button" data-confirm-yes>تأكيد</button><button class="btn btn-outline" type="button" data-confirm-no>إلغاء</button></div></div>`, 'confirm-dialog');
+    let settled = false; const finish = (value) => { if (settled) return; settled = true; closeModal(); resolve(value); };
+    $('[data-confirm-yes]', layer)?.addEventListener('click', () => finish(true)); $('[data-confirm-no]', layer)?.addEventListener('click', () => finish(false));
+    layer.addEventListener('click', (event) => { if (event.target === layer) finish(false); });
+    layer.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); finish(false); } });
+  });
+  document.addEventListener('input',(event)=>{if(role!=='customer')event.target.closest?.('.modal-backdrop form')?.setAttribute('data-unsaved','1');});
+  document.addEventListener('change',(event)=>{if(role!=='customer')event.target.closest?.('.modal-backdrop form')?.setAttribute('data-unsaved','1');});
+  window.addEventListener('beforeunload',(event)=>{if(role==='customer')return;const form=$('.modal-backdrop form[data-unsaved="1"]');if(!form)return;event.preventDefault();event.returnValue='لديك بيانات غير محفوظة في النموذج المفتوح.';return event.returnValue;});
+  const modal = (content, className = '') => {
+    closeModal();
+    if (role === 'customer' && className === 'payment-selection-dialog') {
+      const segment = state.trip?.segment || {};
+      const origin = seatCityName(state.trip, segment.origin_order, segment.origin_station);
+      const destination = seatCityName(state.trip, segment.destination_order, segment.destination_station);
+      updateCustomerRoute('payment');
+      root.innerHTML = `${customerHeader()}<main class="booking-layout payment-page"><section class="card booking-main payment-main">${content}</section><aside class="card booking-sidebar payment-summary-card"><div class="summary-card-heading"><div><span>مراجعة أخيرة</span><h2>ملخص الدفع</h2></div><span class="summary-step">3/3</span></div><div class="summary-route-card"><div class="summary-route-line"><strong>${esc(origin)}</strong><i class="bi bi-arrow-left"></i><strong>${esc(destination)}</strong></div><span>${esc(dateTime(state.trip?.departure_at || ''))}</span></div><div class="summary-row"><span>شركة النقل</span><b>${esc(state.trip?.company_name || '—')}</b></div><div class="summary-row"><span>المقاعد</span><b>${esc((state.selectedSeats || []).map(seatLabel).join('، ') || '—')}</b></div><div class="summary-total">${money(Number(segment.amount || 0) * (state.selectedSeats || []).length, segment.currency_symbol)}</div><p class="summary-secure"><i class="bi bi-shield-check"></i> لن تُرسل بيانات البطاقة إلى منصة رحلة</p></aside></main>`;
+      window.RihlaPublicTemplate?.bindChrome?.(publicTemplateContext());
+      return root;
+    }
+    const backdrop = document.createElement('div'); backdrop.className = 'modal-backdrop'; backdrop.dataset.modalLayer = '1';
+    backdrop.innerHTML = `<section class="modal modal-shell ${esc(className)}" role="dialog" aria-modal="true" aria-label="نافذة منبثقة" data-modal-dialog tabindex="-1"><button class="close modal-close" type="button" aria-label="إغلاق"><i class="bi bi-x-lg" aria-hidden="true"></i><span class="sr-only">إغلاق</span></button><div class="modal-content-wrap">${content}</div></section>`;
+    const dialog = $('.modal', backdrop); const closeButton = $('.close', backdrop);
+    closeButton?.addEventListener('click', closeModal); backdrop.addEventListener('click', (event) => { if (event.target === backdrop) closeModal(); });
+    backdrop.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); closeModal(); } });
+    document.body.append(backdrop); document.body.classList.add('modal-open'); document.documentElement.classList.add('modal-open'); document.body.style.overflow = 'hidden';
+    requestAnimationFrame(() => { dialog?.focus(); }); return backdrop;
+  };
+  const empty = (text) => `<div class="empty">${esc(text)}</div>`;
+  const status = (value) => `<span class="status ${esc(value)}">${({ pending:'قيد الانتظار', confirmed:'مؤكد', rejected:'مرفوض', cancelled:'ملغاة', expired:'منتهية', active:'نشط', inactive:'موقوف', suspended:'موقفة', maintenance:'صيانة', scheduled:'مجدولة', open:'مفتوحة', boarding:'قيد الصعود', completed:'مكتملة', used:'مستخدم', void:'ملغي' })[value] || esc(value)}</span>`;
+
+  async function handlePaymentReturn(){const returnParams=new URLSearchParams(window.location.search);const key=returnParams.get('payment_return');if(returnParams.get('payment_cancelled')){window.history.replaceState({},document.title,window.location.pathname);if(await restoreBookingCheckpoint({page:'payment'})){showToast('تم إلغاء عملية الدفع. يمكنك اختيار طريقة دفع أخرى.','info');}else{showToast('تم إلغاء عملية الدفع.','info');await renderCustomerHome();}return true;}if(!key)return false;clearBookingCheckpoint();try{const response=await api(`payments/return?key=${encodeURIComponent(key)}`);const attempt=response.attempt||{};root.innerHTML=`${customerHeader()}<main class="results-wrap"><section class="panel payment-return-panel"><div class="panel-head"><div><span class="seat-eyebrow"><i class="bi bi-shield-check"></i> حالة الدفع</span><h1>تمت العودة من صفحة الدفع</h1><p class="muted">هذه الحالة قراءة من الخادم، وسيبقى تأكيد الدفع النهائي عبر webhook الموثوق.</p></div><span class="status ${esc(attempt.state||'processing')}">${esc(({paid:'مدفوع',processing:'قيد المعالجة',initiated:'بدأت العملية',failed:'فشلت العملية',expired:'انتهت المهلة',refunded:'مسترد'})[attempt.state]||attempt.state||'قيد التحقق')}</span></div><div class="payment-return-summary"><strong>${esc(attempt.booking_number||'—')}</strong><span>${esc(attempt.amount||'—')} ${esc(attempt.currency_code||'')}</span><span>آخر تحديث: ${esc(dateTime(attempt.created_at||''))}</span></div><div class="modal-actions"><button type="button" class="btn btn-primary" data-return-booking>عرض حجوزاتي</button><button type="button" class="btn btn-outline" data-return-home>العودة للرئيسية</button></div></section></main>`;window.history.replaceState({},document.title,window.location.pathname);$('[data-return-booking]')?.addEventListener('click',showCustomerBookings);$('[data-return-home]')?.addEventListener('click',renderCustomerHome);return true;}catch(error){window.history.replaceState({},document.title,window.location.pathname);showToast(error.message||'تعذر التحقق من حالة الدفع.','error');return false;}}
+
+  async function bootstrap() {
+    try { const data = await api('auth/me'); state.user = data.user; } catch { state.user = null; }
+    if (role === 'customer') { installAccountDrawerEvents(); installPublicTemplateNavigation(); startCustomerNotificationPolling(); }
+    if (role !== 'customer') {
+      if (role === 'agent' && !agentDashboardPages.has(state.dashboardPage)) {
+        state.dashboardPage = 'home';
+        sessionStorage.setItem('bus-dashboard-page', state.dashboardPage);
+      }
+      renderDashboard(fixedAdminPage || state.dashboardPage);
+      return;
+    }
+    installCustomerRouter();
+    routerReplacing = true;
+    try {
+      if (await handlePaymentReturn()) return;
+      if (fixedPublicPage && window.RihlaPublicTemplate?.renderPage) {
+        await preloadPublic();
+        await window.RihlaPublicTemplate.renderPage(publicTemplateContext(), fixedPublicPage);
+        return;
+      }
+      if (await openCustomerRoute(fixedBookingPage, { tripId: fixedTripId, segmentId: fixedSegmentId, bookingId: fixedBookingId })) return;
+      // لا تستعيد خطوة حجز محفوظة عند فتح الرئيسية صراحةً؛ زر الرئيسية يجب أن ينهي
+      // مسار الحجز ويعرض واجهة البحث، بينما تبقى الاستعادة مفعلة داخل خطوات الحجز فقط.
+      if (customerLocation().page !== 'home' && await restoreBookingCheckpoint()) return;
+      await renderCustomerHome();
+    } finally { routerReplacing = false; }
+  }
+
+  function searchQueryFromLocation() { const params = new URLSearchParams(location.search); const read = (key) => params.get(key) || ''; return { origin_city_id: read('origin_city_id'), destination_city_id: read('destination_city_id'), date: read('date'), bus_type: read('bus_type') }; }
+  function installCustomerRouter() { if (document.body.dataset.customerRouter === '1') return; document.body.dataset.customerRouter = '1'; window.addEventListener('popstate', () => { handleCustomerRouteChange(); }); }
+  async function handleCustomerRouteChange() {
+    if (role !== 'customer') return;
+    const loc = customerLocation();
+    routerReplacing = true;
+    try { if (!(await openCustomerRoute(loc.page, loc))) await renderCustomerHome(); }
+    catch (error) { showToast(error.message || 'تعذّر فتح الصفحة.', 'error'); await renderCustomerHome(); }
+    finally { routerReplacing = false; }
+  }
+  async function openCustomerRoute(page, params = {}) {
+    if (!page || page === 'home') return false;
+    if (page === 'search') {
+      const query = searchQueryFromLocation();
+      if (query.origin_city_id && query.destination_city_id && query.date) { await searchTrips(query); return true; }
+      return false;
+    }
+    if (page === 'seats' || page === 'passengers' || page === 'payment') {
+      const tripId = Number(params.tripId || 0);
+      const segmentId = Number(params.segmentId || 0);
+      const expected = { page };
+      if (tripId && segmentId) { expected.tripId = tripId; expected.segmentId = segmentId; }
+      if (await restoreBookingCheckpoint(expected)) return true;
+      if (page !== 'seats' && tripId && segmentId) showToast('تعذّر استعادة بيانات الحجز السابقة، سنعيدك إلى اختيار المقاعد.', 'info');
+      if (tripId && segmentId) return loadSeatStep(tripId, segmentId);
+      return false;
+    }
+    if (page === 'ticket') {
+      const bookingId = Number(params.bookingId || 0);
+      if (!bookingId) { showToast('رقم الحجز غير صالح.', 'error'); return false; }
+      return showTicketById(bookingId);
+    }
+    return false;
+  }
+  async function loadSeatStep(tripId, segmentId) {
+    try {
+      const [{ item: trip }, seats] = await Promise.all([api(`trips/${tripId}`), api(`trips/${tripId}/seats?segment_id=${segmentId}`)]);
+      const segment = (trip.segments || []).find((item) => Number(item.id) === Number(segmentId));
+      if (!segment) throw new Error('مقطع الرحلة المطلوب غير متاح.');
+      state.trip = { ...trip, segmentId, segment };
+      state.seats = seats.items || [];
+      state.selectedSeats = [];
+      renderSeatSelection();
+      return true;
+    } catch (error) { showToast(error.message || 'تعذّر تحميل الرحلة.', 'error'); return false; }
+  }
+  async function showTicketById(bookingId) {
+    try {
+      const { booking } = await api(`bookings/${bookingId}`);
+      if (!state.settings) { try { state.settings = (await api('site-settings')).settings; } catch {} }
+      renderBookingSuccess(booking, false);
+      return true;
+    } catch (error) { showToast(error.message || 'تعذّر عرض التذكرة.', 'error'); return false; }
+  }
+
+  async function preloadPublic() {
+    // تستجيب بعض الاستضافات المشتركة بشكل غير ثابت عند فتح عدة طلبات PHP
+    // متزامنة من المتصفح نفسه؛ لذلك تُحمّل البيانات المرجعية بالتتابع وباستئناف آمن عند فشل جزئي.
+    if (!state.settings) { try { const siteData = await api('site-settings'); state.settings = siteData.settings || null; state.pageSettings = siteData.pages || {}; } catch { state.settings = null; state.pageSettings = {}; } }
+    if (!state.tripDisplay) { try { state.tripDisplay = (await api('trip-display-public')).settings || { show_price_change_badge: 0 }; } catch { state.tripDisplay = { show_price_change_badge: 0 }; } }
+    if (!state.countries.length) state.countries = (await api('countries')).items;
+    if (!state.cities.length) {
+      const cityGroups = [];
+      for (const country of state.countries) { try { cityGroups.push(...((await api(`cities?country_id=${country.id}`)).items || [])); } catch {} }
+      state.cities = cityGroups;
+    }
+    if (!state.cmsMenus) { try { state.cmsMenus = (await api('cms/menus')).menus || {}; } catch { state.cmsMenus = {}; } }
+    if (!state.cmsNavPages) { try { state.cmsNavPages = (await api('cms/pages')).items || []; } catch { state.cmsNavPages = []; } }
+  }
+
+  function publicTemplateContext() {
+    return { root, state, $, $$, api, esc, money, mediaPath, cmsAssetUrl, appBasePath, companyGallery, preloadPublic, searchTrips, chooseTrip, viewTrip, renderCustomerHome, openAuth, logout, showCustomerBookings, showCustomerProfile, showCustomerNotifications, refreshCustomerNotifications, isCustomerUser, showToast };
+  }
+  function installPublicTemplateNavigation() {
+    if (document.body.dataset.publicTemplateNavigation === '1') return;
+    document.body.dataset.publicTemplateNavigation = '1';
+    document.addEventListener('click', (event) => {
+      const target = event.target.closest('[data-public-page]');
+      if (!target || target.tagName === 'A') return;
+      const page = target.dataset.publicPage;
+      if (!page) return;
+      event.preventDefault();
+      if (page === 'home') return renderCustomerHome();
+      window.RihlaPublicTemplate?.renderPage?.(publicTemplateContext(), page);
+    });
+  }
+  function customerHeader() {
+    if (window.RihlaPublicTemplate?.header) return window.RihlaPublicTemplate.header(publicTemplateContext());
+    const accountLabel = state.user ? 'حسابي' : 'القائمة';
+    return `<header class="app-header"><a class="brand" data-action="home"><span class="brand-mark">🚌</span><span>منصة الحجوزات</span></a><nav class="nav-links"><a data-action="home">الرئيسية</a><a data-action="scroll-companies">الشركات</a><a data-action="scroll-routes">المسارات</a></nav><div class="header-actions"><button class="account-menu-trigger" data-action="open-account-drawer" aria-label="فتح قائمة الحساب" aria-expanded="false"><span class="account-menu-icon" aria-hidden="true">☰</span><span>${accountLabel}</span></button></div></header>`;
+  }
+  function closeAccountDrawer() {
+    const drawer = document.querySelector('.account-drawer-layer');
+    if (!drawer) return;
+    drawer.classList.remove('is-open');
+    setTimeout(() => drawer.remove(), 180);
+  }
+  function enableDrawerSwipe(layer) {
+    if (!window.matchMedia('(max-width: 560px)').matches) return;
+    const panel = $('.account-drawer', layer);
+    const backdrop = $('.account-drawer-backdrop', layer);
+    let startX = 0;
+    let startY = 0;
+    let offsetX = 0;
+    let tracking = false;
+    const reset = () => {
+      tracking = false;
+      offsetX = 0;
+      panel.classList.remove('is-dragging');
+      backdrop.classList.remove('is-dragging');
+      panel.style.transform = '';
+      backdrop.style.opacity = '';
+    };
+    panel.addEventListener('touchstart', (event) => {
+      if (event.touches.length !== 1) return;
+      const touch = event.touches[0];
+      startX = touch.clientX;
+      startY = touch.clientY;
+      offsetX = 0;
+      tracking = true;
+      panel.classList.add('is-dragging');
+      backdrop.classList.add('is-dragging');
+    }, { passive: true });
+    panel.addEventListener('touchmove', (event) => {
+      if (!tracking || event.touches.length !== 1) return;
+      const touch = event.touches[0];
+      const moveX = touch.clientX - startX;
+      const moveY = touch.clientY - startY;
+      if (Math.abs(moveY) > Math.abs(moveX)) { reset(); return; }
+      if (moveX <= 0) return;
+      event.preventDefault();
+      offsetX = Math.min(moveX, panel.offsetWidth);
+      const progress = offsetX / panel.offsetWidth;
+      panel.style.transform = `translateX(${offsetX}px)`;
+      backdrop.style.opacity = String(Math.max(.05, .28 * (1 - progress)));
+    }, { passive: false });
+    panel.addEventListener('touchend', () => {
+      const shouldClose = offsetX >= Math.min(96, panel.offsetWidth * .35);
+      reset();
+      if (shouldClose) closeAccountDrawer();
+    }, { passive: true });
+    panel.addEventListener('touchcancel', reset, { passive: true });
+  }
+  function openAccountDrawer() {
+    closeAccountDrawer();
+    const userName = esc(state.user?.full_name || state.user?.name || 'مسافرنا العزيز');
+    const profileImage = state.user?.profile_image_path ? mediaPath(state.user.profile_image_path) : '';
+    const avatarMarkup = profileImage ? `<img src="${profileImage}" alt="صورة ${userName}" class="drawer-avatar-image">` : esc((state.user?.full_name || state.user?.name || 'م').trim().slice(0,1));
+    const content = state.user
+      ? `<div class="drawer-user"><div class="drawer-avatar">${avatarMarkup}</div><div><span>مرحبًا بك</span><b>${userName}</b></div></div><div class="drawer-actions">${isCustomerUser() ? '<button data-drawer-action="profile"><span>◉</span> بياناتي</button><button data-drawer-action="bookings"><span>▣</span> حجوزاتي</button><button data-drawer-action="notifications"><span>♢</span> الإشعارات <strong class="customer-notification-badge" hidden>0</strong></button>' : ''}<button data-drawer-action="logout" class="drawer-danger"><span>↩</span> تسجيل الخروج</button></div>`
+      : `<div class="drawer-welcome"><span class="drawer-icon">🚌</span><h2>مرحبًا بك</h2><p>سجّل الدخول لمتابعة حجوزاتك، أو أنشئ حسابًا جديدًا خلال دقائق.</p></div><div class="drawer-actions"><button data-drawer-action="login" class="drawer-primary"><span>↪</span> تسجيل الدخول</button><button data-drawer-action="register"><span>＋</span> إنشاء حساب جديد</button></div>`;
+    const layer = document.createElement('div');
+    layer.className = 'account-drawer-layer';
+    layer.innerHTML = `<div class="account-drawer-backdrop" data-drawer-action="close"></div><aside class="account-drawer" role="dialog" aria-modal="true" aria-label="قائمة الحساب"><div class="drawer-head"><div><span>منصة الحجوزات</span><b>إدارة حسابك</b></div><button class="drawer-close" data-drawer-action="close" aria-label="إغلاق القائمة">×</button></div>${content}<div class="drawer-note"><span>✓</span> حجوزات آمنة وتأكيد واضح للرحلات</div></aside>`;
+    document.body.append(layer);
+    enableDrawerSwipe(layer);
+    requestAnimationFrame(() => layer.classList.add('is-open'));
+    refreshCustomerNotifications();
+    layer.addEventListener('click', (event) => {
+      const action = event.target.closest('[data-drawer-action]')?.dataset.drawerAction;
+      if (!action) return;
+      if (action === 'close') return closeAccountDrawer();
+      closeAccountDrawer();
+      if (action === 'login') openAuth('login');
+      if (action === 'register') openAuth('register');
+      if (action === 'profile') showCustomerProfile();
+      if (action === 'bookings') showCustomerBookings();
+      if (action === 'notifications') showCustomerNotifications();
+      if (action === 'logout') logout();
+    });
+  }
+  function installAccountDrawerEvents() {
+    document.addEventListener('click', (event) => {
+      if (event.target.closest('[data-action="open-account-drawer"]')) openAccountDrawer();
+    });
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeAccountDrawer(); });
+  }
+  async function refreshCustomerNotifications() {
+    if (role !== 'customer' || !isCustomerUser()) return;
+    try {
+      const data = await api('notifications');
+      state.customerNotifications = { items: Array.isArray(data.items) ? data.items : [], unread_count: Number(data.unread_count || 0) };
+      $$('.customer-notification-badge').forEach((badge) => { const count = state.customerNotifications.unread_count; badge.textContent = count > 99 ? '99+' : String(count); badge.hidden = count < 1; });
+    } catch {}
+  }
+  function startCustomerNotificationPolling() {
+    if (role !== 'customer' || !isCustomerUser()) return;
+    if (state.customerNotificationTimer) clearInterval(state.customerNotificationTimer);
+    refreshCustomerNotifications();
+    state.customerNotificationTimer = setInterval(() => { if (document.visibilityState !== 'hidden') refreshCustomerNotifications(); }, 30000);
+  }
+  async function showCustomerNotifications() {
+    if (!isCustomerUser()) return openAuth('login');
+    try {
+      const data = await api('notifications');
+      state.customerNotifications = { items: Array.isArray(data.items) ? data.items : [], unread_count: Number(data.unread_count || 0) };
+      const unreadItems = state.customerNotifications.items.filter((item) => !item.read_at);
+      const unreadCount = unreadItems.length;
+      state.customerNotifications.unread_count = unreadCount;
+      const list = unreadCount ? unreadItems.map((item) => `<button type="button" class="notification-row unread" data-customer-notification-id="${esc(item.id)}"><span class="notification-row-icon">♢</span><span><b>${esc(item.title_ar)}</b><small>${esc(item.body_ar)}</small><em>${dateTime(item.created_at)}</em></span><i>جديد</i></button>`).join('') : empty('لا توجد إشعارات غير مقروءة حاليًا.');
+      const layer = modal(`<h2>إشعاراتي</h2><div class="notifications-heading"><span class="status ${unreadCount ? 'pending' : 'active'}" data-notification-count>${unreadCount} غير مقروء</span><span class="muted">اضغط على الإشعار بعد الاطلاع عليه لإزالته من القائمة.</span></div><div class="notifications-list">${list}</div>`, 'customer-notifications-dialog');
+      $$('[data-customer-notification-id]', layer).forEach((button) => button.addEventListener('click', async () => {
+        if (button.disabled) return;
+        button.disabled = true;
+        try {
+          await api(`notifications/${button.dataset.customerNotificationId}/read`, { method: 'PUT', body: '{}' });
+          button.remove();
+          state.customerNotifications.items = state.customerNotifications.items.filter((item) => String(item.id) !== String(button.dataset.customerNotificationId));
+          const remaining = layer.querySelectorAll('[data-customer-notification-id]').length;
+          state.customerNotifications.unread_count = remaining;
+          const countLabel = $('[data-notification-count]', layer);
+          if (countLabel) { countLabel.textContent = `${remaining} غير مقروء`; countLabel.classList.toggle('pending', remaining > 0); countLabel.classList.toggle('active', remaining === 0); }
+          if (!remaining) layer.querySelector('.notifications-list').innerHTML = empty('لا توجد إشعارات غير مقروءة حاليًا.');
+          refreshCustomerNotifications();
+        } catch (error) { button.disabled = false; showToast(error.message, 'error'); }
+      }));
+      refreshCustomerNotifications();
+    } catch (error) { showToast(error.message || 'تعذر تحميل الإشعارات.', 'error'); }
+  }
+  function cityOptions(selected = '') { return `<option value="">اختر المدينة</option>${state.cities.map((city) => `<option value="${city.id}" ${String(city.id) === String(selected) ? 'selected' : ''}>${esc(city.name_ar)}</option>`).join('')}`; }
+  function companyCards() { return state.companies.map((company) => { const logo=mediaPath(company.logo_path);const cover=mediaPath(company.cover_image_path);const gallery=companyGalleryMarkup(company.gallery_images,company.trade_name,'company-gallery-strip',3);return `<article class="card company-card">${cover?`<img class="company-card-cover" src="${cover}" alt="صورة ${esc(company.trade_name)}">`:'<div class="company-card-cover company-card-cover-empty">صورة الشركة</div>'}<div class="company-card-logo-wrap">${logo?`<img class="company-avatar company-logo" src="${logo}" alt="شعار ${esc(company.trade_name)}">`:'<div class="company-avatar">🚌</div>'}</div><h3>${esc(company.trade_name)}</h3><p class="muted">عملة التشغيل: ${esc(company.currency_code)} · ${esc(company.currency_symbol)}</p>${gallery}</article>`; }).join('') || empty('لا توجد شركات نقل متاحة حاليًا.'); }
+  function routeCards() { return state.routes.map((route) => { const [from = 'مدينة الانطلاق', ...tail] = route.name_ar.split('←'); const to = tail.at(-1) || 'الوجهة'; return `<article class="card route-card"><div class="route-card-top"><span class="route-card-kicker">مسار متاح للحجز</span><div class="route-cities"><span>${esc(from.trim())}</span><b aria-hidden="true">←</b><span>${esc(to.trim())}</span></div></div><div class="route-card-body"><div class="route-row"><span>شركة النقل</span><b>${esc(route.company_name)}</b></div><div class="route-row"><span>رقم المسار</span><b dir="ltr">${esc(route.code)}</b></div><div class="route-price">اختر رحلتك بسهولة</div></div></article>`; }).join('') || empty('لا توجد مسارات متاحة حاليًا.'); }
+  function loadingCards(count = 2) { return Array.from({ length: count }, () => `<article class="card loading-card" aria-label="جارٍ تحميل البيانات"><span></span><span></span><span></span></article>`).join(''); }
+
+  async function renderCustomerHome() {
+    clearBookingCheckpoint();
+    updateCustomerRoute('home');
+    if (window.RihlaPublicTemplate?.renderHome) {
+      return window.RihlaPublicTemplate.renderHome(publicTemplateContext());
+    }
+    const ready = state.cities.length > 0;
+    root.innerHTML = `${customerHeader()}<section class="customer-hero"><div class="hero-content"><span class="hero-kicker">حجز آمن · خيارات واضحة · تأكيد سريع</span><h1>احجز رحلتك بسهولة وأمان</h1><p>ابحث عن الرحلة المناسبة، اختر مقعدك، وأرسل طلب الحجز في خطوات واضحة.</p><div class="search-panel"><form class="search-grid" id="search-form"><div class="field"><label>مدينة الانطلاق</label><select name="origin_city_id" required ${ready ? '' : 'disabled'}>${cityOptions()}</select></div><div class="field"><label>مدينة الوصول</label><select name="destination_city_id" required ${ready ? '' : 'disabled'}>${cityOptions()}</select></div><div class="field"><label>تاريخ السفر</label><input type="date" name="date" min="${new Date().toISOString().slice(0,10)}" value="${new Date(Date.now() + 86400000).toISOString().slice(0,10)}" required></div><button class="btn btn-accent" type="submit" ${ready ? '' : 'disabled'}>بحث عن رحلة <span aria-hidden="true">←</span></button></form><p class="home-load-status" id="home-load-status">${ready ? 'اختر مدينة الانطلاق والوجهة ثم ابدأ البحث.' : 'جارٍ تجهيز المدن والرحلات المتاحة…'}</p></div></div></section><section class="section first" id="companies"><div class="section-heading"><h2>شركات النقل المتاحة</h2><p>بيانات الشركات تأتي مباشرة من النظام.</p></div><div class="grid company-grid" id="companies-grid">${ready ? companyCards() : loadingCards()}</div></section><section class="section" id="routes"><div class="section-heading"><h2>المسارات الشائعة</h2><p>اختر وجهتك من المسارات المتاحة للحجز.</p></div><div class="grid route-grid">${ready ? routeCards() : loadingCards()}</div></section>`;
+    try { await preloadPublic(); $('#companies-grid').innerHTML = companyCards(); $('#routes .route-grid').innerHTML = routeCards(); $$('#search-form select').forEach((select) => { select.innerHTML = cityOptions(); select.disabled = false; }); $('#search-form button[type="submit"]').disabled = false; $('#home-load-status').textContent = 'اختر مدينة الانطلاق والوجهة ثم ابدأ البحث.'; } catch (error) { $('#home-load-status').innerHTML = `تعذر تجهيز بيانات البحث. <button class="linkish" data-action="retry-public">إعادة المحاولة</button>`; showToast(error.message, 'error'); $('[data-action="retry-public"]')?.addEventListener('click', renderCustomerHome); }
+    bindCustomerEvents();
+  }
+
+  function bindCustomerEvents() {
+    if (window.RihlaPublicTemplate?.isActive) return;
+    $('[data-action="login"]')?.addEventListener('click', () => openAuth('login'));
+    $('[data-action="register"]')?.addEventListener('click', () => openAuth('register'));
+    $('[data-action="home"]')?.addEventListener('click', renderCustomerHome);
+    $('[data-action="logout"]')?.addEventListener('click', logout);
+    $('[data-action="customer-bookings"]')?.addEventListener('click', showCustomerBookings);
+    $('[data-action="scroll-companies"]')?.addEventListener('click', () => $('#companies')?.scrollIntoView({ behavior:'smooth' }));
+    $('[data-action="scroll-routes"]')?.addEventListener('click', () => $('#routes')?.scrollIntoView({ behavior:'smooth' }));
+    $('#search-form')?.addEventListener('submit', async (event) => { event.preventDefault(); const form = new FormData(event.currentTarget); if (form.get('origin_city_id') === form.get('destination_city_id')) return showToast('اختر مدينتين مختلفتين.', 'error'); await searchTrips(Object.fromEntries(form)); });
+  }
+
+  async function searchTrips(query) {
+    clearBookingCheckpoint();
+    updateCustomerRoute('search', query);
+    renderSearchLoading();
+    try { const busType = query.bus_type ? `&bus_type=${encodeURIComponent(query.bus_type)}` : ''; const response = await api(`trips/search?origin_city_id=${query.origin_city_id}&destination_city_id=${query.destination_city_id}&date=${query.date}${busType}`); state.search = { ...query, trips: response.items, sort: 'departure_asc' }; renderSearchResults(); } catch (error) { renderSearchError(query, error.message); }
+  }
+  function sortedTrips() {
+    const sort = state.search?.sort || 'departure_asc';
+    return window.BusBookingTripSort.sortTrips(state.search?.trips || [], sort);
+  }
+  function renderSearchResults() {
+    updateCustomerRoute('search', state.search || {}, true);
+    if (window.RihlaPublicTemplate?.renderResults) return window.RihlaPublicTemplate.renderResults(publicTemplateContext());
+    const trips = sortedTrips();
+    const sort = state.search?.sort || 'departure_asc';
+    const sortControl = trips.length ? `<section class="results-controls" aria-label="ترتيب نتائج الرحلات"><span class="results-count">${trips.length} ${trips.length === 1 ? 'رحلة متاحة' : 'رحلات متاحة'}</span><label for="trip-sort">ترتيب النتائج<select id="trip-sort"><option value="departure_asc" ${sort === 'departure_asc' ? 'selected' : ''}>وقت المغادرة: الأبكر أولًا</option><option value="departure_desc" ${sort === 'departure_desc' ? 'selected' : ''}>وقت المغادرة: الأحدث أولًا</option><option value="price_asc" ${sort === 'price_asc' ? 'selected' : ''}>السعر: الأقل أولًا</option><option value="price_desc" ${sort === 'price_desc' ? 'selected' : ''}>السعر: الأعلى أولًا</option></select></label></section>` : '';
+    const tripCard = (trip) => {
+      const departure = new Date(String(trip.departure_at || '').replace(' ', 'T'));
+      const arrival = new Date(String(trip.arrival_at || '').replace(' ', 'T'));
+      const time = (value) => Number.isNaN(value.getTime()) ? '—' : new Intl.DateTimeFormat('ar-YE', { hour:'numeric', minute:'2-digit' }).format(value);
+      const day = (value) => Number.isNaN(value.getTime()) ? '' : new Intl.DateTimeFormat('ar-YE', { weekday:'short', day:'numeric', month:'short' }).format(value);
+      const logo=mediaPath(trip.logo_path);const cover=mediaPath(trip.cover_image_path);const companyVisual=cover?`<figure class="trip-company-cover"><img src="${cover}" alt="صورة شركة ${esc(trip.company_name)}"><figcaption>صورة الشركة</figcaption></figure>`:'';const companyGalleryVisual=companyGalleryMarkup(trip.gallery_images,trip.company_name,'trip-company-gallery',3);const media=[['الخارج',mediaPath(trip.exterior_image_path)],['الداخل',mediaPath(trip.interior_image_path)]].filter(([,path])=>path);const gallery=media.length?`<div class="trip-media" aria-label="صور الباص">${media.map(([label,path])=>`<figure><img src="${path}" alt="صورة باص ${esc(trip.company_name)} من ${label}"><figcaption>${label}</figcaption></figure>`).join('')}</div>`:'';return `<article class="card trip-card">${companyVisual}${companyGalleryVisual}${gallery}<div class="trip-card-accent"></div><div class="trip-card-main"><div class="trip-brand">${logo?`<img class="trip-brand-icon trip-company-logo" src="${logo}" alt="شعار ${esc(trip.company_name)}">`:'<div class="trip-brand-icon">🚌</div>'}<div><span class="trip-label">شركة النقل</span><h3>${esc(trip.company_name)}</h3><span class="trip-number">${esc(trip.bus_name||'باص مخصص')} · رحلة ${esc(trip.trip_number)}</span></div></div><div class="trip-price"><span>السعر للشخص</span><strong>${money(trip.amount, trip.currency_symbol)}</strong><small>شامل جميع الرسوم</small></div></div><div class="trip-journey"><div class="trip-stop"><span>المغادرة</span><b>${time(departure)}</b><small>${day(departure)}</small></div><div class="trip-journey-line" aria-hidden="true"><i></i><span>رحلة مباشرة</span><i></i></div><div class="trip-stop trip-stop-arrival"><span>الوصول</span><b>${time(arrival)}</b><small>${day(arrival)}</small></div></div><div class="trip-route-summary"><span class="trip-route-name"><b>${esc(trip.origin_name)}</b><i>←</i><b>${esc(trip.destination_name)}</b></span><span class="trip-seat-pill">🪑 سعة الباص ${esc(trip.total_seats)} مقعدًا</span></div><div class="trip-actions"><button class="btn btn-primary" data-trip="${trip.id}" data-segment="${trip.segment_id}">اختيار المقعد والمتابعة <span aria-hidden="true">←</span></button><button class="btn btn-outline" data-view-trip="${trip.id}">تفاصيل الرحلة</button></div></article>`;
+    };
+    root.innerHTML = `${customerHeader()}<main class="results-wrap"><div class="page-heading"><div><span class="eyebrow">نتائج البحث</span><h1>الرحلات المتاحة</h1><p class="muted">اختر الرحلة التي تناسب وقتك وميزانيتك، ثم حدد مقعدك.</p></div><button class="btn btn-outline btn-sm" data-action="home">تعديل البحث</button></div>${sortControl}<div class="trip-results">${trips.length ? trips.map(tripCard).join('') : `<section class="search-empty"><div>🚌</div><h2>لا توجد رحلات مطابقة الآن</h2><p>جرّب تاريخًا آخر أو اختر مدنًا مختلفة للعثور على خيارات متاحة.</p><button class="btn btn-primary" data-action="home">العودة وتعديل البحث</button></section>`}</div></main>`;
+    $$('.trip-card').forEach((card, index) => { const trip = trips[index]; if (!trip) return; const routeType = trip.route_type === 'tourist' ? 'سياحي' : 'اقتصادي'; const journeyType = trip.journey_type === 'indirect' ? 'غير مباشر' : 'مباشر'; const recommendation = Number(trip.available_seats) > 0 ? 'موصى به للحجز' : 'بانتظار ربط الباص'; card.querySelector('.trip-card-main')?.insertAdjacentHTML('afterbegin', `<div class="trip-meta-badges"><span>🚌 ${routeType}</span><span>↔ ${journeyType}</span><span>⭐ التقييم: غير متاح</span><span class="trip-recommendation">✓ ${recommendation}</span></div>`); const bookButton = card.querySelector(`[data-trip="${trip.id}"]`); if (bookButton && (!Number(trip.bus_id) || Number(trip.available_seats) < 1)) { bookButton.disabled = true; bookButton.textContent = 'بانتظار ربط الباص'; } });
+    $('[data-action="home"]')?.addEventListener('click', renderCustomerHome); $('[data-action="login"]')?.addEventListener('click', () => openAuth('login')); $('[data-action="register"]')?.addEventListener('click', () => openAuth('register')); $('[data-action="logout"]')?.addEventListener('click', logout); $('[data-action="customer-bookings"]')?.addEventListener('click', showCustomerBookings);
+    $('#trip-sort')?.addEventListener('change', (event) => { state.search.sort = event.currentTarget.value; renderSearchResults(); });
+    $$('[data-trip]').forEach((button) => button.addEventListener('click', () => chooseTrip(Number(button.dataset.trip), Number(button.dataset.segment))));
+    $$('[data-view-trip]').forEach((button) => button.addEventListener('click', () => viewTrip(Number(button.dataset.viewTrip))));
+  }
+  function renderSearchLoading() {
+    if (window.RihlaPublicTemplate?.renderLoading) return window.RihlaPublicTemplate.renderLoading(publicTemplateContext());
+    root.innerHTML = `${customerHeader()}<main class="results-wrap"><div class="page-heading"><div><span class="eyebrow">جاري البحث</span><h1>نبحث عن أفضل الرحلات لك</h1><p class="muted">يتم الآن التحقق من الرحلات والمقاعد المتاحة.</p></div></div><section class="search-loading" aria-live="polite"><div class="loading-wheel"></div><div><b>جارٍ تحميل الرحلات…</b><p>لن يستغرق الأمر سوى لحظات.</p></div></section></main>`;
+  }
+  function renderSearchError(query, message) {
+    if (window.RihlaPublicTemplate?.renderError) return window.RihlaPublicTemplate.renderError(publicTemplateContext(), query, message);
+    root.innerHTML = `${customerHeader()}<main class="results-wrap"><section class="search-empty search-error"><div>!</div><h1>تعذر إتمام البحث الآن</h1><p>${esc(message || 'تعذر الاتصال بالخادم. حاول مرة أخرى.')}</p><div class="search-error-actions"><button class="btn btn-primary" data-action="retry-search">إعادة المحاولة</button><button class="btn btn-outline" data-action="home">تعديل البحث</button></div></section></main>`;
+    $('[data-action="retry-search"]')?.addEventListener('click', () => searchTrips(query));
+    $('[data-action="home"]')?.addEventListener('click', renderCustomerHome);
+  }
+  async function viewTrip(id) { try { const { item } = await api(`trips/${id}`); const logo=mediaPath(item.logo_path); const galleryImages=companyGallery(item.gallery_images); const media=[['صورة الشركة',mediaPath(item.cover_image_path)],...galleryImages.map((image)=>[`معرض الشركة ${image.image_order}`,mediaPath(image.image_path)]),['الخارج',mediaPath(item.exterior_image_path)],['الداخل',mediaPath(item.interior_image_path)]].filter(([,path])=>path); const gallery=media.length?`<div class="trip-media trip-detail-media" aria-label="صور الشركة والباص">${media.map(([label,path])=>`<figure><img src="${path}" alt="${label} ${esc(item.company_name)}"><figcaption>${label}</figcaption></figure>`).join('')}</div>`:''; modal(`<button class="close">×</button><div class="trip-detail-head">${logo?`<img class="trip-brand-icon trip-company-logo" src="${logo}" alt="شعار ${esc(item.company_name)}">`:''}<div><h2>${esc(item.company_name)} — ${esc(item.trip_number)}</h2><p class="muted">${esc(item.route_name)}</p></div></div>${gallery}${stationLocationMarkup(item.segments?.[0] || {}, true)}<div class="panel" style="margin-top:16px"><div class="panel-body">${item.stops.map((stop) => `<div class="summary-row"><span>${stop.stop_order}. ${esc(stop.city_name)} — ${esc(stop.station_name)}</span><b>${stop.departure_offset_minutes ?? 0} دقيقة</b></div>`).join('')}</div></div>`); } catch (error) { showToast(error.message,'error'); } }
+  async function chooseTrip(id, segmentId) { try { const [{ item: trip }, seats] = await Promise.all([api(`trips/${id}`), api(`trips/${id}/seats?segment_id=${segmentId}`)]); const segment = trip.segments.find((item) => Number(item.id) === Number(segmentId)); if (!segment) throw new Error('مقطع الرحلة المطلوب غير متاح.'); state.trip = { ...trip, segmentId, segment }; state.seats = seats.items; state.selectedSeats = []; updateCustomerRoute('seats', { tripId: id, segmentId }); saveBookingCheckpoint('seats'); if (!state.user) return openAuth('login', 'للحجز، سجّل الدخول أو أنشئ حسابًا أولًا. سنعيد فتح المقاعد نفسها بعد نجاح الدخول.'); renderSeatSelection(); } catch (error) { showToast(error.message, 'error'); } }
+  function seatCityName(trip, order, fallback) {
+    const stop = (trip?.stops || []).find((item) => Number(item.stop_order) === Number(order));
+    const city = stop?.city_name || String(fallback || '').replace(/^محطة\s*/u, '').trim();
+    return city || '—';
+  }
+  function stationMapHref(latitude, longitude) {
+    const lat = Number(latitude); const lon = Number(longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) return '';
+    return `https://www.openstreetmap.org/?mlat=${encodeURIComponent(lat)}&mlon=${encodeURIComponent(lon)}#map=17/${encodeURIComponent(lat)}/${encodeURIComponent(lon)}`;
+  }
+  function stationLocationMarkup(item, compact = false) {
+    const originName = item.origin_station_name || item.origin_station || item.origin_name_ar || '';
+    const destinationName = item.destination_station_name || item.destination_station || item.destination_name_ar || '';
+    const originAddress = item.origin_station_address || '';
+    const destinationAddress = item.destination_station_address || '';
+    const originMap = stationMapHref(item.origin_station_latitude, item.origin_station_longitude);
+    const destinationMap = stationMapHref(item.destination_station_latitude, item.destination_station_longitude);
+    if (!originName && !destinationName && !originAddress && !destinationAddress && !originMap && !destinationMap) return '';
+    const point = (title, name, address, href) => `<div class="station-location-point"><span>${title}</span><strong>${esc(name || 'المحطة')}</strong>${address ? `<small>${esc(address)}</small>` : ''}${href ? `<a href="${href}" target="_blank" rel="noopener"><i class="bi bi-geo-alt"></i> فتح الموقع</a>` : ''}</div>`;
+    return `<section class="station-location-card ${compact ? 'compact' : ''}" aria-label="مواقع محطات الرحلة"><div class="station-location-heading"><i class="bi bi-pin-map"></i><span>مواقع المحطات</span><small>يمكن فتح الموقع على الخريطة</small></div><div class="station-location-grid">${point('محطة الانطلاق', originName, originAddress, originMap)}${point('محطة الوصول', destinationName, destinationAddress, destinationMap)}</div></section>`;
+  }
+  function seatButtonMarkup(seat) {
+    const booked = Number(seat.is_booked) === 1;
+    const genderValue = String(seat.seat_gender || seat.gender || '').trim().toLowerCase();
+    const gender = ({male: 'male', female: 'female', ذكر: 'male', 'أنثى': 'female'})[genderValue] || '';
+    const genderClass = booked && ['male', 'female'].includes(gender) ? ` gender-${gender}` : '';
+    const display = seatLabel(seat.seat_code);
+    return `<button class="seat-card ${booked ? 'busy' : ''}${genderClass}" data-seat="${esc(seat.seat_code)}" type="button" ${booked ? 'disabled aria-disabled="true"' : 'aria-pressed="false"'} aria-label="${booked ? `المقعد ${esc(display)} محجوز وغير متاح` : `اختيار المقعد ${esc(display)}`}" title="${booked ? `هذا المقعد ${genderLabel(gender)} ومحجوز` : 'اضغط لاختيار المقعد'}"><span class="seat-card-icon" aria-hidden="true"><i class="bi bi-person-fill"></i></span><span class="seat-card-number">${esc(display)}</span><span class="seat-card-state">${booked ? 'محجوز' : 'متاح'}</span></button>`;
+  }
+  function renderSeatSelection() {
+    updateCustomerRoute('seats', { tripId: state.trip.id, segmentId: state.trip.segmentId }, true);
+    saveBookingCheckpoint('seats');
+    const segment = state.trip.segment;
+    const originCity = seatCityName(state.trip, segment.origin_order, segment.origin_station);
+    const destinationCity = seatCityName(state.trip, segment.destination_order, segment.destination_station);
+    const rows = new Map();
+    [...state.seats].sort((a, b) => Number(a.seat_row || 0) - Number(b.seat_row || 0) || String(a.seat_code).localeCompare(String(b.seat_code))).forEach((seat) => {
+      const row = Number(seat.seat_row || 0) || 1;
+      if (!rows.has(row)) rows.set(row, []);
+      rows.get(row).push(seat);
+    });
+    const seatRows = [...rows.entries()].map(([rowNumber, rowSeats]) => `<div class="seat-row" aria-label="الصف ${rowNumber}"><div class="seat-side">${rowSeats.slice(0, 2).map(seatButtonMarkup).join('')}</div><div class="seat-aisle" aria-hidden="true"><span>${rowNumber}</span></div><div class="seat-side">${rowSeats.slice(2, 4).map(seatButtonMarkup).join('')}</div></div>`).join('');
+    const totalSeats = state.seats.length || Number(state.trip.seat_count || 0);
+    const availableSeats = state.seats.filter((seat) => Number(seat.is_booked) !== 1).length;
+    root.innerHTML = `${customerHeader()}<main class="booking-layout seat-booking-layout"><section class="card booking-main seat-selection-panel"><div class="seat-selection-head"><div><span class="seat-eyebrow"><i class="bi bi-ticket-perforated"></i> خطوة 1 من 2</span><h1>اختر مقاعدك</h1><p class="muted">حدد مقعدًا أو أكثر، ثم تابع لإدخال بيانات المسافرين.</p></div><button class="btn btn-outline btn-sm" data-action="back-results"><i class="bi bi-arrow-right"></i> العودة للرحلات</button></div><div class="seat-trip-banner"><div class="seat-trip-route"><div><span>من</span><strong>${esc(originCity)}</strong></div><i class="bi bi-arrow-left"></i><div><span>إلى</span><strong>${esc(destinationCity)}</strong></div></div><div class="seat-trip-details"><span><i class="bi bi-calendar3"></i> ${esc(dateTime(state.trip.departure_at))}</span><span><i class="bi bi-building"></i> ${esc(state.trip.company_name)}</span><span><i class="bi bi-hash"></i> ${esc(state.trip.trip_number)}</span></div></div><div class="seat-availability-strip"><div><i class="bi bi-grid-3x3-gap-fill"></i><span>مقاعد الرحلة</span><strong>${totalSeats} مقعدًا</strong></div><div><i class="bi bi-check-circle-fill"></i><span>المتاح الآن</span><strong id="available-count">${availableSeats}</strong></div><div><i class="bi bi-hand-index-thumb-fill"></i><span>المختار</span><strong id="selected-count">0</strong></div></div><section class="seat-map-card" aria-labelledby="seat-map-title"><div class="seat-map-head"><div><span class="seat-map-kicker">مخطط الرحلة</span><h2 id="seat-map-title">اختر المكان المناسب لك</h2></div><button class="seat-clear-button" id="clear-seat-selection" type="button" disabled><i class="bi bi-x-circle"></i> مسح الاختيار</button></div><div class="bus-shell seat-bus-shell"><div class="bus-front"><div class="bus-front-icon"><i class="bi bi-steering-wheel"></i></div><div><strong>مقدمة الباص</strong><span>جهة السائق</span></div></div><div class="seat-column-labels" aria-hidden="true"><span>المقاعد</span><span>الممر</span><span>المقاعد</span></div><div class="seat-grid seat-grid-rows" id="seat-grid">${seatRows || '<div class="seat-empty">لا توجد مقاعد متاحة لهذه الرحلة.</div>'}</div><div class="bus-rear"><i class="bi bi-door-closed"></i> نهاية الباص</div></div><div class="legend seat-legend"><span><i class="dot available-dot"></i>متاح</span><span><i class="dot busy-dot"></i>محجوز</span><span class="seat-gender-legend"><i class="dot" style="background:#3b82f6"></i>ذكر</span><span class="seat-gender-legend"><i class="dot" style="background:#ec78b5"></i>أنثى</span><span><i class="dot selected-dot"></i>اختيارك</span></div></section></section><aside class="card booking-sidebar seat-summary-card"><div class="summary-card-heading"><div><span>ملخص الرحلة</span><h2>حجزك الحالي</h2></div><span class="summary-step">1/2</span></div><div class="summary-route-card"><div class="summary-route-line"><strong>${esc(originCity)}</strong><i class="bi bi-arrow-left"></i><strong>${esc(destinationCity)}</strong></div><span>${esc(dateTime(state.trip.departure_at))}</span></div><div class="summary-company"><span class="summary-company-icon"><i class="bi bi-bus-front-fill"></i></span><div><span>شركة النقل</span><strong>${esc(state.trip.company_name)}</strong></div></div><div class="selection-summary"><div class="selection-summary-head"><span>المقاعد المختارة</span><strong id="chosen-count">لم تختر بعد</strong></div><div class="chosen-seat-list" id="chosen-seat-list"><span class="chosen-empty"><i class="bi bi-hand-index"></i> اختر مقعدًا من المخطط</span></div></div><div class="summary-total-row"><span>الإجمالي</span><strong id="booking-total">${money(0, segment.currency_symbol)}</strong></div><button class="btn btn-accent continue-booking-button" id="continue-booking" disabled><span>إدخال بياناتي</span><i class="bi bi-arrow-left"></i></button><p class="summary-secure"><i class="bi bi-shield-check"></i> يمكنك مراجعة اختيارك قبل إرسال الطلب</p></aside></main>`;
+    window.RihlaPublicTemplate?.bindChrome?.(publicTemplateContext());
+    $('[data-action="back-results"]')?.addEventListener('click', renderSearchResults);
+    $$('[data-seat]').forEach((button) => button.addEventListener('click', () => { const seat = button.dataset.seat; const index = state.selectedSeats.indexOf(seat); if (index >= 0) { state.selectedSeats.splice(index, 1); button.classList.remove('selected'); button.setAttribute('aria-pressed', 'false'); updateSeatSummary(); } else { state.selectedSeats.push(seat); button.classList.add('selected'); button.setAttribute('aria-pressed', 'true'); updateSeatSummary(); } }));
+    $('#clear-seat-selection')?.addEventListener('click', () => { state.selectedSeats = []; $$('[data-seat].selected').forEach((button) => { button.classList.remove('selected'); button.setAttribute('aria-pressed', 'false'); }); updateSeatSummary(); });
+    $('#continue-booking').addEventListener('click', renderPassengerForm);
+    updateSeatSummary();
+  }
+  function updateSeatSummary() { saveBookingCheckpoint('seats'); const segment = state.trip.segment; const selected = state.selectedSeats; const chosenCount = $('#chosen-count'); const selectedCount = $('#selected-count'); const clearButton = $('#clear-seat-selection'); const chosenList = $('#chosen-seat-list'); if (chosenCount) chosenCount.textContent = selected.length ? `${selected.length} ${selected.length === 1 ? 'مقعد' : 'مقاعد'}` : 'لم تختر بعد'; if (selectedCount) selectedCount.textContent = String(selected.length); if (clearButton) clearButton.disabled = selected.length === 0;     if (chosenList) chosenList.innerHTML = selected.length ? selected.map((seat) => `<span class="chosen-seat-chip"><i class="bi bi-check2"></i>${esc(seatLabel(seat))}</span>`).join('') : '<span class="chosen-empty"><i class="bi bi-hand-index"></i> اختر مقعدًا من المخطط</span>'; $('#booking-total').textContent = money(Number(segment.amount) * selected.length, segment.currency_symbol); $('#continue-booking').disabled = selected.length === 0; }
+
+  async function ensureCustomerProfile() {
+    if (!isCustomerUser() || state.customerProfileLoaded) return state.customerProfile;
+    try { const data = await api('auth/me/customer-profile'); state.customerProfile = data.profile || null; state.customerProfileLoaded = true; } catch { state.customerProfileLoaded = true; }
+    return state.customerProfile;
+  }
+  async function renderPassengerForm() {
+    await ensureCustomerProfile();
+    updateCustomerRoute('passengers', { tripId: state.trip.id, segmentId: state.trip.segmentId });
+    saveBookingCheckpoint('passengers');
+    const segment = state.trip.segment;
+    const originCity = seatCityName(state.trip, segment.origin_order, segment.origin_station);
+    const destinationCity = seatCityName(state.trip, segment.destination_order, segment.destination_station);
+    const loginNote = state.user ? '' : '<div class="booking-login-note"><i class="bi bi-info-circle"></i><span>يمكنك تعبئة بياناتك الآن، وسيطلب منك تسجيل الدخول عند إرسال الطلب لحماية الحجز.</span></div>';
+    const submitLabel = state.user ? 'إرسال طلب الحجز' : 'متابعة وتسجيل الدخول';
+    root.innerHTML = `${customerHeader()}<main class="booking-layout passenger-booking-layout"><section class="card booking-main passenger-main"><div class="passenger-step-head"><div><span class="seat-eyebrow"><i class="bi bi-person-vcard"></i> خطوة 2 من 2</span><h1>بياناتي الشخصية</h1><p class="muted">أدخل بيانات المسافر لكل مقعد اخترته، ثم أرسل طلب الحجز.</p></div><button class="btn btn-outline btn-sm" data-action="back-seats"><i class="bi bi-arrow-right"></i> العودة للمقاعد</button></div>${loginNote}<form id="booking-form">${state.selectedSeats.map((seat, index) => passengerInputs(seat,index,state.customerProfile || {})).join('')}<button class="btn btn-primary passenger-submit" type="submit"><i class="bi bi-send"></i> ${submitLabel}</button></form></section><aside class="card booking-sidebar passenger-summary-card"><div class="summary-card-heading"><div><span>ملخص الرحلة</span><h2>بيانات الحجز</h2></div><span class="summary-step">2/2</span></div><div class="summary-route-card"><div class="summary-route-line"><strong>${esc(originCity)}</strong><i class="bi bi-arrow-left"></i><strong>${esc(destinationCity)}</strong></div><span>${esc(dateTime(state.trip.departure_at))}</span></div><div class="summary-row"><span>شركة النقل</span><b>${esc(state.trip.company_name)}</b></div><div class="summary-row"><span>المقاعد</span><b>${esc(state.selectedSeats.map(seatLabel).join('، '))}</b></div><div class="summary-total">${money(Number(segment.amount)*state.selectedSeats.length,segment.currency_symbol)}</div></aside></main>`;
+    const pending = state.pendingPassengerValues || {};
+    Object.entries(pending).forEach(([name, value]) => { const input = $(`#booking-form [name="${name}"]`); if (input) input.value = String(value ?? ''); });
+    state.pendingPassengerValues = null;
+    window.RihlaPublicTemplate?.bindChrome?.(publicTemplateContext());
+    $('[data-action="back-seats"]')?.addEventListener('click', renderSeatSelection); const bookingForm = $('#booking-form'); bookingForm.addEventListener('input', () => { state.pendingPassengerValues = Object.fromEntries(new FormData(bookingForm)); saveBookingCheckpoint('passengers'); }); bookingForm.addEventListener('change', (event) => { state.pendingPassengerValues = Object.fromEntries(new FormData(bookingForm)); const genderField = event.target.closest('[name^="gender_"]'); if (genderField) { const section = genderField.closest('.passenger-form'); section?.classList.toggle('gender-male', genderField.value === 'male'); section?.classList.toggle('gender-female', genderField.value === 'female'); } saveBookingCheckpoint('passengers'); }); $$('[name^="gender_"]', bookingForm).forEach((field) => { const section = field.closest('.passenger-form'); section?.classList.toggle('gender-male', field.value === 'male'); section?.classList.toggle('gender-female', field.value === 'female'); }); bookingForm.addEventListener('submit', submitBooking);
+  }
+    function passengerInputs(seat,index,values = {}) { const code = values.phone_country_code || '+967'; return `<section class="passenger-form"><h3>المسافر ${index+1} — المقعد ${esc(seatLabel(seat))}</h3>
+	<div class="form-grid"><div class="field wide"><label>الاسم الكامل</label><input name="full_name_ar_${index}" value="${esc(values.full_name_ar || '')}" placeholder="اكتب الاسم الكامل للمسافر" autocomplete="name" required></div><div class="field"><label>الجنس</label><select name="gender_${index}" required><option value="">اختر الجنس</option><option value="male" ${values.gender === 'male' ? 'selected' : ''}>ذكر</option><option value="female" ${values.gender === 'female' ? 'selected' : ''}>أنثى</option></select></div><div class="field wide"><label>رقم الهاتف</label><div class="phone-field"><select name="phone_country_code_${index}" aria-label="رمز الدولة"><option value="+967" ${code === '+967' ? 'selected' : ''}>🇾🇪 +967</option><option value="+966" ${code === '+966' ? 'selected' : ''}>🇸🇦 +966</option><option value="+971" ${code === '+971' ? 'selected' : ''}>🇦🇪 +971</option><option value="+20" ${code === '+20' ? 'selected' : ''}>🇪🇬 +20</option><option value="+90" ${code === '+90' ? 'selected' : ''}>🇹🇷 +90</option></select><input name="phone_${index}" type="tel" value="${esc(values.phone || '')}" inputmode="tel" placeholder="7xxxxxxxx" autocomplete="tel-national" required></div></div><div class="field"><label>رقم الجواز</label><input name="passport_number_${index}" value="${esc(values.passport_number || '')}" required></div><div class="field"><label>تاريخ الميلاد</label><input name="birth_date_${index}" type="date" value="${esc(values.birth_date || '')}" required></div><div class="field"><label>مكان الميلاد</label><input name="birth_place_${index}" value="${esc(values.birth_place || '')}" required></div><div class="field"><label>تاريخ إصدار الجواز</label><input name="passport_issue_date_${index}" type="date" value="${esc(values.passport_issue_date || '')}" required></div><div class="field wide"><label>مكان إصدار الجواز</label><input name="passport_issue_place_${index}" value="${esc(values.passport_issue_place || '')}" required></div></div></section>`; }
+  async function openPaymentSelection(passengers, passengerValues) {
+    try {
+      const options = await api('payment-options');
+      const settings = options.settings || {};
+      const allBanks = Array.isArray(options.banks) ? options.banks : [];
+      const gateways = Array.isArray(options.gateway?.providers) ? options.gateway.providers : [];
+      const segment = state.trip.segment;
+      const currencyId = Number(segment.currency_id || state.trip.currency_id || 0);
+      const banks = allBanks.filter((bank) => !currencyId || Number(bank.currency_id) === currencyId);
+      const methods = [
+        Number(settings.allow_agent_payment) === 1 ? ['agent', 'الدفع عند الوكيل', 'احتفظ برقم الحجز وادفع للوكيل عند المتابعة.', false] : null,
+        Number(settings.allow_company_payment) === 1 ? ['company', 'الدفع في الشركة', 'ادفع في مكتب شركة النقل قبل موعد الرحلة.', false] : null,
+        Number(settings.allow_bank_transfer) === 1 ? ['bank_transfer', 'تحويل بنكي', banks.length ? 'حوّل المبلغ إلى أحد الحسابات البنكية المعتمدة.' : 'لا يوجد حساب بنكي نشط بهذه العملة حاليًا. أضف حسابًا من إدارة البنوك أولًا.', banks.length === 0] : null,
+        gateways.length ? ['gateway', 'الدفع الإلكتروني الآمن', `صفحة دفع مستضافة عبر ${gateways[0].display_name_ar || 'مزود الدفع'}. لا تُرسل بيانات البطاقة إلى منصة رحلة.`, false] : null,
+      ].filter(Boolean);
+      const firstEnabledMethod = methods.findIndex((method) => !method[3]);
+      if (firstEnabledMethod < 0) throw new Error('لا توجد طريقة دفع متاحة حاليًا. تواصل مع الإدارة.');
+      const layer = modal(`<section class="payment-selection-dialog"><div class="payment-dialog-head"><span class="seat-eyebrow"><i class="bi bi-wallet2"></i> الخطوة الأخيرة</span><h2>اختر طريقة الدفع</h2><p class="muted">حدد الطريقة المناسبة ثم اضغط «موافق وإرسال الطلب». التذكرة النهائية تصدر بعد تأكيد الإدارة.</p></div><form id="payment-selection-form" class="payment-selection-form" novalidate><div class="payment-method-list" role="radiogroup" aria-label="طرق الدفع">${methods.map(([value, title, note, disabled], index) => `<label class="payment-method-card ${index === firstEnabledMethod ? 'selected' : ''} ${disabled ? 'is-disabled' : ''}"><input type="radio" name="payment_channel" value="${value}" ${index === firstEnabledMethod ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span class="payment-method-icon"><i class="bi ${value === 'bank_transfer' ? 'bi-bank' : value === 'company' ? 'bi-building' : value === 'gateway' ? 'bi-credit-card-2-front' : 'bi-person-badge'}"></i></span><span><strong>${title}</strong><small>${note}</small></span><i class="payment-method-check bi bi-check-circle-fill" aria-hidden="true"></i></label>`).join('')}</div><div class="bank-payment-fields" hidden><div class="field"><label for="payment-bank-id">الحساب البنكي للتحويل</label><select id="payment-bank-id" name="bank_id"><option value="">اختر البنك والحساب</option>${banks.map((bank) => `<option value="${bank.id}">${esc(bank.name_ar)} — ${esc(bank.account_number)} · ${esc(bank.currency_code || '')}</option>`).join('')}</select></div><div class="bank-account-preview" data-bank-preview>اختر الحساب لعرض بيانات التحويل.</div><div class="field"><label for="payment-reference-number">رقم العملية البنكية</label><input id="payment-reference-number" name="reference_number" type="text" maxlength="128" minlength="3" dir="ltr" inputmode="text" placeholder="أدخل رقم العملية أو المرجع" required><small class="muted">مطلوب للتحويل البنكي لمساعدة الإدارة على مطابقة الدفعة.</small></div><div class="field"><label for="payment-receipt-image">صورة إشعار التحويل <span class="muted">(اختياري)</span></label><input id="payment-receipt-image" name="receipt_image" type="file" accept="image/jpeg,image/png,image/webp"><small class="muted">JPG أو PNG أو WEBP حتى 5MB.</small></div></div><div class="payment-summary"><span>الإجمالي المطلوب</span><strong>${money(Number(segment.amount) * state.selectedSeats.length, segment.currency_symbol)}</strong></div><div class="payment-feedback" data-payment-feedback aria-live="polite"></div><div class="modal-actions payment-actions"><button class="btn btn-primary" type="submit" data-payment-submit><i class="bi bi-check2-circle"></i> موافق وإرسال الطلب</button><button class="btn btn-outline" type="button" data-payment-cancel><i class="bi bi-arrow-right"></i> العودة للبيانات</button></div></form></section>`, 'payment-selection-dialog');
+      const form = layer.querySelector('#payment-selection-form');
+      if (!form) throw new Error('تعذر تجهيز نموذج الدفع. أعد المحاولة.');
+      const bankFields = form.querySelector('.bank-payment-fields');
+      const bankSelect = form.querySelector('[name="bank_id"]');
+      const preview = form.querySelector('[data-bank-preview]');
+      const feedback = form.querySelector('[data-payment-feedback]');
+      const closePayment = () => { closeModal(); };
+      const showPaymentError = (message) => { if (feedback) { feedback.textContent = message; feedback.classList.add('is-error'); } showToast(message, 'error'); };
+      layer.querySelector('.modal-close')?.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); closePayment(); }, { once: true });
+      const sync = () => {
+        const channel = form.querySelector('[name="payment_channel"]:checked')?.value || 'agent';
+        form.querySelectorAll('.payment-method-card').forEach((card) => card.classList.toggle('selected', card.querySelector('input')?.checked));
+        if (bankFields) bankFields.hidden = channel !== 'bank_transfer';
+        if (bankSelect) bankSelect.required = channel === 'bank_transfer';
+        const referenceInput = form.querySelector('[name="reference_number"]');
+        if (referenceInput) referenceInput.required = channel === 'bank_transfer';
+        const bank = banks.find((item) => String(item.id) === String(bankSelect?.value || ''));
+        if (preview) preview.innerHTML = bank ? `<strong>${esc(bank.name_ar)}</strong><span>اسم الحساب: ${esc(bank.account_name_ar || '—')}</span><span>رقم الحساب: <b dir="ltr">${esc(bank.account_number || '—')}</b></span>${bank.iban ? `<span>IBAN: <b dir="ltr">${esc(bank.iban)}</b></span>` : ''}` : 'اختر الحساب لعرض بيانات التحويل.';
+      };
+      form.querySelectorAll('[name="payment_channel"]').forEach((input) => input.addEventListener('change', sync));
+      bankSelect?.addEventListener('change', sync);
+      form.querySelector('[data-payment-cancel]')?.addEventListener('click', () => { closeModal(); renderPassengerForm(); });
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const submit = form.querySelector('[data-payment-submit]');
+        if (submit?.disabled) return;
+        const channel = form.querySelector('[name="payment_channel"]:checked')?.value || 'agent';
+        const bankId = channel === 'bank_transfer' ? Number(bankSelect?.value || 0) : null;
+        const referenceNumber = String(form.querySelector('[name="reference_number"]')?.value || '').trim();
+        const receiptFile = form.querySelector('[name="receipt_image"]')?.files?.[0] || null;
+        if (channel === 'bank_transfer' && !bankId) { showPaymentError('اختر الحساب البنكي للتحويل.'); bankSelect?.focus(); return; }
+        if (channel === 'bank_transfer' && referenceNumber.length < 3) { showPaymentError('أدخل رقم العملية البنكية أولًا.'); form.querySelector('[name="reference_number"]')?.focus(); return; }
+        if (submit) { submit.disabled = true; submit.innerHTML = '<i class="bi bi-hourglass-split"></i> جارٍ إرسال الطلب…'; }
+        try {
+          const created = await api('bookings', { method: 'POST', body: JSON.stringify({ trip_id: state.trip.id, segment_id: state.trip.segmentId, seats: state.selectedSeats, passengers, payment_channel: channel, bank_id: bankId, reference_number: referenceNumber }) });
+          let booking = created.booking;
+          if (!booking?.id) throw new Error('تم إنشاء الطلب لكن لم تصل تفاصيل الحجز. أعد فتح حجوزاتك للمراجعة.');
+          if (channel === 'gateway') {
+            const checkout = await api(`bookings/${booking.id}/payments/hosted`, { method: 'POST', body: '{}' });
+            const checkoutUrl = String(checkout.attempt?.checkout_url || '');
+            if (!/^https:\/\//i.test(checkoutUrl)) throw new Error('لم تصل صفحة الدفع الآمنة من المزود.');
+            showToast('سيتم فتح صفحة الدفع الآمنة.', 'success');
+            window.location.assign(checkoutUrl);
+            return;
+          }
+          if (channel === 'bank_transfer' && receiptFile) { try { await uploadMedia(`bookings/${booking.id}/receipt`, 'receipt', receiptFile); } catch (uploadError) { showToast(`تم إنشاء الحجز، لكن تعذر حفظ صورة الإشعار: ${uploadError.message}`, 'info'); } }
+          const refreshed = await api(`bookings/${booking.id}`);
+          booking = refreshed.booking || booking;
+          state.pendingPassengerValues = null;
+          closeModal();
+          showToast('تم إرسال طلب الحجز واختيار طريقة الدفع.', 'success');
+          renderBookingSuccess(booking);
+        } catch (error) {
+          showPaymentError(error.message || 'تعذر إرسال طلب الحجز.');
+          if (submit) { submit.disabled = false; submit.innerHTML = '<i class="bi bi-check2-circle"></i> موافق وإرسال الطلب'; }
+        }
+      });
+      sync();
+    } catch (error) { showToast(error.message || 'تعذر تحميل طرق الدفع.', 'error'); }
+  }
+
+  function passengersFromValues(values = {}) { return state.selectedSeats.map((_, index) => ({ full_name_ar: values[`full_name_ar_${index}`], gender: values[`gender_${index}`], phone_country_code: values[`phone_country_code_${index}`], phone: values[`phone_${index}`], passport_number: values[`passport_number_${index}`], birth_date: values[`birth_date_${index}`], birth_place: values[`birth_place_${index}`], passport_issue_date: values[`passport_issue_date_${index}`], passport_issue_place: values[`passport_issue_place_${index}`] })); }
+  async function submitBooking(event) { event.preventDefault(); const form = new FormData(event.currentTarget); const values = Object.fromEntries(form.entries()); state.pendingPassengerValues = values; saveBookingCheckpoint('payment'); if (!state.user) return openAuth('login', 'تم حفظ بياناتك. سجّل الدخول الآن لإرسال طلب الحجز.'); await openPaymentSelection(passengersFromValues(values), values); }
+  let html2CanvasPromise = null;
+  const ensureHtml2Canvas = () => { if (window.html2canvas) return Promise.resolve(window.html2canvas); if (html2CanvasPromise) return html2CanvasPromise; html2CanvasPromise = new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js'; script.onload = () => resolve(window.html2canvas); script.onerror = () => reject(new Error('تعذر تجهيز حفظ التذكرة كصورة.')); document.head.append(script); }); return html2CanvasPromise; };
+  const waitForTicketAssets = async (node) => {
+    try {
+      if (document.fonts?.load) await Promise.all(['400 16px Tajawal', '700 16px Tajawal', '900 16px Tajawal'].map((face) => document.fonts.load(face)));
+      await document.fonts?.ready;
+    } catch {}
+    await Promise.all([...node.querySelectorAll('img')].map((image) => {
+      if (image.complete) return image.decode?.().catch(() => {});
+      return new Promise((resolve) => { image.addEventListener('load', resolve, { once: true }); image.addEventListener('error', resolve, { once: true }); });
+    }));
+  };
+  async function saveTicketAsImage(node, bookingNumber = 'ticket') {
+    if (!node) { showToast('تعذر العثور على بطاقة التذكرة.', 'error'); return; }
+    const button = document.querySelector('[data-ticket-save-image]');
+    if (button) { button.disabled = true; button.dataset.originalText = button.innerHTML; button.innerHTML = '<i class="bi bi-hourglass-split"></i> جارٍ تجهيز الصورة…'; }
+    try {
+      const html2canvas = await ensureHtml2Canvas();
+      await waitForTicketAssets(node);
+      const captureOptions = (foreignObjectRendering) => ({
+        backgroundColor: '#ffffff',
+        scale: Math.min(2, Math.max(1.5, window.devicePixelRatio || 1.5)),
+        useCORS: true,
+        allowTaint: false,
+        foreignObjectRendering,
+        logging: false,
+        onclone: (clonedDocument) => {
+          clonedDocument.documentElement.lang = 'ar';
+          clonedDocument.documentElement.dir = 'rtl';
+          const clonedTicket = clonedDocument.querySelector('.modern-ticket');
+          if (!clonedTicket) return;
+          clonedTicket.setAttribute('dir', 'rtl');
+          clonedTicket.style.direction = 'rtl';
+          clonedTicket.style.fontFamily = 'Tajawal, "Noto Sans Arabic", Arial, Tahoma, sans-serif';
+          clonedTicket.style.textRendering = 'optimizeLegibility';
+          clonedTicket.querySelectorAll('img').forEach((image) => { image.crossOrigin = 'anonymous'; image.style.objectFit = 'contain'; });
+        }
+      });
+      let canvas;
+      try { canvas = await html2canvas(node, captureOptions(true)); } catch { canvas = await html2canvas(node, captureOptions(false)); }
+      if (!canvas?.width || !canvas?.height) throw new Error('تعذر تجهيز صورة التذكرة.');
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      const link = document.createElement('a');
+      link.download = `rihla-ticket-${String(bookingNumber || 'ticket').replace(/[^a-z0-9_-]+/gi, '-')}.png`;
+      link.href = blob ? URL.createObjectURL(blob) : canvas.toDataURL('image/png');
+      link.click();
+      if (blob) setTimeout(() => URL.revokeObjectURL(link.href), 1500);
+      showToast('تم حفظ صورة التذكرة.', 'success');
+    } catch (error) { showToast(error.message || 'تعذر حفظ صورة التذكرة.', 'error'); }
+    finally { if (button) { button.disabled = false; button.innerHTML = button.dataset.originalText || '<i class="bi bi-download"></i> حفظ التذكرة كصورة'; } }
+  }
+  function renderBookingSuccess(booking, persist = true) {
+    if (persist) saveBookingCheckpoint('ticket', booking.id);
+    if (booking?.id) updateCustomerRoute('ticket', { bookingId: booking.id });
+    const segment = booking.segments?.[0] || {};
+    const passengers = Array.isArray(booking.passengers) ? booking.passengers : [];
+    const ticketSettings = state.settings || {};
+    const platformName = String(ticketSettings.site_name_ar || 'منصة رحلة');
+    const platformLogo = mediaPath(ticketSettings.logo_path || ticketSettings.icon_path);
+    const ticketBrandMarkup = platformLogo ? `<img class="ticket-brand-logo" src="${platformLogo}" alt="شعار ${esc(platformName)}" crossorigin="anonymous">` : '<span class="ticket-brand-mark"><i class="bi bi-bus-front-fill"></i></span>';
+    const origin = segment.origin_name_ar || 'مدينة الانطلاق';
+    const destination = segment.destination_name_ar || 'الوجهة';
+    const seatCodes = passengers.map((passenger) => seatLabel(passenger.seat_code)).filter(Boolean);
+    const statusLabel = status(booking.status || 'pending');
+    const passengerRows = passengers.length ? passengers.map((passenger, index) => `<div class="ticket-passenger-row gender-${esc(passenger.gender || 'unknown')}"><span class="ticket-passenger-index">${index + 1}</span><div><strong>${esc(passenger.full_name_ar || 'مسافر')}</strong><small>${esc(genderLabel(passenger.gender))} · بيانات المسافر محفوظة في الحجز</small></div><b><i class="bi bi-grid-3x3-gap"></i> ${esc(seatLabel(passenger.seat_code || '—'))}</b></div>`).join('') : '<p class="muted">لا توجد بيانات مسافرين معروضة.</p>';
+    root.innerHTML = `${customerHeader()}<main class="results-wrap ticket-page"><div class="ticket-page-heading"><span class="seat-eyebrow"><i class="bi bi-check2-circle"></i> اكتملت الخطوة الأخيرة</span><h1>${booking.status === 'confirmed' || booking.status === 'completed' ? 'تم تأكيد الحجز وإصدار التذكرة' : 'تم إرسال طلب الحجز'}</h1><p>${booking.status === 'confirmed' || booking.status === 'completed' ? 'يمكنك الآن استخدام التذكرة ومتابعة تفاصيل الرحلة من حجوزاتك.' : 'احتفظ ببيانات الطلب. سيظهر التأكيد النهائي والتذاكر بعد مراجعة الإدارة.'}</p></div><section class="ticket-card modern-ticket" aria-label="تذكرة الحجز"><header class="modern-ticket-head"><div class="ticket-brand-lockup">${ticketBrandMarkup}<div><span>${esc(platformName)}</span><strong>${esc(booking.company_name || 'شركة النقل')}</strong></div></div><div class="ticket-status-block"><span>حالة الطلب</span>${statusLabel}</div><div class="ticket-reference"><span>رقم الحجز</span><strong>${esc(booking.booking_number || '—')}</strong></div></header><div class="ticket-perforation" aria-hidden="true"><i></i><span></span><i></i></div><div class="modern-ticket-body"><div class="ticket-route-hero"><div class="ticket-city"><span>من</span><strong>${esc(origin)}</strong></div><div class="ticket-route-arrow"><i class="bi bi-arrow-left"></i><small>مسار الرحلة</small></div><div class="ticket-city destination"><span>إلى</span><strong>${esc(destination)}</strong></div></div>${stationLocationMarkup(segment)}<div class="ticket-time-strip"><div><span><i class="bi bi-calendar3"></i> موعد الرحلة</span><strong>${esc(dateTime(booking.departure_at))}</strong></div><div><span><i class="bi bi-clock"></i> مهلة التأكيد</span><strong>${esc(dateTime(booking.held_until))}</strong></div></div><div class="ticket-facts"><div><span>رقم الرحلة</span><strong>${esc(booking.trip_number || '—')}</strong></div><div><span>المقاعد</span><strong>${esc(seatCodes.join('، ') || '—')}</strong></div><div><span>الإجمالي</span><strong>${money(booking.total_amount, booking.currency_symbol)}</strong></div><div><span>طريقة الدفع</span><strong>${esc(({agent:'عند الوكيل',company:'في الشركة',bank_transfer:'تحويل بنكي'})[booking.payment_channel] || '—')}</strong></div><div><span>حالة الدفع</span><strong>${esc(paymentLabel(booking.payment_status, booking.payment_channel))}</strong></div></div>${booking.payment_bank_name ? `<div class="ticket-payment-note"><i class="bi bi-bank"></i><span>حساب التحويل: <b>${esc(booking.payment_bank_name)}</b> · <b dir="ltr">${esc(booking.payment_bank_account || '')}</b></span></div>` : ''}${booking.payment_reference_number ? `<div class="ticket-payment-note"><i class="bi bi-receipt"></i><span>رقم العملية: <b dir="ltr">${esc(booking.payment_reference_number)}</b></span></div>` : ''}${booking.payment_receipt_image_path ? `<div class="ticket-payment-note"><i class="bi bi-image"></i><a href="${mediaPath(booking.payment_receipt_image_path)}" target="_blank" rel="noopener">عرض إشعار التحويل</a></div>` : ''}<section class="ticket-passengers"><div class="ticket-section-title"><div><span>بيانات المسافرين</span><h2>المقاعد المحجوزة</h2></div><span class="ticket-count">${passengers.length} ${passengers.length === 1 ? 'مسافر' : 'مسافرين'}</span></div>${passengerRows}</section><div class="ticket-qr-area"><div><span class="ticket-qr-kicker"><i class="bi bi-qr-code"></i> رمز الحجز</span><h3>احتفظ بهذه التذكرة</h3><p>يمكن استخدام رقم الحجز عند التواصل مع الدعم أو متابعة حالة الطلب من حسابك.</p></div><div class="ticket-qr-box"><div id="booking-qr" role="img" aria-label="رمز QR للحجز"></div><small>${esc(booking.booking_number || '')}</small></div></div><div class="ticket-notice"><i class="bi ${booking.status === 'confirmed' || booking.status === 'completed' ? 'bi-check-circle' : 'bi-info-circle'}"></i><span>${booking.status === 'confirmed' || booking.status === 'completed' ? 'تم إصدار التذكرة بعد تأكيد الحجز.' : 'هذه تذكرة طلب حجز، وسيتم إصدار التذكرة النهائية بعد تأكيد الإدارة.'}</span></div></div>${booking.status === 'completed' && !Number(booking.review_submitted) ? `<button class="btn btn-accent" data-ticket-review="${esc(booking.id)}"><i class="bi bi-star"></i> قيّم الرحلة</button>` : ''}<footer class="ticket-actions"><button class="btn btn-primary" type="button" data-ticket-save-image><i class="bi bi-download"></i> حفظ التذكرة كصورة</button><button class="btn btn-outline" data-action="customer-bookings"><i class="bi bi-ticket-perforated"></i> عرض حجوزاتي</button><button class="btn btn-outline" data-action="home"><i class="bi bi-house"></i> العودة للرئيسية</button></footer></section></main>`;
+    window.RihlaPublicTemplate?.bindChrome?.(publicTemplateContext());
+    const qrTarget = $('#booking-qr');
+    if (qrTarget && window.QRCode) {
+      if (typeof window.QRCode.toCanvas === 'function') window.QRCode.toCanvas(qrTarget, String(booking.booking_number || ''), { width: 132, margin: 1, color: { dark: '#12233e', light: '#ffffff' } }, () => {});
+      else new window.QRCode(qrTarget, { text: String(booking.booking_number || ''), width: 132, height: 132, colorDark: '#12233e', colorLight: '#ffffff', correctLevel: window.QRCode.CorrectLevel?.M || 0 });
+    }
+    $('[data-action="customer-bookings"]')?.addEventListener('click', showCustomerBookings);
+    $('[data-action="home"]')?.addEventListener('click', renderCustomerHome);
+    $('[data-ticket-save-image]')?.addEventListener('click', () => saveTicketAsImage($('.modern-ticket'), booking.booking_number));
+    $('[data-ticket-review]')?.addEventListener('click', () => showBookingDetail(Number(booking.id)));
+  }
+  async function showCustomerProfile() {
+    if (!isCustomerUser()) return openAuth('login');
+    try {
+      const data = await api('auth/me/customer-profile');
+      const profile = data.profile || {};
+      const phone = profile.phone || state.user?.phone || '';
+      const fullName = profile.full_name_ar || state.user?.full_name || '';
+      root.innerHTML = `${customerHeader()}<main class="results-wrap profile-page"><div class="page-heading"><div><span class="eyebrow">حسابي</span><h1>بياناتي</h1><p class="muted">احفظ بيانات المسافر مرة واحدة، وسيتم اقتراحها تلقائيًا في حجوزاتك القادمة.</p></div><button class="btn btn-outline btn-sm" data-action="home"><i class="bi bi-house"></i> الرئيسية</button></div><section class="card customer-profile-card"><div class="profile-page-head"><div class="profile-page-avatar">${state.user?.profile_image_path ? `<img src="${mediaPath(state.user.profile_image_path)}" alt="صورة ${esc(fullName)}">` : `<i class="bi bi-person-circle"></i>`}</div><div><h2>الملف الشخصي للمسافر</h2><p class="muted">يمكنك تعديل البيانات في أي وقت قبل الحجز التالي.</p></div></div><form id="customer-profile-form" class="form-grid" novalidate><div class="field wide"><label>صورة الحساب</label><input name="profile_image" type="file" accept="image/jpeg,image/png,image/webp"><small class="muted">اختياري — PNG أو JPG أو WEBP، بحد أقصى 2MB.</small></div><div class="field wide"><label>الاسم الكامل</label><input name="full_name_ar" value="${esc(fullName)}" autocomplete="name" required></div><div class="field"><label>البريد الإلكتروني</label><input name="email" type="email" value="${esc(state.user?.email || '')}" autocomplete="email" required></div><div class="field"><label>رقم الهاتف</label><input name="account_phone" type="tel" value="${esc(state.user?.phone || '')}" autocomplete="tel" required></div><div class="field"><label>رمز الدولة</label><select name="phone_country_code" required><option value="+967" ${String(profile.phone_country_code || '+967') === '+967' ? 'selected' : ''}>اليمن +967</option><option value="+966" ${String(profile.phone_country_code) === '+966' ? 'selected' : ''}>السعودية +966</option><option value="+971" ${String(profile.phone_country_code) === '+971' ? 'selected' : ''}>الإمارات +971</option><option value="+20" ${String(profile.phone_country_code) === '+20' ? 'selected' : ''}>مصر +20</option><option value="+90" ${String(profile.phone_country_code) === '+90' ? 'selected' : ''}>تركيا +90</option></select></div><div class="field"><label>هاتف المسافر</label><input name="phone" type="tel" value="${esc(phone)}" autocomplete="tel-national" required></div><div class="field"><label>الجنس</label><select name="gender" required><option value="">اختر الجنس</option><option value="male" ${profile.gender === 'male' ? 'selected' : ''}>ذكر</option><option value="female" ${profile.gender === 'female' ? 'selected' : ''}>أنثى</option></select></div><div class="field"><label>رقم الجواز</label><input name="passport_number" value="${esc(profile.passport_number || '')}" required></div><div class="field"><label>تاريخ الميلاد</label><input name="birth_date" type="date" value="${esc(profile.birth_date || '')}" required></div><div class="field"><label>مكان الميلاد</label><input name="birth_place" value="${esc(profile.birth_place || '')}" required></div><div class="field"><label>تاريخ إصدار الجواز</label><input name="passport_issue_date" type="date" value="${esc(profile.passport_issue_date || '')}" required></div><div class="field wide"><label>مكان إصدار الجواز</label><input name="passport_issue_place" value="${esc(profile.passport_issue_place || '')}" required></div><div class="field wide"><div class="modal-actions"><button class="btn btn-primary" type="submit"><i class="bi bi-check2-circle"></i> حفظ بياناتي</button><button class="btn btn-outline" type="button" data-action="customer-bookings">حجوزاتي</button></div></div></form></section></main>`;
+    window.RihlaPublicTemplate?.bindChrome?.(publicTemplateContext());
+    $('[data-action="home"]')?.addEventListener('click', renderCustomerHome);
+    $('[data-action="customer-bookings"]')?.addEventListener('click', showCustomerBookings);
+    const form = $('#customer-profile-form');
+    form?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (form.dataset.submitting === '1') return;
+      const submit = form.querySelector('button[type="submit"]');
+      const values = Object.fromEntries(new FormData(form));
+      const profilePayload = { full_name_ar: values.full_name_ar, gender: values.gender, phone_country_code: values.phone_country_code, phone: values.phone, passport_number: values.passport_number, birth_date: values.birth_date, birth_place: values.birth_place, passport_issue_date: values.passport_issue_date, passport_issue_place: values.passport_issue_place };
+      form.dataset.submitting = '1'; if (submit) { submit.disabled = true; submit.textContent = 'جارٍ حفظ البيانات…'; }
+      try {
+        const account = await api('auth/me', { method: 'PUT', body: JSON.stringify({ full_name: values.full_name_ar, email: values.email, phone: values.account_phone }) });
+        const saved = await api('auth/me/customer-profile', { method: 'PUT', body: JSON.stringify(profilePayload) });
+        state.user = account.user || state.user; state.customerProfile = saved.profile || profilePayload; state.customerProfileLoaded = true;
+        const image = form.querySelector('[name="profile_image"]')?.files?.[0];
+        if (image) { const media = await uploadMedia('auth/me/profile-image', 'profile', image); if (media?.profile_image_path) state.user.profile_image_path = media.profile_image_path; }
+        showToast('تم حفظ بياناتي بنجاح، وستظهر تلقائيًا في الحجز القادم.', 'success'); showCustomerProfile();
+      } catch (error) { showToast(error.message, 'error'); form.dataset.submitting = ''; if (submit) { submit.disabled = false; submit.innerHTML = '<i class="bi bi-check2-circle"></i> حفظ بياناتي'; } }
+    });
+    } catch (error) { showToast(error.message, 'error'); }
+  }
+
+  async function showCustomerBookings() { clearBookingCheckpoint(); if (!state.user) return openAuth('login'); try { const { items } = await api('bookings'); const header = window.RihlaPublicTemplate?.header ? window.RihlaPublicTemplate.header(publicTemplateContext(), 'bookings') : customerHeader(); root.innerHTML = `<div class="rihla-public">${header}<main class="results-section bookings-page"><div class="page-heading"><div><span class="eyebrow"><i class="bi bi-ticket-perforated"></i> متابعة الرحلات</span><h1>حجوزاتي</h1><p class="muted">تابع الحالة والتذاكر من حسابك.</p></div><button class="btn public-outline btn-sm" data-action="home"><i class="bi bi-house-door"></i> العودة للرئيسية</button></div><section class="panel bookings-list-panel"><div class="table-scroll"><table class="data-table"><thead><tr><th>رقم الحجز</th><th>الرحلة</th><th>التاريخ</th><th>الإجمالي</th><th>الحالة</th><th></th></tr></thead><tbody>${items.length?items.map((item)=>`<tr><td>${esc(item.booking_number)}</td><td>${esc(item.trip_number)}</td><td>${dateTime(item.departure_at)}</td><td>${money(item.total_amount,item.currency_symbol)}</td><td>${status(item.status)}</td><td><button class="btn ${['confirmed','completed'].includes(String(item.status)) ? 'btn-primary' : 'public-outline'} btn-sm" data-booking-detail="${item.id}">${['confirmed','completed'].includes(String(item.status)) ? '<i class="bi bi-ticket-perforated"></i> عرض التذكرة' : 'عرض التفاصيل'}</button></td></tr>`).join(''):`<tr><td colspan="6">${empty('لا توجد حجوزات بعد.')}</td></tr>`}</tbody></table></div></section></main></div>`; window.RihlaPublicTemplate?.bindChrome?.(publicTemplateContext()); $('[data-action="home"]')?.addEventListener('click', renderCustomerHome); $$('[data-booking-detail]').forEach((button)=>button.addEventListener('click',()=>showCustomerBookingView(Number(button.dataset.bookingDetail)))); } catch(error){showToast(error.message,'error');} }
+  async function showCustomerBookingView(id) { try { const { booking } = await api(`bookings/${id}`); if (['confirmed', 'completed'].includes(String(booking.status)) && Array.isArray(booking.tickets) && booking.tickets.length) { return renderBookingSuccess(booking, false); } return showBookingDetail(id); } catch (error) { showToast(error.message, 'error'); } }
+  async function showBookingDetail(id) { try { const { booking } = await api(`bookings/${id}`); const whatsappLink = role === 'admin' ? whatsappBookingHref(booking) : ''; const canReview = String(booking.status) === 'completed' && !Number(booking.review_submitted) && booking.departure_at && new Date(String(booking.departure_at).replace(' ','T')) < new Date(); const canReceivePayment = role === 'admin' && state.user?.permissions?.includes('receive_payment') && !['paid','refunded'].includes(String(booking.payment_status)) && ['agent','company','bank_transfer'].includes(String(booking.payment_channel)); const segment=booking.segments?.[0]||{}; const routeName=`${segment.origin_name_ar||'مدينة الانطلاق'} ← ${segment.destination_name_ar||'الوجهة'}`; const stationMarkup = stationLocationMarkup(segment); const layer = modal(`<h2>تفاصيل الحجز ${esc(booking.booking_number)}</h2><p>${status(booking.status)}</p>${booking.cancellation_reason ? `<div class="booking-cancellation-reason"><i class="bi bi-exclamation-circle"></i><span><b>سبب الإلغاء أو الرفض:</b> ${esc(booking.cancellation_reason)}</span></div>` : ''}<div class="booking-detail-route"><strong>${esc(routeName)}</strong><span>${esc(booking.trip_number||'—')} · ${esc(booking.company_name||'—')}</span></div>${stationMarkup}${booking.customer_name?`<div class="booking-customer-card"><span>العميل الذي أجرى الحجز</span><strong>${esc(booking.customer_name)}</strong><small>${esc(booking.customer_email||'')}${booking.customer_phone?` · ${esc(booking.customer_phone)}`:''}</small></div>`:''}<div class="booking-detail-grid"><div><span>موعد المغادرة</span><strong>${dateTime(booking.departure_at)}</strong></div><div><span>موعد الوصول</span><strong>${dateTime(booking.arrival_at)}</strong></div><div><span>مصدر الحجز</span><strong>${esc(booking.source || '—')}</strong></div><div><span>حالة الدفع</span><strong>${esc(paymentLabel(booking.payment_status, booking.payment_channel))}</strong></div><div><span>طريقة الدفع</span><strong>${esc(({agent:'الدفع عند الوكيل',company:'الدفع في الشركة',bank_transfer:'تحويل بنكي'})[booking.payment_channel] || '—')}</strong></div>${booking.payment_bank_name ? `<div><span>حساب التحويل</span><strong>${esc(booking.payment_bank_name)} · ${esc(booking.payment_bank_account || '')}</strong></div>` : ''}<div><span>المهلة</span><strong>${dateTime(booking.held_until)}</strong></div><div><span>تاريخ الإنشاء</span><strong>${dateTime(booking.created_at)}</strong></div></div><div class="panel booking-passengers-panel" style="margin-top:14px"><div class="panel-head"><h3>بيانات المسافرين</h3><span class="status active">${booking.passengers.length} مسافر</span></div><div class="panel-body">${booking.passengers.map(p=>`<article class="booking-passenger-detail"><div class="booking-passenger-main"><strong>${esc(p.full_name_ar)}</strong><b>المقعد ${esc(p.seat_code)}</b></div><div class="booking-passenger-fields"><span>الجنس: ${esc(p.gender || '—')}</span><span>الهاتف: ${esc([p.phone_country_code,p.phone].filter(Boolean).join(' ') || '—')}</span><span>الجواز: ${esc(p.passport_number || '—')}</span><span>الميلاد: ${esc([p.birth_date,p.birth_place].filter(Boolean).join(' · ') || '—')}</span><span>إصدار الجواز: ${esc([p.passport_issue_date,p.passport_issue_place].filter(Boolean).join(' · ') || '—')}</span></div></article>`).join('') || empty('لا توجد بيانات مسافرين.') }<div class="summary-total">الإجمالي: ${money(booking.total_amount,booking.currency_symbol)}</div></div></div>${role === 'admin' && booking.status === 'pending' ? `<div class="modal-actions booking-admin-actions"><button class="btn btn-primary" type="button" data-detail-confirm="${booking.id}">تأكيد المسافر وإصدار التذاكر</button><button class="btn btn-danger-outline" type="button" data-detail-reject="${booking.id}">إلغاء الحجز</button>${whatsappLink ? `<a class="btn btn-whatsapp" href="${whatsappLink}" target="_blank" rel="noopener noreferrer"><i class="bi bi-whatsapp"></i> تواصل مع العميل واتساب</a>` : ''}${canReceivePayment ? `<button class="btn btn-outline" type="button" data-detail-payment="${booking.id}">تأكيد استلام الدفع</button>` : ''}</div>` : role === 'admin' && canReceivePayment ? `<div class="modal-actions booking-admin-actions">${whatsappLink ? `<a class="btn btn-whatsapp" href="${whatsappLink}" target="_blank" rel="noopener noreferrer"><i class="bi bi-whatsapp"></i> تواصل مع العميل واتساب</a>` : ''}<button class="btn btn-outline" type="button" data-detail-payment="${booking.id}">تأكيد استلام الدفع</button></div>` : role === 'admin' && whatsappLink ? `<div class="modal-actions booking-admin-actions"><a class="btn btn-whatsapp" href="${whatsappLink}" target="_blank" rel="noopener noreferrer"><i class="bi bi-whatsapp"></i> تواصل مع العميل واتساب</a></div>` : role === 'customer' && booking.status === 'pending' ? `<div class="modal-actions"><button class="btn btn-danger-outline" type="button" data-cancel-booking="${booking.id}">إلغاء الحجز</button></div>` : ''}${canReview?`<form class="review-form" data-review-form="${booking.id}"><h3>قيّم تجربتك</h3><p class="muted">تظهر التقييمات والتعليق للمخولين في لوحة التحكم، وتساعدنا على تحسين الخدمة.</p><div class="review-rating-grid"><div class="field"><label>تقييم الرحلة</label><select name="trip_rating" required><option value="">اختر من 1 إلى 5</option><option value="5">★★★★★ ممتاز</option><option value="4">★★★★ جيد جدًا</option><option value="3">★★★ جيد</option><option value="2">★★ يحتاج تحسين</option><option value="1">★ ضعيف</option></select></div><div class="field"><label>تقييم الشركة</label><select name="company_rating" required><option value="">اختر من 1 إلى 5</option><option value="5">★★★★★ ممتاز</option><option value="4">★★★★ جيد جدًا</option><option value="3">★★★ جيد</option><option value="2">★★ يحتاج تحسين</option><option value="1">★ ضعيف</option></select></div>${booking.agent_id ? `<div class="field"><label>تقييم الوكيل</label><select name="agent_rating" required><option value="">اختر من 1 إلى 5</option><option value="5">★★★★★ ممتاز</option><option value="4">★★★★ جيد جدًا</option><option value="3">★★★ جيد</option><option value="2">★★ يحتاج تحسين</option><option value="1">★ ضعيف</option></select></div>` : ''}</div><label class="checkbox-line"><input type="checkbox" name="recommendation" value="1" checked> أوصي بهذه الرحلة</label><div class="field"><label>تعليقك</label><textarea name="comment" maxlength="1000" rows="3" placeholder="اكتب تعليقك عن الرحلة والشركة والوكيل (اختياري)"></textarea></div><button class="btn btn-primary" type="submit">إرسال التقييم</button></form>`:''}`); $('[data-cancel-booking]', layer)?.addEventListener('click',()=>cancelBooking(id)); $('[data-detail-confirm]', layer)?.addEventListener('click',()=>confirmBooking(id,()=>{closeModal();loadDashboardPage(state.dashboardPage || 'bookings');})); $('[data-detail-payment]', layer)?.addEventListener('click',()=>receivePayment(id,()=>{closeModal();loadDashboardPage(state.dashboardPage || 'bookings');})); $('[data-detail-reject]', layer)?.addEventListener('click',()=>rejectBooking(id,()=>{closeModal();loadDashboardPage(state.dashboardPage || 'bookings');})); $('[data-review-form]',layer)?.addEventListener('submit',async event=>{event.preventDefault();try{const values=Object.fromEntries(new FormData(event.currentTarget));values.recommendation=event.currentTarget.querySelector('[name="recommendation"]').checked;await api(`bookings/${id}/review`,{method:'POST',body:JSON.stringify(values)});showToast('تم حفظ تقييمك.','success');event.currentTarget.innerHTML='<p class="status active">تم إرسال تقييمك بنجاح.</p>';}catch(error){showToast(error.message,'error');}}); } catch(error){showToast(error.message,'error');} }
+  async function cancelBooking(id){ try{await api(`bookings/${id}/cancel`,{method:'POST',body:JSON.stringify({reason:'تم الإلغاء من حساب العميل.'})});closeModal();showToast('تم إلغاء الحجز.','success');showCustomerBookings();}catch(error){showToast(error.message,'error');} }
+
+  function ensureMinimalAuthStyle() {
+    if ($('#auth-minimal-style')) return;
+    const style = document.createElement('style');
+    style.id = 'auth-minimal-style';
+    style.textContent = `.auth-backdrop{position:fixed!important;inset:0!important;z-index:120!important;display:grid!important;place-items:center!important;padding:18px!important;background:rgb(15 23 42/.68)!important;backdrop-filter:blur(5px)!important}.auth-backdrop .auth-modal{position:relative!important;width:min(470px,100%)!important;max-height:calc(100vh - 36px)!important;overflow:auto!important;border:0!important;border-radius:22px!important;background:#fff!important;box-shadow:0 28px 75px rgb(2 12 27/.4)!important}.auth-backdrop .auth-modal:before{content:'';position:absolute;right:30px;left:30px;top:0;height:4px;border-radius:0 0 99px 99px;background:linear-gradient(90deg,#f0b429,#fde68a,#1e3a8a)}.auth-backdrop .auth-shell{display:block!important;min-height:0!important}.auth-backdrop .auth-visual{display:none!important}.auth-backdrop .auth-content{position:relative!important;padding:44px 38px 34px!important;background:#fff!important;border-radius:22px!important}.auth-backdrop .auth-content:before{content:'🚌';width:54px;height:54px;display:grid;place-items:center;margin:0 0 19px;border-radius:17px;background:linear-gradient(145deg,#1e3a8a,#0f2767);box-shadow:0 12px 24px rgb(30 58 138/.2);font-size:1.45rem}.auth-backdrop .auth-content:after{content:'منصة الحجوزات';position:absolute;top:52px;right:106px;color:#1e3a8a;font-size:.82rem;font-weight:900}.auth-backdrop .close{position:absolute;z-index:2;left:18px;top:18px;width:34px;height:34px;border:1px solid #e6edf6;border-radius:11px;background:#f8fafc;color:#64748b;font-size:1.4rem;line-height:1;cursor:pointer}.auth-backdrop .auth-eyebrow{display:block;margin-top:3px;color:#c48008;font-size:.73rem;font-weight:900}.auth-backdrop .auth-content h2{margin:9px 0 7px;color:#0f172a;font-size:1.62rem;font-weight:900}.auth-backdrop .auth-description{margin:0;padding-bottom:20px;border-bottom:1px solid #edf1f7;color:#64748b;font-size:.89rem;line-height:1.75}.auth-backdrop .auth-form-feedback{margin-top:16px;padding:11px 13px;border:1px solid #fecaca;border-radius:11px;background:#fff1f2;color:#b91c1c;font-size:.8rem;font-weight:800;line-height:1.7}.auth-backdrop .auth-form-feedback[data-state="success"]{border-color:#a7f3d0;background:#ecfdf5;color:#047857}.auth-backdrop .auth-form{display:grid;gap:14px;margin-top:16px}.auth-backdrop .field label{display:block;margin:0 0 7px;color:#475569;font-size:.82rem;font-weight:800}.auth-backdrop .field input,.auth-backdrop .field select{width:100%;min-height:49px;border:1px solid #dce5f1;border-radius:11px;background:#fbfcfe;padding:10px 14px;color:#0f172a;font:inherit;outline:none}.auth-backdrop .field input:focus,.auth-backdrop .field select:focus{background:#fff;border-color:#1e3a8a;box-shadow:0 0 0 4px rgb(30 58 138/.09)}.auth-backdrop .auth-input-wrap{position:relative}.auth-backdrop .auth-input-wrap input{padding-right:42px!important}.auth-backdrop .auth-input-wrap #auth-password{padding-left:61px!important}.auth-backdrop .auth-input-icon{position:absolute;right:14px;top:50%;transform:translateY(-50%);color:#1e3a8a;pointer-events:none}.auth-backdrop .auth-password-toggle{position:absolute;left:9px;top:50%;transform:translateY(-50%);border:0;border-radius:8px;background:transparent;color:#1e3a8a;padding:5px 8px;font:inherit;font-size:.73rem;font-weight:900;cursor:pointer}.auth-backdrop .auth-field-note{margin:7px 0 0;color:#94a3b8;font-size:.72rem;font-weight:700}.auth-backdrop .auth-registration-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.auth-backdrop .auth-submit{display:block;margin-top:5px}.auth-backdrop .auth-submit .btn{width:100%;min-height:51px;border:0;border-radius:11px;background:linear-gradient(135deg,#18377f,#2859bd);box-shadow:0 10px 19px rgb(30 58 138/.2);color:#fff;font:inherit;font-weight:900;cursor:pointer}.auth-backdrop .modal-switch{margin:18px 0 0;text-align:center;color:#64748b;font-size:.84rem}.auth-backdrop .linkish{border:0;background:transparent;color:#1d4ed8;font:inherit;font-weight:900;cursor:pointer;text-decoration:underline;text-underline-offset:3px}@media (max-width:520px){.auth-backdrop{padding:12px!important}.auth-backdrop .auth-modal{border-radius:19px!important}.auth-backdrop .auth-content{padding:38px 23px 27px!important;border-radius:19px!important}.auth-backdrop .auth-content:before{width:48px;height:48px;margin-bottom:17px;border-radius:15px;font-size:1.25rem}.auth-backdrop .auth-content:after{top:47px;right:86px;font-size:.75rem}.auth-backdrop .auth-content h2{font-size:1.42rem}.auth-backdrop .auth-description{padding-bottom:17px}.auth-backdrop .auth-registration-grid{grid-template-columns:1fr}.auth-backdrop .close{left:14px;top:14px}}`;
+    document.head.append(style);
+    const otpStyle=document.createElement('style');otpStyle.id='otp-ui-style';otpStyle.textContent='.otp-countdown{padding:10px 12px;border-radius:10px;background:#eff6ff;color:#1d4ed8;text-align:center;font-size:.8rem;font-weight:900}.otp-resend-area{display:grid;gap:12px;margin-top:2px}.otp-channel-switch{margin:0}.otp-channel-switch label{margin-top:0}.otp-channel-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.otp-channel-card{display:flex;align-items:center;gap:10px;padding:13px;border:1px solid var(--dash-border,#dce6ef);border-radius:12px;background:var(--dash-card,#fff);cursor:pointer}.otp-channel-card input{accent-color:#1e88c9}.otp-channel-card span{display:grid;gap:2px}.otp-channel-card i{color:#1e88c9;font-size:1.1rem}.otp-channel-card small{color:#8090a0;font-size:.68rem}@media(max-width:620px){.otp-channel-grid{grid-template-columns:1fr}.otp-channel-card{padding:11px}}';document.head.append(otpStyle);
+  }
+  function otpChannelLabel(channel){return ({whatsapp:'واتساب',sms:'رسالة نصية',email:'البريد الإلكتروني'})[String(channel||'')]||String(channel||'');}
+  function otpDestinationText(channel,destination){return channel==='email'?`تم إرسال الرمز إلى ${destination||'بريدك الإلكتروني'}.`:`تم إرسال الرمز عبر ${otpChannelLabel(channel)} إلى ${destination||'رقمك المسجل'}.`;}
+  function showOtpVerification(backdrop, challenge, mode, image=null){
+    const content=backdrop.querySelector('.auth-content'); const feedback=backdrop.querySelector('[data-auth-feedback]'); const challengeId=String(challenge.challenge_id||''); const expiresAt=Date.parse(String(challenge.expires_at||'').replace(' ','T'))||Date.now()+300000; const resendAfter=Number(challenge.resend_after_seconds||60); const originalForm=backdrop.querySelector('#auth-form'); const payload=originalForm?Object.fromEntries([...new FormData(originalForm).entries()].filter(([key])=>key!=='profile_image')):{};
+    const available=Array.isArray(challenge.available_channels)?challenge.available_channels:[]; const channel=String(challenge.channel||'');
+    content.innerHTML=`<span class="auth-eyebrow">التحقق بخطوتين</span><h2>أدخل رمز التحقق</h2><p class="auth-description">${esc(otpDestinationText(channel,String(challenge.destination||'')))} أدخل الرمز المكون من 6 أرقام لإكمال العملية.</p><div class="auth-form-feedback" data-auth-feedback role="alert" aria-live="polite">${esc(otpDestinationText(channel,String(challenge.destination||'')))}</div><form class="auth-form otp-verify-form" novalidate><div class="field"><label>رمز التحقق</label><input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4,8}" maxlength="8" placeholder="••••••" dir="ltr" required autofocus><small class="auth-field-note">لا تشارك هذا الرمز مع أي شخص.</small></div><div class="otp-countdown" data-otp-countdown></div><div class="modal-actions auth-submit"><button type="submit" class="btn btn-primary">تحقق</button></div></form><div class="otp-resend-area"><button type="button" class="linkish" data-otp-resend disabled>إعادة إرسال الرمز</button>${available.length>1?`<div class="field otp-channel-switch"><label>إرسال الرمز عبر طريقة أخرى</label><select data-otp-channel>${available.map(item=>`<option value="${esc(item.channel)}" ${String(item.channel)===channel?'selected':''}>${esc(item.label||otpChannelLabel(item.channel))}</option>`).join('')}</select></div>`:''}</div><p class="modal-switch"><button class="linkish" type="button" data-otp-back>العودة إلى البيانات</button></p>`;
+    if(feedback)feedback.hidden=true;
+    const form=content.querySelector('.otp-verify-form'); const input=form?.querySelector('[name="code"]'); const countdown=content.querySelector('[data-otp-countdown]'); const resend=content.querySelector('[data-otp-resend]'); let expiresTimer=null; let resendTimer=null;
+    const setMessage=(message,type='error')=>{const node=content.querySelector('[data-auth-feedback]');if(node){node.hidden=!message;node.dataset.state=type;node.textContent=message||'';}};
+    const tick=()=>{const remaining=Math.max(0,Math.ceil((expiresAt-Date.now())/1000));if(countdown)countdown.textContent=remaining?`صلاحية الرمز تنتهي خلال ${Math.floor(remaining/60)}:${String(remaining%60).padStart(2,'0')}`:'انتهت صلاحية رمز التحقق، اطلب رمزًا جديدًا.';if(remaining<1&&expiresTimer){clearInterval(expiresTimer);expiresTimer=null;}}; tick(); expiresTimer=setInterval(tick,1000);
+    let resendAt=Date.now()+resendAfter*1000; const tickResend=()=>{const remaining=Math.max(0,Math.ceil((resendAt-Date.now())/1000));if(resend){resend.disabled=remaining>0;resend.textContent=remaining?`إعادة الإرسال بعد ${remaining} ثانية`:'إعادة إرسال الرمز';}if(remaining<1&&resendTimer){clearInterval(resendTimer);resendTimer=null;}};tickResend();resendTimer=setInterval(tickResend,1000);
+    const cleanup=()=>{if(expiresTimer)clearInterval(expiresTimer);if(resendTimer)clearInterval(resendTimer);};
+    content.querySelector('[data-otp-back]')?.addEventListener('click',()=>{cleanup();openAuth(mode, payload.email||payload.identifier||'');});
+    content.querySelector('[data-otp-channel]')?.addEventListener('change',async(event)=>{const selected=String(event.currentTarget.value||'');if(!selected||selected===channel)return;event.currentTarget.disabled=true;try{const requestData={...payload,channel:selected};if(mode==='login')requestData.identifier=payload.identifier||payload.email;const requestRoute=mode==='login'?'auth/otp/login/request':'auth/otp/registration/request';const next=await api(requestRoute,{method:'POST',body:JSON.stringify(requestData)});cleanup();showOtpVerification(backdrop,next,mode,image);}catch(error){event.currentTarget.disabled=false;setMessage(error.message||'تعذر تغيير قناة الإرسال.','error');}});
+    resend?.addEventListener('click',async()=>{if(resend.disabled)return;resend.disabled=true;try{const selected=content.querySelector('[data-otp-channel]')?.value||channel;const data=await api('auth/otp/resend',{method:'POST',body:JSON.stringify({challenge_id:challengeId,channel:selected})});resendAt=Date.now()+Number(data.resend_after_seconds||resendAfter)*1000;tickResend();setMessage('تمت إعادة إرسال رمز التحقق.','success');}catch(error){setMessage(error.message||'تعذر إعادة إرسال الرمز.','error');resendAt=Date.now()+30000;tickResend();}});
+    form?.addEventListener('submit',async(event)=>{event.preventDefault();const submit=form.querySelector('button[type="submit"]');const code=String(new FormData(form).get('code')||'').trim();if(!/^[0-9]{4,8}$/.test(code)){setMessage('أدخل رمز التحقق المكون من أرقام.');return;}if(submit){submit.disabled=true;submit.textContent='جارٍ التحقق…';}try{const response=await api('auth/otp/verify',{method:'POST',body:JSON.stringify({challenge_id:challengeId,code})});if(response.user){state.user=response.user;if(role==='customer')startCustomerNotificationPolling();if(image instanceof File&&image.size>0){const uploaded=await uploadMedia('auth/me/profile-image','profile',image);state.user.profile_image_path=uploaded.profile_image_path;}cleanup();closeModal();showToast(mode==='login'?'مرحبًا بعودتك.':'تم إنشاء الحساب والتحقق من رقمك بنجاح.','success');if(role==='customer'){state.trip?(state.pendingPassengerValues?renderPassengerForm():renderSeatSelection()):renderCustomerHome();}else renderDashboard();}else{setMessage('تم التحقق بنجاح.','success');}}catch(error){setMessage(error.message||'رمز التحقق غير صحيح.','error');if(submit){submit.disabled=false;submit.textContent='تحقق';}}});
+    input?.focus();
+  }
+  async function submitAuthWithOtp(form,backdrop,mode){
+    const feedback=backdrop.querySelector('[data-auth-feedback]'); const submit=form.querySelector('button[type="submit"]'); const setFeedback=(message,type='error')=>{if(feedback){feedback.hidden=!message;feedback.dataset.state=type;feedback.textContent=message||'';}}; const formData=new FormData(form); const image=formData.get('profile_image'); const data=Object.fromEntries([...formData.entries()].filter(([key])=>key!=='profile_image'));
+    if(submit){submit.disabled=true;submit.dataset.defaultLabel=submit.textContent;submit.textContent=mode==='login'?'جارٍ إرسال رمز التحقق…':'جارٍ تجهيز التحقق…';} setFeedback('');
+    try{
+      const otpEnabled=(await api('auth/otp/channels')).settings?.enabled===1;
+      if(!otpEnabled){const response=await api(mode==='login'?'auth/login':'auth/register',{method:'POST',body:JSON.stringify(data)});state.user=response.user;if(role==='customer')startCustomerNotificationPolling();if(image instanceof File&&image.size>0){const uploaded=await uploadMedia('auth/me/profile-image','profile',image);state.user.profile_image_path=uploaded.profile_image_path;}closeModal();showToast(mode==='login'?'مرحبًا بعودتك.':'تم إنشاء الحساب بنجاح.','success');if(role==='customer'){state.trip?(state.pendingPassengerValues?renderPassengerForm():renderSeatSelection()):renderCustomerHome();}else renderDashboard();return;}
+      const requestRoute=mode==='login'?'auth/otp/login/request':'auth/otp/registration/request'; const requestData={...data}; if(mode==='login')requestData.identifier=data.email; const response=await api(requestRoute,{method:'POST',body:JSON.stringify(requestData)}); showOtpVerification(backdrop,response,mode,image);
+    }catch(error){setFeedback(error.message||'تعذر بدء التحقق.','error');showToast(error.message||'تعذر بدء التحقق.','error');if(submit){submit.disabled=false;submit.textContent=submit.dataset.defaultLabel||'متابعة';}}
+  }
+
+  function passwordPolicyError(password, code, minLength){
+    const value=String(password||''); const len=Array.from(value).length;
+    if(code==='numeric') return /^\d+$/.test(value)?'':'كلمة المرور يجب أن تكون أرقامًا فقط.';
+    if(code==='optional'){ const min=minLength>0?minLength:6; const isNum=/^\d+$/.test(value); const isLet=/^[\p{L}]+$/u.test(value); if(!(isNum||isLet)) return 'كلمة المرور يجب أن تكون أرقامًا فقط أو حروفًا فقط (بحسب اختيارك).'; if(len<min) return `كلمة المرور يجب أن تكون ${min} خانة على الأقل (أرقام أو حروف).`; return ''; }
+    if(code==='normal'){ const min=minLength>0?minLength:8; return len<min?`كلمة المرور يجب أن تكون ${min} أحرف أو أكثر.`:''; }
+    if(code==='complex'){ const min=minLength>0?minLength:12; if(len<min) return `كلمة المرور يجب أن تكون ${min} حرفًا على الأقل.`; return (/[a-z]/.test(value)&&/[A-Z]/.test(value)&&/\d/.test(value)&&/[^A-Za-z\d]/.test(value))?'':'كلمة المرور يجب أن تحتوي حرفًا كبيرًا وصغيرًا ورقمًا ورمزًا.'; }
+    const min=minLength>0?minLength:10; if(len<min) return `كلمة المرور يجب أن تكون ${min} أحرف أو أكثر.`; return (/[A-Za-z]/.test(value)&&/\d/.test(value))?'':'كلمة المرور يجب أن تحتوي حروفًا وأرقامًا.';
+  }
+  function passwordPolicyHint(code, minLength){
+    if(code==='numeric') return 'أرقام فقط بأي عدد من الخانات.';
+    if(code==='optional') return `${minLength>0?minLength:6} خانة على الأقل — أرقام فقط أو حروف فقط بحسب اختيارك.`;
+    if(code==='normal') return `${minLength>0?minLength:8} أحرف على الأقل.`;
+    if(code==='complex') return `${minLength>0?minLength:12} حرفًا على الأقل مع حرف كبير وصغير ورقم ورمز.`;
+    return `${minLength>0?minLength:10} أحرف على الأقل مع حروف وأرقام.`;
+  }
+  async function openAuth(mode = 'login', hint = '') {
+    ensureMinimalAuthStyle();
+    if (!document.getElementById('auth-brand-style')) { const style = document.createElement('style'); style.id = 'auth-brand-style'; style.textContent = `.auth-backdrop .auth-content:before{content:var(--auth-brand-mark,'🚌')!important;background-image:var(--auth-brand-image,none);background-position:center;background-repeat:no-repeat;background-size:contain}.auth-backdrop .auth-content:after{content:var(--auth-brand-name,'منصة الحجوزات')!important}`; document.head.append(style); }
+    try { await preloadPublic(); } catch {}
+    const authSettings = state.settings || { site_name_ar: 'منصة رحلة', logo_path: '' };
+    const authPolicyCode = String(authSettings.password_policy || 'medium');
+    const authPolicyMin = Number(authSettings.password_min_length || 0);
+    const authPolicyHintText = passwordPolicyHint(authPolicyCode, authPolicyMin);
+    const authPasswordMinAttr = authPolicyCode === 'numeric' ? '' : `minlength="${authPolicyCode === 'optional' ? Math.max(4, authPolicyMin || 6) : Math.max(8, authPolicyMin || 10)}"`;
+    const authBrandName = String(authSettings.site_name_ar || 'منصة رحلة');
+    const authLogo = mediaPath(authSettings.logo_path);
+    const isLogin = mode === 'login';
+    const fields = mode === 'register' ? `<div class="auth-registration-grid"><div class="field"><label>الاسم الكامل</label><input name="full_name" autocomplete="name" placeholder="اكتب اسمك الكامل" required></div><div class="field"><label>رقم الهاتف</label><input name="phone" inputmode="tel" autocomplete="tel" placeholder="مثال: 777 000 000" required></div><div class="field"><label>الدولة</label><select id="auth-country" name="country_id" required>${state.countries.map(c=>`<option value="${c.id}">${esc(c.name_ar)}</option>`).join('')}</select></div><div class="field"><label>المدينة</label><select id="auth-city" name="city_id" required>${cityOptions()}</select></div></div>` : '';
+    const title = isLogin ? 'سعداء بعودتك' : 'أنشئ حسابك في دقائق';
+    const description = hint || (isLogin ? 'سجّل الدخول لمتابعة حجوزاتك وتذاكرك من مكان واحد.' : 'ابدأ تجربة حجز أبسط واحفظ تفاصيل رحلاتك بأمان.');
+    const identifierField = isLogin ? '<div class="field"><label>البريد الإلكتروني أو اسم المستخدم</label><div class="auth-input-wrap"><span class="auth-input-icon" aria-hidden="true">✉</span><input name="email" autocomplete="username" placeholder="مثال: محمد أو name@example.com" required></div></div>' : '<div class="field"><label>البريد الإلكتروني</label><div class="auth-input-wrap"><span class="auth-input-icon" aria-hidden="true">✉</span><input name="email" type="email" autocomplete="email" placeholder="name@example.com" required></div></div>';
+    const backdrop = modal(`<div class="auth-shell" data-auth-mode="${mode}"><aside class="auth-visual" aria-hidden="true"><div class="auth-visual-glow"></div><span class="auth-visual-mark">🚌</span><span class="auth-visual-kicker">رحلتك تبدأ من هنا</span><h2>حجوزاتك بوضوح، من أول بحث إلى آخر تذكرة.</h2><p>ابحث، احجز، وتابع رحلاتك من حساب واحد مصمم ليوفّر عليك الوقت.</p><div class="auth-benefits"><span>✓ حجز آمن</span><span>✓ تأكيد واضح</span><span>✓ تذاكرك دائمًا قريبة</span></div></aside><div class="auth-content"><span class="auth-eyebrow">${isLogin ? 'تسجيل الدخول' : 'حساب عميل جديد'}</span><h2>${title}</h2><p class="auth-description">${esc(description)}</p><div class="auth-form-feedback" data-auth-feedback role="alert" aria-live="polite" hidden></div><form id="auth-form" class="auth-form">${fields}${identifierField}<div class="field"><label>كلمة المرور</label><div class="auth-input-wrap"><span class="auth-input-icon" aria-hidden="true">●</span><input id="auth-password" name="password" type="password" autocomplete="${isLogin ? 'current-password' : 'new-password'}" ${isLogin ? '' : authPasswordMinAttr} placeholder="${isLogin ? 'كلمة المرور' : authPolicyHintText}" required><button class="auth-password-toggle" type="button" data-action="toggle-password" aria-label="إظهار كلمة المرور" aria-pressed="false">إظهار</button></div>${isLogin ? '<p class="auth-field-note">تُحفظ بياناتك ضمن جلسة آمنة.</p>' : `<p class="auth-field-note">${esc(authPolicyHintText)}</p>`}</div><div class="modal-actions auth-submit"><button type="submit" class="btn btn-primary">${isLogin ? 'دخول إلى حسابي' : 'إنشاء الحساب والمتابعة'} <span aria-hidden="true">←</span></button></div></form><p class="modal-switch">${isLogin ? 'ليس لديك حساب؟' : 'لديك حساب بالفعل؟'} <button class="linkish" id="auth-switch">${isLogin ? 'أنشئ حسابًا الآن' : 'سجّل الدخول'}</button></p></div></div>`, 'auth-modal');
+    backdrop.classList.add('auth-backdrop'); backdrop.style.setProperty('--auth-brand-name', JSON.stringify(authBrandName)); backdrop.style.setProperty('--auth-brand-image', authLogo ? `url("${authLogo}")` : 'none'); backdrop.style.setProperty('--auth-brand-mark', authLogo ? "''" : "'🚌'");
+    if(mode==='register'){
+      const preferredCountry=state.countries.find(country=>state.cities.some(city=>Number(city.country_id)===Number(country.id)));
+      const countrySelect=$('#auth-country',backdrop);
+      const citySelect=$('#auth-city',backdrop);
+      if(preferredCountry&&countrySelect&&citySelect){
+        countrySelect.value=String(preferredCountry.id);
+        const preferredCities=state.cities.filter(city=>Number(city.country_id)===Number(preferredCountry.id));
+        citySelect.innerHTML='<option value="">اختر المدينة</option>'+preferredCities.map(city=>'<option value="'+city.id+'">'+esc(city.name_ar)+'</option>').join('');
+      }
+      countrySelect?.closest('.field')?.setAttribute('hidden','hidden');
+      citySelect?.closest('.field')?.setAttribute('hidden','hidden');
+      countrySelect?.removeAttribute('required');
+      citySelect?.removeAttribute('required');
+      $('#auth-form',backdrop)?.setAttribute('novalidate','novalidate');
+      $('#auth-form',backdrop)?.addEventListener('submit',(event)=>{
+        const form=event.currentTarget;
+        const values=Object.fromEntries(new FormData(form));
+        const required=[['full_name','اكتب الاسم الكامل'],['phone','اكتب رقم الهاتف'],['email','اكتب البريد الإلكتروني'],['password','اكتب كلمة المرور']];
+        const missing=required.find(([key])=>!String(values[key]||'').trim());
+        if(missing){event.preventDefault();event.stopImmediatePropagation();showToast(missing[1],'error');form.querySelector('[name="'+missing[0]+'"]')?.focus();return;}
+        if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(values.email).trim())){event.preventDefault();event.stopImmediatePropagation();showToast('تحقق من البريد الإلكتروني.','error');form.querySelector('[name="email"]')?.focus();return;}
+        const passwordIssue=passwordPolicyError(String(values.password||''),authPolicyCode,authPolicyMin);
+        if(passwordIssue){event.preventDefault();event.stopImmediatePropagation();showToast(passwordIssue,'error');form.querySelector('[name="password"]')?.focus();}
+      },true);
+      const passwordField=$('#auth-password',backdrop)?.closest('.field');
+      passwordField?.insertAdjacentHTML('beforebegin','<div class="field profile-image-field"><label for="auth-profile-image">صورة العميل (اختيارية)</label><input id="auth-profile-image" name="profile_image" type="file" accept="image/jpeg,image/png,image/webp"><small class="auth-field-note">JPG أو PNG أو WEBP — بحد أقصى 2 ميجابايت.</small></div>');
+      $('#auth-form',backdrop)?.addEventListener('invalid',(event)=>{
+        event.preventDefault();
+        showToast('أكمل جميع البيانات المطلوبة قبل إنشاء الحساب.','error');
+      },true);
+    }
+    $('#auth-switch',backdrop).addEventListener('click',()=>openAuth(mode==='login'?'register':'login'));
+    $('[data-action="toggle-password"]',backdrop)?.addEventListener('click', (event) => { const password = $('#auth-password', backdrop); const visible = password.type === 'text'; password.type = visible ? 'password' : 'text'; event.currentTarget.textContent = visible ? 'إظهار' : 'إخفاء'; event.currentTarget.setAttribute('aria-label', visible ? 'إظهار كلمة المرور' : 'إخفاء كلمة المرور'); event.currentTarget.setAttribute('aria-pressed', String(!visible)); });
+    $('#auth-country',backdrop)?.addEventListener('change', async(event)=>{ const data=await api(`cities?country_id=${event.target.value}`); state.cities=data.items; $('#auth-city',backdrop).innerHTML=cityOptions(); });
+    $('#auth-form',backdrop).addEventListener('submit', async(event)=>{event.preventDefault();await submitAuthWithOtp(event.currentTarget,backdrop,mode);});
+  }
+  async function logout(){try{await api('auth/logout',{method:'POST',body:'{}'});}catch{}if(state.customerNotificationTimer)clearInterval(state.customerNotificationTimer);if(state.adminNotificationTimer)clearInterval(state.adminNotificationTimer);state.customerNotificationTimer=null;state.adminNotificationTimer=null;state.user=null;state.customerNotifications={items:[],unread_count:0};try{await api('health');}catch{}if(role==='customer')renderCustomerHome();else renderLoginGate();}
+
+  function renderLoginGate() { root.innerHTML=`<section class="card login-gate"><div class="brand"><span class="brand-mark">🚌</span><span>منصة الحجوزات</span></div><h1 style="margin:24px 0 9px">تسجيل الدخول إلى اللوحة</h1><p class="muted">هذه الصفحة مخصصة للمستخدمين المخولين فقط.</p><button class="btn btn-primary" id="gate-login" style="margin-top:16px">تسجيل الدخول</button></section>`; $('#gate-login').addEventListener('click',()=>openAuth('login')); }
+  const dashboardPageMeta = {
+    home:['لوحة التحكم','الرئيسية / لوحة التحكم'], countries:['الدول','إدارة المراجع / الدول'], currencies:['العملات','إدارة النظام / العملات'], exchange_rates:['أسعار الصرف','إدارة النظام / أسعار الصرف'], currencies:['العملات','إدارة النظام / العملات'], exchange_rates:['أسعار الصرف','إدارة النظام / أسعار الصرف'], bookings:['الحجوزات','إدارة المنصة / الحجوزات'], operations:['ملخص التشغيل','إدارة المنصة / ملخص التشغيل'], cities:['المدن','إدارة التشغيل / المدن'], companies:['الشركات','إدارة التشغيل / الشركات'], routes:['المسارات الرئيسية','إدارة التشغيل / المسارات الرئيسية'], route_stops:['المسارات الفرعية','إدارة التشغيل / المسارات الفرعية'], stations:['محطات التشغيل','إدارة التشغيل / محطات التشغيل'], buses:['الباصات','إدارة التشغيل / الباصات'], trips:['الرحلات','إدارة التشغيل / الرحلات'], agents:['الوكلاء','إدارة الحسابات / الوكلاء'], agent_finance:['إعدادات الوكلاء المالية','إدارة الحسابات / الإعدادات المالية'], agent_credit:['شحن رصيد الوكيل','إدارة الحسابات / شحن الرصيد'], agent_transactions:['كشف حساب الوكيل','إدارة الحسابات / كشف الحساب'], agent_transactions:['كشف حساب الوكيل','إدارة الحسابات / كشف الحساب'], agent_finance:['إعدادات الوكلاء المالية','إدارة الحسابات / الإعدادات المالية'], agent_credit:['شحن رصيد الوكيل','إدارة الحسابات / شحن الرصيد'], customers:['العملاء','إدارة الحسابات / العملاء'], manage:['المستخدمون','إدارة المنصة / المستخدمون'], permissions:['الصلاحيات','إدارة المنصة / الصلاحيات'], settings:['الإعدادات','إدارة المنصة / الإعدادات'], otp_settings:['إعدادات OTP','إدارة المنصة / إعدادات التحقق'], languages:['إدارة اللغات','إدارة المنصة / إدارة اللغات'], translations:['الترجمة المركزية','إدارة المنصة / الترجمة المركزية'], banks:['البنوك','إدارة المنصة / الحسابات البنكية'], contact_messages:['رسائل اتصل بنا','إدارة المنصة / رسائل اتصل بنا'], company_finance:['كشف حساب الشركة','المالية / كشف حساب الشركة'], payments:['المدفوعات','المالية / سجل المدفوعات'], payment_settings:['إعدادات الدفع','المالية / إعدادات بوابة الدفع'], reports:['التقارير','إدارة المنصة / التقارير'], tickets:['التذاكر','إدارة المنصة / التذاكر'], notifications:['الإشعارات','إدارة المنصة / الإشعارات'], wallet:['الرصيد والائتمان','حسابي / الرصيد'], transactions:['كشف الحساب','حسابي / الحركات'], commissions:['العمولات','حسابي / العمولات']
+  };
+  dashboardPageMeta.system_setup = ['تهيئة النظام', 'إدارة المنصة / تهيئة النظام'];
+  dashboardPageMeta.seat_management = ['إدارة المقاعد', 'إدارة التشغيل / إدارة المقاعد'];
+  function dashboardSystemSetup(host) {
+    const descriptions = {
+      countries: 'إدارة الدول المتاحة في المنصة.',
+      cities: 'إدارة المدن المرتبطة بالدول.',
+      currencies: 'العملات الافتراضية والتنسيق المالي.',
+      exchange_rates: 'أسعار الصرف مقابل العملة الافتراضية.',
+      buses: 'تعريف الباصات والمقاعد وأنواعها.',
+      settings: 'إعدادات المنصة والرحلات والاتصال العامة.',
+      payment_settings: 'بوابة الدفع وبيئة الاختبار والفوترة.',
+      otp_settings: 'إعدادات التحقق وقنوات الرسائل.',
+      banks: 'الحسابات المستخدمة للتحويل اليدوي.',
+      manage: 'حسابات المستخدمين الإداريين.',
+      permissions: 'الأدوار والصلاحيات الدقيقة.'
+    };
+    const icons = {
+      countries: 'globe2', cities: 'geo-alt', currencies: 'cash-stack',
+      exchange_rates: 'arrow-left-right', buses: 'bus-front', settings: 'gear',
+      payment_settings: 'credit-card-2-front', otp_settings: 'shield-check',
+      banks: 'bank', manage: 'person-gear', permissions: 'shield-lock'
+    };
+    const routes = {
+      countries: 'countries.php', cities: 'cities.php', currencies: 'currencies.php',
+      exchange_rates: 'exchange-rates.php', buses: 'buses.php', settings: 'settings.php',
+      payment_settings: 'payment_settings.php', otp_settings: 'otp_settings.php',
+      banks: 'banks.php', manage: 'users.php', permissions: 'permissions.php'
+    };
+    host.innerHTML = `${dashTitle('تهيئة النظام', 'اختر قسمًا لإدارة بيانات النظام وإعداداته. تظهر الأقسام المتاحة لحسابك فقط.')}<div class="system-setup-page-grid">${systemSetupMenuItems.map(([id, , label]) => `<section class="panel system-setup-page-card"><div class="panel-body"><div class="template-activity-row"><span class="template-activity-dot"><i class="bi bi-${icons[id] || 'gear'}" aria-hidden="true"></i></span><div><b>${esc(label)}</b><small>${esc(descriptions[id] || 'إدارة إعدادات النظام.')}</small></div></div><a class="btn btn-primary" href="${esc(routes[id] || 'admin.php')}">فتح القسم</a></div></section>`).join('')}</div>`;
+  }
+  function ensureDashboardTemplateStyle() {
+    if ($('#admin-template-style')) return;
+    const style = document.createElement('style'); style.id = 'admin-template-style';
+    style.textContent = `
+      .template-dashboard{--dash-primary:#1e3a8a;--dash-blue:#3b82f6;--dash-accent:#f59e0b;--dash-ink:#0f172a;--dash-muted:#64748b;--dash-border:#e2e8f0;--dash-bg:#f1f5f9;--dash-card:#fff;min-height:100vh;background:var(--dash-bg);color:var(--dash-ink)}
+      .template-dashboard[data-theme="dark"]{--dash-bg:#0f172a;--dash-card:#1e293b;--dash-ink:#f1f5f9;--dash-muted:#94a3b8;--dash-border:#334155}.template-dashboard .template-sidebar{position:fixed!important;z-index:100!important;top:0;right:0;bottom:0;width:280px;overflow-y:auto!important;background:#0f172a;color:#cbd5e1;box-shadow:-5px 0 18px rgb(15 23 42/.15);transition:width .24s cubic-bezier(.23,1,.32,1),transform .24s cubic-bezier(.23,1,.32,1)}
+      .template-dashboard .template-sidebar.is-collapsed{width:80px}.template-dashboard .template-sidebar.is-collapsed .template-brand-text,.template-dashboard .template-sidebar.is-collapsed .template-section-label,.template-dashboard .template-sidebar.is-collapsed .template-nav-label,.template-dashboard .template-sidebar.is-collapsed .template-nav-hint{display:none}.template-dashboard .template-sidebar.is-collapsed .template-nav-btn{justify-content:center;padding-inline:0}.template-dashboard .template-sidebar.is-collapsed .template-nav-icon{margin:0;font-size:1.22rem}.template-dashboard .template-brand{height:82px;padding:18px;display:flex;align-items:center;gap:11px;color:#fff;background:linear-gradient(135deg,#1e3a8a,#3b82f6)}.template-dashboard .template-logo{display:grid;place-items:center;width:42px;height:42px;flex:0 0 42px;border-radius:11px;background:#fff;color:#1e3a8a;font-size:1.35rem;box-shadow:0 8px 17px rgb(2 12 27/.18)}.template-dashboard .template-brand-text{font-weight:900;font-size:1.05rem;white-space:nowrap}.template-dashboard .template-section-label{padding:19px 20px 7px;color:#64748b;font-size:.68rem;font-weight:900;letter-spacing:.06em}.template-dashboard .template-nav-btn{display:flex;width:100%;gap:12px;align-items:center;padding:11px 20px;border:0;border-right:3px solid transparent;background:transparent;color:#cbd5e1;text-align:right;font:700 .88rem Tajawal,sans-serif;cursor:pointer;transition:background .16s ease,color .16s ease}.template-dashboard .template-nav-btn:hover{background:#1e293b;color:#fff}.template-dashboard .template-nav-btn.active{border-right-color:#f59e0b;background:linear-gradient(90deg,rgb(59 130 246/.16),transparent);color:#fff}.template-dashboard .template-nav-icon{width:22px;text-align:center;font-size:1.1rem;flex:0 0 22px}.template-dashboard .template-nav-label{flex:1}.template-dashboard .template-nav-hint{padding:2px 7px;border-radius:99px;background:rgb(245 158 11/.14);color:#fbbf24;font-size:.65rem}.template-dashboard .template-sidebar-spacer{height:14px}.template-dashboard .template-main{width:calc(100% - 280px);min-width:0;margin-right:280px;transition:margin-right .24s cubic-bezier(.23,1,.32,1),width .24s cubic-bezier(.23,1,.32,1)}.template-dashboard .template-sidebar.is-collapsed~.template-main{width:calc(100% - 80px);margin-right:80px}.template-dashboard .template-topbar{height:72px;display:flex;justify-content:space-between;align-items:center;gap:20px;padding:0 26px;position:sticky;top:0;z-index:25;background:var(--dash-card);border-bottom:1px solid var(--dash-border);box-shadow:0 1px 2px rgb(15 23 42/.03)}.template-dashboard .template-topbar-group{display:flex;align-items:center;gap:11px;min-width:0}.template-dashboard .template-topbar h1{margin:0;color:var(--dash-ink);font-size:1.12rem;font-weight:900}.template-dashboard .template-breadcrumb{margin:3px 0 0;color:var(--dash-muted);font-size:.73rem;font-weight:700}.template-dashboard .template-icon-btn{display:grid;place-items:center;width:40px;height:40px;padding:0;border:1px solid var(--dash-border);border-radius:10px;background:var(--dash-bg);color:var(--dash-ink);font:900 1rem Tajawal,sans-serif;cursor:pointer;transition:transform .16s ease,background .16s ease,color .16s ease}.template-dashboard .template-icon-btn:hover{background:#3b82f6;border-color:#3b82f6;color:#fff}.template-dashboard .template-icon-btn:active{transform:scale(.96)}.template-dashboard .template-search{position:relative;width:min(280px,28vw)}.template-dashboard .template-search input{width:100%;height:40px;padding:8px 37px 8px 12px;border:1px solid var(--dash-border);border-radius:10px;background:var(--dash-bg);color:var(--dash-ink);font:700 .82rem Tajawal,sans-serif;outline:0}.template-dashboard .template-search input:focus{border-color:#3b82f6;box-shadow:0 0 0 3px rgb(59 130 246/.12)}.template-dashboard .template-search span{position:absolute;right:12px;top:10px;color:var(--dash-muted);pointer-events:none}.template-dashboard .template-notification{position:relative}.template-dashboard .template-notification:after{content:'';position:absolute;top:7px;left:8px;width:7px;height:7px;border:2px solid var(--dash-card);border-radius:50%;background:#ef4444}.template-dashboard .template-user{display:flex;align-items:center;gap:9px;padding:5px 11px 5px 5px;border:0;border-radius:24px;background:var(--dash-bg);color:var(--dash-ink);font:800 .8rem Tajawal,sans-serif;cursor:pointer}.template-dashboard .template-user-avatar{display:grid;place-items:center;width:31px;height:31px;border-radius:50%;background:linear-gradient(135deg,#1e3a8a,#3b82f6);color:#fff;font-weight:900}.template-dashboard .template-user small{display:block;margin-top:1px;color:var(--dash-muted);font-size:.65rem;font-weight:700}.template-dashboard .dash-page{padding:27px;min-height:calc(100vh - 72px)}.template-dashboard .dash-title{align-items:center;margin-bottom:22px}.template-dashboard .dash-title h2{color:var(--dash-ink);font-size:1.55rem}.template-dashboard .dash-title p{color:var(--dash-muted)}.template-dashboard .stats-grid{gap:16px}.template-dashboard .stat-card{min-height:154px;border-color:var(--dash-border);border-radius:12px;background:var(--dash-card);box-shadow:0 1px 3px rgb(15 23 42/.04);transition:transform .18s ease,box-shadow .18s ease}.template-dashboard .stat-card:hover{transform:translateY(-3px);box-shadow:0 11px 22px rgb(15 23 42/.08)}.template-dashboard .stat-card:after{left:auto;right:0;width:4px}.template-dashboard .stat-icon{width:52px;height:52px;border-radius:12px;margin-bottom:13px}.template-dashboard .stat-label{color:var(--dash-muted);font-weight:700}.template-dashboard .stat-value{color:var(--dash-ink)}.template-dashboard .panel{border-color:var(--dash-border);border-radius:12px;background:var(--dash-card);box-shadow:0 1px 3px rgb(15 23 42/.04)}.template-dashboard .panel-head{padding:17px 21px;border-color:var(--dash-border)}.template-dashboard .panel-head h3{color:var(--dash-ink);font-weight:900}.template-dashboard .panel-body{color:var(--dash-ink)}.template-dashboard .data-table th{background:var(--dash-bg);color:var(--dash-muted);font-weight:900}.template-dashboard .data-table td{border-color:var(--dash-border)}.template-dashboard .data-table tr:hover td{background:color-mix(in srgb,var(--dash-bg) 88%,transparent)}.template-dashboard .field input,.template-dashboard .field select{background:var(--dash-card);color:var(--dash-ink);border-color:var(--dash-border)}.template-dashboard .template-activity{display:grid;gap:13px}.template-dashboard .template-activity-row{display:flex;gap:11px;align-items:flex-start;padding-bottom:13px;border-bottom:1px solid var(--dash-border)}.template-dashboard .template-activity-row:last-child{padding-bottom:0;border-bottom:0}.template-dashboard .template-activity-dot{display:grid;place-items:center;flex:0 0 29px;width:29px;height:29px;border-radius:9px;background:rgb(59 130 246/.12);color:#2563eb;font-size:.8rem}.template-dashboard .template-activity-row b{display:block;font-size:.82rem}.template-dashboard .template-activity-row small{color:var(--dash-muted);font-size:.72rem}.template-dashboard .template-overlay{display:none}@media(max-width:1000px){.template-dashboard .template-search{display:none}.template-dashboard .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:800px){.template-dashboard .template-sidebar{transform:translateX(100%);width:280px}.template-dashboard .template-sidebar.open{transform:translateX(0)}.template-dashboard .template-sidebar.is-collapsed{width:280px}.template-dashboard .template-sidebar.is-collapsed .template-brand-text,.template-dashboard .template-sidebar.is-collapsed .template-section-label,.template-dashboard .template-sidebar.is-collapsed .template-nav-label,.template-dashboard .template-sidebar.is-collapsed .template-nav-hint{display:block}.template-dashboard .template-sidebar.is-collapsed .template-nav-btn{justify-content:flex-start;padding-inline:20px}.template-dashboard .template-main,.template-dashboard .template-sidebar.is-collapsed~.template-main{width:100%;margin-right:0}.template-dashboard .template-overlay{position:fixed;inset:0;z-index:39;background:rgb(15 23 42/.52);display:block;opacity:0;pointer-events:none;transition:opacity .2s ease}.template-dashboard .template-overlay.open{opacity:1;pointer-events:auto}.template-dashboard .dash-page{padding:19px 14px}.template-dashboard .template-topbar{height:64px;padding:0 14px}.template-dashboard .template-user-info{display:none}.template-dashboard .template-sidebar-toggle{display:none}.template-dashboard .template-menu-toggle{display:grid!important}.template-dashboard .data-table{min-width:640px}}@media(min-width:801px){.template-dashboard .template-menu-toggle{display:none!important}}@media(max-width:480px){.template-dashboard .stats-grid{grid-template-columns:1fr}.template-dashboard .template-topbar{gap:8px}.template-dashboard .template-user{padding:4px}.template-dashboard .template-notification{display:grid;width:34px;height:34px;flex:0 0 34px}}
+    `; document.head.append(style);
+    const layoutFix = document.createElement('style');
+    layoutFix.id = 'admin-template-layout-fix';
+    layoutFix.textContent = `.template-dashboard .stats-grid{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:16px!important}.template-dashboard .dash-grid{display:grid!important;grid-template-columns:minmax(0,1.7fr) minmax(300px,.8fr)!important;gap:18px!important;margin-top:18px!important}.template-dashboard .dash-title{display:flex!important;justify-content:space-between!important;align-items:center!important}@media(max-width:1000px){.template-dashboard .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}}@media(max-width:800px){html:has(.template-dashboard),body:has(.template-dashboard){max-width:100%;overflow-x:hidden!important}.template-dashboard{max-width:100vw;overflow-x:clip}.template-dashboard .template-sidebar{box-sizing:border-box!important;right:0!important;left:auto!important;width:min(78vw,304px)!important;max-width:304px!important;transform:translateX(112%)!important;will-change:transform}.template-dashboard .template-sidebar.open{transform:translateX(0)!important}.template-dashboard .template-main,.template-dashboard .template-sidebar.is-collapsed~.template-main{width:100%!important;min-width:0!important;max-width:100vw!important;margin-right:0!important;overflow-x:clip}.template-dashboard .template-topbar{height:62px!important;padding:0 12px!important;gap:7px!important}.template-dashboard .template-topbar-group{gap:6px!important;min-width:0}.template-dashboard .template-topbar-group:first-child{flex:1}.template-dashboard .template-topbar h1{max-width:178px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:1rem!important}.template-dashboard .template-breadcrumb,.template-dashboard .template-sidebar-toggle,.template-dashboard .template-search{display:none!important}.template-dashboard .template-icon-btn{width:36px!important;height:36px!important;border-radius:9px!important}.template-dashboard .template-user{padding:3px!important;background:transparent!important}.template-dashboard .template-user-avatar{width:34px!important;height:34px!important}.template-dashboard .template-user-info{display:none!important}.template-dashboard .template-menu-toggle{display:grid!important}.template-dashboard .dash-page{padding:16px 12px 28px!important;min-width:0}.template-dashboard .dash-title{align-items:flex-start!important;gap:7px!important;margin-bottom:16px!important}.template-dashboard .dash-title h2{font-size:1.25rem!important}.template-dashboard .dash-title p{font-size:.78rem!important;line-height:1.65}.template-dashboard .stats-grid{grid-template-columns:1fr 1fr!important;gap:10px!important}.template-dashboard .stat-card{min-height:126px!important;padding:15px!important}.template-dashboard .stat-icon{width:42px!important;height:42px!important;margin-bottom:9px!important}.template-dashboard .stat-value{font-size:1.35rem!important}.template-dashboard .dash-grid{grid-template-columns:1fr!important;gap:12px!important;margin-top:12px!important}.template-dashboard .panel{min-width:0!important;border-radius:11px!important}.template-dashboard .panel-head{padding:14px 15px!important}.template-dashboard .panel-body{padding:14px!important;min-width:0}.template-dashboard .table-scroll{max-width:100%!important;overflow-x:auto!important;-webkit-overflow-scrolling:touch}.template-dashboard .data-table{min-width:560px!important}.template-dashboard .form-grid{grid-template-columns:1fr!important;gap:10px!important}.template-dashboard .btn{min-height:42px}.template-dashboard .template-overlay{z-index:41!important}.template-dashboard .template-sidebar{z-index:100!important}}@media(max-width:420px){.template-dashboard .template-notification,.template-dashboard #template-theme-toggle{display:grid!important;width:34px!important;height:34px!important;flex:0 0 34px}.template-dashboard .template-topbar h1{max-width:150px;font-size:.93rem!important}.template-dashboard .stats-grid{grid-template-columns:1fr!important}.template-dashboard .stat-card{min-height:108px!important;display:grid;grid-template-columns:45px 1fr;column-gap:11px;align-items:center}.template-dashboard .stat-icon{grid-row:span 2;margin:0!important}.template-dashboard .stat-label{align-self:end}.template-dashboard .stat-value{align-self:start}.template-dashboard .template-sidebar{width:min(82vw,304px)!important}}`;
+    document.head.append(layoutFix);
+    $('#admin-editorial-refresh')?.remove();
+    const editorialRefresh = document.createElement('style');
+    editorialRefresh.id = 'admin-editorial-refresh';
+    editorialRefresh.textContent = `
+      .template-dashboard{--dash-bg:#f7f7f4;--dash-card:#fff;--dash-ink:#202c37;--dash-muted:#75818d;--dash-border:#e6e9e5;--dash-primary:#284657;--dash-blue:#517d72;--dash-accent:#d6a858;background:radial-gradient(circle at 8% 0%,#edf2ed 0,transparent 26%),var(--dash-bg);letter-spacing:0}
+      .template-dashboard .template-sidebar{position:fixed!important;top:16px;right:16px;bottom:16px;width:254px;border-radius:24px;background:#223540;border:1px solid rgb(255 255 255/.08);box-shadow:0 20px 48px rgb(31 48 58/.18);overflow-y:auto!important;z-index:100!important}
+      .template-dashboard .template-sidebar::before{content:'';position:absolute;inset:0 0 auto;height:170px;background:radial-gradient(circle at 85% 0%,rgb(214 168 88/.25),transparent 54%);pointer-events:none}
+      .template-dashboard .template-sidebar nav{position:relative;padding:0 10px}.template-dashboard .template-brand{position:relative;height:98px;padding:22px 20px;background:transparent}.template-dashboard .template-logo{width:45px;height:45px;border-radius:15px;background:#f7f2e5;color:#284657;box-shadow:none}.template-dashboard .template-brand-text{font-size:1rem;letter-spacing:.01em}.template-dashboard .template-section-label{position:relative;padding:16px 20px 8px;color:#9daab1;letter-spacing:.09em;font-size:.61rem}.template-dashboard .template-nav-btn{position:relative;margin:3px 0;padding:10px 12px;border:0;border-radius:12px;color:#d5dfe1;font-size:.84rem}.template-dashboard .template-nav-btn:hover{background:rgb(255 255 255/.08);color:#fff}.template-dashboard .template-nav-btn.active{border-right:0;background:#f4efe4;color:#253b47;box-shadow:0 5px 15px rgb(0 0 0/.12)}.template-dashboard .template-nav-btn.active .template-nav-icon{color:#b08031}.template-dashboard .template-nav-icon{font-size:1rem}.template-dashboard .template-nav-hint{background:#fff0c9;color:#90631e}
+      .template-dashboard .template-main{width:calc(100% - 286px);margin-right:286px}.template-dashboard .template-sidebar.is-collapsed~.template-main{width:calc(100% - 98px);margin-right:98px}.template-dashboard .template-sidebar.is-collapsed{width:66px}.template-dashboard .template-sidebar.is-collapsed .template-brand{padding:22px 10px}.template-dashboard .template-sidebar.is-collapsed nav{padding:0 7px}.template-dashboard .template-sidebar.is-collapsed .template-nav-btn{padding-inline:0}.template-dashboard .template-sidebar.is-collapsed .template-section-label{padding-inline:0;text-align:center}
+      .template-dashboard .template-topbar{height:70px;margin:16px 16px 0;border:1px solid var(--dash-border);border-radius:19px;background:rgb(255 255 255/.92);box-shadow:0 8px 24px rgb(32 44 55/.04);backdrop-filter:blur(10px)}.template-dashboard .template-topbar h1{font-size:1.06rem}.template-dashboard .template-breadcrumb{color:#9aa3a8}.template-dashboard .template-icon-btn{border:0;border-radius:12px;background:#f2f4f0;color:#49606a}.template-dashboard .template-icon-btn:hover{background:#284657}.template-dashboard .template-search input{height:42px;border:1px solid #e3e8e3;border-radius:13px;background:#fafbf9}.template-dashboard .template-user{padding:5px 8px 5px 13px;background:#f4f4ef;border-radius:15px}.template-dashboard .template-user-avatar{width:34px;height:34px;background:#517d72}.template-dashboard .dash-page{padding:25px 32px 36px;min-height:calc(100vh - 102px)}
+      .template-dashboard .dash-title{margin-bottom:25px}.template-dashboard .dash-title h2{font-size:1.7rem;letter-spacing:-.03em}.template-dashboard .dash-title p{max-width:650px;line-height:1.7}.template-dashboard .stat-card{min-height:142px;padding:20px;border:1px solid var(--dash-border);border-radius:18px;background:var(--dash-card);box-shadow:none}.template-dashboard .stat-card:hover{border-color:#c5d2cb;box-shadow:0 14px 28px rgb(32 44 55/.07)}.template-dashboard .stat-card:after{width:0}.template-dashboard .stat-icon{width:46px;height:46px;border-radius:15px;margin-bottom:16px}.template-dashboard .stat-label{font-size:.74rem}.template-dashboard .stat-value{font-size:1.65rem}.template-dashboard .panel{border:1px solid var(--dash-border);border-radius:18px;box-shadow:0 5px 17px rgb(32 44 55/.025)}.template-dashboard .panel-head{padding:17px 20px;border-bottom:1px solid #edf0ec}.template-dashboard .panel-head h3{font-size:1rem}.template-dashboard .panel-body{padding:20px}.template-dashboard .field label{font-size:.77rem;color:#53636c}.template-dashboard .field input,.template-dashboard .field select{min-height:43px;border:1px solid #e0e6e0;border-radius:11px;background:#fbfcfa}.template-dashboard .field input:focus,.template-dashboard .field select:focus{border-color:#789488;box-shadow:0 0 0 4px rgb(81 125 114/.11)}.template-dashboard .btn-primary{border:0;border-radius:11px;background:#284657;box-shadow:0 8px 16px rgb(40 70 87/.14)}.template-dashboard .btn-primary:hover{background:#355a6d}.template-dashboard .btn-outline{border-radius:10px;border-color:#d8dfd9;color:#415762;background:#fff}.template-dashboard .data-table{border-collapse:separate;border-spacing:0}.template-dashboard .data-table th{padding:13px 12px;background:#f5f6f2;color:#71808a;font-size:.71rem}.template-dashboard .data-table th:first-child{border-radius:0 10px 10px 0}.template-dashboard .data-table th:last-child{border-radius:10px 0 0 10px}.template-dashboard .data-table td{padding:14px 12px;font-size:.8rem}.template-dashboard .data-table tr:hover td{background:#fafbf8}.template-dashboard .status{border-radius:99px;padding:4px 9px;font-size:.67rem}.template-dashboard .status.active{background:#e7f1e9;color:#3f7152}.template-dashboard .status.inactive,.template-dashboard .status.suspended{background:#f9ece9;color:#a7554e}.template-dashboard .media-upload-card,.template-dashboard .company-media-card,.template-dashboard .bus-media-card{border-color:#e1e8e2;background:#fbfcfa;box-shadow:none}.template-dashboard .company-form-media-hint{border-color:#e8dfc9;background:#fcfaf4}.template-dashboard .company-media-grid{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))!important;gap:14px!important}.template-dashboard .company-media-card{min-width:0!important;overflow:hidden!important}.template-dashboard .company-media-head{display:flex!important;align-items:center!important;gap:12px!important;min-width:0}.template-dashboard .company-logo-frame{width:68px!important;height:68px!important;min-width:68px!important;min-height:68px!important;overflow:hidden!important;border-radius:17px!important;flex:0 0 68px!important}.template-dashboard .company-logo-frame img{display:block!important;width:68px!important;height:68px!important;max-width:68px!important;max-height:68px!important;object-fit:cover!important}.template-dashboard .company-media-head>div:last-child{min-width:0}.template-dashboard .company-media-head b,.template-dashboard .company-media-head small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .template-dashboard #company-page-create{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;align-items:end;gap:17px 18px}.template-dashboard #company-page-create .field{min-width:0}.template-dashboard #company-page-create .field:last-child{display:flex;align-items:flex-end;min-height:69px}.template-dashboard #company-page-create .field:last-child label{display:none}.template-dashboard #company-page-create .field:last-child .btn{width:100%;min-height:46px}.template-dashboard #company-page-create select:disabled{cursor:not-allowed;background:#f1f3ef;color:#94a09d}.template-dashboard #company-page-create .field:has([name="email"]){grid-column:span 1}.template-dashboard #company-page-create .field:has([name="base_currency_id"]){border-inline-start:1px solid #edf0ec;padding-inline-start:18px}.template-dashboard #company-page-create .field:has([name="phone"]){padding-inline-end:0}@media(max-width:800px){.template-dashboard #company-page-create{grid-template-columns:1fr!important;gap:12px}.template-dashboard #company-page-create .field:has([name="base_currency_id"]){border:0;padding:0}.template-dashboard #company-page-create .field:last-child{min-height:auto}.template-dashboard #company-page-create .field:has([name="email"]){grid-column:auto}}
+      .template-dashboard[data-theme="dark"]{--dash-bg:#172128;--dash-card:#203038;--dash-ink:#edf2ed;--dash-muted:#a5b1b2;--dash-border:#31434a;background:#172128}.template-dashboard[data-theme="dark"] .template-topbar{background:rgb(32 48 56/.94)}.template-dashboard[data-theme="dark"] .template-icon-btn,.template-dashboard[data-theme="dark"] .template-user,.template-dashboard[data-theme="dark"] .field input,.template-dashboard[data-theme="dark"] .field select{background:#263941;color:var(--dash-ink)}.template-dashboard[data-theme="dark"] .data-table th{background:#263941}.template-dashboard[data-theme="dark"] .data-table tr:hover td{background:#263941}
+      .modal.operation-create-modal{width:min(760px,100%)!important;max-height:min(86vh,760px);overflow:auto}.operation-create-modal .operation-create-fields .form-grid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:14px}.operation-create-modal .operation-create-fields .wide{grid-column:1/-1}.operation-create-modal .operation-create-fields .field:last-child .btn{width:100%}
+      @media(max-width:800px){.template-dashboard .template-sidebar{top:10px!important;right:10px!important;bottom:10px!important;left:auto!important;width:min(82vw,288px)!important;max-width:calc(100vw - 20px)!important;height:calc(100dvh - 20px)!important;max-height:calc(100dvh - 20px)!important;border-radius:20px;overflow-x:hidden!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch!important;overscroll-behavior:contain!important;padding-bottom:env(safe-area-inset-bottom)!important}.template-dashboard .template-main,.template-dashboard .template-sidebar.is-collapsed~.template-main{width:100%;margin-right:0}.template-dashboard .template-topbar{height:61px;margin:10px 10px 0;border-radius:15px}.template-dashboard .dash-page{padding:21px 12px 28px}.template-dashboard .dash-title h2{font-size:1.4rem}.template-dashboard .panel{border-radius:15px}.template-dashboard .panel-head{padding:14px 16px}.template-dashboard .panel-body{padding:15px}.template-dashboard .stat-card{min-height:118px;border-radius:15px}.template-dashboard .template-overlay{background:rgb(21 34 40/.48)}.modal.operation-create-modal{max-height:88vh;padding:22px 18px}.operation-create-modal .operation-create-fields .form-grid{grid-template-columns:1fr!important}.operation-create-modal .operation-create-fields .wide{grid-column:auto}}
+    `;
+    document.head.append(editorialRefresh);
+    document.getElementById('admin-aurora-refresh')?.remove();
+    const auroraRefresh = document.createElement('style');
+    auroraRefresh.id = 'admin-aurora-refresh';
+    auroraRefresh.textContent = `
+      .template-dashboard{--dash-bg:#f4f7fa;--dash-card:#fff;--dash-ink:#102b43;--dash-muted:#668096;--dash-border:#dce6ef;--dash-primary:#174a7e;--dash-blue:#1e88c9;--dash-accent:#d89b35;background:radial-gradient(circle at 3% 0%,rgb(30 136 201/.08),transparent 30%),linear-gradient(180deg,#f4f7fa,#fff 46%,#f4f7fa);}
+      .template-dashboard .template-sidebar{position:fixed!important;top:14px;right:14px;bottom:14px;width:264px;border:1px solid rgb(255 255 255/.1);border-radius:25px;background:linear-gradient(180deg,#102f55,#123f65 45%,#174a7e);box-shadow:0 22px 50px rgb(16 47 78/.2);overflow-y:auto!important;z-index:100!important}
+      .template-dashboard .template-brand{height:100px;padding:23px 21px;background:transparent}.template-dashboard .template-logo{width:47px;height:47px;border-radius:16px;background:#fff7e7;color:#174a7e;box-shadow:0 10px 20px rgb(0 0 0/.12)}
+      .template-dashboard .template-nav-btn{margin:3px 10px;width:calc(100% - 20px);padding:11px 13px;border-radius:13px;color:#d8e7f0}.template-dashboard .template-nav-btn:hover{background:rgb(255 255 255/.1);color:#fff}.template-dashboard .template-nav-btn.active{border:0;background:#fff8e9;color:#21455e;box-shadow:0 7px 18px rgb(0 0 0/.12)}.template-dashboard .template-nav-btn.active .template-nav-icon{color:#bd8125}
+      .template-dashboard .template-main{width:calc(100% - 294px);margin-right:294px}.template-dashboard .template-sidebar.is-collapsed~.template-main{width:calc(100% - 104px);margin-right:104px}.template-dashboard .template-topbar{height:72px;margin:14px 14px 0;padding:0 22px;border:1px solid #dce6ef;border-radius:20px;background:rgb(255 255 255/.9);box-shadow:0 8px 24px rgb(16 47 78/.05);backdrop-filter:blur(12px)}.template-dashboard .template-icon-btn{border-color:#dce6ef;border-radius:13px;background:#f8fbfd;color:#456278}.template-dashboard .template-icon-btn:hover{background:#174a7e;border-color:#174a7e;color:#fff}.template-dashboard .template-user{border:1px solid #e0e9ef;background:#f7fafc;border-radius:15px}.template-dashboard .template-user-avatar{background:linear-gradient(145deg,#174a7e,#1e88c9);box-shadow:0 5px 12px rgb(23 74 126/.18)}
+      .template-dashboard .dash-page{padding:28px 32px 42px}.template-dashboard .dash-title h2{font-size:1.78rem;color:#102b43;letter-spacing:-.035em}.template-dashboard .dash-title p{color:#668096;line-height:1.75}.template-dashboard .stat-card{min-height:146px;padding:21px;border:1px solid #dce6ef;border-radius:19px;background:linear-gradient(145deg,#fff,#fbfdff);box-shadow:0 5px 16px rgb(16 47 78/.045)}.template-dashboard .stat-card:after{width:0}.template-dashboard .stat-card:hover{transform:translateY(-4px);border-color:#bed8e8;box-shadow:0 16px 30px rgb(16 47 78/.1)}.template-dashboard .stat-icon{width:49px;height:49px;margin-bottom:15px;border-radius:15px;background:linear-gradient(145deg,#174a7e,#1e88c9)!important;box-shadow:0 8px 15px rgb(23 74 126/.17)}.template-dashboard .stat-value{color:#102f55;font-size:1.72rem}
+      .template-dashboard .panel{border:1px solid #dce6ef;border-radius:19px;background:#fff;box-shadow:0 6px 18px rgb(16 47 78/.045)}.template-dashboard .panel-head{padding:18px 22px;border-color:#e8eef3}.template-dashboard .panel-head h3{color:#173c58}.template-dashboard .panel-body{padding:21px}.template-dashboard .data-table{border-collapse:separate;border-spacing:0}.template-dashboard .data-table th{padding:14px 13px;background:#eef6fa;color:#658096}.template-dashboard .data-table th:first-child{border-radius:0 11px 11px 0}.template-dashboard .data-table th:last-child{border-radius:11px 0 0 11px}.template-dashboard .data-table td{padding:14px 13px;border-color:#e9eff4;color:#2e4b61}.template-dashboard .data-table tr:hover td{background:#f7fbfd}.template-dashboard .field input,.template-dashboard .field select,.template-dashboard .field textarea{border-color:#d7e3ec;border-radius:12px;background:#fbfdff}.template-dashboard .field input:focus,.template-dashboard .field select:focus,.template-dashboard .field textarea:focus{border-color:#1e88c9;box-shadow:0 0 0 4px rgb(30 136 201/.12)}.template-dashboard .btn-primary{border-radius:12px;background:linear-gradient(135deg,#174a7e,#1e88c9);box-shadow:0 9px 19px rgb(23 74 126/.2)}.template-dashboard .btn-outline{border:1px solid #cbdbe8;border-radius:12px;background:#fff;color:#174a7e}
+      .template-dashboard[data-theme="dark"]{--dash-bg:#10232e;--dash-card:#19333f;--dash-ink:#edf7f7;--dash-muted:#a5c0c8;--dash-border:#31515b;background:#10232e}.template-dashboard[data-theme="dark"] .template-topbar{background:rgb(25 51 63/.93);border-color:#31515b}.template-dashboard[data-theme="dark"] .panel,.template-dashboard[data-theme="dark"] .stat-card,.template-dashboard[data-theme="dark"] .modal{background:#19333f;color:#edf7f7;border-color:#31515b}.template-dashboard[data-theme="dark"] .field input,.template-dashboard[data-theme="dark"] .field select,.template-dashboard[data-theme="dark"] .field textarea{background:#203f4b;color:#edf7f7;border-color:#3b5b65}.template-dashboard[data-theme="dark"] .data-table th{background:#203f4b}.template-dashboard[data-theme="dark"] .data-table td{color:#d4e7e9}.template-dashboard[data-theme="dark"] .data-table tr:hover td{background:#203f4b}.template-dashboard[data-theme="dark"] .dash-title h2,.template-dashboard[data-theme="dark"] .panel-head h3{color:#edf7f7}
+      @media(max-width:800px){.template-dashboard .template-sidebar{top:0!important;right:0!important;bottom:0!important;left:auto!important;width:min(84vw,304px)!important;max-width:100vw!important;height:100dvh!important;max-height:100dvh!important;border-radius:20px 0 0 20px;overflow-x:hidden!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch!important;overscroll-behavior:contain!important;padding-bottom:env(safe-area-inset-bottom)!important}.template-dashboard .template-main,.template-dashboard .template-sidebar.is-collapsed~.template-main{width:100%;margin-right:0}.template-dashboard .template-topbar{height:64px;margin:10px 10px 0;padding:0 13px;border-radius:16px}.template-dashboard .dash-page{padding:20px 13px 30px}.template-dashboard .dash-title h2{font-size:1.42rem}.template-dashboard .panel{border-radius:16px}.template-dashboard .panel-head{padding:15px 16px}.template-dashboard .panel-body{padding:16px}.template-dashboard .stat-card{min-height:120px;padding:15px;border-radius:16px}.template-dashboard .data-table{min-width:640px}.template-dashboard .template-overlay{background:rgb(16 47 78/.52)}}
+      @media(max-width:420px){.template-dashboard .stats-grid{grid-template-columns:1fr!important}.template-dashboard .stat-card{min-height:104px}.template-dashboard .template-notification,.template-dashboard #template-theme-toggle{display:grid!important;width:34px!important;height:34px!important;flex:0 0 34px}}
+    `;
+    document.head.append(auroraRefresh);
+    installEntityManagementEnhancer();
+  }
+  function syncCompanyForm(){
+    const country=$('#company-country'); const city=$('#company-city');
+    if(!country||!city)return;
+    const countryId=country.value;
+    city.disabled=!countryId;
+    $$('option[data-country]',city).forEach(option=>{option.hidden=!countryId||option.dataset.country!==countryId;});
+    if(!countryId){city.value='';}
+    const visibleOption=$$('option',city).find(option=>!option.hidden&&option.value);
+    if(city.value&&$$(`option[value="${CSS.escape(city.value)}"][data-country="${countryId}"]`,city).length===0){
+      city.value=visibleOption?visibleOption.value:'';
+    }
+  }
+  function bindCompanyLocationMap(form){
+    if(!form||form.dataset.locationMapBound==='1')return;
+    const latitude=form.querySelector('[name="latitude"]');const longitude=form.querySelector('[name="longitude"]');
+    if(!latitude||!longitude)return;
+    const anchor=longitude.closest('.field')||longitude.parentElement;
+    if(!anchor)return;
+    const wrapper=document.createElement('div');wrapper.className='field wide company-location-picker';wrapper.innerHTML='<label>البحث عن موقع الشركة</label><div class="company-location-search"><input type="search" name="location_query" placeholder="اكتب اسم المكان أو العنوان" autocomplete="off"><button class="btn btn-outline btn-sm" type="button" data-location-search>بحث عن الموقع</button></div><div class="company-location-map"><iframe title="خريطة موقع الشركة" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe></div><small class="muted">اكتب اسم المكان ثم اضغط بحث، أو أدخل الإحداثيات يدويًا. ستُحفظ الإحداثيات مع بيانات الشركة.</small>';
+    anchor.insertAdjacentElement('afterend',wrapper);form.dataset.locationMapBound='1';
+    const query=wrapper.querySelector('[name="location_query"]');const button=wrapper.querySelector('[data-location-search]');const frame=wrapper.querySelector('iframe');
+    const validCoordinates=()=>{if(latitude.value.trim()===''||longitude.value.trim()==='')return false;const lat=Number(latitude.value),lon=Number(longitude.value);return Number.isFinite(lat)&&lat>=-90&&lat<=90&&Number.isFinite(lon)&&lon>=-180&&lon<=180;};
+    const renderMap=()=>{if(!validCoordinates()){frame.removeAttribute('src');frame.parentElement.classList.add('is-empty');return;}const lat=Number(latitude.value),lon=Number(longitude.value),delta=.006;frame.src=`https://www.openstreetmap.org/export/embed.html?bbox=${lon-delta}%2C${lat-delta}%2C${lon+delta}%2C${lat+delta}&layer=mapnik&marker=${lat}%2C${lon}`;frame.parentElement.classList.remove('is-empty');};
+    [latitude,longitude].forEach(input=>input.addEventListener('input',renderMap));
+    button?.addEventListener('click',async()=>{const text=(query?.value||form.querySelector('[name="address"]')?.value||'').trim();if(!text){showToast('اكتب اسم المكان أو العنوان أولًا.','info');query?.focus();return;}button.disabled=true;button.textContent='جارٍ البحث…';try{const response=await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=ar&q=${encodeURIComponent(text)}`,{headers:{Accept:'application/json'}});if(!response.ok)throw new Error('تعذر الاتصال بخدمة البحث عن الموقع.');const results=await response.json();if(!results.length)throw new Error('لم يتم العثور على موقع مطابق.');latitude.value=Number(results[0].lat).toFixed(7);longitude.value=Number(results[0].lon).toFixed(7);renderMap();showToast('تم تحديد الإحداثيات من الخريطة.','success');}catch(error){showToast(error.message,'error');}finally{button.disabled=false;button.textContent='بحث عن الموقع';}});
+    renderMap();
+  }
+  function installEntityManagementEnhancer(){
+    if(window.__busEntityManagementEnhancer)return;
+    window.__busEntityManagementEnhancer=true;
+    const targetFor=(page,host)=>['companies','cities','buses'].includes(page)?host.querySelector('.data-table'):page==='route_stops'?host.querySelectorAll('.data-table')[0]:null;
+    const enhance=async()=>{
+      const host=$('#dash-page'); const pageByTitle={'الشركات':'companies','المدن':'cities','المسارات الرئيسية':'routes','المسارات الفرعية':'route_stops','الباصات':'buses','الرحلات':'trips'}; const page=pageByTitle[$('#template-page-title')?.textContent]||'';
+      const table=targetFor(page,host); if(!table||table.dataset.entityEnhanced)return;
+      table.dataset.entityEnhanced='pending';
+      const entity=page==='companies'?'company':page==='cities'?'city':page==='routes'?'route':page==='route_stops'?'subroute':page==='buses'?'bus':'trip';
+      const isSuper=state.user?.roles.includes('super_admin'); const canManage=entity==='city'?isSuper:entity==='company'?isSuper:state.user?.roles.some(roleName=>['super_admin','company_admin'].includes(roleName));
+      if(!canManage){table.dataset.entityEnhanced='done';return;}
+      const ctx=await operationContext(); if(!table.isConnected){return;}
+      const items=entity==='company'?ctx.operations.companies:entity==='city'?ctx.operations.cities:entity==='route'?ctx.operations.routes:entity==='subroute'?ctx.operations.subroutes:entity==='bus'?ctx.operations.buses:ctx.operations.trips;
+      const head=table.querySelector('thead tr'); if(head)head.insertAdjacentHTML('beforeend','<th>الإجراءات</th>');
+      [...table.querySelectorAll('tbody tr')].forEach((row,index)=>{const item=items[index];if(!item)return;if(entity==='subroute'&&!isSuper&&!item.company_id){row.insertAdjacentHTML('beforeend','<td><span class="muted">مقطع مشترك</span></td>');return;}const active=entity==='city'?Number(item.is_active)===1:entity==='trip'?item.status==='open':item.status==='active';const statusLabel=active?'إيقاف':entity==='trip'?'فتح':'تفعيل';const nextStatus=entity==='company'?(active?'suspended':'active'):entity==='trip'?(active?'cancelled':'open'):(active?'inactive':'active');row.insertAdjacentHTML('beforeend',`<td><div class="entity-actions" style="display:flex;gap:6px;flex-wrap:wrap">${entity==='company'?`<button class="btn btn-outline btn-sm" data-company-gallery-view="${item.id}">عرض الصور</button>`:''}<button class="btn btn-outline btn-sm" data-entity-edit="${entity}" data-entity-id="${item.id}">تعديل</button><button class="btn btn-outline btn-sm" data-entity-status="${entity}" data-entity-id="${item.id}" data-next-status="${nextStatus}">${statusLabel}</button><button class="btn btn-danger-outline btn-sm" data-entity-delete="${entity}" data-entity-id="${item.id}">حذف</button></div></td>`);});
+      table.querySelectorAll('[data-company-gallery-view]').forEach(button=>button.addEventListener('click',async(event)=>{event.stopPropagation();const selectedItem=items.find(entry=>Number(entry.id)===Number(button.dataset.companyGalleryView));if(!selectedItem)return;const images=(ctx.operations.company_images||[]).filter(image=>Number(image.company_id)===Number(selectedItem.id));openCompanyGalleryModal(selectedItem,images);}));
+      table.querySelectorAll('[data-entity-edit],[data-entity-status],[data-entity-delete]').forEach(button=>button.addEventListener('click',(event)=>{event.stopPropagation();const selectedItem=items.find(entry=>Number(entry.id)===Number(button.dataset.entityId));if(!selectedItem)return;if(button.dataset.entityEdit){openEntityEditor(entity,selectedItem,ctx);return;}if(button.dataset.entityStatus){openEntityStatusDialog(entity,selectedItem,button.dataset.nextStatus);return;}openEntityDeleteDialog(entity,selectedItem);}));
+      table.dataset.entityEnhanced='done';
+    };
+    let queued=false; const schedule=()=>{if(queued)return;queued=true;setTimeout(()=>{queued=false;syncCompanyForm();enhance().catch(error=>showToast(error.message,'error'));},0);};
+    new MutationObserver(schedule).observe(root,{childList:true,subtree:true});
+    document.addEventListener('change',(event)=>{if(event.target.id==='company-country')syncCompanyForm();});
+    document.addEventListener('click',async(event)=>{
+      const galleryButton=event.target.closest('[data-company-gallery-view]'); if(galleryButton){try{const ctx=await operationContext();const company=ctx.operations.companies.find(item=>Number(item.id)===Number(galleryButton.dataset.companyGalleryView));const images=(ctx.operations.company_images||[]).filter(image=>Number(image.company_id)===Number(galleryButton.dataset.companyGalleryView));if(company)openCompanyGalleryModal(company,images);}catch(error){showToast(error.message,'error');}return;}
+      const button=event.target.closest('[data-entity-edit],[data-entity-status],[data-entity-delete]'); if(!button)return;
+      const entity=button.dataset.entityEdit||button.dataset.entityStatus||button.dataset.entityDelete; const id=Number(button.dataset.entityId); if(!id)return;
+      try{
+        const ctx=await operationContext(); const items=entity==='company'?ctx.operations.companies:entity==='city'?ctx.operations.cities:entity==='route'?ctx.operations.routes:entity==='subroute'?ctx.operations.subroutes:entity==='bus'?ctx.operations.buses:ctx.operations.trips; const item=items.find(entry=>Number(entry.id)===id); if(!item)throw new Error('تعذر العثور على بيانات العنصر.');
+        if(button.dataset.entityEdit){openEntityEditor(entity,item,ctx);return;}
+        if(button.dataset.entityStatus){openEntityStatusDialog(entity,item,button.dataset.nextStatus);return;}
+        openEntityDeleteDialog(entity,item);
+      }catch(error){showToast(error.message,'error');}
+    });
+  }
+  function openEntityEditor(entity,item,ctx){
+    const selected=(value,current)=>String(value)===String(current)?'selected':'';
+    const cityOptions=ctx.catalog.cities.map(city=>`<option value="${city.id}" data-country="${city.country_id}" ${selected(city.id,entity==='company'?item.city_id:item.origin_city_id)}>${esc(city.name_ar)}</option>`).join('');
+    const currencyOptions=ctx.catalog.currencies.map(currency=>`<option value="${currency.id}" ${selected(currency.id,entity==='company'?item.base_currency_id:item.currency_id)}>${esc(currency.code)} — ${esc(currency.name_ar)}</option>`).join('');
+    let fields=''; let title='';
+    if(entity==='company'){
+      title='تعديل الشركة';
+      fields=`<div class="field"><label>الاسم القانوني</label><input name="legal_name" required value="${esc(item.legal_name)}"></div><div class="field"><label>الاسم التجاري</label><input name="trade_name" required value="${esc(item.trade_name)}"></div><div class="field"><label>الدولة</label><select name="country_id" id="company-country" required>${ctx.catalog.countries.map(country=>`<option value="${country.id}" ${selected(country.id,item.country_id)}>${esc(country.name_ar)}</option>`).join('')}</select></div><div class="field"><label>المدينة</label><select name="city_id" id="company-city" required>${cityOptions}</select></div><div class="field"><label>العملة الأساسية</label><select name="base_currency_id" required>${currencyOptions}</select></div><div class="field"><label>الهاتف</label><input name="phone" value="${esc(item.phone||'')}"></div><div class="field"><label>البريد الإلكتروني</label><input name="email" type="email" value="${esc(item.email||'')}"></div><div class="field wide"><label>العنوان</label><textarea name="address" rows="2" placeholder="عنوان الشركة">${esc(item.address||'')}</textarea></div><div class="field wide company-edit-media-preview"><label>وسائط الشركة الحالية</label><div class="company-edit-media-grid">${item.logo_path?`<figure><img src="${mediaPath(item.logo_path)}" alt="شعار الشركة"><figcaption>الشعار</figcaption></figure>`:`<span class="muted">لا يوجد شعار</span>`}${item.cover_image_path?`<figure><img src="${mediaPath(item.cover_image_path)}" alt="الصورة التعريفية"><figcaption>الصورة التعريفية</figcaption></figure>`:`<span class="muted">لا توجد صورة تعريفية</span>`}${(ctx.operations.company_images||[]).filter(image=>Number(image.company_id)===Number(item.id)).sort((a,b)=>Number(a.image_order)-Number(b.image_order)).map(image=>`<figure><img src="${mediaPath(image.image_path)}" alt="صورة المعرض ${image.image_order}"><figcaption>معرض ${image.image_order}</figcaption></figure>`).join('')||'<span class="muted">لا توجد صور معرض</span>'}</div><small class="muted">اختر أي ملف من خيارات الاستبدال أدناه لتحديث الصورة المقابلة مباشرة.</small></div>`;
+    }else if(entity==='city'){
+      title='تعديل المدينة';
+      fields=`<div class="field wide"><label>اسم المدينة</label><input name="name_ar" required value="${esc(item.name_ar)}"></div><p class="muted wide">يبقى ربط المدينة بالدولة كما هو لحماية البيانات التشغيلية.</p>`;
+    }else if(entity==='route'){
+      title='تعديل المسار الرئيسي';
+      fields=`<div class="field"><label>رمز المسار</label><input name="code" required value="${esc(item.code)}"></div><div class="field"><label>اسم المسار</label><input name="name_ar" required value="${esc(item.name_ar)}"></div><p class="muted wide">يمكن تعديل الاسم والرمز فقط؛ تبقى المدن والمقاطع والأسعار كما هي لحماية بيانات التشغيل.</p>`;
+    }else if(entity==='subroute'){
+      title='تعديل المسار الفرعي';
+      const destinationOptions=ctx.catalog.cities.map(city=>`<option value="${city.id}" ${selected(city.id,item.destination_city_id)}>${esc(city.name_ar)}</option>`).join('');
+      fields=`<div class="field"><label>مدينة الانطلاق</label><select name="origin_city_id" required>${cityOptions}</select></div><div class="field"><label>مدينة الوصول</label><select name="destination_city_id" required>${destinationOptions}</select></div><div class="field"><label>العملة</label><select name="currency_id" required>${currencyOptions}</select></div><div class="field"><label>السعر</label><input name="amount" type="number" min="0.01" step="0.01" required value="${esc(item.amount)}"></div>${timeField('origin_departure_time','وقت المغادرة',item.origin_departure_time)}${timeField('destination_arrival_time','وقت الحضور',item.destination_arrival_time)}`;
+    }else if(entity==='bus'){
+      title='تعديل الباص';
+      fields=`<div class="field"><label>اسم الباص</label><input name="name_ar" required value="${esc(item.name_ar)}"></div><div class="field"><label>رقم الباص</label><input name="bus_number" required value="${esc(item.bus_number)}"></div><div class="field"><label>رقم اللوحة</label><input name="plate_number" required value="${esc(item.plate_number)}"></div><div class="field"><label>الفئة</label><input name="bus_type" value="${esc(item.bus_type||'standard')}"></div><p class="muted wide">لا يمكن تعديل عدد المقاعد بعد الإنشاء حفاظًا على مخطط المقاعد.</p>`;
+    }else{
+      title='تعديل الرحلة';
+      fields=`<div class="field"><label>رقم الرحلة</label><input name="trip_number" required value="${esc(item.trip_number)}"></div><div class="field"><label>المغادرة</label><input name="departure_at" type="datetime-local" required value="${esc(String(item.departure_at||'').replace(' ','T').slice(0,16))}"></div><div class="field"><label>الوصول</label><input name="arrival_at" type="datetime-local" required value="${esc(String(item.arrival_at||'').replace(' ','T').slice(0,16))}"></div><p class="muted wide">لا يمكن تعديل المسار أو الباص هنا، ولا تعديل موعد رحلة لديها حجوزات.</p>`;
+    }
+    const backdrop=modal(`<h3>${title}</h3><p class="muted">احفظ التعديلات لتحديث البيانات المباشرة.</p><form id="entity-edit-form" class="form-grid">${fields}<div class="field wide"><button class="btn btn-primary" type="submit">حفظ التعديلات</button></div></form>`,'entity-editor');
+    $('#entity-edit-form',backdrop)?.addEventListener('submit',async(event)=>{event.preventDefault();try{const body=Object.fromEntries(new FormData(event.currentTarget));if(entity==='trip')['departure_at','arrival_at'].forEach(field=>{if(String(body[field]||'').includes('T'))body[field]=`${String(body[field]).replace('T',' ')}:00`;});const resources={company:'companies',city:'cities',route:'routes',subroute:'subroutes',bus:'buses',trip:'trips'};const pages={company:'companies',city:'cities',route:'routes',subroute:'route_stops',bus:'buses',trip:'trips'};await api(`admin/${resources[entity]}/${item.id}`,{method:'PUT',body:JSON.stringify(body)});closeModal();showToast('تم حفظ التعديلات.','success');loadDashboardPage(pages[entity]);}catch(error){showToast(error.message,'error');}});
+  }
+  const baseOpenEntityEditorWithLocationMedia = openEntityEditor;
+  openEntityEditor = function(entity,item,ctx){
+    baseOpenEntityEditorWithLocationMedia(entity,item,ctx);
+    if(entity==='subroute'){
+      const backdrop=$('.modal-backdrop');const form=$('#entity-edit-form',backdrop);const submitField=form?.querySelector('.field.wide');
+      if(!form||!submitField)return;
+      const selectedStatus=item.status==='inactive'?'inactive':'active';
+      const financial=ctx.canManageFinance?`<div class="field"><label>سعر الشركة علينا</label><input name="company_amount" type="number" min="0" step="0.01" value="${esc(item.company_amount??0)}"><small>التكلفة المستحقة لشركة النقل.</small></div><div class="field"><label>هامش الربح</label><output class="subroute-profit" data-subroute-profit></output><small>يُحسب تلقائيًا ولا يُحفظ كحقل مستقل.</small></div>`:'';
+      submitField.insertAdjacentHTML('beforebegin',`${financial}<div class="field"><label>الحالة</label><select name="status"><option value="active" ${selectedStatus==='active'?'selected':''}>نشط</option><option value="inactive" ${selectedStatus==='inactive'?'selected':''}>غير نشط</option></select></div><div class="field wide schedule-note"><b>⏱ تنبيه الوقت</b><small>يتم تعبئة وقت المغادرة تلقائيًا بعد 30 دقيقة ويمكن تعديله. لا يعاد حسابه عند فتح النموذج؛ يعاد فقط عند تغيير وقت الحضور.</small></div>`);
+      const sale=form.querySelector('[name="amount"]');const cost=form.querySelector('[name="company_amount"]');const output=form.querySelector('[data-subroute-profit]');
+      const renderProfit=()=>{if(!sale||!cost||!output)return;const margin=(Number(sale.value)||0)-(Number(cost.value)||0);output.textContent=`هامش الربح: ${margin.toLocaleString('ar-YE',{minimumFractionDigits:2,maximumFractionDigits:2})}`;output.classList.toggle('is-loss',margin<0);output.title=margin<0?'تحذير: سعر البيع أقل من سعر الشركة وقد ينتج عنه خسارة.':'';};
+      sale?.addEventListener('input',renderProfit);cost?.addEventListener('input',renderProfit);renderProfit();bindSubrouteTimeSuggestion(form);return;
+    }
+    if(entity==='bus'){
+      const backdrop=$('.modal-backdrop');const form=$('#entity-edit-form',backdrop);const type=form?.querySelector('[name="bus_type"]')?.closest('.field');
+      if(!form||!type)return;
+      type.innerHTML=`<label>نوع الباص</label><select name="bus_type" required><option value="standard" ${String(item.bus_type||'standard')==='standard'?'selected':''}>اقتصادي</option><option value="tourist" ${String(item.bus_type||'')==='tourist'?'selected':''}>سياحي</option></select>`;
+      type.insertAdjacentHTML('afterend',`<div class="bus-feature-grid"><label class="checkbox-line bus-feature-toggle"><input type="checkbox" name="is_air_conditioned" value="1" ${Number(item.is_air_conditioned)?'checked':''}> ❄️ باص مكيف</label><label class="checkbox-line bus-feature-toggle"><input type="checkbox" name="has_usb_charging" value="1" ${Number(item.has_usb_charging)?'checked':''}> 🔌 شحن USB</label><label class="checkbox-line bus-feature-toggle"><input type="checkbox" name="has_wifi" value="1" ${Number(item.has_wifi)?'checked':''}> 📶 واي فاي</label><label class="checkbox-line bus-feature-toggle"><input type="checkbox" name="has_toilet" value="1" ${Number(item.has_toilet)?'checked':''}> 🚻 دورة مياه</label><label class="checkbox-line bus-feature-toggle"><input type="checkbox" name="has_entertainment" value="1" ${Number(item.has_entertainment)?'checked':''}> 📺 شاشة وترفيه</label><label class="checkbox-line bus-feature-toggle"><input type="checkbox" name="has_power_outlet" value="1" ${Number(item.has_power_outlet)?'checked':''}> ⚡ منفذ كهرباء</label><label class="checkbox-line bus-feature-toggle"><input type="checkbox" name="has_seat_belts" value="1" ${Number(item.has_seat_belts)?'checked':''}> 🛡️ أحزمة أمان</label></div>`);
+      return;
+    }
+    if(entity!=='company')return;
+    const backdrop=$('.modal-backdrop');const form=$('#entity-edit-form',backdrop);const mediaPreview=$('.company-edit-media-preview',form);
+    if(!form||!mediaPreview)return;
+    syncCompanyForm();
+    mediaPreview.insertAdjacentHTML('beforebegin',`<div class="field"><label>خط العرض (اختياري)</label><input name="latitude" type="number" min="-90" max="90" step="0.0000001" inputmode="decimal" value="${esc(item.latitude??'')}" placeholder="15.3694"></div><div class="field"><label>خط الطول (اختياري)</label><input name="longitude" type="number" min="-180" max="180" step="0.0000001" inputmode="decimal" value="${esc(item.longitude??'')}" placeholder="44.1910"></div>`);
+    mediaPreview.insertAdjacentHTML('beforeend',`<div class="company-edit-replace-grid"><label class="file-picker"><span>استبدال الشعار</span><input name="company_logo" type="file" accept="image/jpeg,image/png,image/webp"></label><label class="file-picker"><span>استبدال الصورة التعريفية</span><input name="company_cover" type="file" accept="image/jpeg,image/png,image/webp"></label><label class="file-picker company-gallery-bulk-picker"><span>استبدال صور المعرض — اختر حتى ٦ دفعة واحدة</span><input name="company_gallery_files" type="file" accept="image/jpeg,image/png,image/webp" multiple><div class="company-gallery-selection" data-company-gallery-selection></div></label></div><small class="muted">اختر الصور التي تريد استبدالها فقط؛ تُرتب الصور الجديدة تلقائيًا من 1 إلى 6.</small>`);
+    bindCompanyLocationMap(form);
+    form.addEventListener('submit',async(event)=>{event.preventDefault();event.stopImmediatePropagation();const submit=$('button[type="submit"]',form);if(submit)submit.disabled=true;try{const data=new FormData(form);const galleryFiles=Array.from(form.querySelector('[name="company_gallery_files"]')?.files||[]).filter(file=>file.size>0).slice(0,6);const body=Object.fromEntries([...data.entries()].filter(([key])=>!['company_logo','company_cover','company_gallery_files','location_query'].includes(key)));await api(`admin/companies/${item.id}`,{method:'PUT',body:JSON.stringify(body)});const failed=[];for(const [slot,file,label] of [['logo',data.get('company_logo'),'الشعار'],['cover',data.get('company_cover'),'الصورة التعريفية']]){if(file instanceof File&&file.size>0){try{await uploadMedia(`admin/companies/${item.id}/media`,slot,file);}catch(error){failed.push(label);}}}for(const [index,file] of galleryFiles.entries()){try{await uploadMedia(`admin/companies/${item.id}/gallery`,'gallery',file,{image_order:index+1});}catch(error){failed.push(`صورة المعرض ${index+1}`);}}closeModal();showToast(failed.length?`تم حفظ التعديل، وتعذر رفع ${failed.join(' و')}.`:'تم حفظ التعديل والوسائط المختارة.',failed.length?'error':'success');loadDashboardPage('companies');}catch(error){showToast(error.message,'error');}finally{if(submit)submit.disabled=false;}},{capture:true});
+  };
+  function entityDisplayLabel(entity,item){
+    return entity==='company'?item.trade_name:entity==='city'?item.name_ar:entity==='route'?item.name_ar:entity==='subroute'?`${item.origin_city_name} ← ${item.destination_city_name}`:entity==='bus'?item.bus_number:item.trip_number;
+  }
+  function openEntityStatusDialog(entity,item,nextStatus){
+    const label=entityDisplayLabel(entity,item);
+    const isActivation=nextStatus==='active'||nextStatus==='open';
+    const action=nextStatus==='open'?'فتح الرحلة':nextStatus==='cancelled'?'إيقاف الرحلة':isActivation?'تفعيل العنصر':'إيقاف العنصر';
+    const resources={company:'companies',city:'cities',route:'routes',subroute:'subroutes',bus:'buses',trip:'trips'};
+    const pages={company:'companies',city:'cities',route:'routes',subroute:'route_stops',bus:'buses',trip:'trips'};
+    const warning=isActivation?'سيظهر العنصر مجددًا في الاختيارات والبحث المستقبلية بحسب صلاحياته.':'سيُمنع العنصر من الاستخدام المستقبلي، مع بقاء البيانات والرحلات والحجوزات التاريخية محفوظة.';
+    const backdrop=modal(`<h3>تأكيد ${action}</h3><p>هل تريد <strong>${action}</strong> للعنصر <strong>${esc(label)}</strong>؟</p><p class="muted">${warning}</p><div class="confirm-actions"><button class="btn ${isActivation?'btn-primary':'btn-danger'}" id="entity-status-confirm">تأكيد ${action}</button><button class="btn btn-outline" id="entity-status-cancel">إلغاء</button></div>`,'entity-status-dialog');
+    $('#entity-status-cancel',backdrop)?.addEventListener('click',closeModal);
+    $('#entity-status-confirm',backdrop)?.addEventListener('click',async()=>{try{await api(`admin/${resources[entity]}/${item.id}/status`,{method:'PUT',body:JSON.stringify({status:nextStatus})});closeModal();showToast('تم تحديث الحالة.','success');loadDashboardPage(pages[entity]);}catch(error){showToast(error.message,'error');}});
+  }
+  function openEntityDeleteDialog(entity,item){
+    const label=entity==='company'?item.trade_name:entity==='city'?item.name_ar:entity==='route'?item.name_ar:entity==='subroute'?`${item.origin_city_name} ← ${item.destination_city_name}`:entity==='bus'?item.bus_number:item.trip_number;
+    const backdrop=modal(`<h3>تأكيد حذف العنصر</h3><p>سيُحذف <strong>${esc(label)}</strong> فقط إن لم يكن مرتبطًا بسجل تشغيلي أو رحلة أو حجز. عند وجود ارتباطات، استخدم الإيقاف بدلًا من الحذف.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-danger" id="entity-delete-confirm">حذف نهائي</button><button class="btn btn-outline" id="entity-delete-cancel">إلغاء</button></div>`,'entity-delete-dialog');
+    $('#entity-delete-cancel',backdrop)?.addEventListener('click',closeModal);
+    $('#entity-delete-confirm',backdrop)?.addEventListener('click',async()=>{try{const resources={company:'companies',city:'cities',route:'routes',subroute:'subroutes',bus:'buses',trip:'trips'};const pages={company:'companies',city:'cities',route:'routes',subroute:'route_stops',bus:'buses',trip:'trips'};await api(`admin/${resources[entity]}/${item.id}`,{method:'DELETE'});closeModal();showToast('تم حذف العنصر غير المرتبط.','success');loadDashboardPage(pages[entity]);}catch(error){showToast(error.message,'error');}});
+  }
+  let systemSetupMenuItems = [];
+  function openSystemSetupMenu(){window.location.assign('system_setup.php');}
+  function dashboardSidebar(active = 'home') { const agent = role==='agent'; const menu = agent ? [['home','▦','لوحة الوكيل'],['bookings','▣','حجوزاتي'],['wallet','◈','الرصيد والائتمان'],['transactions','↔','كشف الحساب'],['commissions','◌','العمولات'],['tickets','▤','التذاكر']] : [['home','▦','لوحة التحكم'],['bookings','▣','الحجوزات'],['operations','⚙','ملخص التشغيل'],['system_setup','▦','تهيئة النظام'],['countries','⊕','الدول'],['cities','⌖','المدن'],['currencies','¤','العملات'],['exchange_rates','⇄','أسعار الصرف'],['companies','◉','الشركات'],['routes','↔','المسارات الرئيسية'],['route_stops','⌘','المسارات الفرعية'],['stations','⌖','محطات التشغيل'],['buses','🚌','الباصات'],['trips','◷','الرحلات'],['agents','♙','الوكلاء'],['agent_finance','◈','إعدادات الوكلاء المالية'],['agent_credit','＋','شحن رصيد الوكيل'],['agent_transactions','↔','كشف حساب الوكيل'],['company_finance','▥','كشف حساب الشركة'],['payments','▤','المدفوعات'],['payment_settings','⚙','إعدادات الدفع'],['customers','♧','العملاء'],['manage','☷','المستخدمون'],['permissions','⚿','الصلاحيات'],['settings','⚙','الإعدادات'],['otp_settings','✓','إعدادات OTP'],['languages','文','إدارة اللغات'],['translations','文','الترجمة المركزية'],['banks','▤','إدارة البنوك'],['contact_messages','✉','رسائل اتصل بنا'],['reports','◔','التقارير'],['tickets','▤','التذاكر'],['notifications','♢','الإشعارات']]; const permissionMap={companies:['manage_companies'],countries:['manage_countries'],cities:['manage_countries'],routes:['manage_routes'],route_stops:['manage_routes'],stations:['manage_routes'],buses:['manage_buses'],trips:['manage_trips'],currencies:['manage_settings'],exchange_rates:['manage_settings'],agents:['manage_agents'],agent_finance:['manage_agents'],agent_credit:['manage_agents'],agent_transactions:['manage_agents'],company_finance:['view_financial_reports','manage_payments'],payments:['manage_payments'],payment_settings:['manage_settings'],customers:['manage_users'],manage:['manage_users'],permissions:['manage_users'],settings:['manage_settings'],otp_settings:['manage_settings'],languages:['languages.view'],translations:['translations.view'],banks:['manage_settings'],contact_messages:['manage_settings'],reports:['view_reports'],bookings:['view_all_bookings','view_company_bookings'],tickets:['view_all_bookings','view_company_bookings']}; const setupIds=new Set(['countries','cities','currencies','exchange_rates','buses','settings','payment_settings','otp_settings','banks','permissions','manage']); const pageMap={home:'admin.php',countries:'countries.php',companies:'companies.php',cities:'cities.php',routes:'main_routes.php',route_stops:'sub_routes.php',stations:'stations.php',currencies:'currencies.php',exchange_rates:'exchange-rates.php',buses:'buses.php',trips:'trips.php',bookings:'bookings.php',tickets:'tickets.php',customers:'customers.php',agents:'agents.php',agent_finance:'agent-finance.php',agent_credit:'agent-credit.php',agent_transactions:'agent-transactions.php',company_finance:'company-finance.php',payments:'payments.php',payment_settings:'payment_settings.php',wallet:'agent_balances.php',transactions:'financial.php',reports:'reports.php',manage:'users.php',permissions:'permissions.php',settings:'settings.php',otp_settings:'otp_settings.php',languages:'languages.php',translations:'translations.php',banks:'banks.php',contact_messages:'contact_messages.php',notifications:'notifications.php'}; const canShow=(id)=>{if(agent)return true;if(superAdminOnlyPages.has(id)&&!state.user?.roles.includes('super_admin'))return false;if(!permissionMap[id]||state.user?.roles.includes('super_admin'))return true;return permissionMap[id].some((permission)=>state.user?.permissions.includes(permission));}; systemSetupMenuItems=menu.filter(([id])=>setupIds.has(id)&&canShow(id)); window.BusAdminSidebarSearchItems=menu.filter(([id])=>canShow(id)).map(([id,,label])=>({id,label})); const item=(id,icon,label)=>{if(id==='system_setup')return `<button type="button" class="template-nav-btn ${active==='system_setup'||setupIds.has(active)?'active':''}" data-system-setup title="تهيئة النظام"><span class="template-nav-icon">${icon}</span><span class="template-nav-label">${label}</span></button>`; const href=fixedAdminPage&&!agent&&pageMap[id]?pageMap[id]:'';const tag=href?'a':'button';const badge=['bookings','customers'].includes(id)?`<span class="template-nav-badge" data-sidebar-badge="${id}" aria-label="عدد العناصر الجديدة" hidden>0</span>`:'';return `<${tag} ${href?`href="${href}"`:''} class="template-nav-btn ${active===id?'active':''}" data-dash="${id}" title="${label}"><span class="template-nav-icon">${icon}</span><span class="template-nav-label">${label}</span>${badge}</${tag}>`;}; return `<aside class="template-sidebar" id="sidebar"><div class="template-brand"><span class="template-logo">🚌</span><span class="template-brand-text">${agent?'بوابة الوكيل':'منصة الحجوزات'}</span></div><div class="template-sidebar-search"><label for="sidebar-nav-search"><i class="bi bi-search" aria-hidden="true"></i><input id="sidebar-nav-search" type="search" placeholder="ابحث عن مسار…" autocomplete="off" aria-label="ابحث عن مسار في القائمة" aria-controls="sidebar-nav-results"></label><div id="sidebar-nav-results" class="sidebar-nav-results" role="listbox" hidden></div></div><div class="template-section-label">${agent?'إدارة الحساب':'إدارة المنصة'}</div><nav>${menu.filter(([id])=>canShow(id)&&(!setupIds.has(id)||id==='system_setup')).map(([id,icon,label])=>item(id,icon,label)).join('')}</nav><div class="template-sidebar-spacer"></div><div class="template-section-label">الجلسة</div><nav><a class="template-nav-btn" href="${fixedAdminPage?'../logout.php':'logout.php'}"><span class="template-nav-icon">↩</span><span class="template-nav-label">تسجيل الخروج</span></a></nav></aside>`; }
+  function bindSeparatedCreateForm(form,endpoint,host,reload,buildBody){
+    form?.addEventListener('submit',async(event)=>{event.preventDefault();try{const body=buildBody?buildBody(form):Object.fromEntries(new FormData(form));await api(endpoint,{method:'POST',body:JSON.stringify(body)});operationContextCache=null;showToast('تم حفظ البيانات التشغيلية.','success');await reload(host);closeModal();}catch(error){showToast(error.message,'error');}});
+  }
+  function bindCompanyCreateWithMedia(form,host){
+    form?.addEventListener('submit',async(event)=>{event.preventDefault();const submit=$('button[type="submit"]',form);if(submit)submit.disabled=true;try{const formData=new FormData(form);const logo=formData.get('company_logo');const cover=formData.get('company_cover');const galleryFiles=Array.from(form.querySelector('[name="company_gallery_files"]')?.files||[]).filter(file=>file.size>0).slice(0,6);const body=Object.fromEntries([...formData.entries()].filter(([key])=>!['company_logo','company_cover','company_gallery_files','location_query'].includes(key)));const {company}=await api('admin/companies',{method:'POST',body:JSON.stringify(body)});if(!company?.id)throw new Error('تم حفظ الشركة لكن تعذر تحديدها لرفع الوسائط.');const failed=[];for(const [slot,file,label] of [['logo',logo,'الشعار'],['cover',cover,'الصورة التعريفية']]){if(file instanceof File&&file.size>0){try{await uploadMedia(`admin/companies/${company.id}/media`,slot,file);}catch(error){failed.push(label);}}}for(const [index,file] of galleryFiles.entries()){try{await uploadMedia(`admin/companies/${company.id}/gallery`,'gallery',file,{image_order:index+1});}catch(error){failed.push(`صورة المعرض ${index+1}`);}}closeModal();if(failed.length){showToast(`تم إنشاء الشركة، لكن تعذر رفع ${failed.join(' و')}. يمكنك إعادة الرفع من بطاقة الشركة.`,'error');}else{showToast('تم إنشاء الشركة وحفظ الوسائط المختارة.','success');}dashboardCompanies(host);}catch(error){showToast(error.message,'error');}finally{if(submit)submit.disabled=false;}});
+  }
+  function separateCreateForm(host,{formId,title,buttonText,bind,afterOpen}){
+    const sourceForm=$(`#${formId}`,host);const sourcePanel=sourceForm?.closest('.panel');if(!sourceForm||!sourcePanel)return;
+    const content=sourcePanel.querySelector('.panel-body')?.innerHTML||sourcePanel.innerHTML;
+    sourcePanel.remove();
+    const titleArea=host.querySelector('.dash-title');if(!titleArea)return;
+    const button=document.createElement('button');button.type='button';button.className='btn btn-primary operation-create-button';button.dataset.openCreate=formId;button.textContent=`＋ ${buttonText}`;titleArea.append(button);
+    button.addEventListener('click',()=>{try{const backdrop=modal(`<h3>${esc(title)}</h3><p class="muted">أدخل البيانات المطلوبة ثم احفظ. ستبقى صفحة العرض مرتبة في الخلفية.</p><div class="operation-create-fields">${content}</div>`,'operation-create-modal');const form=$(`#${formId}`,backdrop);if(!form)throw new Error('تعذر تجهيز نموذج الإضافة.');afterOpen?.(form,backdrop);bind(form,backdrop);}catch(error){closeModal();showToast(error.message,'error');}});
+  }
+  function renderDashboard(active='home') { if(!state.user) return renderLoginGate(); const agent = role==='agent'; const permitted = agent?state.user.roles.includes('agent'):state.user.roles.some(r=>['super_admin','company_admin','booking_officer','accountant','support'].includes(r)); if(!permitted) return renderLoginGate(); ensureDashboardTemplateStyle(); const meta=dashboardPageMeta[active]||dashboardPageMeta.home; const initial=esc((state.user.full_name||'م').trim().slice(0,1)); const roleLabel=agent?'وكيل':state.user.roles.includes('super_admin')?'مدير رئيسي':state.user.roles.includes('company_admin')?'مدير شركة':state.user.roles.includes('booking_officer')?'موظف حجوزات':state.user.roles.includes('accountant')?'محاسب':'موظف دعم'; root.innerHTML=`<div class="dashboard-shell template-dashboard" id="template-dashboard"><div class="template-overlay" id="template-overlay"></div>${dashboardSidebar(active)}<section class="template-main"><header class="template-topbar"><div class="template-topbar-group"><button class="template-icon-btn template-menu-toggle" id="menu-toggle" aria-label="فتح القائمة">☰</button><button class="template-icon-btn template-sidebar-toggle" id="template-sidebar-toggle" aria-label="طي القائمة">▤</button><div><h1 id="template-page-title">${meta[0]}</h1><p class="template-breadcrumb" id="template-page-breadcrumb">${meta[1]}</p></div></div><div class="template-topbar-group"><label class="template-search"><span>⌕</span><input id="dashboard-quick-search" placeholder="انتقال سريع إلى قسم…" autocomplete="off"></label><button class="template-icon-btn" id="template-theme-toggle" aria-label="تبديل الوضع">◐</button><button class="template-icon-btn" id="template-fullscreen-toggle" aria-label="تكبير لوحة التحكم" title="تكبير لوحة التحكم"><i class="bi bi-arrows-fullscreen" aria-hidden="true"></i></button><button class="template-icon-btn template-notification" id="open-notifications" aria-label="الإشعارات"><span aria-hidden="true">♢</span><b class="notification-badge" id="notification-badge" hidden>0</b></button><button class="template-user" id="template-user-menu" type="button"><span class="template-user-avatar">${initial}</span><span class="template-user-info">${esc(state.user.full_name)}<small>${roleLabel}</small></span></button></div></header><main class="dash-page" id="dash-page"></main></section></div>`; const shell=$('#template-dashboard'); const sidebar=$('#sidebar'); const overlay=$('#template-overlay'); const setMobileMenu=(open)=>{const isOpen=Boolean(open);sidebar?.classList.toggle('open',isOpen);overlay?.classList.toggle('open',isOpen);document.body.classList.toggle('admin-mobile-menu-open',isOpen);document.documentElement.classList.toggle('admin-mobile-menu-open',isOpen);$('#menu-toggle')?.setAttribute('aria-expanded',String(isOpen));}; const bindSidebarSearch=()=>{const input=$('#sidebar-nav-search');const results=$('#sidebar-nav-results');if(!input||!results)return;const entries=window.BusAdminSidebarSearchItems||[];const paint=()=>{const needle=input.value.trim().toLocaleLowerCase('ar');if(!needle){results.hidden=true;results.innerHTML='';return;}const matches=entries.filter(item=>String(item.label).toLocaleLowerCase('ar').includes(needle)).slice(0,8);results.innerHTML=matches.length?matches.map(item=>`<button type="button" role="option" class="sidebar-search-result" data-sidebar-search-page="${esc(item.id)}"><i class="bi bi-arrow-left-circle" aria-hidden="true"></i><span>${esc(item.label)}</span></button>`).join(''):`<div class="sidebar-search-empty">لا يوجد مسار مطابق</div>`;results.hidden=false;results.querySelectorAll('[data-sidebar-search-page]').forEach(button=>button.addEventListener('click',()=>{const page=button.dataset.sidebarSearchPage;input.value='';results.hidden=true;results.innerHTML='';if(page==='system_setup')return openSystemSetupMenu();closeMobile();loadDashboardPage(page);}));};input.addEventListener('input',paint);input.addEventListener('keydown',event=>{if(event.key==='Escape'){input.value='';paint();return;}if(event.key==='Enter'){const first=results.querySelector('[data-sidebar-search-page]');if(first)first.click();}});document.addEventListener('click',event=>{if(!event.target.closest('.template-sidebar-search')){input.value='';paint();}});}; bindSidebarSearch(); const closeMobile=()=>setMobileMenu(false); $('#menu-toggle')?.setAttribute('aria-expanded','false'); $('#menu-toggle')?.addEventListener('click',()=>setMobileMenu(!sidebar?.classList.contains('open'))); $('#template-sidebar-toggle')?.addEventListener('click',()=>sidebar?.classList.toggle('is-collapsed')); overlay?.addEventListener('click',closeMobile); if(!document.body.dataset.adminMobileMenuBound){document.body.dataset.adminMobileMenuBound='1';document.addEventListener('keydown',(event)=>{if(event.key!=='Escape')return;const current=document.querySelector('#sidebar');if(current?.classList.contains('open')){current.classList.remove('open');document.querySelector('#template-overlay')?.classList.remove('open');document.body.classList.remove('admin-mobile-menu-open');document.documentElement.classList.remove('admin-mobile-menu-open');document.querySelector('#menu-toggle')?.setAttribute('aria-expanded','false');}});} $('#template-theme-toggle')?.addEventListener('click',()=>{applyAdminTheme(shell.dataset.theme==='dark'?'light':'dark');}); const applyAdminTheme=(theme)=>{const value=theme==='dark'?'dark':'light';shell.dataset.theme=value;document.body.dataset.theme=value;document.documentElement.dataset.theme=value;try{localStorage.setItem('bus-admin-theme',value);}catch{}}; applyAdminTheme(localStorage.getItem('bus-admin-theme')==='dark'?'dark':'light'); const fullscreenButton=$('#template-fullscreen-toggle'); const syncFullscreen=()=>{const active=document.fullscreenElement===shell||shell.classList.contains('dashboard-expanded');if(active){fullscreenButton?.setAttribute('aria-label','تصغير لوحة التحكم');fullscreenButton?.setAttribute('title','تصغير لوحة التحكم');if(fullscreenButton)fullscreenButton.innerHTML='<i class="bi bi-fullscreen-exit" aria-hidden="true"></i>'; }else{fullscreenButton?.setAttribute('aria-label','تكبير لوحة التحكم');fullscreenButton?.setAttribute('title','تكبير لوحة التحكم');if(fullscreenButton)fullscreenButton.innerHTML='<i class="bi bi-arrows-fullscreen" aria-hidden="true"></i>';}}; fullscreenButton?.addEventListener('click',async()=>{try{if(document.fullscreenElement===shell){await document.exitFullscreen();}else if(document.fullscreenElement){await document.exitFullscreen();if(shell.requestFullscreen)await shell.requestFullscreen();}else if(shell.requestFullscreen){await shell.requestFullscreen();}else{shell.classList.toggle('dashboard-expanded');}}catch{shell.classList.toggle('dashboard-expanded');}syncFullscreen();}); document.addEventListener('fullscreenchange',syncFullscreen); syncFullscreen(); $('#dashboard-quick-search')?.addEventListener('keydown',(event)=>{if(event.key!=='Enter')return;const query=event.currentTarget.value.trim();const found=Object.entries(dashboardPageMeta).find(([,value])=>value[0].includes(query));if(found){event.currentTarget.value='';loadDashboardPage(found[0]);}else if(query)showToast('اكتب اسم قسم مثل: الحجوزات أو التقارير.','info');}); $$('[data-dash]').forEach(button=>button.addEventListener('click',()=>{closeMobile();loadDashboardPage(button.dataset.dash);})); $('#sidebar [data-system-setup]')?.addEventListener('click',()=>{closeMobile();openSystemSetupMenu();}); $('[data-action="logout"]')?.addEventListener('click',logout);     $('#open-notifications')?.addEventListener('click',()=>showNotifications(false)); $('#template-user-menu')?.addEventListener('click',showProfileMenu); loadDashboardPage(active); startAdminNotificationPolling(); }
+
+  function toggleSidebar(){ $('#sidebar')?.classList.toggle('open'); $('#template-overlay')?.classList.toggle('open'); }
+  const dashTitle=(title, subtitle, action='')=>`<div class="dash-title"><div><h2>${title}</h2><p>${subtitle}</p></div>${action}</div>`;
+  async function dashboardOtpSettings(host,navigation=''){
+    const response=await api('admin/otp-settings'); const general=response.general||{}; const providers=response.providers||{};
+    const checked=(name)=>Number(general[name])===1?'checked':''; const configured=(name)=>Number(providers[name+'_configured'])===1?'مُعدّ مسبقًا — اترك الحقل فارغًا للإبقاء عليه':'اختياري حتى يتم ربط المزود';
+    const channelCards=[['whatsapp','واتساب','whatsapp_enabled','bi-whatsapp','رقم الهاتف الدولي'],['sms','رسالة نصية','sms_enabled','bi-chat-text','رقم الهاتف الدولي'],['email','البريد الإلكتروني','email_enabled','bi-envelope','البريد الإلكتروني']];
+    const providerSummary=channelCards.map(([id,label,key,icon,help])=>{const ready=Number(providers[`${id}_ready`])===1;return `<article class="otp-provider-summary"><span class="otp-provider-summary-icon"><i class="bi ${icon}" aria-hidden="true"></i></span><div><strong>${label}</strong><small>${help}</small></div><span class="status ${ready?'active':'pending'}">${ready?'مُعدّ':'غير مُعدّ'}</span></article>`;}).join('');
+    const providerEditor=`<form id="otp-providers-form" class="otp-provider-editor"><section class="otp-provider-editor-section"><div class="otp-editor-title"><i class="bi bi-whatsapp"></i><div><h3>واتساب OTP</h3><p>لا تُرسل الرسائل إلا بعد تفعيل القناة وربط مزود حقيقي.</p></div></div><div class="form-grid"><div class="field"><label>مزود الخدمة</label><input name="whatsapp_provider" value="${esc(providers.whatsapp_provider||'')}" placeholder="Meta أو مزود متوافق"></div><div class="field"><label>رابط API</label><input name="whatsapp_api_url" type="url" dir="ltr" value="${esc(providers.whatsapp_api_url||'')}" placeholder="https://..."></div><div class="field"><label>رمز API</label><input name="whatsapp_api_token" type="password" autocomplete="new-password" placeholder="${configured('whatsapp_api_token')}"></div><div class="field"><label>معرّف رقم الهاتف</label><input name="whatsapp_phone_number_id" dir="ltr" value="${esc(providers.whatsapp_phone_number_id||'')}"></div><div class="field"><label>اسم القالب اختياري</label><input name="whatsapp_template_name" value="${esc(providers.whatsapp_template_name||'')}"></div><div class="field"><label>لغة القالب</label><input name="whatsapp_language" value="${esc(providers.whatsapp_language||'ar')}"></div></div></section><section class="otp-provider-editor-section"><div class="otp-editor-title"><i class="bi bi-chat-text"></i><div><h3>رسائل SMS</h3><p>اربط واجهة API حقيقية من مزود الرسائل قبل التفعيل.</p></div></div><div class="form-grid"><div class="field"><label>مزود الخدمة</label><input name="sms_provider" value="${esc(providers.sms_provider||'')}" placeholder="اسم مزود SMS"></div><div class="field"><label>رابط API</label><input name="sms_api_url" type="url" dir="ltr" value="${esc(providers.sms_api_url||'')}" placeholder="https://..."></div><div class="field"><label>مفتاح API</label><input name="sms_api_key" type="password" autocomplete="new-password" placeholder="${configured('sms_api_key')}"></div><div class="field"><label>Sender ID</label><input name="sms_sender_id" value="${esc(providers.sms_sender_id||'')}"></div></div></section><section class="otp-provider-editor-section"><div class="otp-editor-title"><i class="bi bi-envelope"></i><div><h3>البريد الإلكتروني OTP</h3><p>يدعم SMTP أو mail() عند توفر إعداد خادم البريد.</p></div></div><div class="form-grid"><div class="field"><label>خادم SMTP</label><input name="smtp_host" dir="ltr" value="${esc(providers.smtp_host||'')}" placeholder="smtp.example.com"></div><div class="field"><label>منفذ SMTP</label><input name="smtp_port" type="number" min="1" max="65535" value="${esc(providers.smtp_port||587)}"></div><div class="field"><label>اسم مستخدم SMTP</label><input name="smtp_username" dir="ltr" value="${esc(providers.smtp_username||'')}"></div><div class="field"><label>كلمة مرور SMTP</label><input name="smtp_password" type="password" autocomplete="new-password" placeholder="${configured('smtp_password')}"></div><div class="field"><label>التشفير</label><select name="smtp_encryption"><option value="none" ${providers.smtp_encryption==='none'?'selected':''}>بدون</option><option value="tls" ${providers.smtp_encryption==='tls'?'selected':''}>TLS</option><option value="ssl" ${providers.smtp_encryption==='ssl'?'selected':''}>SSL</option></select></div><div class="field"><label>بريد الإرسال</label><input name="from_email" type="email" dir="ltr" value="${esc(providers.from_email||'')}"></div><div class="field"><label>اسم المرسل</label><input name="from_name" value="${esc(providers.from_name||'منصة رحلة')}"></div></div></section><div class="modal-actions"><button class="btn btn-primary" type="submit"><i class="bi bi-check2-circle"></i> حفظ بيانات القنوات</button><span class="settings-save-status" data-otp-provider-status>جاهز للحفظ</span></div></form><div class="otp-provider-tests"><h3>اختبار الإرسال</h3><p class="muted">لن تُرسل أي رسالة فعلية إلا عند الضغط على زر الاختبار وبعد إعداد مزود حقيقي.</p><div class="otp-provider-test-grid"><form class="otp-test-form" data-otp-test="whatsapp"><div class="field"><label>رقم اختبار واتساب</label><input name="destination" type="tel" placeholder="+9677XXXXXXXX" required></div><button class="btn btn-outline" type="submit">اختبار واتساب</button></form><form class="otp-test-form" data-otp-test="sms"><div class="field"><label>رقم اختبار SMS</label><input name="destination" type="tel" placeholder="+9677XXXXXXXX" required></div><button class="btn btn-outline" type="submit">اختبار SMS</button></form><form class="otp-test-form" data-otp-test="email"><div class="field"><label>بريد اختبار</label><input name="destination" type="email" placeholder="name@example.com" required></div><button class="btn btn-outline" type="submit">اختبار البريد</button></form></div></div>`;
+    const providerPanel=`<section class="panel otp-provider-panel"><div class="panel-head"><div><h3>قنوات ومزودو OTP</h3><span class="muted">تظهر حالة كل قناة هنا، وتفتح بيانات المزود من زر واحد عند الحاجة.</span></div><button class="btn btn-primary" type="button" data-otp-add-provider><i class="bi bi-plus-lg"></i> إضافة جديد</button></div><div class="panel-body"><div class="otp-provider-summary-grid">${providerSummary}</div></div></section>`;
+    host.innerHTML=`${dashTitle('إعدادات OTP','فعّل التحقق بخطوتين للتسجيل والدخول، واختر قنوات الإرسال المتاحة للمستخدمين.')}${navigation}<section class="panel"><div class="panel-head"><h3>الإعدادات العامة</h3><span class="status active">الرمز لا يظهر في الواجهة أو السجل</span></div><div class="panel-body"><form id="otp-settings-form" class="form-grid"><label class="check-field wide"><input type="checkbox" name="enabled" value="1" ${checked('enabled')}> تفعيل OTP للتسجيل والدخول</label><div class="field"><label>عدد أرقام الرمز</label><input name="code_length" type="number" min="4" max="8" value="${esc(general.code_length||6)}" required></div><div class="field"><label>مدة الصلاحية بالدقائق</label><input name="ttl_minutes" type="number" min="1" max="60" value="${esc(general.ttl_minutes||5)}" required></div><div class="field"><label>إعادة الإرسال بعد (ثانية)</label><input name="resend_after_seconds" type="number" min="15" max="3600" value="${esc(general.resend_after_seconds||60)}" required></div><div class="field"><label>الحد الأقصى للمحاولات</label><input name="max_attempts" type="number" min="1" max="10" value="${esc(general.max_attempts||5)}" required></div><div class="field"><label>الحد الأقصى في الساعة</label><input name="max_sends_per_hour" type="number" min="1" max="50" value="${esc(general.max_sends_per_hour||5)}" required></div><div class="field"><label>الحد الأقصى في اليوم</label><input name="max_sends_per_day" type="number" min="1" max="200" value="${esc(general.max_sends_per_day||20)}" required></div><div class="field wide"><label>قنوات الإرسال</label><div class="otp-channel-grid">${channelCards.map(([id,label,key,icon,help])=>`<label class="otp-channel-card"><input type="checkbox" name="${key}" value="1" ${checked(key)}><span><i class="bi ${icon}"></i><b>${label}</b><small>${help}</small></span></label>`).join('')}</div></div><div class="modal-actions wide"><button class="btn btn-primary" type="submit">حفظ إعدادات OTP</button><span class="settings-save-status" data-otp-save-status>جاهز للحفظ</span></div></form></div></section>${providerPanel}<section class="panel"><div class="panel-head"><h3>سجل عمليات OTP</h3><span class="muted">الوجهات مقنّعة ولا يظهر الرمز أو التجزئة.</span></div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>العملية</th><th>المستخدم</th><th>الهاتف/البريد</th><th>القناة</th><th>الوقت</th><th>الانتهاء</th><th>الحالة</th><th>المحاولات</th></tr></thead><tbody data-otp-log-rows><tr><td colspan="8">جارٍ تحميل السجل…</td></tr></tbody></table></div></div></section>`;
+    const form=$('#otp-settings-form',host); const statusNode=$('[data-otp-save-status]',host);
+    form?.addEventListener('submit',async(event)=>{event.preventDefault();const data=new FormData(form);const body=Object.fromEntries(data);['enabled','whatsapp_enabled','sms_enabled','email_enabled'].forEach((key)=>body[key]=data.get(key)==='1');['code_length','ttl_minutes','resend_after_seconds','max_attempts','max_sends_per_hour','max_sends_per_day','smtp_port'].forEach((key)=>body[key]=Number(body[key]||0));const submit=form.querySelector('button[type="submit"]');if(submit)submit.disabled=true;if(statusNode)statusNode.textContent='جارٍ الحفظ…';try{await api('admin/otp-settings',{method:'PUT',body:JSON.stringify(body)});if(statusNode)statusNode.textContent='تم الحفظ بنجاح';showToast('تم حفظ إعدادات OTP.','success');}catch(error){if(statusNode)statusNode.textContent='فشل الحفظ';showToast(error.message,'error');}finally{if(submit)submit.disabled=false;}});
+    const bindOtpTestForms=(scope)=>$$('[data-otp-test]',scope).forEach((testForm)=>testForm.addEventListener('submit',async(event)=>{event.preventDefault();const destination=String(new FormData(testForm).get('destination')||'');const channel=testForm.dataset.otpTest;const button=testForm.querySelector('button[type="submit"]');if(button)button.disabled=true;try{await api('admin/otp-test',{method:'POST',body:JSON.stringify({channel,destination})});showToast('تم إرسال اختبار القناة بنجاح.','success');}catch(error){showToast(error.message,'error');}finally{if(button)button.disabled=false;}}));
+    host.querySelector('[data-otp-add-provider]')?.addEventListener('click',()=>{const layer=modal(`<div class="otp-provider-dialog"><div class="otp-provider-dialog-head"><div><span class="otp-dialog-eyebrow"><i class="bi bi-shield-check"></i> إعدادات القنوات</span><h2>إضافة أو تعديل مزود OTP</h2><p class="muted">احفظ بيانات المزودين عند توفرها، واترك الحقول السرية فارغة للإبقاء على القيمة المحفوظة.</p></div><span class="status pending">OTP معطل افتراضيًا</span></div>${providerEditor}</div>`,'otp-provider-modal');const providerForm=$('#otp-providers-form',layer);const providerStatus=$('[data-otp-provider-status]',layer);providerForm?.addEventListener('submit',async(event)=>{event.preventDefault();const generalData=new FormData(form);const providerData=new FormData(providerForm);const body=Object.fromEntries([...generalData.entries(),...providerData.entries()]);['enabled','whatsapp_enabled','sms_enabled','email_enabled'].forEach((key)=>body[key]=generalData.get(key)==='1');['code_length','ttl_minutes','resend_after_seconds','max_attempts','max_sends_per_hour','max_sends_per_day','smtp_port'].forEach((key)=>body[key]=Number(body[key]||0));const submit=providerForm.querySelector('button[type="submit"]');if(submit)submit.disabled=true;if(providerStatus)providerStatus.textContent='جارٍ الحفظ…';try{await api('admin/otp-settings',{method:'PUT',body:JSON.stringify(body)});showToast('تم حفظ بيانات قنوات OTP.','success');closeModal();await dashboardOtpSettings(host,navigation);}catch(error){if(providerStatus)providerStatus.textContent='فشل الحفظ';showToast(error.message,'error');}finally{if(submit)submit.disabled=false;}});bindOtpTestForms(layer);});
+    try{const logs=(await api('admin/otp-logs?limit=50')).items||[];const rows=logs.map(item=>`<tr><td dir="ltr">${esc(item.challenge_id)}</td><td>${esc(item.full_name||'—')}</td><td dir="ltr">${esc(item.destination)}</td><td>${esc(item.channel_label)}</td><td>${esc(dateTime(item.created_at))}</td><td>${esc(dateTime(item.expires_at))}</td><td>${esc(item.status_label)}</td><td>${esc(item.attempts)}/${esc(item.send_count)}</td></tr>`).join('')||`<tr><td colspan="8">${empty('لا توجد عمليات OTP بعد.')}</td></tr>`;$('[data-otp-log-rows]',host).innerHTML=rows;}catch(error){$('[data-otp-log-rows]',host).innerHTML=`<tr><td colspan="8">${esc(error.message)}</td></tr>`;}
+  }
+
+  async function dashboardPayments(host){const response=await api('admin/payments?limit=100');let invoices=[];try{invoices=(await api('admin/invoices?limit=100')).items||[];}catch{}const items=response.items||[];const rows=items.map(item=>`<tr><td>${esc(item.booking_number||'—')}</td><td>${esc(item.amount||'—')} ${esc(item.currency_code||'')}</td><td>${esc(item.payment_method||'—')}</td><td>${esc(item.payment_channel||'—')}</td><td dir="ltr">${esc(item.provider_payment_id||item.provider_invoice_id||'—')}</td><td>${esc(item.provider_status||item.internal_state||item.status||'—')}</td><td>${esc(dateTime(item.updated_at||item.created_at))}</td><td><button type="button" class="btn btn-outline btn-sm" data-payment-refund="${esc(item.id)}" ${item.provider_payment_id?'':'disabled'}>استرداد</button></td></tr>`).join('');host.innerHTML=`${dashTitle('المدفوعات','سجل موحد للمدفوعات اليدوية ومحاولات بوابات الدفع، مع إبقاء المعرّفات الخارجية فقط دون بيانات بطاقة.') }<section class="panel"><div class="panel-head"><div><h3>آخر العمليات</h3><span class="muted">المبلغ والعملة من الحجز؛ الحالة الخارجية لا تُعدّل يدويًا من هذه الشاشة.</span></div><button type="button" class="btn btn-outline btn-sm" data-dash="payment_settings">إعدادات الدفع</button></div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>الحجز</th><th>المبلغ</th><th>النوع</th><th>القناة</th><th>معرّف المزود</th><th>الحالة</th><th>آخر تحديث</th><th>إجراء</th></tr></thead><tbody>${rows||`<tr><td colspan="8">${empty('لا توجد عمليات دفع مسجلة.')}</td></tr>`}</tbody></table></div></div></section><section class="panel"><div class="panel-head"><div><h3>الفواتير</h3><span class="muted">الفواتير تُصدر فقط عند اكتمال الدفع وإذا فُعّلت سياسة الفوترة.</span></div></div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>رقم الفاتورة</th><th>الحجز</th><th>النوع</th><th>الضريبة</th><th>الإجمالي</th><th>الحالة</th><th>الإصدار</th></tr></thead><tbody>${invoices.map(item=>`<tr><td dir="ltr">${esc(item.invoice_number||'—')}</td><td>${esc(item.booking_number||'—')}</td><td>${esc(item.invoice_type||'—')}</td><td>${esc(item.tax_amount||'0.00')} ${esc(item.currency_code||'')}</td><td>${esc(item.total_amount||'0.00')} ${esc(item.currency_code||'')}</td><td>${esc(item.status||'—')}</td><td>${esc(dateTime(item.issued_at||item.created_at))}</td></tr>`).join('')||`<tr><td colspan="7">${empty('لا توجد فواتير صادرة.')}</td></tr>`}</tbody></table></div></div></section>`;host.querySelector('[data-dash]')?.addEventListener('click',()=>loadDashboardPage('payment_settings'));host.querySelectorAll('[data-payment-refund]').forEach(button=>button.addEventListener('click',async()=>{const amount=window.prompt('اتركه فارغًا للاسترداد الكامل أو أدخل المبلغ بنفس العملة:','');if(amount===null)return;const reason=window.prompt('سبب الاسترداد:','استرداد بناءً على طلب الإدارة');if(reason===null)return;try{await api(`admin/payments/${button.dataset.paymentRefund}/refund`,{method:'POST',body:JSON.stringify({amount,reason})});showToast('تم تنفيذ/تسجيل طلب الاسترداد.','success');await dashboardPayments(host);}catch(error){showToast(error.message,'error');}}));}
+  async function dashboardPaymentSettings(host){const response=await api('admin/payment-settings');const taxResponse=await api('admin/tax-settings');const tax=taxResponse||{};const item=(response.items||[]).find(row=>row.provider_code==='moyasar'&&row.environment==='sandbox')||(response.items||[])[0]||{};host.innerHTML=`${dashTitle('إعدادات الدفع','إعداد مستقل عن إعدادات عرض الرحلات. لا تحفظ الأسرار إلا بعد إعداد مفتاح التشفير على الخادم.') }<section class="panel"><div class="panel-head"><div><h3>Moyasar — Hosted Checkout</h3><span class="muted">التفعيل الافتراضي مغلق. استخدم بيئة الاختبار أولًا.</span></div><span class="status ${item.is_enabled?'active':'pending'}">${item.is_enabled?'مفعّل':'غير مفعّل'}</span></div><div class="panel-body"><form id="payment-gateway-settings-form" class="form-grid"><input type="hidden" name="provider_code" value="moyasar"><div class="field"><label>البيئة</label><select name="environment"><option value="sandbox" ${item.environment==='sandbox'?'selected':''}>Sandbox — اختبار</option><option value="live" ${item.environment==='live'?'selected':''}>Live — إنتاج</option></select></div><div class="field"><label>اسم العرض</label><input name="display_name_ar" value="${esc(item.display_name_ar||'Moyasar — بيئة الاختبار')}" maxlength="160"></div><div class="field wide"><label>رابط API</label><input name="base_url" dir="ltr" type="url" value="${esc(item.base_url||'https://api.moyasar.com/v1')}" required><small class="muted">يجب أن يبدأ بـ HTTPS.</small></div><div class="field wide"><label>المفتاح العام (اختياري حسب المسار)</label><input name="public_key" dir="ltr" autocomplete="off" value="${esc(item.public_key||'')}" maxlength="500"></div><div class="field wide"><label>مفتاح API السري</label><input name="secret_key" dir="ltr" type="password" autocomplete="new-password" placeholder="${item.has_secret?'محفوظ — اتركه فارغًا للإبقاء عليه':'غير محفوظ'}"><small class="muted">لن يظهر المفتاح بعد الحفظ.</small></div><div class="field wide"><label>سر webhook</label><input name="webhook_secret" dir="ltr" type="password" autocomplete="new-password" placeholder="${item.has_webhook_secret?'محفوظ — اتركه فارغًا للإبقاء عليه':'غير محفوظ'}"><small class="muted">يُستخدم للتحقق من webhook ولا يُسجل في السجل النصي.</small></div><div class="field wide"><label>وسائل الدفع المفعلة لدى التاجر</label><input name="methods" value="${esc((item.methods||['mada','visa','mastercard','apple_pay']).join(', '))}" placeholder="mada, visa, mastercard, apple_pay"><small class="muted">هذه قائمة توثيقية؛ التفعيل الفعلي تحدده حسابات المزود والعقد والجهاز/النطاق.</small></div><label class="check-field wide"><input type="checkbox" name="is_enabled" value="1" ${Number(item.is_enabled)===1?'checked':''}> تفعيل هذا المزود بعد اكتمال الإعدادات</label><div class="modal-actions wide"><button type="submit" class="btn btn-primary">حفظ إعدادات الدفع</button><span class="settings-save-status" data-payment-save-status>جاهز للحفظ</span></div></form></div></section><section class="panel"><div class="panel-head"><div><h3>الضريبة والفوترة</h3><span class="muted">لا توجد نسبة افتراضية. احفظ لقطة الضريبة في الحجز عند التفعيل، وراجع مختصًا سعوديًا قبل الاعتماد.</span></div></div><div class="panel-body"><form id="tax-settings-form" class="form-grid"><label class="check-field wide"><input type="checkbox" name="vat_enabled" value="1" ${Number(tax.vat_enabled)===1?'checked':''}> تفعيل احتساب VAT على الحجوزات الجديدة</label><div class="field"><label>نسبة الضريبة %</label><input name="vat_rate" type="number" min="0" max="100" step="0.0001" value="${esc(tax.vat_rate||'')}" placeholder="مثال يحدده المستشار"></div><div class="field"><label>اسم الضريبة</label><input name="tax_label_ar" value="${esc(tax.tax_label_ar||'VAT')}" maxlength="160"></div><div class="field"><label>نمط الفاتورة</label><select name="invoice_mode"><option value="none" ${tax.invoice_mode==='none'?'selected':''}>بدون إصدار آلي</option><option value="simplified" ${tax.invoice_mode==='simplified'?'selected':''}>فاتورة مبسطة — بيانات التطبيق فقط</option><option value="tax" ${tax.invoice_mode==='tax'?'selected':''}>فاتورة ضريبية — بعد المراجعة</option></select></div><div class="field wide"><label>لقطة بيانات المورد JSON (اختياري)</label><textarea name="supplier_snapshot_json" rows="4" dir="ltr" placeholder='{"legal_name":"..."}'>${esc(tax.supplier_snapshot_json||'')}</textarea><small class="muted">لا تضع مفاتيح أو شهادات ZATCA هنا.</small></div><label class="check-field wide"><input type="checkbox" name="zatca_integration_enabled" value="1" disabled> تفعيل تكامل ZATCA (محجوز بعد onboarding)</label><div class="modal-actions wide"><button type="submit" class="btn btn-primary">حفظ إعدادات الضريبة</button><span class="settings-save-status" data-tax-save-status>جاهز للحفظ</span></div></form></div></section><section class="panel"><div class="panel-body"><strong>حدود التفعيل:</strong><p class="muted">لا تضع مفاتيح الدفع في JavaScript أو GitHub. لا تُعتبر إضافة هذه الشاشة ترخيصًا سعوديًا أو اعتماد ZATCA، ولا تُفعل Apple Pay أو مدى إلا بعد تفعيلهما لدى المزود والتاجر.</p>${response.secret_storage_configured?'':'<p class="status pending">مفتاح تشفير الخادم غير مهيأ؛ سيُرفض حفظ الأسرار حتى يضاف إلى config المحلي.</p>'}</div></section>`;const form=$('#payment-gateway-settings-form',host);const saveStatus=$('[data-payment-save-status]',host);form?.addEventListener('submit',async(event)=>{event.preventDefault();const data=new FormData(form);const methods=String(data.get('methods')||'').split(',').map(value=>value.trim()).filter(Boolean);const body=Object.fromEntries(data);body.methods=methods;body.is_enabled=data.get('is_enabled')==='1';const submit=form.querySelector('button[type="submit"]');if(submit)submit.disabled=true;if(saveStatus)saveStatus.textContent='جارٍ الحفظ…';try{await api('admin/payment-settings',{method:'PUT',body:JSON.stringify(body)});if(saveStatus)saveStatus.textContent='تم الحفظ بنجاح';showToast('تم حفظ إعدادات بوابة الدفع.','success');await dashboardPaymentSettings(host);}catch(error){if(saveStatus)saveStatus.textContent='فشل الحفظ';showToast(error.message,'error');}finally{if(submit)submit.disabled=false;}});}
+  async function dashboardLanguages(host){
+    const response=await api('admin/languages'); const items=response.items||[];
+    const rows=items.map(item=>`<tr><td><strong>${esc(item.name_native)}</strong><small class="muted d-block">${esc(item.name_ar)}</small></td><td dir="ltr">${esc(item.code)}</td><td>${item.direction==='rtl'?'RTL':'LTR'}</td><td><span class="status ${Number(item.is_active)?'active':'inactive'}">${Number(item.is_active)?'نشطة':'غير نشطة'}</span></td><td>${Number(item.is_default)?'<span class="status active">افتراضية</span>':'—'}</td><td><button class="btn btn-outline btn-sm" type="button" data-language-edit="${item.id}">تعديل</button> <button class="btn btn-outline btn-sm" type="button" data-language-toggle="${item.id}" data-next-active="${Number(item.is_active)?0:1}" ${Number(item.is_default)?'disabled':''}>${Number(item.is_active)?'تعطيل':'تفعيل'}</button></td></tr>`).join('');
+    host.innerHTML=`${dashTitle('إدارة اللغات','أضف اللغات النشطة وحدد الاتجاه واللغة الافتراضية من مكان مستقل.', '<button class="btn btn-primary" type="button" data-language-add><i class="bi bi-plus-lg"></i> إضافة لغة</button>')}<section class="panel"><div class="panel-head"><div><h3>اللغات المسجلة</h3><span class="muted">تُنشأ قيم ترجمة فارغة تلقائيًا لكل مفتاح عند إضافة لغة جديدة.</span></div></div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>الاسم</th><th>الكود</th><th>الاتجاه</th><th>الحالة</th><th>الافتراضية</th><th>الإجراءات</th></tr></thead><tbody>${rows||`<tr><td colspan="6">${empty('لا توجد لغات بعد.')}</td></tr>`}</tbody></table></div></div></section>`;
+    const openEditor=(item=null)=>{const editing=Boolean(item);const layer=modal(`<h3>${editing?'تعديل اللغة':'إضافة لغة'}</h3><p class="muted">لا تُترجم أسماء الشركات والمدن والرحلات تلقائيًا؛ هذه الشاشة لإعداد لغة الواجهة فقط.</p><form id="language-form" class="form-grid"><div class="field"><label>اسم اللغة بالعربية</label><input name="name_ar" maxlength="120" value="${esc(item?.name_ar||'')}" required></div><div class="field"><label>اسم اللغة بلغتها الأصلية</label><input name="name_native" maxlength="120" value="${esc(item?.name_native||'')}" required></div><div class="field"><label>كود اللغة</label><input name="code" dir="ltr" pattern="[A-Za-z]{2,3}(-[A-Za-z]{2,4})?" maxlength="16" value="${esc(item?.code||'')}" placeholder="en" required></div><div class="field"><label>الاتجاه</label><select name="direction"><option value="rtl" ${item?.direction==='rtl'?'selected':''}>RTL — من اليمين لليسار</option><option value="ltr" ${item?.direction!=='rtl'?'selected':''}>LTR — من اليسار لليمين</option></select></div><label class="check-field"><input type="checkbox" name="is_active" value="1" ${item?Number(item.is_active)?'checked':'': 'checked'}> نشطة</label><label class="check-field"><input type="checkbox" name="is_default" value="1" ${item&&Number(item.is_default)?'checked':''}> اللغة الافتراضية</label><div class="modal-actions wide"><button class="btn btn-primary" type="submit">حفظ اللغة</button><button class="btn btn-outline" type="button" data-close-language>إلغاء</button></div></form>`,'language-editor-dialog');const form=$('#language-form',layer);form?.addEventListener('submit',async(event)=>{event.preventDefault();const data=new FormData(form);const body=Object.fromEntries(data);body.is_active=data.get('is_active')==='1';body.is_default=data.get('is_default')==='1';try{await api(editing?`admin/languages/${item.id}`:'admin/languages',{method:editing?'PUT':'POST',body:JSON.stringify(body)});closeModal();showToast(editing?'تم تعديل اللغة.':'تمت إضافة اللغة وإنشاء مفاتيحها الناقصة.','success');await dashboardLanguages(host);}catch(error){showToast(error.message,'error');}});$('[data-close-language]',layer)?.addEventListener('click',closeModal);};
+    $('[data-language-add]',host)?.addEventListener('click',()=>openEditor());
+    $$('[data-language-edit]',host).forEach(button=>button.addEventListener('click',()=>openEditor(items.find(item=>Number(item.id)===Number(button.dataset.languageEdit)))));
+    $$('[data-language-toggle]',host).forEach(button=>button.addEventListener('click',async()=>{try{await api(`admin/languages/${button.dataset.languageToggle}`,{method:'PUT',body:JSON.stringify({is_active:button.dataset.nextActive==='1'})});showToast('تم تحديث حالة اللغة.','success');await dashboardLanguages(host);}catch(error){showToast(error.message,'error');}}));
+  }
+  async function dashboardTranslations(host){
+    if (window.BusAdminTranslations) return window.BusAdminTranslations(host, { api, esc, dashTitle, showToast });
+    let query='';
+    const load=async()=>{const response=await api(`admin/translations?limit=250${query?`&search=${encodeURIComponent(query)}`:''}`);const languages=response.languages||[];const items=response.items||[];const headers=languages.map(item=>`<th>${esc(item.name_native||item.name_ar)}<small class="muted d-block" dir="ltr">${esc(item.code)}</small></th>`).join('');const rows=items.map(item=>`<tr><td dir="ltr"><strong>${esc(item.key_name)}</strong><small class="muted d-block">${esc(item.description||'')}</small></td>${languages.map(language=>`<td><textarea class="translation-input" rows="2" data-translation-key="${item.id}" data-translation-language="${language.id}" aria-label="${esc(item.key_name)} ${esc(language.code)}">${esc(item.translations?.[language.code]||'')}</textarea><small class="translation-status ${item.status?.[language.code]==='complete'?'is-complete':'is-missing'}">${item.status?.[language.code]==='complete'?'مكتملة':'غير مترجمة'}</small></td>`).join('')}</tr>`).join('');host.innerHTML=`${dashTitle('الترجمة المركزية','حرر نصوص الواجهة حسب اللغة. ترك الحقل فارغًا يعيد fallback اللغة العربية.', '')}<section class="panel translation-create-panel" data-translation-create hidden><div class="panel-head"><div><h3><i class="bi bi-translate"></i> إضافة ترجمة جديدة</h3><span class="muted">احفظ الكلمة غير المترجمة ثم أكمل قيمتها لكل لغة.</span></div></div><div class="panel-body"><form class="translation-create-form"><div class="form-grid"><div class="field"><label>مفتاح الترجمة</label><input name="key_name" required pattern="[A-Za-z][A-Za-z0-9]*(?:[._-][A-Za-z0-9]+)*" placeholder="مثال: home.title"></div><div class="field"><label>السياق</label><input name="context" maxlength="80" placeholder="مثال: navigation"></div><div class="field wide"><label>الكلمة أو العبارة الأصلية</label><input name="description" maxlength="255" placeholder="مثال: عنوان الصفحة الرئيسية"></div><div class="field wide translation-create-actions"><button class="btn btn-primary" type="submit"><i class="bi bi-check2"></i> حفظ الكلمة</button><button class="btn btn-outline" type="button" data-cancel-translation>إلغاء</button><span class="muted" data-translation-create-status></span></div></div></form></div></section><section class="panel"><div class="panel-head"><form class="translation-search-form" data-translation-search><input name="search" type="search" placeholder="ابحث بالمفتاح أو النص…" value="${esc(query)}"><button class="btn btn-outline btn-sm" type="submit"><i class="bi bi-search"></i> بحث</button></form><div class="translation-toolbar-actions"><span class="muted">${items.length} مفتاح</span><button class="btn btn-primary btn-sm" type="button" data-add-translation><i class="bi bi-plus-lg"></i> إضافة ترجمة جديدة</button></div></div><div class="panel-body"><div class="table-scroll"><table class="data-table translations-table"><thead><tr><th>المفتاح</th>${headers}</tr></thead><tbody>${rows||`<tr><td colspan="${Math.max(1,languages.length+1)}">${empty('لا توجد مفاتيح ترجمة مطابقة.')}</td></tr>`}</tbody></table></div></div></section>`;const createPanel=host.querySelector('[data-translation-create]');host.querySelector('[data-add-translation]')?.addEventListener('click',()=>{createPanel.hidden=false;createPanel.querySelector('[name="key_name"]')?.focus();});host.querySelector('[data-cancel-translation]')?.addEventListener('click',()=>{createPanel.hidden=true;});createPanel?.querySelector('form')?.addEventListener('submit',async(event)=>{event.preventDefault();const form=event.currentTarget;const button=form.querySelector('button[type="submit"]');const status=form.querySelector('[data-translation-create-status]');button.disabled=true;if(status)status.textContent='جارٍ الحفظ…';try{await api('admin/translations',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(form)))});showToast('تمت إضافة مفتاح الترجمة.','success');form.reset();createPanel.hidden=true;await load();}catch(error){if(status)status.textContent=error.message||'تعذر الحفظ.';showToast(error.message||'تعذر إنشاء الترجمة.','error');}finally{button.disabled=false;}});host.querySelector('[data-translation-search]')?.addEventListener('submit',async(event)=>{event.preventDefault();query=String(new FormData(event.currentTarget).get('search')||'').trim();await load();});host.querySelectorAll('[data-translation-key]').forEach(input=>input.addEventListener('change',async()=>{input.disabled=true;try{await api(`admin/translations/${input.dataset.translationKey}`,{method:'PUT',body:JSON.stringify({language_id:Number(input.dataset.translationLanguage),value:input.value})});const marker=input.parentElement.querySelector('.translation-status');if(marker){marker.textContent=input.value.trim()?'مكتملة':'غير مترجمة';marker.classList.toggle('is-complete',Boolean(input.value.trim()));marker.classList.toggle('is-missing',!input.value.trim());}showToast('تم حفظ الترجمة.','success');}catch(error){showToast(error.message,'error');}finally{input.disabled=false;}}));}; await load();
+  }
+  async function dashboardPaymentSettingsV2(host,navigation=''){
+    const response=await api('admin/payment-settings');
+    const taxResponse=await api('admin/tax-settings');
+    const items=response.items||[];
+    let selected=items[0]||{provider_code:'moyasar',environment:'sandbox',display_name_ar:'Moyasar — بيئة الاختبار',provider_name:'Moyasar',payment_type:'gateway',methods:['mada','visa','mastercard','apple_pay']};
+    const list=()=>items.map(item=>`<button type="button" class="payment-setting-card ${Number(item.id)===Number(selected.id)?'is-selected':''}" data-payment-select="${item.id}"><span class="payment-setting-icon">${item.icon_url?`<img src="${esc(item.icon_url)}" alt="">`:'<i class="bi bi-credit-card-2-front"></i>'}</span><span><strong>${esc(item.display_name_ar||item.provider_name)}</strong><small>${esc(item.provider_name||item.provider_code)} · ${item.environment==='live'?'إنتاج':'اختبار'}</small></span><span class="status ${Number(item.is_enabled)?'active':'pending'}">${Number(item.is_enabled)?'مفعّل':'متوقف'}</span></button>`).join('');
+    const formMarkup=()=>{const item=selected||{};const methods=(item.methods||[]).join(', ');return `<form id="payment-gateway-settings-form" class="form-grid" data-payment-id="${item.id||''}"><div class="field"><label>معرّف المزود</label><input name="provider_code" dir="ltr" value="${esc(item.provider_code||'moyasar')}" pattern="[a-z0-9_-]{2,64}" required></div><div class="field"><label>البيئة</label><select name="environment"><option value="sandbox" ${item.environment!=='live'?'selected':''}>Sandbox — اختبار</option><option value="live" ${item.environment==='live'?'selected':''}>Live — إنتاج</option></select></div><div class="field"><label>اسم الوسيلة بالعربية</label><input name="display_name_ar" value="${esc(item.display_name_ar||'')}" maxlength="160" required></div><div class="field"><label>الاسم بالإنجليزية</label><input name="display_name_en" dir="ltr" value="${esc(item.display_name_en||'')}" maxlength="160"></div><div class="field"><label>اسم مزود الخدمة</label><input name="provider_name" value="${esc(item.provider_name||item.provider_code||'')}" maxlength="160"></div><div class="field"><label>نوع الوسيلة</label><select name="payment_type"><option value="gateway" ${item.payment_type==='gateway'?'selected':''}>بوابة دفع</option><option value="wallet" ${item.payment_type==='wallet'?'selected':''}>محفظة إلكترونية</option><option value="bank_transfer" ${item.payment_type==='bank_transfer'?'selected':''}>تحويل بنكي</option><option value="custom" ${item.payment_type==='custom'?'selected':''}>مخصصة</option></select></div><div class="field wide"><label>الوصف</label><textarea name="description" rows="2" maxlength="1000">${esc(item.description||'')}</textarea></div><div class="field"><label>الدولة ISO</label><input name="country_code" dir="ltr" maxlength="2" value="${esc(item.country_code||'')}" placeholder="SA"></div><div class="field"><label>ترتيب الظهور</label><input name="sort_order" type="number" min="0" max="9999" value="${esc(item.sort_order??0)}"></div><div class="field wide"><label>رابط الشعار HTTPS</label><input name="icon_url" type="url" dir="ltr" value="${esc(item.icon_url||'')}" placeholder="https://..."></div><div class="field wide"><label>رابط API</label><input name="base_url" type="url" dir="ltr" value="${esc(item.base_url||'https://api.moyasar.com/v1')}" required><small class="muted">يجب أن يبدأ بـ HTTPS.</small></div><div class="field"><label>Public Key</label><input name="public_key" dir="ltr" autocomplete="off" value="${esc(item.public_key||'')}" maxlength="500"></div><div class="field"><label>Merchant ID</label><input name="merchant_id" dir="ltr" type="password" autocomplete="new-password" placeholder="${item.merchant_id_masked||'اختياري'}"></div><div class="field"><label>Client ID</label><input name="client_id" dir="ltr" type="password" autocomplete="new-password" placeholder="${item.client_id_masked||'اختياري'}"></div><div class="field"><label>Client Secret</label><input name="client_secret" dir="ltr" type="password" autocomplete="new-password" placeholder="${item.client_secret_masked||'اختياري'}"></div><div class="field"><label>Secret Key</label><input name="secret_key" dir="ltr" type="password" autocomplete="new-password" placeholder="${item.secret_masked||'غير محفوظ — اتركه فارغًا للإبقاء عليه'}"></div><div class="field"><label>Webhook Secret</label><input name="webhook_secret" dir="ltr" type="password" autocomplete="new-password" placeholder="${item.webhook_secret_masked||'غير محفوظ — اتركه فارغًا للإبقاء عليه'}"></div><div class="field wide"><label>Webhook URL</label><input name="webhook_url" type="url" dir="ltr" value="${esc(item.webhook_url||'')}" placeholder="https://..."></div><div class="field"><label>الحد الأدنى</label><input name="min_amount" type="number" min="0" step="0.01" value="${esc(item.min_amount||'')}"></div><div class="field"><label>الحد الأقصى</label><input name="max_amount" type="number" min="0" step="0.01" value="${esc(item.max_amount||'')}"></div><div class="field wide"><label>طرق الدفع لدى المزود</label><input name="methods" value="${esc(methods)}" placeholder="mada, visa, mastercard, apple_pay"><small class="muted">اكتبها مفصولة بفواصل. التفعيل الفعلي يحتاج موصل مزود حقيقياً.</small></div><div class="field"><label>الدول المسموحة</label><input name="allowed_countries" value="${esc((item.allowed_countries||[]).join(', '))}" placeholder="SA, YE"></div><div class="field"><label>العملات المسموحة</label><input name="allowed_currencies" value="${esc((item.allowed_currencies||[]).join(', '))}" placeholder="SAR, YER"></div><label class="check-field wide"><input type="checkbox" name="is_enabled" value="1" ${Number(item.is_enabled)===1?'checked':''}> تفعيل الوسيلة في واجهة العملاء</label><div class="modal-actions wide"><button class="btn btn-primary" type="submit">حفظ الإعدادات</button><button class="btn btn-outline" type="button" data-payment-test ${item.id?'':'disabled'}>اختبار الاتصال</button><button class="btn btn-danger" type="button" data-payment-delete ${item.id?'':'disabled'}>حذف</button><span class="settings-save-status" data-payment-status>جاهز للحفظ</span></div></form>`;};
+    host.innerHTML=`${dashTitle('إعدادات الدفع','إدارة وسائل الدفع والمزودين مع حماية المفاتيح السرية ودعم Sandbox وLive.')}${navigation}<div class="payment-settings-layout"><section class="panel"><div class="panel-head"><div><h3>وسائل الدفع</h3><span class="muted">${items.length} إعداد محفوظ</span></div><button class="btn btn-primary btn-sm" type="button" data-payment-new><i class="bi bi-plus-lg"></i> إضافة وسيلة</button></div><div class="panel-body payment-setting-list">${list()||empty('لا توجد وسائل دفع بعد.')}</div></section><section class="panel"><div class="panel-head"><div><h3>تفاصيل الإعداد</h3><span class="muted">المفاتيح السرية لا تُعاد إلى المتصفح.</span></div></div><div class="panel-body" data-payment-editor>${formMarkup()}</div></section></div><section class="panel"><div class="panel-head"><div><h3>الضريبة والفوترة</h3><span class="muted">تستخدم نفس نظام الفواتير الحالي ولا تنشئ قيوداً محاسبية موازية.</span></div></div><div class="panel-body"><form id="tax-settings-form" class="form-grid"><label class="check-field wide"><input type="checkbox" name="vat_enabled" value="1" ${Number(taxResponse.vat_enabled)===1?'checked':''}> تفعيل VAT</label><div class="field"><label>نسبة الضريبة %</label><input name="vat_rate" type="number" min="0" max="100" step="0.0001" value="${esc(taxResponse.vat_rate||'')}"></div><div class="field"><label>اسم الضريبة</label><input name="tax_label_ar" value="${esc(taxResponse.tax_label_ar||'VAT')}" maxlength="160"></div><div class="field"><label>نمط الفاتورة</label><select name="invoice_mode"><option value="none" ${taxResponse.invoice_mode==='none'?'selected':''}>بدون إصدار آلي</option><option value="simplified" ${taxResponse.invoice_mode==='simplified'?'selected':''}>مبسطة</option><option value="tax" ${taxResponse.invoice_mode==='tax'?'selected':''}>ضريبية</option></select></div><div class="field wide"><label>بيانات المورد JSON</label><textarea name="supplier_snapshot_json" rows="3" dir="ltr">${esc(taxResponse.supplier_snapshot_json||'')}</textarea></div><div class="modal-actions wide"><button class="btn btn-primary" type="submit">حفظ إعدادات الفاتورة</button><span class="settings-save-status" data-tax-status>جاهز للحفظ</span></div></form></div></section>`;
+    const editor=host.querySelector('[data-payment-editor]');
+    const refresh=()=>{host.querySelector('.payment-setting-list').innerHTML=list()||empty('لا توجد وسائل دفع بعد.');editor.innerHTML=formMarkup();bindEditor();};
+    const bindEditor=()=>{const form=editor.querySelector('#payment-gateway-settings-form');form?.addEventListener('submit',async event=>{event.preventDefault();const data=new FormData(form);const body=Object.fromEntries(data);body.is_enabled=data.get('is_enabled')==='1';body.methods=String(data.get('methods')||'').split(',').map(v=>v.trim()).filter(Boolean);body.allowed_countries=String(data.get('allowed_countries')||'').split(',').map(v=>v.trim()).filter(Boolean);body.allowed_currencies=String(data.get('allowed_currencies')||'').split(',').map(v=>v.trim()).filter(Boolean);const status=form.querySelector('[data-payment-status]');try{await api('admin/payment-settings',{method:form.dataset.paymentId?'PUT':'POST',body:JSON.stringify(body)});showToast('تم حفظ إعدادات وسيلة الدفع.','success');const fresh=await api('admin/payment-settings');items.splice(0,items.length,...(fresh.items||[]));selected=items.find(v=>v.provider_code===body.provider_code&&v.environment===body.environment)||items[0]||selected;refresh();}catch(error){status.textContent=error.message;showToast(error.message,'error');}});form?.querySelector('[data-payment-test]')?.addEventListener('click',async()=>{try{const result=await api(`admin/payment-settings/${form.dataset.paymentId}/test`,{method:'POST'});showToast(result.ok?result.message:`${result.message||'فشل الاختبار.'}${result.http_status?` (${result.http_status})`:''}`,result.ok?'success':'error');}catch(error){showToast(error.message,'error');}});form?.querySelector('[data-payment-delete]')?.addEventListener('click',async()=>{if(!confirm('هل تريد حذف إعداد وسيلة الدفع؟'))return;try{await api(`admin/payment-settings/${form.dataset.paymentId}`,{method:'DELETE'});showToast('تم حذف الإعداد.','success');const fresh=await api('admin/payment-settings');items.splice(0,items.length,...(fresh.items||[]));selected=items[0]||{provider_code:'moyasar',environment:'sandbox'};refresh();}catch(error){showToast(error.message,'error');}});};
+    host.querySelector('[data-payment-new]')?.addEventListener('click',()=>{selected={provider_code:'moyasar',environment:'sandbox',display_name_ar:'',provider_name:'Moyasar',payment_type:'gateway',methods:['mada','visa','mastercard','apple_pay']};refresh();});
+    host.querySelector('.payment-setting-list')?.addEventListener('click',event=>{const button=event.target.closest('[data-payment-select]');if(!button)return;selected=items.find(item=>Number(item.id)===Number(button.dataset.paymentSelect))||selected;refresh();});
+    bindEditor();
+    host.querySelector('#tax-settings-form')?.addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget;const data=new FormData(form);const body=Object.fromEntries(data);body.vat_enabled=data.get('vat_enabled')==='1';try{await api('admin/tax-settings',{method:'PUT',body:JSON.stringify(body)});showToast('تم حفظ إعدادات الفاتورة.','success');}catch(error){showToast(error.message,'error');}});
+  }
+  async function loadDashboardPage(page){ if(!$('#dash-page'))return; operationContextCache=null; state.dashboardPage=dashboardPageMeta[page]?page:'home'; sessionStorage.setItem('bus-dashboard-page',state.dashboardPage); if(state.dashboardPage==='bookings') await markAdminNotificationsByType('new_booking'); if(state.dashboardPage==='customers') await markAdminNotificationsByType('new_customer'); $$('#sidebar [data-dash]').forEach(b=>b.classList.toggle('active',b.dataset.dash===state.dashboardPage)); const meta=dashboardPageMeta[state.dashboardPage]||dashboardPageMeta.home; $('#template-page-title').textContent=meta[0]; $('#template-page-breadcrumb').textContent=meta[1]; const host=$('#dash-page'); host.innerHTML=empty('يتم تحميل بيانات القسم…'); try { if(state.dashboardPage==='home') return dashboardHomeAdvanced(host); if(state.dashboardPage==='bookings') return dashboardBookings(host); if(state.dashboardPage==='operations') return dashboardOperations(host); if(state.dashboardPage==='countries') return dashboardCountries(host); if(state.dashboardPage==='currencies') return dashboardCurrencies(host); if(state.dashboardPage==='exchange_rates') return dashboardExchangeRates(host); if(state.dashboardPage==='currencies') return dashboardCurrencies(host); if(state.dashboardPage==='exchange_rates') return dashboardExchangeRates(host); if(state.dashboardPage==='cities') return dashboardCities(host); if(state.dashboardPage==='companies') return dashboardCompanies(host); if(state.dashboardPage==='routes') return window.BusAdminPages?.routes?.(host) || dashboardRoutes(host); if(state.dashboardPage==='route_stops') return window.BusAdminPages?.subroutes?.(host) || dashboardRouteStops(host); if(state.dashboardPage==='stations') return window.BusAdminPages?.stations?.(host) || dashboardRouteStops(host); if(state.dashboardPage==='buses') return dashboardBuses(host); if(state.dashboardPage==='trips') return dashboardTrips(host); if(state.dashboardPage==='agents') return dashboardAgents(host); if(state.dashboardPage==='agent_finance') return dashboardAgentFinance(host); if(state.dashboardPage==='agent_credit') return dashboardAgentCredit(host); if(state.dashboardPage==='agent_transactions') return dashboardAgentTransactions(host); if(state.dashboardPage==='agent_transactions') return dashboardAgentTransactions(host); if(state.dashboardPage==='company_finance') return dashboardCompanyFinance(host); if(state.dashboardPage==='payments') return dashboardPayments(host); if(state.dashboardPage==='payment_settings') return dashboardPaymentSettingsV2(host); if(state.dashboardPage==='agent_finance') return dashboardAgentFinance(host); if(state.dashboardPage==='agent_credit') return dashboardAgentCredit(host); if(state.dashboardPage==='agent_transactions') return dashboardAgentTransactions(host); if(state.dashboardPage==='agent_transactions') return dashboardAgentTransactions(host); if(state.dashboardPage==='customers') return dashboardCustomers(host); if(state.dashboardPage==='manage') return dashboardManagement(host); if(state.dashboardPage==='permissions') return dashboardPermissions(host); if(state.dashboardPage==='settings') return dashboardSettings(host); if(state.dashboardPage==='otp_settings') return dashboardOtpSettings(host); if(state.dashboardPage==='languages') return dashboardLanguages(host); if(state.dashboardPage==='translations') return dashboardTranslations(host); if(state.dashboardPage==='banks') return dashboardBanks(host); if(state.dashboardPage==='contact_messages') return dashboardContactMessages(host); if(state.dashboardPage==='wallet') return dashboardWallet(host); if(state.dashboardPage==='transactions') return dashboardTransactions(host); if(state.dashboardPage==='commissions') return dashboardCommissions(host); if(state.dashboardPage==='reports') return dashboardReports(host); if(state.dashboardPage==='tickets') return dashboardTickets(host); if(state.dashboardPage==='notifications') return showNotifications(true); } catch(error){host.innerHTML=empty(error.message);showToast(error.message,'error');} }
+  async function dashboardHome(host){const {summary}=await api('dashboard/summary');const comparison=summary.monthly_comparison||{};const trend=Number(comparison.percentage||0);const trendLabel=trend>0?`ارتفاع ${trend}%`:trend<0?`انخفاض ${Math.abs(trend)}%`:'بدون تغير';const trendClass=trend>0?'trend-up':trend<0?'trend-down':'trend-flat';host.innerHTML=`${dashTitle(role==='agent'?'نظرة عامة على حسابك':'نظرة عامة على المنصة','مؤشرات تشغيل حية من قاعدة البيانات — تحديث مباشر عند الانتقال بين الأقسام.')}${stats([{l:'إجمالي الحجوزات',v:summary.bookings,i:'▣',c:'#3b82f6'},{l:'بانتظار التأكيد',v:summary.pending_bookings,i:'◷',c:'#f59e0b'},{l:'حجوزات مؤكدة',v:summary.confirmed_bookings,i:'✓',c:'#10b981'},{l:'رحلات مفتوحة',v:summary.open_trips,i:'◉',c:'#06b6d4'}])}<section class="dashboard-insight-grid"><article class="insight-card"><span>حجوزات الشهر الحالي</span><strong>${comparison.current_bookings||0}</strong><small>${comparison.current_month||'هذا الشهر'} · مؤكدة: ${comparison.current_confirmed||0}</small></article><article class="insight-card"><span>حجوزات الشهر السابق</span><strong>${comparison.previous_bookings||0}</strong><small>${comparison.previous_month||'الشهر السابق'} · مؤكدة: ${comparison.previous_confirmed||0}</small></article><article class="insight-card ${trendClass}"><span>التغير الشهري</span><strong>${trend>0?'+':''}${trend}%</strong><small>${trendLabel} مقارنة بالشهر السابق</small></article></section><div class="dash-grid"><section class="panel"><div class="panel-head"><h3>آخر الحجوزات</h3><button class="linkish" data-dash="bookings">عرض الكل</button></div><div class="panel-body" id="mini-bookings"></div></section><section class="panel"><div class="panel-head"><h3>الوصول السريع</h3></div><div class="panel-body"><div class="template-activity"><div class="template-activity-row"><span class="template-activity-dot">✓</span><div><b>الحجوزات والتذاكر</b><small>راجع الطلبات وأصدر التذاكر من القسم المخصص.</small></div></div><div class="template-activity-row"><span class="template-activity-dot">⚙</span><div><b>تشغيل المنصة</b><small>أدر المسارات والباصات والرحلات من مكان واحد.</small></div></div><div class="template-activity-row"><span class="template-activity-dot">◔</span><div><b>تقارير منظمة</b><small>صفِّ البيانات حسب الشركة والعملة والفترة.</small></div></div></div><button class="btn btn-primary" style="margin-top:19px" data-dash="${role==='agent'?'wallet':'reports'}">${role==='agent'?'عرض الرصيد والائتمان':'فتح التقارير'}</button></div></section></div>`; $$('[data-dash]',host).forEach(b=>b.addEventListener('click',()=>loadDashboardPage(b.dataset.dash)));const {items}=await api(role==='agent'?'agent/bookings':'bookings');$('#mini-bookings').innerHTML=bookingTable(items.slice(0,5),role==='admin');}
+  const dashboardNumber=(value)=>new Intl.NumberFormat(uiLocale(),{maximumFractionDigits:1}).format(Number(value||0));
+  const dashboardPercent=(value)=>`${Number(value||0)>0?'+':''}${dashboardNumber(value)}%`;
+  const dashboardChange=(current,previous)=>previous>0?((Number(current||0)-Number(previous||0))/Number(previous)*100):Number(current||0)>0?100:0;
+  const dashboardDate=(value)=>value?new Intl.DateTimeFormat(uiLocale(),{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}).format(new Date(String(value).replace(' ','T'))):'—';
+  function dashboardFilterMarkup(filters){
+    const option=(items,key,label)=>`<select name="${key}" aria-label="${label}"><option value="">${label}</option>${(items||[]).map(item=>`<option value="${item.id}">${esc(item.trade_name||item.name_ar||item.full_name||item.code)}</option>`).join('')}</select>`;
+    return `<section class="panel dashboard-filters"><div class="panel-head"><h3>الفترة والفلاتر</h3><span class="muted">تتحدث البطاقات والرسوم من قاعدة البيانات مباشرة</span></div><div class="panel-body"><div class="dashboard-filter-grid"><select name="period" aria-label="الفترة"><option value="this_week" selected>هذا الأسبوع</option><option value="today">اليوم</option><option value="this_month">هذا الشهر</option><option value="previous_month">الشهر السابق</option><option value="this_year">هذا العام</option><option value="custom">نطاق مخصص</option></select>${option(filters.companies,'company_id','كل الشركات')}${option(filters.agents,'agent_id','كل الوكلاء')}${option(filters.routes,'route_id','كل المسارات')}${option(filters.currencies,'currency_id','كل العملات')}<input type="date" name="start_date" aria-label="من تاريخ" hidden><input type="date" name="end_date" aria-label="إلى تاريخ" hidden><button class="btn btn-primary" type="button" data-dashboard-refresh>تطبيق الفلاتر</button></div></div></section>`;
+  }
+  function dashboardPeriodLabels(period = {}) { const key = String(period.key || 'this_month'); if (key === 'today') return { current: 'اليوم', previous: 'أمس' }; if (key === 'this_week') return { current: 'هذا الأسبوع', previous: 'الأسبوع السابق' }; if (key === 'this_year') return { current: 'هذا العام', previous: 'العام السابق' }; if (key === 'custom') return { current: 'النطاق المحدد', previous: 'النطاق السابق' }; if (key === 'previous_month') return { current: 'الشهر السابق', previous: 'الشهر الأسبق' }; return { current: 'هذا الشهر', previous: 'الشهر السابق' }; }
+  function dashboardMetricCard(title,value,icon,current,previous,unit='',details='',labels={current:'الفترة الحالية',previous:'الفترة السابقة'},periodCards=null,metricKey='bookings'){
+    const compareCurrent=Number(periodCards?.month?.[metricKey] ?? current ?? 0);
+    const comparePrevious=Number(periodCards?.previous_month?.[metricKey] ?? previous ?? 0);
+    const delta=dashboardChange(compareCurrent,comparePrevious);
+    const trendClass=delta>0?'trend-up':delta<0?'trend-down':'trend-flat';
+    const trendLabel=delta>0?'ارتفاع':delta<0?'انخفاض':'بدون تغير';
+    const boxColor={bookings:'bg-info',sales:'bg-success',trips:'bg-primary',booked_seats:'bg-warning',cancelled:'bg-danger',agents:'bg-teal',companies:'bg-indigo'}[metricKey]||'bg-info';
+    const trendIcon=delta>0?'bi-arrow-up-circle-fill':delta<0?'bi-arrow-down-circle-fill':'bi-dash-circle'; const trendRow=`<div class="stat-compare-trend ${trendClass}"><i class="bi ${trendIcon}" aria-hidden="true"></i><b>${dashboardPercent(delta)}</b><small>مقارنة بالشهر السابق</small></div>`; const periodRows=periodCards?`<div class="stat-period-summary"><span class="period-item period-week"><i class="bi bi-calendar-week" aria-hidden="true"></i><span class="period-label">الأسبوع</span><b class="period-number" dir="ltr">${dashboardNumber(periodCards.week?.[metricKey])}${unit}</b></span><span class="period-item period-month"><i class="bi bi-calendar3" aria-hidden="true"></i><span class="period-label">الشهر</span><b class="period-number" dir="ltr">${dashboardNumber(periodCards.month?.[metricKey])}${unit}</b></span></div>`:`<div class="stat-period-summary stat-compare"><span>${labels.current}: <b>${dashboardNumber(current)}</b></span><span>${labels.previous}: <b>${dashboardNumber(previous)}</b></span></div>`;
+    return `<article class="small-box ${boxColor} dashboard-smart-card dashboard-metric-${metricKey} ${trendClass}"><div class="inner"><div class="small-box-heading"><span class="stat-label">${title}</span><span class="small-box-badge"><i class="bi bi-${icon}" aria-hidden="true"></i></span></div><h3 class="stat-value">${value}${unit}</h3>${periodRows}${details?`<div class="stat-details"><i class="bi bi-info-circle" aria-hidden="true"></i><span>${details}</span></div>`:''}${trendRow}</div><div class="icon" aria-hidden="true"><i class="bi bi-${icon}"></i></div><div class="small-box-footer stat-more-footer"><span>${window.i18n?.('مزيد من المعلومات')||'مزيد من المعلومات'}</span><i class="bi bi-link-45deg" aria-hidden="true"></i></div><span class="stat-accent" aria-hidden="true"></span></article>`;
+  }
+  function dashboardChartCard(title,id){return `<section class="panel dashboard-chart-panel"><div class="panel-head"><h3>${title}</h3></div><div class="panel-body"><div class="dashboard-chart-wrap"><canvas id="${id}" aria-label="${title}"></canvas><div class="dashboard-chart-empty" id="${id}-empty" hidden>لا توجد بيانات كافية للعرض</div></div></div></section>`;}
+  function dashboardTableRows(items,kind,financial){if(!items?.length)return `<tr><td colspan="9">${empty('لا توجد بيانات كافية للعرض.')}</td></tr>`;return items.map(item=>kind==='bookings'?`<tr><td>${esc(item.booking_number)}</td><td>${esc(item.customer_name)}</td><td>${esc(item.agent_name||'مباشر')}</td><td>${esc(item.company_name)}</td><td>${esc(item.trip_number)}</td><td>${dashboardDate(item.created_at)}</td><td>${financial?money(item.total_amount,item.currency_symbol):'—'}</td><td>${status(item.status)}</td><td><button class="btn ${['confirmed','completed'].includes(String(item.status)) ? 'btn-primary' : 'btn-outline'} btn-sm" data-booking-detail="${item.id}">${['confirmed','completed'].includes(String(item.status)) ? '<i class="bi bi-ticket-perforated"></i> عرض التذكرة' : 'عرض التفاصيل'}</button></td></tr>`:`<tr><td>${esc(item.company_name)}</td><td>${esc(item.route_name)}</td><td>${dashboardDate(item.departure_at)}</td><td>${esc(item.bus_number || 'مقاعد وسيط')}</td><td>${dashboardNumber(item.total_seats)}</td><td>${dashboardNumber(item.available_seats)}</td><td>${status(item.status)}</td></tr>`).join('');}
+  function dashboardMiniTable(title,head,rows,action=''){return `<section class="panel dashboard-data-panel"><div class="panel-head"><h3>${title}</h3>${action}</div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr>${head.map(item=>`<th>${item}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></div></section>`;}
+  async function dashboardHomeAdvanced(host) {
+    const readFilters = () => Object.fromEntries([...host.querySelectorAll('.dashboard-filters [name]')].filter((input) => !input.hidden && input.value).map((input) => [input.name, input.value]));
+    const render = async () => {
+      host.innerHTML = empty('يتم تحميل بيانات لوحة التحكم…');
+      const query = new URLSearchParams(readFilters()).toString();
+      const response = await api(`dashboard/overview${query ? `?${query}` : ''}`);
+      const overview = response.overview || {};
+      const metrics = overview.metrics || {};
+      const finance = Boolean(overview.can_view_financials);
+      const periodLabels = dashboardPeriodLabels(overview.period || {});
+      const periodCards = overview.period_cards || null;
+      const cards = [
+         dashboardMetricCard('الحجوزات', dashboardNumber(metrics.today_bookings), 'calendar2-check', metrics.bookings, metrics.previous_bookings, '', '', periodLabels, periodCards, 'bookings'),
+         finance ? dashboardMetricCard('المبيعات والأرباح', dashboardNumber(metrics.sales), 'graph-up-arrow', metrics.sales, metrics.previous_sales, '', `اليوم: <b>${dashboardNumber(metrics.today_sales)}</b> · الربح الحالي: <b>${dashboardNumber(metrics.profit)}</b> · ربح السابقة: <b>${dashboardNumber(metrics.previous_profit)}</b>`, periodLabels, periodCards, 'sales'): '',
+         dashboardMetricCard('الرحلات', dashboardNumber(metrics.trips), 'bus-front', metrics.trips, metrics.previous_trips, '', `المفتوحة: <b>${dashboardNumber(metrics.open_trips)}</b> · المكتملة: <b>${dashboardNumber(metrics.completed_trips)}</b>`, periodLabels, periodCards, 'trips'),
+         dashboardMetricCard('المقاعد والإشغال', `${dashboardNumber(metrics.occupancy)}%`, 'grid-3x3-gap', metrics.booked_seats, metrics.total_seats, '', `الإجمالي: <b>${dashboardNumber(metrics.total_seats)}</b> · المتاح: <b>${dashboardNumber(metrics.available_seats)}</b>`, periodLabels, periodCards, 'booked_seats'),
+         dashboardMetricCard('الإلغاءات', dashboardNumber(metrics.cancelled), 'x-circle', metrics.cancelled, metrics.previous_cancelled, '', `نسبة الإلغاء: <b>${metrics.bookings ? dashboardNumber((metrics.cancelled / metrics.bookings) * 100) : 0}%</b>`, periodLabels, periodCards, 'cancelled'),
+         dashboardMetricCard('الوكلاء', dashboardNumber(metrics.current_agents), 'people', metrics.current_agents, metrics.previous_agents, '', `الإجمالي: <b>${dashboardNumber(metrics.total_agents)}</b> · النشطون: <b>${dashboardNumber(metrics.active_agents)}</b>`, periodLabels, periodCards, 'agents'),
+         dashboardMetricCard('الشركات', dashboardNumber(metrics.current_companies), 'building', metrics.current_companies, metrics.previous_companies, '', `الإجمالي: <b>${dashboardNumber(metrics.total_companies)}</b> · النشطة: <b>${dashboardNumber(metrics.active_companies)}</b>`, periodLabels, periodCards, 'companies'),
+      ].join('');
+      const latestRows = dashboardTableRows(overview.latest_bookings, 'bookings', finance);
+      const upcomingRows = dashboardTableRows(overview.upcoming_trips, 'trips', finance);
+      const companyRows = (overview.top_companies || []).map((item) => { const occupancy = Number(item.total_seats || 0) ? (Number(item.booked_seats || 0) / Number(item.total_seats) * 100) : 0; const rating = Number(item.rating_count || 0) ? `⭐ ${dashboardNumber(item.rating)} (${dashboardNumber(item.rating_count)})` : 'لا توجد تقييمات'; return `<tr><td>${esc(item.company_name)}</td><td>${dashboardNumber(item.trips)}</td><td>${dashboardNumber(item.bookings)}</td><td>${finance ? dashboardNumber(item.sales) : '—'}</td><td>${esc(rating)}</td><td>${dashboardNumber(occupancy)}%</td></tr>`; }).join('') || `<tr><td colspan="6">${empty('لا توجد بيانات كافية للعرض.')}</td></tr>`;
+      const agentRows = (overview.top_agents || []).map((item) => { const rating = Number(item.rating_count || 0) ? `⭐ ${dashboardNumber(item.rating)} (${dashboardNumber(item.rating_count)})` : 'لا توجد تقييمات'; return `<tr><td>${esc(item.agent_name)}</td><td>${dashboardNumber(item.bookings)}</td><td>${finance ? dashboardNumber(item.sales) : 'متاح حسب الصلاحية'}</td><td>${esc(rating)}</td><td>${finance ? dashboardNumber(item.commission) : '—'}</td><td>${finance ? dashboardNumber(item.balance) : '—'}</td><td>${finance ? dashboardNumber(item.debt) : '—'}</td></tr>`; }).join('') || `<tr><td colspan="7">${empty('لا توجد بيانات كافية للعرض.')}</td></tr>`;
+      const alerts = (overview.alerts || []).map((item) => `<div class="dashboard-alert ${esc(item.type)}"><b>${esc(item.message)}</b><small>${dashboardDate(item.departure_at)}</small></div>`).join('') || empty('لا توجد تنبيهات تشغيلية حاليًا.');
+      const todayTripCards = (overview.today_trips || []).map((item) => `<article class="dashboard-trip-card"><div class="dashboard-trip-card-head"><div><span class="dashboard-trip-kicker">رحلة اليوم</span><strong dir="ltr">${esc(item.trip_number)}</strong></div>${status(item.status)}</div><div class="dashboard-trip-route"><b>${esc(item.route_name || '—')}</b><small>${esc(item.company_name || '—')}</small></div><div class="dashboard-trip-meta"><span><i class="bi bi-clock"></i>${dashboardDate(item.departure_at)}</span><span><i class="bi bi-people"></i>${dashboardNumber(item.booking_count)} حجز</span><span><i class="bi bi-grid-3x3-gap"></i>${dashboardNumber(item.available_seats)} متاح</span></div><div class="dashboard-trip-booking-split"><span>وكلاء <b>${dashboardNumber(item.agent_booking_count)}</b></span><span>مباشر <b>${dashboardNumber(item.direct_booking_count)}</b></span><span>الإجمالي <b>${dashboardNumber(item.booking_count)}</b></span></div></article>`).join('') || `<div class="dashboard-empty-inline">لا توجد رحلات مجدولة اليوم.</div>`;
+      const topAgent = (overview.top_agents || []).find((item) => item.agent_name && item.agent_name !== 'حجز مباشر');
+      const topAgentHighlight = topAgent ? `<article class="dashboard-agent-highlight"><span class="dashboard-trip-kicker">أكثر وكيل حجزًا</span><strong>${esc(topAgent.agent_name)}</strong><b>${dashboardNumber(topAgent.bookings)} حجز</b><small>${finance ? `المبيعات: ${dashboardNumber(topAgent.sales)} · العمولة: ${dashboardNumber(topAgent.commission)}` : 'إحصاء الحجوزات حسب الصلاحية'}</small></article>` : `<article class="dashboard-agent-highlight"><span class="dashboard-trip-kicker">حجوزات الوكلاء</span><strong>${dashboardNumber((overview.top_agents || []).reduce((sum, item) => sum + Number(item.agent_name === 'حجز مباشر' ? 0 : item.bookings || 0), 0))}</strong><small>لا توجد حجوزات وكيلة كافية لتحديد الأعلى.</small></article>`;
+      const seatPercent = Math.min(100, Number(metrics.occupancy || 0));
+      const sections = [
+        dashboardMiniTable('آخر الحجوزات', ['رقم الحجز', 'العميل', 'الوكيل', 'الشركة', 'الرحلة', 'التاريخ', 'السعر', 'الحالة', ''], latestRows, '<button class="linkish" data-dash="bookings">عرض جميع الحجوزات</button>'),
+        dashboardMiniTable('الرحلات القادمة', ['الشركة', 'المسار', 'الموعد', 'الباص', 'المقاعد', 'المتاح', 'الحالة'], upcomingRows, '<button class="linkish" data-dash="trips">عرض جميع الرحلات</button>'),
+      ].join('');
+      const rankings = [
+        dashboardMiniTable('أفضل شركات النقل', ['الشركة', 'الرحلات', 'الحجوزات', finance ? 'المبيعات' : '—', 'تقييم العملاء', 'الإشغال'], companyRows),
+        dashboardMiniTable('أفضل الوكلاء', ['الوكيل', 'الحجوزات', finance ? 'المبيعات' : '—', 'تقييم العملاء', finance ? 'العمولة' : '—', finance ? 'الرصيد' : '—', finance ? 'الدين' : '—'], agentRows),
+      ].join('');
+      host.innerHTML = `${dashTitle(role === 'agent' ? 'نظرة عامة على حسابك' : 'نظرة عامة على المنصة', 'لوحة تشغيل موحدة تعتمد على البيانات الحقيقية، مع مقارنة أسبوعية وشهرية داخل كل بطاقة.') }<div class="stats-grid dashboard-smart-grid">${cards}</div><section class="dashboard-today-panel panel"><div class="panel-head"><div><h3>رحلات اليوم</h3><span class="muted">حالة كل رحلة وإجمالي الحجوزات وتقسيم حجوزات الوكلاء والعملاء المباشرين.</span></div><span class="status active">${dashboardNumber((overview.today_trips || []).length)} رحلة</span></div><div class="panel-body"><div class="dashboard-trip-card-grid">${todayTripCards}</div><div class="dashboard-agent-highlight-wrap">${topAgentHighlight}</div></div></section><div class="dashboard-chart-grid">${dashboardChartCard('الحجوزات والمبيعات حسب اليوم', 'dashboard-booking-chart')}${dashboardChartCard('حالة الرحلات في الفترة', 'dashboard-trip-chart')}${dashboardChartCard('حالة المقاعد', 'dashboard-seat-chart')}${dashboardChartCard('المبيعات حسب الشركة', 'dashboard-company-chart')}${dashboardChartCard('الحجوزات حسب الوكيل', 'dashboard-agent-chart')}</div><div class="dashboard-lower-grid"><section class="panel seat-status-panel"><div class="panel-head"><h3>حالة المقاعد</h3><b>${dashboardNumber(metrics.occupancy)}%</b></div><div class="panel-body"><div class="progress" role="progressbar" aria-valuenow="${metrics.occupancy}" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width:${seatPercent}%"></div></div><div class="seat-status-values"><span>الإجمالي <b>${dashboardNumber(metrics.total_seats)}</b></span><span>المحجوز <b>${dashboardNumber(metrics.booked_seats)}</b></span><span>المتاح <b>${dashboardNumber(metrics.available_seats)}</b></span></div></div></section><section class="panel alerts-panel"><div class="panel-head"><h3>التنبيهات المهمة</h3><span class="status ${overview.alerts?.length ? 'pending' : 'active'}">${dashboardNumber(overview.alerts?.length)} تنبيه</span></div><div class="panel-body"><div class="dashboard-alert-list">${alerts}</div></div></section></div>${sections}<div class="dashboard-ranking-grid">${rankings}</div>`;
+      const period = host.querySelector('[name="period"]');
+      const customDates = [...host.querySelectorAll('[name="start_date"], [name="end_date"]')];
+      period?.addEventListener('change', (event) => customDates.forEach((input) => { input.hidden = event.target.value !== 'custom'; }));
+      host.querySelector('[data-dashboard-refresh]')?.addEventListener('click', render);
+      host.querySelectorAll('[data-dash]').forEach((button) => button.addEventListener('click', () => loadDashboardPage(button.dataset.dash)));
+      drawDashboardCharts(overview);
+    };
+    try { await render(); } catch (error) { host.innerHTML = `${dashTitle('لوحة التحكم', 'تعذر تحميل البيانات الحالية.')}<section class="panel"><div class="panel-body">${empty(error.message)}</div></section>`; showToast(error.message, 'error'); }
+  }
+  function drawDashboardCharts(overview) {
+    if (!window.Chart) return;
+    const series = overview.series || {};
+    const daily = series.bookings_sales || [];
+    const labels = daily.map((item) => item.label);
+    const bookings = daily.map((item) => Number(item.bookings || 0));
+    const sales = daily.map((item) => Number(item.sales || 0));
+    const trips = series.trips || [];
+    const tripLabels = trips.map((item) => ({ open: 'مفتوحة', completed: 'مكتملة', cancelled: 'ملغاة', scheduled: 'مجدولة', expired: 'منتهية' }[item.label] || item.label));
+    const tripValues = trips.map((item) => Number(item.total || 0));
+    const companies = overview.top_companies || [];
+    const agents = overview.top_agents || [];
+    const seatMetrics = overview.metrics || {};
+    const make = (id, config) => { const canvas = document.getElementById(id); if (!canvas) return; const emptyNode = document.getElementById(`${id}-empty`); if (!config.data.labels.length || config.data.datasets.every((dataset) => dataset.data.every((value) => Number(value || 0) === 0))) { canvas.hidden = true; if (emptyNode) emptyNode.hidden = false; return; } new Chart(canvas, config); };
+    const styles = getComputedStyle(document.querySelector('.template-dashboard')); const text = styles.getPropertyValue('--dash-muted') || '#64748b'; const grid = styles.getPropertyValue('--dash-border') || '#e2e8f0';
+    const axis = { ticks: { color: text }, grid: { color: grid } };
+    make('dashboard-booking-chart', { type: 'line', data: { labels, datasets: [{ label: 'الحجوزات', data: bookings, borderColor: '#3b82f6', backgroundColor: 'rgb(59 130 246/.15)', fill: true, tension: .35 }, { label: 'المبيعات', data: sales, borderColor: '#d89b35', backgroundColor: 'transparent', tension: .35, yAxisID: 'sales' }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: text } } }, scales: { x: axis, y: { ...axis, beginAtZero: true }, sales: { ...axis, position: 'right', beginAtZero: true, grid: { drawOnChartArea: false } } } } });
+    make('dashboard-trip-chart', { type: 'doughnut', data: { labels: tripLabels, datasets: [{ data: tripValues, backgroundColor: ['#3b82f6', '#10b981', '#ef4444', '#f59e0b', '#64748b'] }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { color: text } } } } });
+    make('dashboard-seat-chart', { type: 'doughnut', data: { labels: ['محجوز', 'متاح'], datasets: [{ data: [Number(seatMetrics.booked_seats || 0), Number(seatMetrics.available_seats || 0)], backgroundColor: ['#3b82f6', '#cbd5e1'] }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { color: text } } } } });
+    make('dashboard-company-chart', { type: 'bar', data: { labels: companies.map((item) => item.company_name), datasets: [{ label: 'المبيعات', data: companies.map((item) => Number(item.sales || 0)), backgroundColor: '#d89b35', borderRadius: 7 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: text } } }, scales: { x: axis, y: { ...axis, beginAtZero: true } } } });
+    make('dashboard-agent-chart', { type: 'bar', data: { labels: agents.map((item) => item.agent_name), datasets: [{ label: 'الحجوزات', data: agents.map((item) => Number(item.bookings || 0)), backgroundColor: '#3b82f6', borderRadius: 7 }] }, options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: text } } }, scales: { x: { ...axis, beginAtZero: true }, y: axis } } });
+  }
+  function stats(items){return `<div class="stats-grid">${items.map(item=>`<article class="stat-card" style="--stat:${item.c}"><div class="stat-icon">${item.i}</div><div class="stat-label">${item.l}</div><div class="stat-value">${item.v||0}</div></article>`).join('')}</div>`;}
+  function whatsappPhone(value){let raw=String(value||'').trim().replace(/[^\d+]/g,'');if(raw.startsWith('+'))raw=raw.slice(1);if(raw.startsWith('00'))raw=raw.slice(2);if(raw.startsWith('0'))raw=`967${raw.slice(1)}`;if(/^7\d{8}$/.test(raw))raw=`967${raw}`;return raw.length>=8?raw:'';}
+  function bookingStatusText(value){return({pending:'قيد المراجعة',confirmed:'مؤكد',completed:'مكتمل',cancelled:'ملغى',rejected:'مرفوض',expired:'منتهي',unpaid:'غير مدفوع',paid:'مدفوع'}[String(value||'')]||String(value||'—'));}
+  function whatsappBookingHref(item){const phone=whatsappPhone(item.customer_phone||item.passenger_phone||item.contact_phone||'');if(!phone)return '';const siteName=state.settings?.site_name_ar||'منصة رحلة';const sender=state.user?.full_name||'فريق خدمة العملاء';const message=`مرحبًا ${item.customer_name||'عميلنا العزيز'}، معك ${sender} من ${siteName}. أتواصل معك بخصوص الحجز رقم ${item.booking_number||'—'}. تفاصيل الحجز: الرحلة ${item.trip_number||'—'}، ${item.company_name||'—'}، موعد الرحلة ${dateTime(item.departure_at)}، الإجمالي ${money(item.total_amount,item.currency_symbol)}، الحالة ${bookingStatusText(item.status)}. إذا احتجت أي مساعدة فنحن هنا لخدمتك.`;return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;}
+  function bookingTable(items,canManage=false){return `<div class="table-scroll"><table class="data-table"><thead><tr><th>رقم الحجز</th><th>العميل</th><th>المسار والرحلة</th><th>الإجمالي</th><th>الحالة</th><th></th></tr></thead><tbody>${items.length?items.map(item=>{const whatsapp=canManage?whatsappBookingHref(item):'';const whatsappButton=canManage?(whatsapp?`<a class="btn btn-whatsapp btn-sm" href="${whatsapp}" target="_blank" rel="noopener noreferrer" title="فتح محادثة واتساب مع العميل"><i class="bi bi-whatsapp"></i> واتساب</a>`:`<button class="btn btn-whatsapp btn-sm" type="button" disabled title="لا يوجد رقم هاتف صالح في بيانات الحجز"><i class="bi bi-whatsapp"></i> واتساب</button>`):'';return `<tr><td dir="ltr">${esc(item.booking_number)}</td><td><strong>${esc(item.customer_name||'حجز مباشر')}</strong>${item.customer_phone?`<small class="booking-customer-contact">${esc(item.customer_phone)}</small>`:''}</td><td>${esc(item.trip_number)}<small class="booking-route-hint">${esc(item.company_name||'')}</small></td><td>${money(item.total_amount,item.currency_symbol)}</td><td>${status(item.status)}</td><td><div class="table-actions">${canManage&&item.status==='pending'?`<button class="btn btn-primary btn-sm" data-confirm="${item.id}">تأكيد</button> <button class="btn btn-danger-outline btn-sm" data-reject="${item.id}">رفض</button>`:''}${whatsappButton}<button class="btn btn-outline btn-sm" data-booking-detail="${item.id}">عرض البيانات</button></div></td></tr>`;}).join(''): `<tr><td colspan="6">${empty('لا توجد حجوزات.')}</td></tr>`}</tbody></table></div>`;}
+  function adminPassengerInputs(seat, index) { return `<section class="passenger-form"><h3>المسافر ${index + 1} — المقعد ${esc(seatLabel(seat))}</h3><div class="form-grid"><div class="field wide"><label>الاسم الكامل</label><input name="full_name_ar_${index}" placeholder="اكتب الاسم الكامل للمسافر" required></div><div class="field"><label>الجنس</label><select name="gender_${index}" required><option value="">اختر الجنس</option><option value="male">ذكر</option><option value="female">أنثى</option></select></div><div class="field wide"><label>رقم الهاتف</label><div class="phone-field"><select name="phone_country_code_${index}" aria-label="رمز الدولة"><option value="+967" selected>🇾🇪 +967</option><option value="+966">🇸🇦 +966</option><option value="+971">🇦🇪 +971</option></select><input name="phone_${index}" type="tel" inputmode="tel" required></div></div><div class="field"><label>رقم الجواز</label><input name="passport_number_${index}" required></div><div class="field"><label>تاريخ الميلاد</label><input name="birth_date_${index}" type="date" required></div><div class="field"><label>مكان الميلاد</label><input name="birth_place_${index}" required></div><div class="field"><label>تاريخ إصدار الجواز</label><input name="passport_issue_date_${index}" type="date" required></div><div class="field wide"><label>مكان إصدار الجواز</label><input name="passport_issue_place_${index}" required></div></div></section>`; }
+  async function openAdminBookingForm(ctx, host) {
+    const trips = (ctx.operations.trips || []).filter((trip) => ['open', 'scheduled'].includes(String(trip.status)) && new Date(String(trip.departure_at).replace(' ', 'T')) > new Date());
+    const backdrop = modal(`<h3>إنشاء حجز إداري</h3><p class="muted">اختر الرحلة والمقطع والمقاعد، ثم أدخل بيانات كل مسافر. لا يتم تغيير أي حجز قائم.</p><form id="admin-booking-form" class="form-grid"><div class="field"><label>الرحلة</label><select name="trip_id" required><option value="">اختر الرحلة</option>${trips.map((trip) => `<option value="${trip.id}">${esc(trip.trip_number)} · ${esc(trip.company_name || '')} · ${esc(dateTime(trip.departure_at))}</option>`).join('')}</select></div><div class="field"><label>المقطع</label><select name="segment_id" required disabled><option value="">اختر الرحلة أولًا</option></select></div><div class="field wide"><div class="admin-seat-picker-head"><label>المقاعد</label><span class="muted" data-admin-seat-count>اختر الرحلة والمقطع أولًا.</span></div><div class="admin-seat-picker" data-admin-seat-picker><span class="muted">ستظهر المقاعد المتاحة هنا.</span></div></div><div class="field wide" data-admin-passengers><div class="admin-booking-placeholder">اختر مقعدًا واحدًا على الأقل لإدخال بيانات المسافرين.</div></div><div class="field"><label>طريقة الدفع</label><select name="payment_channel"><option value="company">الدفع في الشركة</option><option value="agent">الدفع عند الوكيل</option><option value="bank_transfer">تحويل بنكي</option></select></div><div class="field wide"><div class="modal-actions"><button class="btn btn-primary" type="submit" disabled data-admin-booking-submit>حفظ الحجز</button><button class="btn btn-outline" type="button" data-modal-close>إلغاء</button></div></div></form>`, 'admin-booking-modal');
+    $('[data-modal-close]', backdrop)?.addEventListener('click', closeModal);
+    const form = $('#admin-booking-form', backdrop); const tripSelect = form?.querySelector('[name="trip_id"]'); const segmentSelect = form?.querySelector('[name="segment_id"]'); const seatPicker = form?.querySelector('[data-admin-seat-picker]'); const seatCount = form?.querySelector('[data-admin-seat-count]'); const passengerHost = form?.querySelector('[data-admin-passengers]'); const submit = form?.querySelector('[data-admin-booking-submit]'); const selected = new Set();
+    const renderPassengers = () => { const seats = [...selected]; passengerHost.innerHTML = seats.length ? `<div class="admin-passenger-heading"><h3>بيانات المسافرين</h3><span class="muted">${seats.length} مقعد</span></div>${seats.map((seat, index) => adminPassengerInputs(seat, index)).join('')}` : '<div class="admin-booking-placeholder">اختر مقعدًا واحدًا على الأقل لإدخال بيانات المسافرين.</div>'; submit.disabled = seats.length < 1; };
+    const loadSeats = async () => { selected.clear(); seatPicker.innerHTML = '<span class="muted">جارٍ تحميل المقاعد…</span>'; renderPassengers(); const tripId = Number(tripSelect.value || 0); const segmentId = Number(segmentSelect.value || 0); if (!tripId || !segmentId) return; try { const data = await api(`trips/${tripId}/seats?segment_id=${segmentId}`); const seats = data.items || []; seatPicker.innerHTML = seats.length ? seats.map((seat) => `<button type="button" class="seat-card ${Number(seat.is_booked) ? 'busy' : ''}" data-admin-seat="${esc(seat.seat_code)}" ${Number(seat.is_booked) ? 'disabled' : ''}><span class="seat-card-icon"><i class="bi bi-person-fill"></i></span><span class="seat-card-number">${esc(seatLabel(seat.seat_code))}</span><span class="seat-card-state">${Number(seat.is_booked) ? 'محجوز' : 'متاح'}</span></button>`).join('') : '<span class="muted">لا توجد مقاعد لهذه الرحلة.</span>'; seatCount.textContent = `${seats.filter((seat) => !Number(seat.is_booked)).length} مقعد متاح`; seatPicker.querySelectorAll('[data-admin-seat]').forEach((button) => button.addEventListener('click', () => { const code = button.dataset.adminSeat; if (selected.has(code)) { selected.delete(code); button.classList.remove('selected'); } else if (selected.size < 8) { selected.add(code); button.classList.add('selected'); } else { showToast('الحد الأقصى للحجز الواحد هو 8 مقاعد.', 'error'); return; } seatCount.textContent = `${selected.size} مقعد مختار`; renderPassengers(); })); } catch (error) { seatPicker.innerHTML = `<span class="status rejected">${esc(error.message)}</span>`; } };
+    tripSelect?.addEventListener('change', async () => { const tripId = Number(tripSelect.value || 0); segmentSelect.innerHTML = '<option value="">اختر المقطع</option>'; segmentSelect.disabled = !tripId; if (!tripId) return; try { const data = await api(`trips/${tripId}`); (data.item?.segments || []).forEach((segment) => { segmentSelect.insertAdjacentHTML('beforeend', `<option value="${segment.id}">${esc(segment.origin_station || segment.origin_name || segment.origin_name_ar || '')} ← ${esc(segment.destination_station || segment.destination_name || segment.destination_name_ar || '')}</option>`); }); } catch (error) { showToast(error.message, 'error'); } });
+    segmentSelect?.addEventListener('change', loadSeats);
+    form?.addEventListener('submit', async (event) => { event.preventDefault(); if (!selected.size || form.dataset.submitting === '1') return; const values = Object.fromEntries(new FormData(form)); const passengers = [...selected].map((_, index) => ({ full_name_ar: values[`full_name_ar_${index}`], gender: values[`gender_${index}`], phone_country_code: values[`phone_country_code_${index}`], phone: values[`phone_${index}`], passport_number: values[`passport_number_${index}`], birth_date: values[`birth_date_${index}`], birth_place: values[`birth_place_${index}`], passport_issue_date: values[`passport_issue_date_${index}`], passport_issue_place: values[`passport_issue_place_${index}`] })); form.dataset.submitting = '1'; submit.disabled = true; submit.textContent = 'جارٍ حفظ الحجز…'; try { await api('bookings', { method: 'POST', body: JSON.stringify({ trip_id: Number(values.trip_id), segment_id: Number(values.segment_id), seats: [...selected], passengers, payment_channel: values.payment_channel || 'company', bank_id: null }) }); closeModal(); showToast('تم إنشاء الحجز الإداري بنجاح.', 'success'); await dashboardBookings(host); } catch (error) { form.dataset.submitting = ''; submit.disabled = false; submit.textContent = 'حفظ الحجز'; showToast(error.message, 'error'); } });
+  }
+  async function dashboardBookings(host){if(role==='admin'&&!state.settings){try{state.settings=(await api('site-settings')).settings;}catch{}}const {items}=await api(role==='agent'?'agent/bookings':'bookings');const ctx=role==='admin'?await operationContext():null;const canBook=Boolean(ctx && (ctx.isSuper || state.user.permissions.includes('create_booking')));host.innerHTML=`${dashTitle(role==='agent'?'حجوزاتي':'إدارة الحجوزات','تظهر البيانات ضمن نطاق الصلاحيات فقط.',canBook ? '<button class="btn btn-primary" type="button" data-admin-booking>＋ حجز إداري</button>' : '')}<section class="panel"><div class="panel-body">${bookingTable(items,role==='admin')}</div></section>`;bindBookingButtons(host); host.querySelector('[data-admin-booking]')?.addEventListener('click',()=>openAdminBookingForm(ctx,host));}
+  let operationContextCache = null;
+async function operationContext(force = false){
+  if(force) operationContextCache = null;
+  if(operationContextCache) return operationContextCache;
+  operationContextCache = (async()=>{const {operations}=await api('admin/operations');const {catalog}=await api('admin/catalog');const isSuper=state.user.roles.includes('super_admin');const canManageFinance=isSuper||state.user.permissions.includes('manage_payments');return{operations,catalog,isSuper,canManageFinance};})().catch(error=>{operationContextCache=null;throw error;});
+  return operationContextCache;
+}
+  function companyOptions(companies, selected=''){return `<option value="">اختر الشركة</option>${companies.map(item=>`<option value="${item.id}" ${String(item.id)===String(selected)?'selected':''}>${esc(item.trade_name)}</option>`).join('')}`;}
+  function optionalCompanyField(ctx){return ctx.isSuper?`<div class="field"><label>الشركة</label><select name="company_id" required>${companyOptions(ctx.operations.companies)}</select></div>`:'';}
+  function time12Field(prefix,label,value=''){const raw=String(value||'').slice(0,5);let [hour,minute]=(raw||'00:00').split(':').map(Number);const period=hour>=12?'pm':'am';hour=hour%12||12;const hours=Array.from({length:12},(_,i)=>i+1).map(h=>`<option value="${h}" ${h===hour?'selected':''}>${String(h).padStart(2,'0')}</option>`).join('');const minutes=Array.from({length:60},(_,i)=>`<option value="${String(i).padStart(2,'0')}" ${i===minute?'selected':''}>${String(i).padStart(2,'0')}</option>`).join('');return `<div class="field time12-field"><label>${label}</label><div class="time12-controls"><select name="${prefix}_hour" required aria-label="${label} — الساعة">${hours}</select><span>:</span><select name="${prefix}_minute" required aria-label="${label} — الدقائق">${minutes}</select><select name="${prefix}_period" required aria-label="${label} — الفترة"><option value="am" ${period==='am'?'selected':''}>ص / صباحًا</option><option value="pm" ${period==='pm'?'selected':''}>م / مساءً</option></select></div></div>`;}
+  function timeField(name,label,value=''){return `<div class="field"><label for="${name}">${label}</label><input id="${name}" name="${name}" type="time" value="${esc(String(value||'').slice(0,5))}" required aria-label="${label}"><small>أدخل الوقت في حقل واحد.</small></div>`;}
+  function time12To24(hour,minute,period){let h=Number(hour)||12;if(period==='am')h=h===12?0:h;else h=h===12?12:h+12;return `${String(h).padStart(2,'0')}:${String(Number(minute)||0).padStart(2,'0')}:00`;}
+  function bindSubrouteTimeSuggestion(form){if(!form||form.dataset.timeSuggestionBound)return;form.dataset.timeSuggestionBound='1';const arrival=form.querySelector('[name="destination_arrival_time"]');const departure=form.querySelector('[name="origin_departure_time"]');if(!arrival||!departure)return;const suggest=()=>{if(form.dataset.departureManual==='1'||!arrival.value)return;const [hour,minute]=arrival.value.split(':').map(Number);if(!Number.isFinite(hour)||!Number.isFinite(minute))return;const date=new Date(2000,0,1,hour,minute+30);departure.value=`${String(date.getHours()).padStart(2,'0')}:${String(date.getMinutes()).padStart(2,'0')}`;};arrival.addEventListener('change',suggest);departure.addEventListener('change',()=>{form.dataset.departureManual='1';});if(!departure.value)suggest();}
+  document.addEventListener('click',(event)=>{const trigger=event.target.closest?.('[data-open-create="subroute-page-create"]');if(trigger)requestAnimationFrame(()=>bindSubrouteTimeSuggestion($('#subroute-page-create',$('.modal-backdrop'))));});
+  function buildSubrouteBody(form){const body=Object.fromEntries(new FormData(form));if(body.origin_departure_time&&body.destination_arrival_time&&body.origin_departure_time===body.destination_arrival_time)throw new Error('يجب أن يختلف وقت المغادرة عن وقت الحضور.');return body;}
+  async function dashboardOperations(host){const {operations}=await operationContext();host.innerHTML=`${dashTitle('ملخص التشغيل','اختر قسمًا مستقلاً لإدارة المدن والشركات والمسارات والباصات والرحلات.')}${stats([{l:'المدن النشطة',v:operations.cities.filter(item=>Number(item.is_active)).length,i:'⌖',c:'#0ea5e9'},{l:'المسارات الرئيسية',v:operations.routes.length,i:'↔',c:'#10b981'},{l:'المسارات الفرعية',v:operations.subroutes.length,i:'⌘',c:'#8b5cf6'},{l:'الرحلات',v:operations.trips.length,i:'◷',c:'#f59e0b'}])}<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin-top:18px">${[['cities','المدن','إضافة المدن وتفعيلها أو إيقافها','⌖'],['companies','الشركات','إضافة شركة وعرض بياناتها','◉'],['routes','المسارات الرئيسية','ربط عدة مسارات فرعية مرتبة','↔'],['route_stops','المسارات الفرعية','تحديد المدينة من وإلى والسعر والعملة','⌘'],['buses','الباصات','إضافة الباصات ومخطط المقاعد','🚌'],['trips','الرحلات','إنشاء الرحلات من مسار وباص','◷']].map(([id,title,text,icon])=>`<section class="panel"><div class="panel-body"><div class="template-activity-row"><span class="template-activity-dot">${icon}</span><div><b>${title}</b><small>${text}</small></div></div><button class="btn btn-primary" style="width:100%;margin-top:16px" data-dash="${id}">فتح القسم</button></div></section>`).join('')}</div>`;$$('[data-dash]',host).forEach(button=>button.addEventListener('click',()=>loadDashboardPage(button.dataset.dash)));}
+  async function dashboardCountries(host){const ctx=await operationContext();if(!ctx.isSuper){host.innerHTML=`${dashTitle('الدول','إدارة الدول متاحة للمدير الرئيسي فقط.')}<section class="panel"><div class="panel-body">${empty('لا تملك صلاحية إدارة الدول.')}</div></section>`;return;}const rows=ctx.catalog.countries.map(item=>`<tr><td>${esc(item.code)}</td><td>${esc(item.name_ar)}</td><td>${esc(item.phone_code||'—')}</td><td>${Number(item.is_active)?'<span class="status active">نشطة</span>':'<span class="status inactive">غير نشطة</span>'}</td><td><button class="btn btn-outline btn-sm" data-country-status="${item.id}:${Number(item.is_active)?'inactive':'active'}">${Number(item.is_active)?'إيقاف':'تفعيل'}</button></td></tr>`).join('')||`<tr><td colspan="5">${empty('لا توجد دول بعد.')}</td></tr>`;host.innerHTML=`${dashTitle('الدول','أضف دولة جديدة وأدر ظهورها في نماذج العملاء والشركات والمسارات.')}<section class="panel"><div class="panel-head"><h3>إضافة دولة</h3></div><div class="panel-body"><form id="country-page-create" class="form-grid"><div class="field"><label>رمز الدولة</label><input name="code" maxlength="2" pattern="[A-Za-z]{2}" placeholder="YE" required></div><div class="field"><label>اسم الدولة</label><input name="name_ar" maxlength="120" placeholder="اليمن" required></div><div class="field"><label>رمز الهاتف</label><input name="phone_code" maxlength="10" inputmode="tel" placeholder="+967"></div><div class="field"><label>الحالة</label><select name="status"><option value="active">نشطة</option><option value="inactive">غير نشطة</option></select></div><div class="field wide"><button class="btn btn-primary" type="submit">حفظ الدولة</button></div></form></div></section><section class="panel" style="margin-top:18px"><div class="panel-head"><h3>الدول المسجلة (${ctx.catalog.countries.length})</h3></div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>الرمز</th><th>الدولة</th><th>رمز الهاتف</th><th>الحالة</th><th>الإجراء</th></tr></thead><tbody>${rows}</tbody></table></div></div></section>`;$('#country-page-create',host)?.addEventListener('submit',(event)=>createOperation(event,'admin/countries',host,dashboardCountries));$$('[data-country-status]',host).forEach(button=>button.addEventListener('click',async()=>{const [id,next]=button.dataset.countryStatus.split(':');try{await api(`admin/countries/${id}/status`,{method:'PUT',body:JSON.stringify({status:next})});showToast('تم تحديث حالة الدولة.','success');dashboardCountries(host);}catch(error){showToast(error.message,'error');}}));}
+  const baseDashboardCountries=dashboardCountries;
+  dashboardCountries=async function(host){
+    operationContextCache=null;
+    await baseDashboardCountries(host);
+    const form=$('#country-page-create',host);
+    if(form){
+      const sourcePanel=form.closest('.panel');
+      if(sourcePanel)separateCreateForm(host,{formId:'country-page-create',title:'إضافة دولة جديدة',buttonText:'إضافة دولة',bind:(modalForm)=>modalForm.addEventListener('submit',(event)=>createOperation(event,'admin/countries',host,dashboardCountries)),afterOpen:(modalForm)=>{modalForm.querySelector('input[name="code"]')?.focus();}});
+    }
+    const ctx=await operationContext();
+    const cityCounts=new Map();
+    (ctx.catalog.cities||[]).forEach(city=>cityCounts.set(Number(city.country_id),(cityCounts.get(Number(city.country_id))||0)+1));
+    const countryTable=host.querySelector('.data-table');
+    const countryRows=[...(countryTable?.querySelectorAll('tbody tr')||[])];
+    ctx.catalog.countries.forEach((country,index)=>{
+      const row=countryRows[index];
+      if(!row||row.cells.length<5)return;
+      const nameCell=row.cells[1];
+      const count=document.createElement('small');
+      count.className='country-city-count';
+      count.textContent=(cityCounts.get(Number(country.id))||0)+' مدينة';
+      nameCell.append(' ',count);
+    });
+    const titleArea=host.querySelector('.dash-title');
+    const search=document.createElement('input');
+    search.className='country-search';
+    search.type='search';
+    search.placeholder='بحث عن دولة…';
+    search.setAttribute('aria-label','بحث عن دولة');
+    titleArea?.append(search);
+    search.addEventListener('input',()=>{
+      const query=search.value.trim().toLocaleLowerCase('ar');
+      countryRows.forEach(row=>{row.hidden=Boolean(query&&!row.textContent.toLocaleLowerCase('ar').includes(query));});
+    });
+    const buttons=$$('[data-country-status]',host);
+    ctx.catalog.countries.forEach((item,index)=>{
+      const statusButton=buttons[index];
+      if(!statusButton||statusButton.parentElement.querySelector('[data-country-edit]'))return;
+      statusButton.insertAdjacentHTML('beforebegin',`<button class="btn btn-outline btn-sm country-edit-button" data-country-edit="${item.id}" title="تعديل بيانات الدولة">تعديل</button>`);
+    });
+    $$('[data-country-edit]',host).forEach((button)=>button.addEventListener('click',()=>{
+      const item=ctx.catalog.countries.find(country=>Number(country.id)===Number(button.dataset.countryEdit));
+      if(!item)return;
+      const backdrop=modal(`<section class="country-edit-dialog"><header><div><h3>تعديل بيانات الدولة</h3><p class="muted">حدّث الاسم أو رمز الدولة أو رمز الهاتف ثم احفظ التعديل.</p></div><span class="country-edit-badge">${esc(item.code)}</span></header><form id="country-edit-form" class="form-grid"><div class="field"><label>رمز الدولة</label><input name="code" maxlength="2" pattern="[A-Za-z]{2}" value="${esc(item.code)}" required></div><div class="field"><label>اسم الدولة</label><input name="name_ar" maxlength="120" value="${esc(item.name_ar)}" required></div><div class="field"><label>رمز الهاتف</label><input name="phone_code" maxlength="10" inputmode="tel" value="${esc(item.phone_code||'')}" placeholder="+967"></div><div class="modal-actions wide"><button class="btn btn-primary" type="submit">حفظ التعديل</button><button class="btn btn-outline" type="button" data-country-edit-close>إلغاء</button></div></form></section>`,'country-edit-dialog');
+       $('#country-edit-form',backdrop)?.addEventListener('submit',async(event)=>{event.preventDefault();const submit=event.currentTarget.querySelector('button[type="submit"]');if(submit)submit.disabled=true;try{const body=Object.fromEntries(new FormData(event.currentTarget));await api(`admin/countries/${item.id}`,{method:'PUT',body:JSON.stringify(body)});operationContextCache=null;closeModal();showToast('تم تعديل بيانات الدولة بنجاح.','success');await dashboardCountries(host);}catch(error){showToast(error.message||'تعذر تعديل بيانات الدولة.','error');}finally{if(submit)submit.disabled=false;}});
+      $('[data-country-edit-close]',backdrop)?.addEventListener('click',closeModal);
+    }));
+  };
+  async function dashboardCities(host){const ctx=await operationContext();const canManageCities=Boolean(ctx.isSuper||state.user?.permissions?.includes('manage_countries'));if(!canManageCities){host.innerHTML=`${dashTitle('المدن','إدارة المدن متاحة لمن يملك صلاحية إدارة الدول والمدن.')}<section class="panel"><div class="panel-body">${empty('لا تملك صلاحية إضافة المدن أو تغيير حالتها.')}</div></section>`;return;}const cityRows=ctx.operations.cities.map(item=>`<tr><td>${esc(item.name_ar)}</td><td>${esc(item.country_name)}</td><td>${Number(item.is_active)?status('active'):'<span class="status inactive">غير نشطة</span>'}</td></tr>`).join('')||`<tr><td colspan="3">${empty('لا توجد مدن بعد.')}</td></tr>`;host.innerHTML=`${dashTitle('المدن','أضف مدينة للدولة المناسبة، ثم فعّلها أو أوقفها. المدن غير النشطة لا تظهر في اختيار المسارات.')}<section class="panel"><div class="panel-head"><h3>إضافة مدينة</h3></div><div class="panel-body"><form id="city-page-create" class="form-grid"><div class="field"><label>الدولة</label><select name="country_id" required><option value="">اختر الدولة</option>${ctx.catalog.countries.map(item=>`<option value="${item.id}">${esc(item.name_ar)}</option>`).join('')}</select></div><div class="field"><label>اسم المدينة</label><input name="name_ar" placeholder="مثال: ذمار" required></div><div class="field"><label>الحالة</label><select name="status"><option value="active">نشطة</option><option value="inactive">غير نشطة</option></select></div><div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="submit">حفظ المدينة</button></div></form></div></section><section class="panel" style="margin-top:18px"><div class="panel-head"><h3>المدن المسجلة</h3><span class="status active">${ctx.operations.cities.length} مدينة</span></div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>المدينة</th><th>الدولة</th><th>الحالة</th></tr></thead><tbody>${cityRows}</tbody></table></div></div></section>`;$('#city-page-create',host)?.addEventListener('submit',(event)=>createOperation(event,'admin/cities',host,dashboardCities));}
+  async function showCompanyReviews(companyId = null) {
+    try {
+      const query = companyId ? `?company_id=${encodeURIComponent(companyId)}` : '';
+      const { items } = await api(`admin/company-reviews${query}`);
+      const rows = (items || []).map((item) => `<article class="company-review-row"><div class="company-review-head"><div><strong>${esc(item.customer_name || 'عميل')}</strong><small>${esc(item.customer_phone || item.customer_email || '')}</small></div><span class="status active">${esc(item.booking_number || '—')}</span></div><div class="company-review-ratings"><span>الرحلة: <b>${'★'.repeat(Number(item.rating || 0))}${'☆'.repeat(Math.max(0, 5 - Number(item.rating || 0)))}</b></span><span>الشركة: <b>${Number(item.company_rating || 0) || '—'} / 5</b></span>${item.agent_rating ? `<span>الوكيل: <b>${Number(item.agent_rating)} / 5</b></span>` : ''}</div>${item.comment ? `<p>${esc(item.comment)}</p>` : '<p class="muted">لم يضف العميل تعليقًا.</p>'}<small class="muted">${esc(item.trip_number || '—')} · ${esc(dateTime(item.created_at))}</small></article>`).join('') || empty('لا توجد تقييمات منشورة حتى الآن.');
+      modal(`<section class="company-reviews-dialog"><div class="dialog-heading"><div><span class="eyebrow">آراء العملاء</span><h2>العملاء والتقييمات</h2><p class="muted">تظهر هنا التقييمات والتعليقات المنشورة للشركة المحددة.</p></div><span class="status active">${Number(items?.length || 0)} تقييم</span></div><div class="company-review-list">${rows}</div></section>`, 'company-reviews-modal');
+    } catch (error) { showToast(error.message, 'error'); }
+  }
+  async function dashboardCompanies(host){const ctx=await operationContext();const catalog=ctx.catalog;const reviewAction=ctx.isSuper?`<select id="company-reviews-company" aria-label="شركة التقييمات">${ctx.operations.companies.map((item)=>`<option value="${item.id}">${esc(item.trade_name)}</option>`).join('')}</select><button class="btn btn-outline" type="button" data-show-company-reviews>أرى العملاء</button>`:`<button class="btn btn-outline" type="button" data-show-company-reviews data-company-id="${esc(state.user.company_id || '')}">أرى العملاء</button>`;const companyForm=ctx.isSuper?`<section class="panel"><div class="panel-head"><h3>إضافة شركة نقل</h3></div><div class="panel-body"><form id="company-page-create" class="form-grid"><div class="field"><label>الاسم القانوني</label><input name="legal_name" placeholder="مثال: شركة النور للنقل" required></div><div class="field"><label>الاسم التجاري</label><input name="trade_name" placeholder="مثال: النور للنقل" required></div><div class="field"><label>الدولة</label><select name="country_id" id="company-country" required><option value="">اختر الدولة</option>${catalog.countries.map(item=>`<option value="${item.id}">${esc(item.name_ar)}</option>`).join('')}</select></div><div class="field"><label>المدينة</label><select name="city_id" id="company-city" required><option value="">اختر الدولة أولًا</option>${catalog.cities.filter(item=>Number(item.is_active)).map(item=>`<option value="${item.id}" data-country="${item.country_id}" hidden>${esc(item.name_ar)}</option>`).join('')}</select></div><div class="field"><label>العملة الأساسية</label><select name="base_currency_id" required><option value="">اختر العملة</option>${catalog.currencies.map(item=>`<option value="${item.id}">${esc(item.code)} — ${esc(item.name_ar)}</option>`).join('')}</select></div><div class="field"><label>الهاتف (اختياري)</label><input name="phone" inputmode="tel" placeholder="+967 7…"></div><div class="field"><label>البريد الإلكتروني (اختياري)</label><input name="email" type="email" placeholder="company@example.com"></div><div class="field wide"><label>العنوان (اختياري)</label><textarea name="address" rows="2" placeholder="عنوان الشركة"></textarea></div><div class="field"><label>خط العرض (اختياري)</label><input name="latitude" type="number" min="-90" max="90" step="0.0000001" inputmode="decimal" placeholder="15.3694"></div><div class="field"><label>خط الطول (اختياري)</label><input name="longitude" type="number" min="-180" max="180" step="0.0000001" inputmode="decimal" placeholder="44.1910"></div><div class="field wide"><small class="muted">تظهر إحداثيات شركة النقل في التذكرة كرابط موقع على الخريطة عند إدخالها.</small></div><div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="submit">إضافة الشركة</button></div></form></div></section>`:`<section class="panel"><div class="panel-body"><p class="muted">تتطلب إضافة شركة جديدة صلاحية المدير الرئيسي. يمكنك من هنا مراجعة الشركات المتاحة ضمن نطاقك.</p></div></section>`;host.innerHTML=`${dashTitle('الشركات','أضف شركات النقل أو راجع الشركات العاملة وبيانات عملتها.',reviewAction)}${companyForm}<section class="panel" style="margin-top:18px"><div class="panel-head"><h3>الشركات المسجلة</h3><span class="status active">${ctx.operations.companies.length} شركة</span></div><div class="panel-body">${operationsTable(ctx.operations.companies,['trade_name','legal_name','city_name','currency_code','status'])}</div></section>`;$('#company-page-create',host)?.addEventListener('submit',(event)=>createOperation(event,'admin/companies',host,dashboardCompanies)); $('[data-show-company-reviews]',host)?.addEventListener('click',()=>showCompanyReviews(Number(host.querySelector('#company-reviews-company')?.value || host.querySelector('[data-show-company-reviews]')?.dataset.companyId || 0) || null));$('#company-country',host)?.addEventListener('change',(event)=>{const city=$('#company-city',host);city.value='';$$('option[data-country]',city).forEach(option=>{option.hidden=option.dataset.country!==event.currentTarget.value;});});}
+  async function dashboardRoutes(host){const ctx=await operationContext();const subroutes=ctx.operations.subroutes.filter(item=>item.status==='active');host.innerHTML=`${dashTitle('المسارات الرئيسية','اختر شركة ثم عدة مسارات فرعية متصلة. ترتبط المقاطع المشتركة بالشركة هنا، ثم ينشئ النظام المحطات والمقاطع وأسعارها تلقائيًا.')}<section class="panel"><div class="panel-head"><h3>إضافة مسار رئيسي من مقاطع فرعية</h3></div><div class="panel-body"><form id="main-route-create" class="form-grid">${optionalCompanyField(ctx)}<div class="field"><label>رمز المسار</label><input name="code" placeholder="SAA-IBB-TAZ" required></div><div class="field"><label>اسم المسار (اختياري)</label><input name="name_ar" placeholder="يُنشأ تلقائيًا من المدن المختارة"></div><div class="field wide"><label>المسارات الفرعية المختارة</label><select name="subroute_ids" multiple required size="6" style="min-height:142px"><option value="" disabled>اختر مقطعًا أو أكثر بالضغط مع Ctrl أو ⌘</option>${subroutes.map(item=>`<option value="${item.id}" data-company="${item.company_id||''}">${item.company_id?esc(item.company_name):'مقطع مشترك'} — ${esc(item.origin_city_name)} ← ${esc(item.destination_city_name)} · ${money(item.amount,item.currency_symbol||'')}</option>`).join('')}</select><small class="muted">تظهر المقاطع المشتركة مع الشركة المختارة. يجب أن تكون المقاطع متصلة: صنعاء ← إب، ثم إب ← تعز.</small></div><div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="submit">إنشاء المسار الرئيسي</button></div></form></div></section><section class="panel" style="margin-top:18px"><div class="panel-head"><h3>المسارات الرئيسية الحالية</h3></div><div class="panel-body">${operationsTable(ctx.operations.routes,['code','name_ar','company_name','status'])}</div></section><section class="panel" style="margin-top:18px"><div class="panel-head"><h3>ربط المسارات الفرعية</h3></div><div class="panel-body">${operationsTable(ctx.operations.route_subroute_links,['route_name','stop_order','origin_city_name','origin_departure_time','destination_city_name','destination_arrival_time','amount','currency_code'])}</div></section>`;$('#main-route-create',host)?.addEventListener('submit',async(event)=>{event.preventDefault();const form=event.currentTarget;const body=Object.fromEntries(new FormData(form));body.subroute_ids=[...form.querySelector('[name="subroute_ids"]').selectedOptions].map(option=>option.value);try{await api('admin/routes',{method:'POST',body:JSON.stringify(body)});showToast('تم إنشاء المسار الرئيسي وربط مقاطعه.','success');dashboardRoutes(host);}catch(error){showToast(error.message,'error');}});$('#main-route-create [name="company_id"]',host)?.addEventListener('change',(event)=>{const selected=event.currentTarget.value;$$('#main-route-create option[data-company]',host).forEach(option=>{option.hidden=!!selected&&!!option.dataset.company&&option.dataset.company!==selected;option.selected=false;});});}
+  async function dashboardRouteStops(host){const ctx=await operationContext();const cityOptions=`<option value="">اختر المدينة</option>${ctx.catalog.cities.filter(item=>Number(item.is_active)).map(item=>`<option value="${item.id}">${esc(item.name_ar)}</option>`).join('')}`;const currencyOptions=`<option value="">اختر العملة</option>${ctx.catalog.currencies.map(item=>`<option value="${item.id}">${esc(item.code)} — ${esc(item.name_ar)}</option>`).join('')}`;host.innerHTML=`${dashTitle('المسارات الفرعية','أنشئ مقطعًا مشتركًا من مدينة إلى مدينة بسعره وعملته وأوقات كل مدينة. تُحدَّد الشركة لاحقًا عند إنشاء المسار الرئيسي.')}<section class="panel"><div class="panel-head"><h3>إضافة مسار فرعي</h3><span class="status active">مقطع مشترك</span></div><div class="panel-body"><form id="subroute-page-create" class="form-grid"><div class="field"><label>مدينة الانطلاق</label><select name="origin_city_id" required>${cityOptions}</select></div><div class="field"><label>مدينة الوصول</label><select name="destination_city_id" required>${cityOptions}</select></div><div class="field"><label>العملة</label><select name="currency_id" required>${currencyOptions}</select></div><div class="field"><label>السعر للمسافر</label><input name="amount" type="number" min="0.01" step="0.01" required></div><div class="field"><label>السعر علينا (تكلفة الشركة)</label><input name="company_amount" type="number" min="0" step="0.01" placeholder="اختياري"><small class="muted">يظهر للمخولين ماليًا فقط.</small></div><div class="field"><label>الحالة</label><select name="status"><option value="active">نشط</option><option value="inactive">غير نشط</option></select></div><div class="field wide schedule-note"><b>أوقات الرحلة</b><small>أدخل وقت المغادرة ووقت الحضور في حقل مستقل لكل وقت.</small></div>${timeField('origin_departure_time','وقت المغادرة')} ${timeField('destination_arrival_time','وقت الحضور')}<div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="submit">حفظ المسار الفرعي</button></div></form></div></section><section class="panel" style="margin-top:18px"><div class="panel-head"><h3>المسارات الفرعية الحالية</h3></div><div class="panel-body">${operationsTable(ctx.operations.subroutes,['company_name','origin_city_name','origin_departure_time','destination_city_name','destination_arrival_time','amount','company_amount','currency_code','status'])}</div></section><section class="panel" style="margin-top:18px"><div class="panel-head"><h3>محطات التشغيل المُنشأة تلقائيًا</h3></div><div class="panel-body">${operationsTable(ctx.operations.route_stops,['route_name','station_name','city_name','stop_order'])}</div></section>`;$('#subroute-page-create',host)?.addEventListener('submit',(event)=>{event.preventDefault();try{const body=buildSubrouteBody(event.currentTarget);api('admin/subroutes',{method:'POST',body:JSON.stringify(body)}).then(()=>{showToast('تم حفظ المسار الفرعي.','success');dashboardRouteStops(host);}).catch(error=>showToast(error.message,'error'));}catch(error){showToast(error.message,'error');}});}
+  async function dashboardBuses(host){const ctx=await operationContext();host.innerHTML=`${dashTitle('الباصات','أضف باصًا جديدًا مع رقم اللوحة وعدد المقاعد؛ ينشئ النظام مخطط المقاعد تلقائيًا.')}<section class="panel"><div class="panel-head"><h3>إضافة باص</h3></div><div class="panel-body"><form id="bus-page-create" class="form-grid">${optionalCompanyField(ctx)}<div class="field"><label>اسم الباص</label><input name="name_ar" placeholder="النور VIP 01" required></div><div class="field"><label>رقم الباص</label><input name="bus_number" placeholder="NOOR-01" required></div><div class="field"><label>رقم اللوحة</label><input name="plate_number" placeholder="نقل-12345" required></div><div class="field"><label>عدد المقاعد</label><input name="seat_count" type="number" min="1" max="100" required></div><div class="field"><label>الفئة</label><input name="bus_type" value="standard"></div><div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="submit">إنشاء الباص والمقاعد</button></div></form></div></section><section class="panel" style="margin-top:18px"><div class="panel-head"><h3>الباصات الحالية</h3></div><div class="panel-body">${operationsTable(ctx.operations.buses,['bus_number','name_ar','company_name','plate_number','seat_count','bus_type','status'])}</div></section>`;$('#bus-page-create',host).addEventListener('submit',(event)=>createOperation(event,'admin/buses',host,dashboardBuses));}
+  async function dashboardTrips(host){const ctx=await operationContext();host.innerHTML=`${dashTitle('الرحلات','أنشئ رحلة من مسار رئيسي وباص تابعين للشركة نفسها. تنسخ المقاعد وأسعار المقاطع تلقائيًا.')}<section class="panel"><div class="panel-head"><h3>إضافة رحلة</h3></div><div class="panel-body"><form id="trip-page-create" class="form-grid"><div class="field"><label>المسار الرئيسي</label><select name="route_id" required><option value="">اختر المسار</option>${ctx.operations.routes.map(item=>`<option value="${item.id}">${esc(item.company_name)} — ${esc(item.name_ar)}</option>`).join('')}</select></div><div class="field"><label>الباص</label><select name="bus_id" required><option value="">اختر الباص</option>${ctx.operations.buses.map(item=>`<option value="${item.id}">${esc(item.company_name)} — ${esc(item.bus_number)} (${esc(item.name_ar)})</option>`).join('')}</select></div><div class="field"><label>رقم الرحلة</label><input name="trip_number" placeholder="NO-1002" required></div><div class="field"><label>المغادرة</label><input name="departure_at" type="datetime-local" required></div><div class="field"><label>الوصول</label><input name="arrival_at" type="datetime-local" required></div><div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="submit">إنشاء الرحلة</button></div></form></div></section><section class="panel" style="margin-top:18px"><div class="panel-head"><h3>الرحلات الحالية</h3></div><div class="panel-body">${operationsTable(ctx.operations.trips,['trip_number','company_name','route_name','bus_name','departure_at','arrival_at','status'])}</div></section>`;$('#trip-page-create',host).addEventListener('submit',event=>createTripFromForm(event,host));}
+  async function createTripFromForm(event,host){event.preventDefault();try{const body=Object.fromEntries(new FormData(event.currentTarget));['departure_at','arrival_at'].forEach((field)=>{if(String(body[field]||'').includes('T'))body[field]=`${String(body[field]).replace('T',' ')}:00`;});await api('admin/trips',{method:'POST',body:JSON.stringify(body)});showToast('تم إنشاء الرحلة ونسخ المقاعد والأسعار.','success');dashboardTrips(host);}catch(error){showToast(error.message,'error');}}
+  function operationsTable(items,fields){const labels={code:'الرمز',name_ar:'الاسم',legal_name:'الاسم القانوني',trade_name:'الاسم التجاري',company_name:'نوع المقطع / الشركة',city_name:'المدينة',origin_city_name:'مدينة الانطلاق',destination_city_name:'مدينة الوصول',origin_arrival_time:'وقت الوصول',origin_departure_time:'وقت المغادرة',destination_arrival_time:'وقت الحضور',destination_departure_time:'وقت المغادرة',currency_code:'العملة',amount:'السعر',status:'الحالة',bus_number:'رقم الباص',plate_number:'اللوحة',seat_count:'المقاعد',bus_type:'الفئة',trip_number:'رقم الرحلة',route_name:'المسار',bus_name:'الباص',departure_at:'المغادرة',arrival_at:'الوصول',station_name:'المحطة',stop_order:'ترتيب المقطع',departure_offset_minutes:'دقائق المغادرة',origin_station:'محطة الانطلاق',destination_station:'محطة الوصول',origin_order:'ترتيب الانطلاق',destination_order:'ترتيب الوصول'};return `<div class="table-scroll"><table class="data-table"><thead><tr>${fields.map(field=>`<th>${esc(labels[field]||field)}</th>`).join('')}</tr></thead><tbody>${items.length?items.map(item=>`<tr>${fields.map(field=>`<td>${field==='status'?status(item[field]):['departure_at','arrival_at'].includes(field)?dateTime(item[field]):field.endsWith('_time')?(item[field]?esc(String(item[field]).slice(0,5)):'—'):field==='amount'?money(item[field],item.currency_symbol||''):esc(item[field]??'—')}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${fields.length}">${empty('لا توجد بيانات بعد.')}</td></tr>`}</tbody></table></div>`;}
+  const personLabels={agent:'الوكيل',customer:'العميل'};
+  function personTable(type,items,host){const isAgent=type==='agent';const fields=isAgent?['full_name','username','agent_code','email','phone','company_name','wallet_balance','used_debt','booking_available','commission_value','agent_status']:['full_name','email','phone','country_name','city_name','user_status'];const labels={full_name:'الاسم',username:'اسم المستخدم',agent_code:'رمز الوكيل',email:'البريد',phone:'الهاتف',company_name:'الشركة',country_name:'الدولة',city_name:'المدينة',commission_value:'العمولة',wallet_balance:'الرصيد',used_debt:'الدين',booking_available:'المتاح للحجز',agent_status:'الحالة',user_status:'الحالة'};return `<div class="table-scroll"><table class="data-table"><thead><tr>${fields.map(f=>`<th>${labels[f]}</th>`).join('')}<th>الإجراءات</th></tr></thead><tbody>${items.length?items.map(item=>`<tr>${fields.map(f=>`<td>${f==='agent_status'||f==='user_status'?status(item[f]):f==='commission_value'?esc(item[f]):esc(item[f]??'—')}</td>`).join('')}<td><div class="table-actions"><button class="btn btn-outline btn-sm" data-person-edit="${type}:${item.id}">تعديل</button>${isAgent?`<a class="btn btn-outline btn-sm" href="agent-finance.php?agent_id=${item.id}">المالية</a><a class="btn btn-outline btn-sm" href="agent-credit.php?agent_id=${item.id}">شحن</a><a class="btn btn-outline btn-sm" href="agent-transactions.php?agent_id=${item.id}">الكشف</a>`:''}${!isAgent&&item.user_status==='pending'?`<button class="btn btn-primary btn-sm" data-person-confirm="${type}:${item.id}">تأكيد الحساب</button>`:`<button class="btn btn-outline btn-sm" data-person-status="${type}:${item.id}">الحالة</button>`}<button class="btn btn-danger-outline btn-sm" data-person-delete="${type}:${item.id}">حذف</button></div></td></tr>`).join(''):`<tr><td colspan="${fields.length+1}">${empty(`لا توجد سجلات ${personLabels[type]} حاليًا.`)}</td></tr>`}</tbody></table></div>`;}
+  function personForm(type,catalog,item=null){const isAgent=type==='agent';const pol=((catalog.password_policy||[])[0])||{code:'medium',min_length:10,description:'10 أحرف على الأقل مع حروف وأرقام.'};const polCode=String(pol.code||'medium');const polMinAttr=polCode==='numeric'?'':`minlength="${polCode==='optional'?Math.max(4,Number(pol.min_length)||6):Math.max(8,Number(pol.min_length)||10)}"`;const polHint=esc(pol.description||passwordPolicyHint(polCode,Number(pol.min_length)||0));const countries=catalog.countries||[];const cities=catalog.cities||[];const companies=catalog.companies||[];const currencies=catalog.currencies||[];return `<form class="person-form form-grid" data-person-form="${type}" data-person-id="${item?.id||''}"><div class="field"><label>الاسم الكامل</label><input name="full_name" value="${esc(item?.full_name||'')}" required minlength="3"></div>${isAgent?`<div class="field"><label>اسم المستخدم</label><input name="username" value="${esc(item?.username||'')}" required minlength="3" autocomplete="username"><small class="muted">يُستخدم لتسجيل دخول الوكيل.</small></div><div class="field"><label>رمز الوكيل <span class="muted">(اختياري)</span></label><input name="agent_code" value="${esc(item?.agent_code||'')}" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" placeholder="10 أرقام فقط"><small class="muted">إذا لم تضف رمزًا، يسجل الوكيل الدخول باسم المستخدم.</small></div>`:''}<div class="field"><label>البريد الإلكتروني</label><input name="email" type="email" value="${esc(item?.email||'')}" required></div><div class="field"><label>الهاتف</label><input name="phone" value="${esc(item?.phone||'')}" required></div>${item?`<div class="field"><label>كلمة مرور جديدة <span class="muted">(اختيارية)</span></label><input name="password" type="password" ${polMinAttr} autocomplete="new-password"><small class="muted">اتركها فارغة للإبقاء على كلمة المرور الحالية.</small></div>`:`<div class="field"><label>كلمة المرور</label><input name="password" type="password" ${polMinAttr} autocomplete="new-password" required><small class="muted">${polHint}</small></div><div class="field"><label>تأكيد كلمة المرور</label><input name="password_confirmation" type="password" ${polMinAttr} autocomplete="new-password" required></div>`}${isAgent&&!item?`<div class="field wide"><div class="form-note"><i class="bi bi-building"></i> سيرتبط الوكيل تلقائيًا بالشركة التابعة لحسابك الإداري.</div></div>`:''}${!item?`<div class="field"><label>الدولة</label><select name="country_id" data-person-country required>${countries.map(c=>`<option value="${c.id}">${esc(c.name_ar)}</option>`).join('')}</select></div><div class="field"><label>المدينة</label><select name="city_id" data-person-city required>${cities.map(c=>`<option value="${c.id}" data-country="${c.country_id}">${esc(c.name_ar)}</option>`).join('')}</select></div>`:''}${isAgent&&!item?`<div class="field"><label>عملة المحفظة</label><select name="currency_id" required>${currencies.map(c=>`<option value="${c.id}">${esc(c.code)} — ${esc(c.name_ar)}</option>`).join('')}</select></div><div class="field"><label>نوع العمولة</label><select name="commission_type"><option value="percentage">نسبة مئوية</option><option value="fixed">مبلغ ثابت</option></select></div><div class="field"><label>قيمة العمولة</label><input name="commission_value" type="number" min="0" step="0.01" value="0" required></div>`:''}${item?`<div class="field"><label>الحالة</label><select name="status">${(isAgent?[['active','نشط'],['financially_blocked','موقوف ماليًا'],['suspended','موقوف']]:[['active','نشط'],['suspended','موقوف'],['pending','قيد المراجعة']]).map(([v,l])=>`<option value="${v}" ${String(item.agent_status||item.user_status)===v?'selected':''}>${l}</option>`).join('')}</select></div>`:''}<div class="modal-actions person-form-actions"><button class="btn btn-primary" type="submit">${item?'حفظ التعديل':`إضافة ${personLabels[type]}`}</button></div></form>`;}
+  function openPersonForm(type,catalog,host,reload,item=null){const backdrop=modal(`<h3>${item?'تعديل':'إضافة'} ${personLabels[type]}</h3><p class="muted">تُحفظ بيانات الحساب بصلاحياته المناسبة، وتُمنع عمليات الحذف عند وجود حجوزات أو حركات مرتبطة.</p>${personForm(type,catalog,item)}`,'person-form-modal');const form=$('[data-person-form]',backdrop);form?.querySelector('[data-person-country]')?.addEventListener('change',async(e)=>{try{const data=await api(`cities?country_id=${e.target.value}`);const select=form.querySelector('[data-person-city]');select.innerHTML=(data.items||[]).map(city=>`<option value="${city.id}">${esc(city.name_ar)}</option>`).join('');}catch(error){showToast(error.message,'error');}});form?.addEventListener('submit',async(event)=>{event.preventDefault();const body=Object.fromEntries(new FormData(form));const id=form.dataset.personId;const endpoint=type==='agent'?'admin/agents':'admin/customers';if(id&&!body.password)delete body.password;try{await api(id?`${endpoint}/${id}`:endpoint,{method:id?'PUT':'POST',body:JSON.stringify(body)});closeModal();showToast(id?'تم تعديل بيانات الحساب.':'تم إنشاء الحساب بنجاح.','success');reload(host);}catch(error){showToast(error.message,'error');}});}
+  const basePersonFormWithCoordinates=personForm;
+  personForm=function(type,catalog,item=null){const markup=basePersonFormWithCoordinates(type,catalog,item);if(type!=='agent')return markup;const coordinates=`<div class="field"><label>خط العرض (اختياري)</label><input name="latitude" type="number" min="-90" max="90" step="0.0000001" inputmode="decimal" value="${esc(item?.latitude??'')}" placeholder="15.3694"></div><div class="field"><label>خط الطول (اختياري)</label><input name="longitude" type="number" min="-180" max="180" step="0.0000001" inputmode="decimal" value="${esc(item?.longitude??'')}" placeholder="44.1910"></div>`;return markup.replace('<div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="submit">',`${coordinates}<div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="submit">`);};
+  function bindPersonActions(type,items,catalog,host,reload){const find=(id)=>items.find(item=>Number(item.id)===Number(id));$$('[data-person-edit]',host).forEach(button=>button.addEventListener('click',()=>{const [kind,id]=button.dataset.personEdit.split(':');openPersonForm(kind,catalog,host,reload,find(id));}));$$('[data-person-confirm]',host).forEach(button=>button.addEventListener('click',async()=>{const [kind,id]=button.dataset.personConfirm.split(':');const item=find(id);if(!item)return;try{await api(`admin/customers/${id}`,{method:'PUT',body:JSON.stringify({full_name:item.full_name,email:item.email,phone:item.phone||'',status:'active'})});showToast('تم تأكيد حساب العميل وتفعيله.','success');reload(host);}catch(error){showToast(error.message,'error');}}));$$('[data-person-status]',host).forEach(button=>button.addEventListener('click',()=>{const [kind,id]=button.dataset.personStatus.split(':');const item=find(id);const current=item.agent_status||item.user_status;const options=kind==='agent'?[['active','نشط'],['financially_blocked','موقوف ماليًا'],['suspended','موقوف']]:[['active','نشط'],['suspended','موقوف'],['pending','قيد المراجعة']];const backdrop=modal(`<h3>تغيير حالة ${personLabels[kind]}</h3><p>اختر الحالة الجديدة للحساب <strong>${esc(item.full_name)}</strong>.</p><form id="person-status-form"><select name="status" class="field-input">${options.map(([v,l])=>`<option value="${v}" ${v===current?'selected':''}>${l}</option>`).join('')}</select><div style="display:flex;gap:10px;margin-top:16px"><button class="btn btn-primary" type="submit">حفظ الحالة</button><button class="btn btn-outline" type="button" data-close-status>إلغاء</button></div></form>`,'entity-status-dialog');$('[data-close-status]',backdrop)?.addEventListener('click',closeModal);$('#person-status-form',backdrop)?.addEventListener('submit',async(event)=>{event.preventDefault();try{await api(`admin/${kind==='agent'?'agents':'customers'}/${id}`,{method:'PUT',body:JSON.stringify({full_name:item.full_name,email:item.email,phone:item.phone||'',status:new FormData(event.currentTarget).get('status')})});closeModal();showToast('تم تحديث حالة الحساب.','success');reload(host);}catch(error){showToast(error.message,'error');}});}));$$('[data-person-delete]',host).forEach(button=>button.addEventListener('click',()=>{const [kind,id]=button.dataset.personDelete.split(':');const item=find(id);const backdrop=modal(`<h3>تأكيد حذف ${personLabels[kind]}</h3><p>لن يُحذف الحساب إلا إذا لم توجد حجوزات أو حركات مالية مرتبطة به.</p><div style="display:flex;gap:10px"><button class="btn btn-danger" data-confirm-person-delete>حذف نهائي</button><button class="btn btn-outline" data-close-person-delete>إلغاء</button></div>`,'entity-delete-dialog');$('[data-close-person-delete]',backdrop)?.addEventListener('click',closeModal);$('[data-confirm-person-delete]',backdrop)?.addEventListener('click',async()=>{try{await api(`admin/${kind==='agent'?'agents':'customers'}/${id}`,{method:'DELETE'});closeModal();showToast('تم حذف الحساب غير المرتبط.','success');reload(host);}catch(error){showToast(error.message,'error');}});}));}
+  async function dashboardPeople(host,type){const data=await api('admin/people');const catalog=(await api('admin/catalog')).catalog;const items=type==='agent'?data.agents:data.customers;const title=type==='agent'?'الوكلاء':'العملاء';const subtitle=type==='agent'?'أضف حسابات الوكلاء واربطها بالشركة والعمولة.':'أدر حسابات العملاء المسجلين وبيانات مناطقهم.';host.innerHTML=`${dashTitle(title,subtitle,`<button class="btn btn-primary" data-add-person="${type}">＋ إضافة ${personLabels[type]}</button>`)}<section class="panel"><div class="panel-head"><h3>السجلات الحالية (${items.length})</h3></div><div class="panel-body">${personTable(type,items,host)}</div></section>`;bindPersonActions(type,items,catalog,host,(target)=>dashboardPeople(target,type));$('[data-add-person]',host)?.addEventListener('click',()=>openPersonForm(type,catalog,host,(target)=>dashboardPeople(target,type)));}
+  async function dashboardAgents(host){return dashboardPeople(host,'agent');}
+  async function dashboardCustomers(host){return dashboardPeople(host,'customer');}
+  async function dashboardPermissions(host){
+    const {catalog}=await api('admin/catalog');
+    const roles=catalog.roles||[], permissions=catalog.permissions||[], links=catalog.role_permissions||[];
+    const permissionMeta={
+      manage_roles_permissions:{group:'إدارة النظام',label:'إدارة الأدوار والصلاحيات',description:'تعديل صلاحيات الأدوار والوصول إلى كتالوج RBAC.',api:'admin/roles/{role_id}/permissions · admin/users/{user_id}/roles',actions:'تحديد الصلاحيات وحفظها، وتعيين دور المستخدم'},
+      manage_users:{group:'إدارة الحسابات',label:'إدارة المستخدمين',description:'إدارة المستخدمين الإداريين والعملاء من المسارات المحمية.',api:'admin/users · admin/customers/{id}',actions:'عرض الحسابات، إنشاء، تعديل الحالة، وحذف الحساب غير المرتبط'},
+      view_all_bookings:{group:'الحجوزات والتذاكر',label:'عرض جميع الحجوزات',description:'عرض حجوزات كل الشركات للمخولين بذلك.',api:'admin/bookings',actions:'عرض القائمة والتفاصيل والفلاتر'},
+      view_company_bookings:{group:'الحجوزات والتذاكر',label:'عرض حجوزات الشركة',description:'عرض الحجوزات المقيدة بنطاق الشركة.',api:'admin/bookings',actions:'عرض قائمة الشركة وتفاصيل حجوزاتها'},
+      create_booking:{group:'الحجوزات والتذاكر',label:'إنشاء حجز',description:'إنشاء حجز من الموقع أو شاشة الإدارة حسب سياق المستخدم.',api:'bookings · admin/bookings',actions:'اختيار الرحلة، المقاعد، بيانات المسافر، والدفع'},
+      confirm_booking:{group:'الحجوزات والتذاكر',label:'تأكيد الحجز وإصدار التذاكر',description:'تأكيد الطلب وإصدار التذاكر بعد مراجعة البيانات.',api:'admin/bookings/{id}/confirm',actions:'تأكيد المسافر، إصدار التذكرة، وطباعة التفاصيل'},
+      reject_booking:{group:'الحجوزات والتذاكر',label:'رفض أو إلغاء الحجز بسبب',description:'تغيير حالة الحجز مع تسجيل سبب واضح للعميل.',api:'admin/bookings/{id}/reject · admin/bookings/{id}/cancel',actions:'رفض، إلغاء، إدخال السبب، وإرسال التنبيه'},
+      manage_payments:{group:'المالية والدفع',label:'إدارة الدفع والمبالغ الداخلية',description:'إدارة حالات الدفع والبنوك والمبالغ الداخلية.',api:'admin/payments · admin/banks',actions:'مراجعة الدفع، تحديث الحالة، وإدارة الحسابات البنكية'},
+      view_financial_reports:{group:'المالية والدفع',label:'عرض التقارير المالية',description:'قراءة المبيعات والأرباح والعمولات والأرصدة.',api:'dashboard/overview · admin/financial',actions:'عرض المؤشرات والتقارير المالية دون تعديل'},
+      view_reports:{group:'التقارير والمتابعة',label:'عرض التقارير التشغيلية',description:'قراءة التقارير التشغيلية ومقارنات الفترات.',api:'reports · dashboard/overview',actions:'عرض، فلترة، ومقارنة البيانات'},
+      manage_trips:{group:'التشغيل والرحلات',label:'إدارة الرحلات',description:'إدارة الرحلات وأسعارها وحالاتها ومقاعدها.',api:'admin/trips · admin/trips/{id}/status',actions:'عرض، إنشاء، تعديل، تغيير الحالة، والأسعار'},
+      manage_routes:{group:'التشغيل والرحلات',label:'إدارة المسارات والمحطات',description:'إدارة المسارات الرئيسية والفرعية ومحطات التشغيل.',api:'admin/routes · admin/subroutes · admin/references/stations',actions:'عرض، إنشاء، تعديل، ربط المقاطع، والمحطات'},
+      manage_companies:{group:'التشغيل والرحلات',label:'إدارة شركات النقل',description:'إدارة بيانات الشركة ووسائطها وموقعها.',api:'admin/companies · admin/companies/{id}/media',actions:'عرض، إنشاء، تعديل البيانات، الصور، الحالة، والحذف المقيد'},
+      manage_agents:{group:'إدارة الحسابات',label:'إدارة الوكلاء',description:'إدارة حسابات الوكلاء وعمولتهم ونطاق شركتهم.',api:'admin/agents · admin/agent-finance',actions:'عرض، إنشاء، تعديل، حالة الحساب، والعمليات المالية التابعة'},
+      manage_buses:{group:'التشغيل والرحلات',label:'إدارة الباصات',description:'إدارة الباصات ومخططات المقاعد التابعة للشركات.',api:'admin/buses',actions:'عرض، إنشاء، تعديل، تغيير الحالة، والمقاعد'},
+      manage_countries:{group:'البيانات المرجعية',label:'إدارة الدول والمدن',description:'إدارة الدول والمدن المستخدمة في البحث والمسارات.',api:'admin/countries · admin/cities',actions:'عرض، إنشاء، تعديل، تفعيل، إيقاف، وحذف مقيد'},
+      manage_settings:{group:'إدارة النظام',label:'إدارة الإعدادات والبيانات المرجعية',description:'إدارة هوية الموقع وقنوات الاتصال وإعدادات الرحلات والعملات.',api:'admin/site-settings · admin/contacts · admin/trip-display-settings',actions:'عرض، تعديل، حفظ، رفع الوسائط، وتفعيل القنوات'},
+      receive_payment:{group:'المالية والدفع',label:'تأكيد استلام الدفع',description:'تأكيد استلام الدفع وتسجيل الحركة المالية.',api:'admin/payments/{id}/receive',actions:'تأكيد استلام المبلغ، تسجيل الحركة، وربطها بالحجز'},
+      view_payments:{group:'المالية والدفع',label:'عرض سجل المدفوعات',description:'عرض سجل المدفوعات ومحاولاتها دون تعديل.',api:'admin/payments',actions:'عرض القائمة، الفلترة، وفتح التفاصيل'},
+      manage_payment_settings:{group:'المالية والدفع',label:'إدارة إعدادات بوابات الدفع',description:'إدارة إعدادات بوابات الدفع والمفاتيح التشغيلية.',api:'admin/payment-settings',actions:'عرض، تعديل، تفعيل أو إيقاف البوابة، وحفظ المفاتيح'},
+      refund_payments:{group:'المالية والدفع',label:'تأكيد أو طلب استرداد المدفوعات',description:'تنفيذ أو طلب استرداد المبالغ المدفوعة.',api:'admin/payments/{id}/refund',actions:'استرداد كامل أو جزئي، إدخال السبب، وتحديث الحالة'},
+      view_invoices:{group:'المالية والدفع',label:'عرض الفواتير والإيصالات',description:'عرض الفواتير والإيصالات الضريبية.',api:'admin/invoices',actions:'عرض القائمة، تحميل الفاتورة، وطباعتها'},
+      manage_tax_settings:{group:'المالية والدفع',label:'إدارة إعدادات الضريبة والنسب',description:'إدارة إعدادات الضريبة والنسب المالية.',api:'admin/tax-settings',actions:'عرض، تعديل، حفظ النسب، وتفعيل الضريبة'},
+      'languages.view':{group:'اللغات والترجمة',label:'عرض اللغات',description:'عرض قائمة اللغات المتاحة في المنصة.',api:'admin/languages',actions:'عرض القائمة وتفاصيل اللغة'},
+      'languages.create':{group:'اللغات والترجمة',label:'إضافة لغة',description:'إضافة لغة جديدة إلى المنصة.',api:'admin/languages',actions:'إنشاء لغة وتحديد رمزها واتجاهها'},
+      'languages.update':{group:'اللغات والترجمة',label:'تعديل اللغة',description:'تعديل بيانات اللغات وإعداداتها.',api:'admin/languages/{id}',actions:'تعديل الاسم والرمز والاتجاه والحالة'},
+      'languages.delete':{group:'اللغات والترجمة',label:'تعطيل أو حذف اللغة',description:'تعطيل أو حذف لغة من المنصة.',api:'admin/languages/{id}',actions:'تعطيل أو حذف مقيد للغة'},
+      'translations.view':{group:'اللغات والترجمة',label:'عرض الترجمة المركزية',description:'عرض مفاتيح وترجمات الواجهة.',api:'admin/translations',actions:'عرض القائمة، البحث، وفلترة المفاتيح'},
+      'translations.update':{group:'اللغات والترجمة',label:'تعديل الترجمة المركزية',description:'تعديل قيم الترجمة المركزية للمفاتيح.',api:'admin/translations',actions:'تعديل وحفظ قيم الترجمة'}
+    };
+    const groupOrder=['الحجوزات والتذاكر','التشغيل والرحلات','إدارة الحسابات','المالية والدفع','البيانات المرجعية','اللغات والترجمة','التقارير والمتابعة','إدارة النظام'];
+    const groupIcon={'الحجوزات والتذاكر':'ticket-perforated','التشغيل والرحلات':'diagram-3','إدارة الحسابات':'people','المالية والدفع':'cash-stack','البيانات المرجعية':'database','اللغات والترجمة':'translate','التقارير والمتابعة':'bar-chart-line','إدارة النظام':'shield-lock'};
+    const metaFor=(item)=>permissionMeta[item.code]||{group:item.module_code||'أخرى',label:item.name_ar,description:'صلاحية مسجلة في قاعدة البيانات.',api:'—',actions:'يحددها مسار الخادم المرتبط بالرمز'};
+    let selectedRole=Number(roles[0]?.id||0), query='', activeGroup='all';
+    const isProtectedRole=(role)=>['super_admin','customer','agent'].includes(String(role?.code||''));
+    const paint=()=>{
+      const role=roles.find(item=>Number(item.id)===selectedRole)||roles[0];
+      selectedRole=Number(role?.id||0);
+      const granted=new Set(links.filter(item=>Number(item.role_id)===selectedRole).map(item=>Number(item.permission_id)));
+      const normalizedQuery=query.trim().toLocaleLowerCase('ar');
+      const groups={};
+      permissions.forEach(item=>{const meta=metaFor(item);const group=meta.group; if(!groups[group])groups[group]=[]; if(!normalizedQuery||[item.code,item.name_ar,meta.label,meta.description,meta.api,meta.actions].join(' ').toLocaleLowerCase('ar').includes(normalizedQuery))groups[group].push(item);});
+      const orderedGroups=Object.entries(groups).sort((a,b)=>{const ai=groupOrder.indexOf(a[0]),bi=groupOrder.indexOf(b[0]);return (ai<0?99:ai)-(bi<0?99:bi)||a[0].localeCompare(b[0],'ar');}).filter(([group])=>activeGroup==='all'||group===activeGroup).filter(([,items])=>items.length);
+      const visiblePermissionCount=orderedGroups.reduce((sum,[,items])=>sum+items.length,0);
+      const totalGranted=permissions.filter(item=>granted.has(Number(item.id))).length;
+      const roleWarning=isProtectedRole(role)?`<div class="permissions-warning"><i class="bi bi-exclamation-triangle"></i><div><b>دور نظامي: ${esc(role?.name_ar||'')}</b><span>راجع التغييرات بعناية. دور super_admin يحتفظ بوصول كامل من الخادم، ولا تُمنح صلاحياته تلقائيًا للحسابات الجديدة.</span></div></div>`:'';
+      const cards=orderedGroups.map(([group,items])=>{const groupGranted=items.filter(item=>granted.has(Number(item.id))).length;const icon=groupIcon[group]||'collection';return `<section class="permission-group-card" data-permission-group-card="${esc(group)}"><header class="permission-group-card-head"><div class="permission-group-title"><span class="permission-group-icon"><i class="bi bi-${icon}"></i></span><div><h3>${esc(group)}</h3><small>${groupGranted} من ${items.length} محددة</small></div></div><button class="btn btn-outline btn-sm" type="button" data-permission-select-group="${esc(group)}">تحديد المجموعة</button></header><div class="permission-item-list">${items.map(item=>{const meta=metaFor(item);const checked=granted.has(Number(item.id));return `<label class="permission-item-card ${checked?'is-checked':''}"><input type="checkbox" name="permission_ids" value="${item.id}" ${checked?'checked':''}><span class="permission-item-main"><b>${esc(meta.label||item.name_ar)}</b><small>${esc(meta.description)}</small><em><i class="bi bi-braces"></i> ${esc(item.code)} <span>·</span> <i class="bi bi-hdd-network"></i> ${esc(meta.api)}</em></span><span class="permission-item-action">${esc(meta.actions)}</span></label>`;}).join('')}</div></section>`;}).join('');
+      host.innerHTML=`${dashTitle('الصلاحيات','تحكم دقيق في صلاحيات الصفحات والنماذج والأزرار ومسارات API من خلال الرموز المحمية في الخادم.')}<section class="permissions-overview"><article><span>الدور المحدد</span><b>${esc(role?.name_ar||'—')}</b><small>${esc(role?.code||'—')}</small></article><article><span>إجمالي الصلاحيات</span><b>${permissions.length}</b><small>مسجلة في قاعدة البيانات</small></article><article><span>الممنوح للدور</span><b>${totalGranted}</b><small>تتحدث بعد الحفظ</small></article><article><span>النتائج الحالية</span><b>${visiblePermissionCount}</b><small>بعد البحث والمجموعة</small></article></section><section class="panel permissions-panel permissions-panel-v2"><div class="panel-body"><div class="permissions-toolbar-v2"><div class="field"><label for="permission-role">الدور الذي تريد تعديله</label><select id="permission-role">${roles.map(item=>`<option value="${item.id}" ${Number(item.id)===selectedRole?'selected':''}>${esc(item.name_ar)} · ${esc(item.code)}</option>`).join('')}</select></div><label class="permission-search-v2"><i class="bi bi-search"></i><input id="permission-query" type="search" placeholder="ابحث باسم الصلاحية أو API أو الرمز" value="${esc(query)}"></label></div><div class="permissions-tabs-v2"><button type="button" class="permissions-tab ${activeGroup==='all'?'active':''}" data-permission-group="all"><i class="bi bi-grid"></i> الكل <b>${permissions.length}</b></button>${groupOrder.filter(group=>groups[group]?.length).map(group=>`<button type="button" class="permissions-tab ${activeGroup===group?'active':''}" data-permission-group="${esc(group)}"><i class="bi bi-${groupIcon[group]||'collection'}"></i> ${esc(group)} <b>${groups[group].length}</b></button>`).join('')}</div>${roleWarning}<div class="permissions-selection-bar"><span><i class="bi bi-check2-square"></i> محدد الآن: <b data-permission-selected-count>${totalGranted}</b> من ${permissions.length}</span><button type="button" class="btn btn-outline btn-sm" data-permission-clear>إلغاء تحديد الظاهر</button></div><form id="role-permissions-form"><div class="permission-groups-v2">${cards||empty('لا توجد صلاحيات تطابق البحث الحالي.')}</div><div class="permissions-save-bar"><span>لن تُطبّق التغييرات إلا بعد الحفظ.</span><button class="btn btn-primary" type="submit" ${role?.code==='super_admin'?'disabled title="الدور الرئيسي محمي من التعديل"':''}><i class="bi bi-shield-check"></i> حفظ صلاحيات الدور</button></div></form></div></section>`;
+      $('#permission-role',host)?.addEventListener('change',event=>{selectedRole=Number(event.currentTarget.value);paint();});
+      $('#permission-query',host)?.addEventListener('input',event=>{query=event.currentTarget.value;paint();const input=$('#permission-query',host);if(input){input.focus();input.setSelectionRange(query.length,query.length);}});
+      $$('[data-permission-group]',host).forEach(button=>button.addEventListener('click',()=>{activeGroup=button.dataset.permissionGroup||'all';paint();}));
+      $$('[data-permission-select-group]',host).forEach(button=>button.addEventListener('click',()=>{const group=button.dataset.permissionSelectGroup;$$(`[data-permission-group-card="${CSS.escape(group)}"] input[name="permission_ids"]`,host).forEach(input=>{input.checked=true;input.closest('.permission-item-card')?.classList.add('is-checked');});updateCount();}));
+      $('[data-permission-clear]',host)?.addEventListener('click',()=>{$$('.permission-item-card input[name="permission_ids"]',host).forEach(input=>{input.checked=false;input.closest('.permission-item-card')?.classList.remove('is-checked');});updateCount();});
+      $$('input[name="permission_ids"]',host).forEach(input=>input.addEventListener('change',()=>{input.closest('.permission-item-card')?.classList.toggle('is-checked',input.checked);updateCount();}));
+      function updateCount(){const selected=$$('input[name="permission_ids"]:checked',host).length;const count=host.querySelector('[data-permission-selected-count]');if(count)count.textContent=String(selected);}
+      $('#role-permissions-form',host)?.addEventListener('submit',async event=>{event.preventDefault();if(role?.code==='super_admin'){showToast('صلاحيات المدير الرئيسي محمية ولا تحتاج تعديلًا.','info');return;}const button=event.currentTarget.querySelector('button[type="submit"]');if(button)button.disabled=true;const permissionIds=$$('input[name="permission_ids"]:checked',event.currentTarget).map(input=>Number(input.value));try{await api(`admin/roles/${selectedRole}/permissions`,{method:'PUT',body:JSON.stringify({permission_ids:permissionIds})});showToast('تم حفظ الصلاحيات وتحديث الحماية للدور.','success');const refreshed=await api('admin/catalog');catalog.role_permissions=refreshed.catalog.role_permissions||[];links.splice(0,links.length,...catalog.role_permissions);paint();}catch(error){showToast(error.message||'تعذر حفظ الصلاحيات.','error');}finally{if(button)button.disabled=false;}});
+    };
+    paint();
+  }
+  async function dashboardBanks(host, leading = ''){
+    const [{items}, {catalog}] = await Promise.all([api('admin/banks'), api('admin/catalog')]);
+    const currencies = catalog.currencies || [];
+    const formMarkup = (item = null, id = 'bank-form') => `<form id="${id}" class="form-grid bank-form"><div class="field"><label for="${id}_name_ar">اسم البنك</label><input id="${id}_name_ar" name="name_ar" value="${esc(item?.name_ar || '')}" placeholder="مثال: بنك الكريمي" required></div><div class="field"><label for="${id}_account_name_ar">اسم صاحب الحساب</label><input id="${id}_account_name_ar" name="account_name_ar" value="${esc(item?.account_name_ar || '')}" placeholder="اسم المنصة أو الشركة" required></div><div class="field"><label for="${id}_account_number">رقم الحساب</label><input id="${id}_account_number" name="account_number" value="${esc(item?.account_number || '')}" inputmode="numeric" dir="ltr" placeholder="رقم الحساب البنكي" required></div><div class="field"><label for="${id}_currency_id">العملة</label><select id="${id}_currency_id" name="currency_id" required><option value="">اختر العملة</option>${currencies.map((currency) => `<option value="${currency.id}" ${String(currency.id) === String(item?.currency_id || '') ? 'selected' : ''}>${esc(currency.code)} — ${esc(currency.name_ar)}</option>`).join('')}</select></div><div class="field"><label for="${id}_iban">IBAN (اختياري)</label><input id="${id}_iban" name="iban" value="${esc(item?.iban || '')}" dir="ltr" placeholder="إن وجد"></div><div class="field"><label for="${id}_branch_name_ar">الفرع (اختياري)</label><input id="${id}_branch_name_ar" name="branch_name_ar" value="${esc(item?.branch_name_ar || '')}" placeholder="اسم الفرع أو المدينة"></div><div class="field wide"><label for="${id}_notes_ar">ملاحظات للعميل (اختيارية)</label><textarea id="${id}_notes_ar" name="notes_ar" rows="2" placeholder="تعليمات التحويل أو اسم المستفيد">${esc(item?.notes_ar || '')}</textarea></div><div class="field"><label for="${id}_is_active">الحالة</label><select id="${id}_is_active" name="is_active"><option value="1" ${!item || Number(item.is_active) === 1 ? 'selected' : ''}>نشط ويظهر للتحويل</option><option value="0" ${item && Number(item.is_active) !== 1 ? 'selected' : ''}>موقوف ومخفي</option></select></div><div class="field bank-form-actions"><button class="btn btn-primary" type="submit">${item ? 'حفظ التعديل' : 'إضافة الحساب البنكي'}</button>${item ? '<button class="btn btn-outline" type="button" data-modal-close>إلغاء</button>' : ''}</div></form>`;
+    const bankRows = items.map((item) => `<tr><td><strong>${esc(item.name_ar)}</strong>${item.branch_name_ar ? `<small class="booking-route-hint">${esc(item.branch_name_ar)}</small>` : ''}</td><td>${esc(item.account_name_ar)}</td><td dir="ltr">${esc(item.account_number)}${item.iban ? `<small class="booking-route-hint" dir="ltr">IBAN: ${esc(item.iban)}</small>` : ''}</td><td>${esc(item.currency_code || '—')}</td><td>${Number(item.is_active) === 1 ? '<span class="status active">نشط</span>' : '<span class="status inactive">موقوف</span>'}</td><td><div class="table-actions"><button class="btn btn-outline btn-sm" data-bank-edit="${item.id}">تعديل</button><button class="btn btn-outline btn-sm" data-bank-status="${item.id}" data-status-value="${Number(item.is_active) === 1 ? 'inactive' : 'active'}">${Number(item.is_active) === 1 ? 'إيقاف' : 'تفعيل'}</button></div></td></tr>`).join('') || `<tr><td colspan="6">${empty('لا توجد حسابات بنكية بعد.')}</td></tr>`;
+    host.innerHTML = `${leading}${dashTitle('إعدادات البنوك','أضف الحسابات البنكية التي تظهر للعميل عند اختيار التحويل البنكي.')}<section class="panel"><div class="panel-head"><div><h3>إضافة حساب بنكي</h3><span class="muted">يتحقق النظام من مطابقة عملة الحساب مع عملة سعر الرحلة.</span></div></div><div class="panel-body">${formMarkup()}</div></section><section class="panel" style="margin-top:18px"><div class="panel-head"><h3>الحسابات البنكية (${items.length})</h3><span class="muted">الحسابات النشطة فقط تظهر في نموذج العميل.</span></div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>البنك</th><th>صاحب الحساب</th><th>رقم الحساب</th><th>العملة</th><th>الحالة</th><th>الإجراء</th></tr></thead><tbody>${bankRows}</tbody></table></div></div></section>`;
+    const save = async (event, id = null, modalLayer = null) => { event.preventDefault(); const form = event.currentTarget; const submit = form.querySelector('button[type="submit"]'); if (submit) submit.disabled = true; try { await api(id ? `admin/banks/${id}` : 'admin/banks', { method: id ? 'PUT' : 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form))) }); if (modalLayer) closeModal(); showToast(id ? 'تم تعديل الحساب البنكي.' : 'تمت إضافة الحساب البنكي.', 'success'); await dashboardBanks(host, leading); } catch (error) { showToast(error.message, 'error'); if (submit) submit.disabled = false; } };
+    $('#bank-form', host)?.addEventListener('submit', (event) => save(event));
+    $$('[data-bank-status]', host).forEach((button) => button.addEventListener('click', async () => { try { await api(`admin/banks/${button.dataset.bankStatus}/status`, { method: 'PUT', body: JSON.stringify({ status: button.dataset.statusValue }) }); showToast('تم تحديث حالة الحساب البنكي.', 'success'); await dashboardBanks(host, leading); } catch (error) { showToast(error.message, 'error'); } }));
+    $$('[data-bank-edit]', host).forEach((button) => button.addEventListener('click', () => { const item = items.find((entry) => Number(entry.id) === Number(button.dataset.bankEdit)); if (!item) return; const layer = modal(`<h3>تعديل الحساب البنكي</h3><p class="muted">عدّل بيانات الحساب ثم احفظ التغييرات.</p>${formMarkup(item, 'bank-edit-form')}`, 'bank-edit-dialog'); $('[data-modal-close]', layer)?.addEventListener('click', closeModal); $('#bank-edit-form', layer)?.addEventListener('submit', (event) => save(event, item.id, layer)); }));
+  }
+  async function dashboardSettings(host){
+    const {items} = await api('admin/contacts');
+    const typeLabels = {phone:'هاتف', whatsapp:'واتساب', email:'بريد إلكتروني', location:'موقع', hours:'ساعات العمل', custom:'مخصص'};
+    const typeOptions = Object.entries(typeLabels).map(([value,label]) => `<option value="${value}">${label}</option>`).join('');
+    const contactTable = () => `<div class="table-scroll"><table class="data-table"><thead><tr><th>النوع</th><th>العنوان</th><th>القيمة</th><th>التفصيل</th><th>الترتيب</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>${items.length ? items.map((item) => `<tr><td>${esc(typeLabels[item.type] || item.type)}</td><td>${esc(item.title_ar)}</td><td dir="ltr">${esc(item.value)}</td><td>${esc(item.description_ar || '—')}</td><td>${esc(item.sort_order)}</td><td>${status(item.status)}</td><td><button class="btn btn-outline btn-sm" data-contact-edit="${item.id}">تعديل</button> <button class="btn btn-outline btn-sm" data-contact-status="${item.id}" data-status-value="${item.status === 'active' ? 'inactive' : 'active'}">${item.status === 'active' ? 'إيقاف' : 'تفعيل'}</button></td></tr>`).join('') : `<tr><td colspan="7">${empty('لا توجد قنوات تواصل بعد.')}</td></tr>`}</tbody></table></div>`;
+    host.innerHTML = `${dashTitle('الإعدادات','إدارة هوية الموقع وقنوات التواصل من مكان واحد.')}
+      <section class="panel"><div class="panel-head"><h3>اتصل بنا</h3><span class="muted">القنوات النشطة فقط تظهر للزوار في صفحة اتصل بنا.</span></div><div class="panel-body"><form id="contact-create" class="form-grid"><div class="field"><label>النوع</label><select name="type" required>${typeOptions}</select></div><div class="field"><label>العنوان</label><input name="title_ar" placeholder="الهاتف أو البريد" required></div><div class="field"><label>القيمة</label><input name="value" placeholder="+967... أو support@example.com" required></div><div class="field"><label>التفصيل</label><input name="description_ar" placeholder="ساعات العمل أو وصف القناة"></div><div class="field"><label>الأيقونة</label><input name="icon" value="bi-info-circle" placeholder="bi-telephone"></div><div class="field"><label>الترتيب</label><input name="sort_order" type="number" min="0" max="999" value="1" required></div><div class="field"><label>الحالة</label><select name="status"><option value="active">نشط ويظهر للعامة</option><option value="inactive">موقوف ومخفي</option></select></div><div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="submit">إضافة قناة التواصل</button></div></form></div></section>
+      <section class="panel" style="margin-top:18px"><div class="panel-head"><h3>قنوات التواصل الحالية (${items.length})</h3></div><div class="panel-body">${contactTable()}</div></section>`;
+    $('#contact-create', host)?.addEventListener('submit', async (event) => { event.preventDefault(); try { await api('admin/contacts', { method:'POST', body: JSON.stringify(Object.fromEntries(new FormData(event.currentTarget))) }); showToast('تمت إضافة قناة التواصل.','success'); dashboardSettings(host); } catch (error) { showToast(error.message,'error'); } });
+    $$('[data-contact-status]', host).forEach((button) => button.addEventListener('click', async () => { try { await api(`admin/contacts/${button.dataset.contactStatus}/status`, { method:'PUT', body:JSON.stringify({status:button.dataset.statusValue}) }); showToast('تم تحديث حالة قناة التواصل.','success'); dashboardSettings(host); } catch (error) { showToast(error.message,'error'); } }));
+    $$('[data-contact-edit]', host).forEach((button) => button.addEventListener('click', () => { const item = items.find((entry) => Number(entry.id) === Number(button.dataset.contactEdit)); if (!item) return; const layer = modal(`<h3>تعديل قناة التواصل</h3><form id="contact-edit-form" class="form-grid"><div class="field"><label>النوع</label><select name="type">${Object.entries(typeLabels).map(([value,label]) => `<option value="${value}" ${item.type === value ? 'selected' : ''}>${label}</option>`).join('')}</select></div><div class="field"><label>العنوان</label><input name="title_ar" value="${esc(item.title_ar)}" required></div><div class="field"><label>القيمة</label><input name="value" value="${esc(item.value)}" required></div><div class="field"><label>التفصيل</label><input name="description_ar" value="${esc(item.description_ar || '')}"></div><div class="field"><label>الأيقونة</label><input name="icon" value="${esc(item.icon || 'bi-info-circle')}"></div><div class="field"><label>الترتيب</label><input name="sort_order" type="number" min="0" max="999" value="${esc(item.sort_order)}" required></div><div class="field"><label>الحالة</label><select name="status"><option value="active" ${item.status === 'active' ? 'selected' : ''}>نشط ويظهر للعامة</option><option value="inactive" ${item.status === 'inactive' ? 'selected' : ''}>موقوف ومخفي</option></select></div><div class="modal-actions"><button class="btn btn-primary" type="submit">حفظ التعديل</button><button class="btn btn-outline" type="button" data-modal-close>إلغاء</button></div></form>`,'contact-edit-dialog'); $('[data-modal-close]', layer)?.addEventListener('click', closeModal); $('#contact-edit-form', layer)?.addEventListener('submit', async (event) => { event.preventDefault(); try { await api(`admin/contacts/${item.id}`, { method:'PUT', body:JSON.stringify(Object.fromEntries(new FormData(event.currentTarget))) }); closeModal(); showToast('تم تعديل قناة التواصل.','success'); dashboardSettings(host); } catch (error) { showToast(error.message,'error'); } }); }));
+  }
+  async function dashboardContactMessages(host){
+    const {items} = await api('admin/contact-messages');
+    const labels = {new:'تم الإرسال', in_progress:'قيد المتابعة', resolved:'تمت المعالجة', failed:'فشل', cancelled:'ملغي'};
+    const tone = {new:'confirmed', in_progress:'pending', resolved:'active', failed:'cancelled', cancelled:'cancelled'};
+    let activeStatus='all', query='';
+    const render=()=>{const filtered=items.filter(item=>(activeStatus==='all'||item.status===activeStatus)&&(!query||[item.full_name,item.phone,item.email,item.subject,item.message].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase())));host.innerHTML=`${dashTitle('رسائل اتصل بنا','راجع الرسائل الواردة، ابحث فيها، ثم حدّث حالتها من مكان مستقل.')}<section class="panel contact-messages-panel"><div class="panel-head"><div><h3>الرسائل الواردة (${filtered.length} من ${items.length})</h3><span class="muted">اختر تبويب الحالة أو اكتب كلمة للبحث.</span></div><label class="contact-message-filter"><span>⌕</span><input id="contact-message-query" type="search" placeholder="ابحث بالاسم أو الموضوع أو الهاتف" value="${esc(query)}"></label></div><div class="panel-body"><div class="contact-message-tabs"><button type="button" class="contact-message-tab ${activeStatus==='all'?'active':''}" data-message-status="all">الكل <b>${items.length}</b></button>${Object.entries(labels).map(([value,label])=>`<button type="button" class="contact-message-tab ${activeStatus===value?'active':''}" data-message-status="${value}">${label} <b>${items.filter(item=>item.status===value).length}</b></button>`).join('')}</div><div class="table-scroll"><table class="data-table contact-messages-table"><thead><tr><th>التاريخ</th><th>الاسم</th><th>الهاتف</th><th>البريد</th><th>الموضوع</th><th>المحتوى</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>${filtered.length ? filtered.map((item) => `<tr><td>${dateTime(item.created_at)}</td><td>${esc(item.full_name)}</td><td dir="ltr">${esc(item.phone)}</td><td dir="ltr">${esc(item.email)}</td><td>${esc(item.subject)}</td><td class="contact-message-preview">${esc(item.message)}</td><td><span class="status ${tone[item.status] || 'active'}">${esc(labels[item.status] || item.status)}</span></td><td><div class="table-actions"><button class="btn btn-outline btn-sm" data-contact-message-view="${item.id}">عرض</button><button class="btn btn-outline btn-sm" data-contact-message-status="${item.id}">الحالة</button></div></td></tr>`).join('') : `<tr><td colspan="8">${empty('لا توجد رسائل تطابق الاختيار الحالي.')}</td></tr>`}</tbody></table></div></div></section>`;bindContactMessageActions(host,items,labels);$('#contact-message-query',host)?.addEventListener('input',event=>{query=event.currentTarget.value;render();});$$('[data-message-status]',host).forEach(button=>button.addEventListener('click',()=>{activeStatus=button.dataset.messageStatus;render();}));};
+    const bindContactMessageActions=(target,allItems,statusLabels)=>{const find=(id)=>allItems.find(entry=>Number(entry.id)===Number(id));$$('[data-contact-message-view]',target).forEach(button=>button.addEventListener('click',()=>{const item=find(button.dataset.contactMessageView);if(!item)return;const layer=modal(`<h3>${esc(item.subject||'رسالة من الموقع')}</h3><div class="message-detail-grid"><div><span>الاسم</span><b>${esc(item.full_name)}</b></div><div><span>الهاتف</span><b dir="ltr">${esc(item.phone)}</b></div><div><span>البريد</span><b dir="ltr">${esc(item.email)}</b></div><div><span>التاريخ</span><b>${dateTime(item.created_at)}</b></div></div><div class="contact-message-full"><b>المحتوى</b><p>${esc(item.message)}</p></div><button class="btn btn-outline" type="button" data-modal-close>إغلاق</button>`,'contact-message-detail-dialog');$('[data-modal-close]',layer)?.addEventListener('click',closeModal); }));$$('[data-contact-message-status]',target).forEach(button=>button.addEventListener('click',()=>{const item=find(button.dataset.contactMessageStatus);if(!item)return;const layer=modal(`<h3>تغيير حالة رسالة التواصل</h3><p><b>${esc(item.full_name)}</b> — ${esc(item.subject)}</p><form id="contact-message-status-form"><select name="status" class="field-input">${Object.entries(statusLabels).map(([value,label])=>`<option value="${value}" ${item.status===value?'selected':''}>${label}</option>`).join('')}</select><div class="modal-actions"><button class="btn btn-primary" type="submit">حفظ الحالة</button><button class="btn btn-outline" type="button" data-modal-close>إلغاء</button></div></form>`,'contact-message-status-dialog');$('[data-modal-close]',layer)?.addEventListener('click',closeModal);$('#contact-message-status-form',layer)?.addEventListener('submit',async event=>{event.preventDefault();try{await api(`admin/contact-messages/${item.id}/status`,{method:'PUT',body:JSON.stringify(Object.fromEntries(new FormData(event.currentTarget)))});closeModal();showToast('تم تحديث حالة رسالة التواصل.','success');dashboardContactMessages(target);}catch(error){showToast(error.message,'error');}});}));};
+    render();
+  }
+  function userRoleDialog(user, catalog, host){
+    const roles=catalog.roles||[], companies=catalog.companies||[];
+    const layer=modal(`<h3>تعيين دور المستخدم</h3><p class="muted">المستخدم: <b>${esc(user.full_name)}</b> — ${esc(user.email||'')}</p><form id="user-role-form" class="form-grid"><div class="field"><label>الدور</label><select name="role_id" required>${roles.map(item=>`<option value="${item.id}">${esc(item.name_ar)} (${esc(item.code)})</option>`).join('')}</select></div><div class="field"><label>الشركة (اختيارية)</label><select name="company_id"><option value="">دور عام</option>${companies.map(item=>`<option value="${item.id}">${esc(item.trade_name)}</option>`).join('')}</select></div><div class="modal-actions"><button class="btn btn-primary" type="submit">حفظ الدور</button><button class="btn btn-outline" type="button" data-modal-close>إلغاء</button></div></form>`, 'user-role-modal');
+    $('[data-modal-close]',layer)?.addEventListener('click',closeModal);
+    $('#user-role-form',layer)?.addEventListener('submit',async(event)=>{event.preventDefault();try{const body=Object.fromEntries(new FormData(event.currentTarget));await api(`admin/users/${user.id}/roles`,{method:'POST',body:JSON.stringify(body)});closeModal();showToast('تم تعيين الدور للمستخدم.','success');dashboardManagement(host);}catch(error){showToast(error.message,'error');}});
+  }
+  function userRoleDialog(user, catalog, host){
+    const roles=catalog.roles||[], companies=catalog.companies||[];
+    const layer=modal(`<h3>تعيين دور المستخدم</h3><p class="muted">المستخدم: <b>${esc(user.full_name)}</b> — ${esc(user.email||'')}</p><form id="user-role-form" class="form-grid"><div class="field"><label>الدور</label><select name="role_id" required>${roles.map(item=>`<option value="${item.id}">${esc(item.name_ar)} (${esc(item.code)})</option>`).join('')}</select></div><div class="field"><label>الشركة (اختيارية)</label><select name="company_id"><option value="">دور عام</option>${companies.map(item=>`<option value="${item.id}">${esc(item.trade_name)}</option>`).join('')}</select></div><div class="modal-actions"><button class="btn btn-primary" type="submit">حفظ الدور</button><button class="btn btn-outline" type="button" data-modal-close>إلغاء</button></div></form>`, 'user-role-modal');
+    $('[data-modal-close]',layer)?.addEventListener('click',closeModal);
+    $('#user-role-form',layer)?.addEventListener('submit',async(event)=>{event.preventDefault();try{const body=Object.fromEntries(new FormData(event.currentTarget));await api(`admin/users/${user.id}/roles`,{method:'POST',body:JSON.stringify(body)});closeModal();showToast('تم تعيين الدور للمستخدم.','success');dashboardManagement(host);}catch(error){showToast(error.message,'error');}});
+  }
+  async function dashboardManagement(host){
+    const {catalog}=await api('admin/catalog'); const users=catalog.users||[];
+    const rows=users.map(user=>`<tr><td>${esc(user.full_name)}</td><td dir="ltr">${esc(user.email||'—')}</td><td><span class="status active">حساب مستخدم</span></td><td><button class="btn btn-outline btn-sm" data-user-role="${user.id}">تعيين الدور</button></td></tr>`).join('')||`<tr><td colspan="4">${empty('لا توجد حسابات مستخدمين.')}</td></tr>`;
+    host.innerHTML=`${dashTitle('المستخدمون','إدارة حسابات المستخدمين وتعيين أدوارهم فقط. تم نقل العمليات التشغيلية والمالية إلى صفحاتها المتخصصة.') }<section class="panel"><div class="panel-head"><div><h3>المستخدمون (${users.length})</h3><span class="muted">لا تظهر هنا نماذج الدول أو الشركات أو العملات أو الرحلات أو العمليات المالية.</span></div></div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>الاسم</th><th>البريد</th><th>النوع</th><th>الإجراء</th></tr></thead><tbody>${rows}</tbody></table></div></div></section>`;
+    $$('[data-user-role]',host).forEach(button=>button.addEventListener('click',()=>{const user=users.find(item=>Number(item.id)===Number(button.dataset.userRole));if(user)userRoleDialog(user,catalog,host);}));
+  }
+
+  dashboardManagement=async function(host){
+    const {catalog}=await api('admin/catalog');
+    const users=catalog.users||[];
+    const renderRows=()=>{
+      const query=String(host.querySelector('[name="user_query"]')?.value||'').trim().toLowerCase();
+      const filter=String(host.querySelector('[name="user_status_filter"]')?.value||'');
+      const filtered=users.filter((user)=>{const haystack=`${user.full_name||''} ${user.email||''} ${user.phone||''}`.toLowerCase();return(!query||haystack.includes(query))&&(!filter||String(user.status||'active')===filter);});
+      const body=filtered.length?filtered.map((user)=>`<tr><td><div class="user-list-identity"><span class="user-list-avatar">${esc(String(user.full_name||'م').trim().slice(0,1))}</span><div><b>${esc(user.full_name)}</b><small>${esc(user.username||'مستخدم النظام')}</small></div></div></td><td dir="ltr">${esc(user.email||'—')}</td><td dir="ltr">${esc(user.phone||'—')}</td><td>${user.status==='inactive'||user.status==='suspended'?'<span class="status inactive">موقوف</span>':'<span class="status active">نشط</span>'}</td><td><div class="table-actions"><button class="btn btn-outline btn-sm" data-user-role="${user.id}">تعيين الدور</button><a class="btn btn-outline btn-sm" href="customers.php">العملاء</a><a class="btn btn-outline btn-sm" href="agents.php">الوكلاء</a></div></td></tr>`).join(''):`<tr><td colspan="5">${empty(query||filter?'لا توجد نتائج مطابقة للفلاتر الحالية.':'لا توجد حسابات مستخدمين.')}</td></tr>`;
+      const table=host.querySelector('[data-users-body]');if(table)table.innerHTML=body;
+      host.querySelector('[data-users-count]').textContent=`${filtered.length} من ${users.length}`;
+      host.querySelectorAll('[data-user-role]').forEach((button)=>button.addEventListener('click',()=>{const user=users.find(item=>Number(item.id)===Number(button.dataset.userRole));if(user)userRoleDialog(user,catalog,host);}));
+    };
+    host.innerHTML=`${dashTitle('المستخدمون','صفحة مخصصة للحسابات والصلاحيات فقط. أُزيلت منها نماذج الدول والمدن والعملات والرحلات والمالية.',`<button class="btn btn-primary" type="button" data-user-add>＋ إضافة مستخدم</button>`)}<section class="user-management-summary"><article><span>إجمالي الحسابات</span><b>${users.length}</b><small>حسابات مسجلة في النظام</small></article><article><span>الحسابات النشطة</span><b>${users.filter((user)=>!['inactive','suspended'].includes(user.status)).length}</b><small>يمكنها تسجيل الدخول حسب الدور</small></article><article><span>إدارة الصلاحيات</span><b>دور</b><small>تعيين الدور وربطه بالشركة من الإجراء</small></article></section><section class="panel user-management-panel"><div class="panel-head"><div><h3>قائمة المستخدمين</h3><span class="muted" data-users-count>0 من ${users.length}</span></div></div><div class="panel-body"><div class="user-management-filters"><label><span>⌕</span><input name="user_query" placeholder="ابحث بالاسم أو البريد أو الهاتف" autocomplete="off"></label><select name="user_status_filter" aria-label="فلترة حالة المستخدم"><option value="">كل الحالات</option><option value="active">نشط</option><option value="inactive">موقوف</option><option value="suspended">معلق</option></select><button class="btn btn-outline" type="button" data-user-filter-clear>مسح الفلاتر</button></div><div class="table-scroll"><table class="data-table user-management-table"><thead><tr><th>المستخدم</th><th>البريد</th><th>الهاتف</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody data-users-body></tbody></table></div></div></section><section class="user-management-guidance"><div><b>إضافة حساب جديد</b><small>اختَر نوع الحساب لفتح النموذج المتخصص في مكانه الصحيح.</small></div><div class="user-management-guidance-actions"><a class="btn btn-outline" href="customers.php">إضافة عميل</a><a class="btn btn-outline" href="agents.php">إضافة وكيل</a></div></section>`;
+    host.querySelector('[name="user_query"]')?.addEventListener('input',renderRows);host.querySelector('[name="user_status_filter"]')?.addEventListener('change',renderRows);host.querySelector('[data-user-filter-clear]')?.addEventListener('click',()=>{host.querySelector('[name="user_query"]').value='';host.querySelector('[name="user_status_filter"]').value='';renderRows();});host.querySelector('[data-user-add]')?.addEventListener('click',()=>modal(`<h3>إضافة مستخدم</h3><p class="muted">اختر نوع الحساب لفتح نموذج الإضافة المتخصص. ستبقى صفحة المستخدمين مخصصة للعرض والصلاحيات فقط.</p><div class="user-add-choice-grid"><a class="user-add-choice" href="customers.php"><b>♧ إضافة عميل</b><small>بيانات العميل والدولة والمدينة وكلمة المرور.</small></a><a class="user-add-choice" href="agents.php"><b>♙ إضافة وكيل</b><small>الشركة والعملة والعمولة والإعدادات المالية.</small></a></div>`,'user-add-dialog'));
+    renderRows();
+    host.querySelector('.user-management-guidance')?.remove();
+    const addButton=host.querySelector('[data-user-add]');
+    if(addButton){const freshButton=addButton.cloneNode(true);addButton.replaceWith(freshButton);freshButton.addEventListener('click',async()=>{try{const {catalog}=await api('admin/catalog');openAdminUserDialog(catalog,host);}catch(error){showToast(error.message||'تعذر تحميل أدوار المستخدمين.','error');}});}
+  };
+
+  function openAdminUserDialog(catalog, host){
+    const roles=(catalog.roles||[]).filter(item=>!['super_admin'].includes(item.code));
+    const companies=catalog.companies||[];
+    const companyRoles=new Set(['company_admin','booking_officer','accountant','support','agent','driver']);
+    const roleOptions=roles.map(item=>`<option value="${esc(item.code)}">${esc(item.name_ar)}${['user','driver','agent','customer'].includes(item.code)?'':' — '+esc(item.code)}</option>`).join('');
+    const catPolicy=((catalog.password_policy||[])[0])||{code:'medium',min_length:10,description:'10 أحرف على الأقل مع حروف وأرقام.'};
+    const catPolicyCode=String(catPolicy.code||'medium');
+    const catMinAttr=catPolicyCode==='numeric'?'':`minlength="${catPolicyCode==='optional'?Math.max(4,Number(catPolicy.min_length)||6):Math.max(8,Number(catPolicy.min_length)||10)}"`;
+    const catPolicyHint=esc(catPolicy.description||passwordPolicyHint(catPolicyCode,Number(catPolicy.min_length)||0));
+    const layer=modal(`<h3>إضافة مستخدم</h3><p class="muted">أدخل بيانات الحساب أولًا، ثم اختر الدور والصلاحية المناسبة. لا يتم فتح نماذج إضافة عميل أو وكيل من هذه الشاشة.</p><form id="admin-user-create-form" class="form-grid"><div class="field"><label>الاسم الكامل</label><input name="full_name" minlength="3" maxlength="180" required></div><div class="field"><label>اسم المستخدم</label><input name="username" dir="ltr" pattern="[a-z0-9_.-]{3,80}" placeholder="username" required></div><div class="field"><label>البريد الإلكتروني</label><input name="email" type="email" dir="ltr" required></div><div class="field"><label>الهاتف (اختياري)</label><input name="phone" dir="ltr"></div><div class="field"><label>كلمة المرور</label><input name="password" type="password" ${catMinAttr} required><small class="form-note">${catPolicyHint}</small></div><div class="field"><label>تأكيد كلمة المرور</label><input name="password_confirmation" type="password" ${catMinAttr} required></div><div class="field"><label>الدور أو الصلاحية</label><select name="role_code" required>${roleOptions}</select><small class="form-note">المتاح: شركة، وكيل، عميل، مستخدم، سائق، والأدوار الإدارية.</small></div><div class="field"><label>الشركة المرتبطة <span class="user-company-required">(مطلوبة لهذا الدور)</span></label><select name="company_id"><option value="">بدون شركة / دور عام</option>${companies.map(item=>`<option value="${item.id}">${esc(item.trade_name)}</option>`).join('')}</select></div><div class="field"><label>الحالة</label><select name="status"><option value="active">نشط</option><option value="suspended">موقوف</option></select></div><div class="modal-actions wide"><button class="btn btn-primary" type="submit">إنشاء المستخدم</button><button class="btn btn-outline" type="button" data-modal-close>إلغاء</button></div></form>`, 'admin-user-create-dialog');
+    $('[data-modal-close]',layer)?.addEventListener('click',closeModal);
+    const form=$('#admin-user-create-form',layer); const roleField=form?.querySelector('[name="role_code"]'); const companyField=form?.querySelector('[name="company_id"]');
+    const syncCompany=()=>{const bound=companyRoles.has(String(roleField?.value||''));if(companyField){companyField.required=bound;companyField.closest('.field')?.classList.toggle('is-required',bound);}layer.querySelector('.user-company-required')?.classList.toggle('is-hidden',!bound);};
+    roleField?.addEventListener('change',syncCompany);syncCompany();
+    form?.addEventListener('submit',async(event)=>{event.preventDefault();const body=Object.fromEntries(new FormData(form));if(body.password!==body.password_confirmation){showToast('كلمتا المرور غير متطابقتين.','error');return;}try{await api('admin/users',{method:'POST',body:JSON.stringify(body)});closeModal();showToast('تم إنشاء المستخدم وتعيين الدور بنجاح.','success');await dashboardManagement(host);}catch(error){showToast(error.message||'تعذر إنشاء المستخدم.','error');}});
+  }
+
+  const adminUserReference=(catalog)=>({
+    roles:(catalog.roles||[]).filter(item=>item.code!=='super_admin'),
+    companies:catalog.companies||[],
+    countries:(catalog.countries||[]).filter(item=>String(item.is_active??'1')!=='0'),
+    cities:(catalog.cities||[]).filter(item=>String(item.is_active??'1')!=='0'),
+    currencies:catalog.currencies||[],
+    languages:catalog.languages||[],
+    policy:((catalog.password_policy||[])[0])||{min_length:10,description:'10 أحرف على الأقل مع حروف وأرقام.'},
+    companyRoles:['company_admin','booking_officer','accountant','support','agent','driver'].join(' ')
+  });
+
+  function adminUserDialog(catalog, host, existing=null){
+    const ref=adminUserReference(catalog);
+    const isEdit=Boolean(existing);
+    const raw=(key)=>isEdit&&existing[key]!=null?String(existing[key]):'';
+    const currentRoles=raw('role_codes').split(',').map((code)=>code.trim()).filter(Boolean);
+    const primaryRole=isEdit?(ref.roles.find((role)=>currentRoles.includes(role.code))?.code||''):'';
+    const companyValue=raw('company_ids').split(',')[0]||'';
+    const countryValue=primaryRole==='agent'?raw('agent_country_id'):(primaryRole==='customer'?raw('customer_country_id'):'');
+    const cityValue=raw('customer_city_id');
+    const selected=(value,current)=>String(value)===String(current==null?'':current)?' selected':'';
+    const options=(items,toValue,toLabel,current,placeholder='')=>`${placeholder?`<option value="">${esc(placeholder)}</option>`:''}${items.map((item)=>`<option value="${esc(toValue(item))}"${selected(toValue(item),current)}>${esc(toLabel(item))}</option>`).join('')}`;
+    const roleField=isEdit
+      ? `<div class="field"><label>الدور الحالي</label><input value="${esc(ref.roles.find((role)=>role.code===primaryRole)?.name_ar||primaryRole||'غير محدد')}" disabled><small>لتغيير الدور استخدم زر «تعيين الدور» في قائمة المستخدمين.</small></div>`
+      : `<div class="field"><label>الدور أو الصلاحية</label><select name="role_code" required>${options(ref.roles,(item)=>item.code,(item)=>`${item.name_ar} (${item.code})`)}</select><small>الأدوار الإدارية والوكلاء والعملاء والمستخدمون والسائقون.</small></div>`;
+    const fields=`
+      <div class="field"><label>الاسم الكامل</label><input name="full_name" minlength="3" maxlength="180" required value="${esc(raw('full_name'))}"></div>
+      <div class="field"><label>اسم المستخدم</label><input name="username" dir="auto" pattern="[\\p{Script=Arabic}a-zA-Z0-9_.\\-]{3,80}" placeholder="username" required value="${esc(raw('username'))}"></div>
+      <div class="field"><label>البريد الإلكتروني</label><input name="email" type="email" dir="ltr" required value="${esc(raw('email'))}"></div>
+      <div class="field"><label>الهاتف (اختياري)</label><input name="phone" dir="ltr" value="${esc(raw('phone'))}"></div>
+      <div class="field"><label>كلمة المرور ${isEdit?'(اتركها فارغة لعدم التغيير)':''}</label><input name="password" type="password" minlength="${ref.policy.min_length}" ${isEdit?'':'required'} autocomplete="new-password"><small>${esc(ref.policy.description||`${ref.policy.min_length} أحرف على الأقل.`)}</small></div>
+      <div class="field"><label>تأكيد كلمة المرور</label><input name="password_confirmation" type="password" minlength="${ref.policy.min_length}" ${isEdit?'':'required'} autocomplete="new-password"></div>
+      ${roleField}
+      <div class="field"><label>الحالة</label><select name="status">${options([{value:'active',label:'نشط'},{value:'suspended',label:'موقوف'},{value:'pending',label:'معلّق'}],(item)=>item.value,(item)=>item.label,isEdit?raw('status'):'active')}</select></div>
+      <div class="field"><label>اللغة المفضلة</label><select name="language_id">${options(ref.languages,(item)=>item.id,(item)=>item.name_native,raw('language_id'),'بدون تفضيل')}</select></div>
+      <div class="field wide" data-roles="${ref.companyRoles}"><label>الشركة المرتبطة</label><select name="company_id" data-required-in="${ref.companyRoles}">${options(ref.companies,(item)=>item.id,(item)=>item.trade_name,companyValue,'بدون شركة / دور عام')}</select><small>مطلوبة للأدوار المرتبطة بشركة.</small></div>
+      <div class="field" data-roles="customer agent"><label>الدولة</label><select name="country_id" data-required-in="customer agent">${options(ref.countries,(item)=>item.id,(item)=>item.name_ar,countryValue,'اختر الدولة')}</select></div>
+      <div class="field" data-roles="customer"><label>المدينة</label><select name="city_id" data-required-in="customer">${options(ref.cities,(item)=>item.id,(item)=>item.name_ar,cityValue,'اختر المدينة')}</select></div>
+      <div class="field" data-roles="agent"><label>عملة محفظة الوكيل</label><select name="currency_id" data-required-in="agent">${options(ref.currencies,(item)=>item.id,(item)=>`${item.code} — ${item.name_ar}`,'','اختر العملة')}</select></div>
+      <div class="field" data-roles="agent"><label>نوع العمولة</label><select name="commission_type">${options([{value:'percentage',label:'نسبة مئوية (%)'},{value:'fixed',label:'مبلغ ثابت'}],(item)=>item.value,(item)=>item.label,raw('agent_commission_type')||'percentage')}</select></div>
+      <div class="field" data-roles="agent"><label>قيمة العمولة</label><input name="commission_value" type="number" min="0" step="0.01" value="${esc(raw('agent_commission_value')||'0')}"></div>
+      <div class="field" data-roles="agent"><label>رمز الوكيل (10 أرقام، اختياري)</label><input name="agent_code" dir="ltr" pattern="[0-9]{10}" value="${esc(raw('agent_code'))}"></div>
+      <div class="field" data-roles="agent"><label>خط العرض (اختياري)</label><input name="latitude" dir="ltr" type="number" step="any" value="${esc(raw('latitude'))}"></div>
+      <div class="field" data-roles="agent"><label>خط الطول (اختياري)</label><input name="longitude" dir="ltr" type="number" step="any" value="${esc(raw('longitude'))}"></div>
+      <div class="field wide"><label>ملاحظات إدارية (اختياري)</label><textarea name="admin_notes" maxlength="500" rows="2">${esc(raw('admin_notes'))}</textarea></div>
+      ${isEdit?`<div class="field wide"><label>صورة الملف الشخصي (اختياري)</label><input name="profile_image" type="file" accept="image/png,image/jpeg,image/webp"></div>`:''}
+      <div class="modal-actions wide"><button class="btn btn-primary" type="submit">${isEdit?'حفظ التعديلات':'إنشاء المستخدم'}</button><button class="btn btn-outline" type="button" data-modal-close>إلغاء</button></div>`;
+    const layer=modal(`<h3>${isEdit?'تعديل بيانات المستخدم':'إضافة مستخدم'}</h3><p class="muted">${isEdit?`الحساب: <b>${esc(existing.full_name||'')}</b>`:'أدخل بيانات الحساب، وسيظهر حقل كل دور تلقائيًا عند اختياره.'}</p><form id="admin-user-form" class="form-grid">${fields}</form>`,'admin-user-dialog');
+    $('[data-modal-close]',layer)?.addEventListener('click',closeModal);
+    const form=$('#admin-user-form',layer);
+    const syncRoles=()=>{
+      const current=isEdit?primaryRole:String(form.querySelector('[name="role_code"]')?.value||'');
+      form.querySelectorAll('[data-roles]').forEach((container)=>{
+        const allowed=container.dataset.roles.split(' ').includes(current);
+        container.hidden=!allowed;
+        container.querySelectorAll('[data-required-in]').forEach((control)=>{control.required=allowed&&control.dataset.requiredIn.split(' ').includes(current);});
+      });
+    };
+    form.querySelector('[name="role_code"]')?.addEventListener('change',syncRoles);
+    syncRoles();
+    form.addEventListener('submit',async(event)=>{
+      event.preventDefault();
+      const data=Object.fromEntries(new FormData(form));
+      const file=form.querySelector('[name="profile_image"]')?.files?.[0]||null;
+      if(!isEdit&&!String(data.password||'')){showToast('أدخل كلمة المرور.','error');return;}
+      if(String(data.password||'')!==String(data.password_confirmation||'')){showToast('كلمتا المرور غير متطابقتين.','error');return;}
+      if(!String(data.password||'')){delete data.password;delete data.password_confirmation;}
+      delete data.profile_image;
+      const submit=form.querySelector('button[type="submit"]');
+      submit.disabled=true;
+      try{
+        let userId;
+        if(isEdit){userId=existing.id;await api(`admin/users/${userId}`,{method:'PUT',body:JSON.stringify(data)});}
+        else{const response=await api('admin/users',{method:'POST',body:JSON.stringify(data)});userId=response.user?.id;}
+        if(file&&userId){await uploadMedia(`admin/users/${userId}/profile-image`,'profile',file);}
+        closeModal();
+        showToast(isEdit?'تم حفظ تعديلات المستخدم.':'تم إنشاء المستخدم بنجاح.','success');
+        await dashboardManagement(host);
+      }catch(error){submit.disabled=false;showToast(error.message||'تعذر حفظ بيانات المستخدم.','error');}
+    });
+  }
+
+  function adminUserStatusDialog(user, host){
+    const layer=modal(`<h3>تغيير حالة المستخدم</h3><p class="muted"><b>${esc(user.full_name)}</b> — ${esc(user.email||'')}</p><form id="admin-user-status-form"><div class="field"><label>الحالة</label><select name="status">${['active','suspended','pending'].map((value)=>`<option value="${value}"${String(user.status||'active')===value?' selected':''}>${({active:'نشط',suspended:'موقوف',pending:'معلّق'})[value]}</option>`).join('')}</select></div><div class="modal-actions"><button class="btn btn-primary" type="submit">حفظ الحالة</button><button class="btn btn-outline" type="button" data-modal-close>إلغاء</button></div></form>`,'admin-user-status-dialog');
+    $('[data-modal-close]',layer)?.addEventListener('click',closeModal);
+    $('#admin-user-status-form',layer)?.addEventListener('submit',async(event)=>{event.preventDefault();try{const body=Object.fromEntries(new FormData(event.currentTarget));await api(`admin/users/${user.id}/status`,{method:'PUT',body:JSON.stringify(body)});closeModal();showToast('تم تحديث حالة المستخدم.','success');await dashboardManagement(host);}catch(error){showToast(error.message||'تعذر تحديث الحالة.','error');}});
+  }
+
+  async function adminUserDelete(user, host){
+    if(!(await confirmDialog(`سيتم حذف الحساب «${user.full_name}» نهائيًا ولا يمكن التراجع عن ذلك.`,'حذف مستخدم')))return;
+    try{await api(`admin/users/${user.id}`,{method:'DELETE'});showToast('تم حذف المستخدم.','success');await dashboardManagement(host);}catch(error){showToast(error.message||'تعذر حذف المستخدم.','error');}
+  }
+
+  dashboardManagement=async function(host){
+    const {catalog}=await api('admin/catalog');
+    const users=catalog.users||[];
+    const statusText=(value)=>value==='suspended'?'موقوف':value==='pending'?'معلّق':'نشط';
+    const statusTone=(value)=>value==='active'?'active':value==='pending'?'pending':'inactive';
+    const renderRows=()=>{
+      const query=String(host.querySelector('[name="user_query"]')?.value||'').trim().toLowerCase();
+      const filter=String(host.querySelector('[name="user_status_filter"]')?.value||'');
+      const filtered=users.filter((user)=>{const haystack=`${user.full_name||''} ${user.username||''} ${user.email||''} ${user.phone||''} ${user.role_names||''}`.toLowerCase();return(!query||haystack.includes(query))&&(!filter||String(user.status||'active')===filter);});
+      const rows=filtered.length?filtered.map((user)=>`<tr><td><div class="user-list-identity"><span class="user-list-avatar">${esc(String(user.full_name||'م').trim().slice(0,1))}</span><div><b>${esc(user.full_name)}</b><small>${esc(user.username||'مستخدم النظام')}</small></div></div></td><td dir="ltr">${esc(user.email||'—')}</td><td dir="ltr">${esc(user.phone||'—')}</td><td>${esc(user.role_names||'—')}</td><td><span class="status ${statusTone(user.status)}">${statusText(user.status)}</span></td><td><div class="table-actions"><button class="btn btn-outline btn-sm" data-user-edit="${user.id}">تعديل</button><button class="btn btn-outline btn-sm" data-user-role="${user.id}">تعيين الدور</button><button class="btn btn-outline btn-sm" data-user-status="${user.id}">الحالة</button><button class="btn btn-danger-outline btn-sm" data-user-delete="${user.id}">حذف</button></div></td></tr>`).join(''):`<tr><td colspan="6">${empty(query||filter?'لا توجد نتائج مطابقة للفلاتر الحالية.':'لا توجد حسابات مستخدمين.')}</td></tr>`;
+      const table=host.querySelector('[data-users-body]');
+      if(table)table.innerHTML=rows;
+      const count=host.querySelector('[data-users-count]');
+      if(count)count.textContent=`${filtered.length} من ${users.length}`;
+      table?.querySelectorAll('[data-user-edit]').forEach((button)=>button.addEventListener('click',()=>{const user=users.find((item)=>Number(item.id)===Number(button.dataset.userEdit));if(user)adminUserDialog(catalog,host,user);}));
+      table?.querySelectorAll('[data-user-role]').forEach((button)=>button.addEventListener('click',()=>{const user=users.find((item)=>Number(item.id)===Number(button.dataset.userRole));if(user)userRoleDialog(user,catalog,host);}));
+      table?.querySelectorAll('[data-user-status]').forEach((button)=>button.addEventListener('click',()=>{const user=users.find((item)=>Number(item.id)===Number(button.dataset.userStatus));if(user)adminUserStatusDialog(user,host);}));
+      table?.querySelectorAll('[data-user-delete]').forEach((button)=>button.addEventListener('click',()=>{const user=users.find((item)=>Number(item.id)===Number(button.dataset.userDelete));if(user)adminUserDelete(user,host);}));
+    };
+    host.innerHTML=`${dashTitle('المستخدمون','إدارة حسابات المستخدمين وأدوارهم وحالاتهم من مكان واحد.',`<button class="btn btn-primary" type="button" data-user-add>＋ إضافة مستخدم</button>`)}<section class="user-management-summary"><article><span>إجمالي الحسابات</span><b>${users.length}</b><small>حسابات مسجلة في النظام</small></article><article><span>الحسابات النشطة</span><b>${users.filter((user)=>!['inactive','suspended','pending'].includes(user.status)).length}</b><small>يمكنها تسجيل الدخول حسب الدور</small></article><article><span>إدارة الصلاحيات</span><b>${(catalog.roles||[]).length}</b><small>أدوار متاحة للتعيين</small></article></section><section class="panel user-management-panel"><div class="panel-head"><div><h3>قائمة المستخدمين</h3><span class="muted" data-users-count>0 من ${users.length}</span></div></div><div class="panel-body"><div class="user-management-filters"><label><span>⌕</span><input name="user_query" placeholder="ابحث بالاسم أو البريد أو الهاتف أو الدور" autocomplete="off"></label><select name="user_status_filter" aria-label="فلترة حالة المستخدم"><option value="">كل الحالات</option><option value="active">نشط</option><option value="suspended">موقوف</option><option value="pending">معلّق</option></select><button class="btn btn-outline" type="button" data-user-filter-clear>مسح الفلاتر</button></div><div class="table-scroll"><table class="data-table user-management-table"><thead><tr><th>المستخدم</th><th>البريد</th><th>الهاتف</th><th>الأدوار</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody data-users-body></tbody></table></div></div></section>`;
+    host.querySelector('[data-user-add]')?.addEventListener('click',()=>adminUserDialog(catalog,host));
+    host.querySelector('[name="user_query"]')?.addEventListener('input',renderRows);
+    host.querySelector('[name="user_status_filter"]')?.addEventListener('change',renderRows);
+    host.querySelector('[data-user-filter-clear]')?.addEventListener('click',()=>{host.querySelector('[name="user_query"]').value='';host.querySelector('[name="user_status_filter"]').value='';renderRows();});
+    renderRows();
+  };
+
+  async function dashboardCurrencies(host){
+    const canManage=state.user?.roles.includes('super_admin'); const {items}=await api('admin/references/currencies');
+    const options=items.map(item=>`<option value="${item.id}">${esc(item.code)} — ${esc(item.name_ar)}</option>`).join('');
+    const rows=items.map(item=>`<tr><td>${esc(item.code)}</td><td>${esc(item.name_ar)}</td><td>${esc(item.symbol_ar)}</td><td>${esc(item.decimal_places)}</td><td>${Number(item.is_default)?'<span class="status confirmed">افتراضية</span>':'—'}</td><td>${Number(item.is_active)?status('active'):'<span class="status inactive">موقوف</span>'}</td><td>${canManage?`<div class="table-actions"><button class="btn btn-outline btn-sm" data-currency-edit="${item.id}">تعديل</button><button class="btn btn-danger-outline btn-sm" data-currency-delete="${item.id}">حذف</button><button class="btn btn-outline btn-sm" data-reference-status="${item.id}:${Number(item.is_active)?'inactive':'active'}">${Number(item.is_active)?'إيقاف':'تفعيل'}</button></div>`:'—'}</td></tr>`).join('')||`<tr><td colspan="7">${empty('لا توجد عملات.')}</td></tr>`;
+    host.innerHTML=`${dashTitle('العملات','أدر العملات، وحدد قيمة العملة الجديدة مقابل العملة الأساسية.',canManage?'<button class="btn btn-primary" data-reference-add>＋ إضافة عملة</button>':'')}<section class="panel"><div class="panel-head"><h3>قائمة العملات (${items.length})</h3><input class="currency-search" type="search" placeholder="بحث عن عملة أو رمز…" aria-label="بحث عن عملة"></div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>الرمز</th><th>اسم العملة</th><th>رمز العرض</th><th>المنازل</th><th>الافتراضية</th><th>الحالة</th><th>الإجراء</th></tr></thead><tbody>${rows}</tbody></table></div></div></section>`;
+    const tableRows=[...host.querySelectorAll('tbody tr')]; host.querySelector('.currency-search')?.addEventListener('input',event=>{const q=event.currentTarget.value.trim().toLocaleLowerCase('ar');tableRows.forEach(row=>{row.hidden=Boolean(q&&!row.textContent.toLocaleLowerCase('ar').includes(q));});});
+    const refresh=async()=>{operationContextCache=null;await dashboardCurrencies(host);};
+    $('[data-reference-add]',host)?.addEventListener('click',()=>{const layer=modal(`<h3>إضافة عملة</h3><form id="currency-form" class="form-grid"><div class="field"><label>رمز العملة</label><input name="code" maxlength="3" pattern="[A-Za-z]{3}" placeholder="YER" required></div><div class="field"><label>اسم العملة</label><input name="name_ar" placeholder="الريال اليمني" required></div><div class="field"><label>رمز العرض</label><input name="symbol_ar" placeholder="﷼" required></div><div class="field"><label>المنازل العشرية</label><input name="decimal_places" type="number" min="0" max="6" value="2" required></div><label class="checkbox-line wide"><input type="checkbox" name="is_default" value="1"> هل هذه العملة الافتراضية؟</label><div class="field wide"><small class="muted">العملة التي تحددها كافتراضية تصبح تلقائيًا العملة الأساسية المرجعية لأسعار الصرف، ولا يسمح النظام بأكثر من عملة افتراضية واحدة.</small></div><div class="modal-actions wide"><button class="btn btn-primary" type="submit">حفظ العملة</button><button class="btn btn-outline" type="button" data-modal-close>إلغاء</button></div></form>`, 'reference-modal');$('[data-modal-close]',layer)?.addEventListener('click',closeModal);$('#currency-form',layer)?.addEventListener('submit',async(event)=>{event.preventDefault();const form=event.currentTarget;const body=Object.fromEntries(new FormData(form));const base=body.base_currency_id;const rate=body.rate;delete body.base_currency_id;delete body.rate;try{const created=await api('admin/references/currencies',{method:'POST',body:JSON.stringify(body)});if(base&&rate){await api('admin/references/exchange-rates',{method:'POST',body:JSON.stringify({base_currency_id:base,quote_currency_id:created.reference?.id,rate,effective_at:new Date().toISOString().slice(0,19).replace('T',' ')})});}closeModal();showToast('تمت إضافة العملة وتحديث البيانات مباشرة.','success');await refresh();}catch(error){showToast(error.message||'تعذر حفظ العملة.','error');}});});
+    $$('[data-reference-status]',host).forEach(button=>button.addEventListener('click',async()=>{const [id,next]=button.dataset.referenceStatus.split(':');try{await api(`admin/references/currencies/${id}/status`,{method:'PUT',body:JSON.stringify({status:next})});showToast('تم تحديث حالة العملة.','success');await refresh();}catch(error){showToast(error.message||'تعذر تحديث حالة العملة.','error');}}));
+    $$('[data-currency-edit]',host).forEach(button=>button.addEventListener('click',()=>{const item=items.find(x=>Number(x.id)===Number(button.dataset.currencyEdit));if(!item)return;const layer=modal(`<h3>تعديل العملة</h3><form id="currency-edit-form" class="form-grid"><div class="field"><label>رمز العملة</label><input name="code" maxlength="3" pattern="[A-Za-z]{3}" value="${esc(item.code)}" required></div><div class="field"><label>اسم العملة</label><input name="name_ar" value="${esc(item.name_ar)}" required></div><div class="field"><label>رمز العرض</label><input name="symbol_ar" value="${esc(item.symbol_ar)}" required></div><div class="field"><label>المنازل العشرية</label><input name="decimal_places" type="number" min="0" max="6" value="${esc(item.decimal_places)}" required></div><label class="checkbox-line wide"><input type="checkbox" name="is_default" value="1" ${Number(item.is_default) ? 'checked' : ''}> هل هذه العملة الافتراضية؟</label><div class="modal-actions wide"><button class="btn btn-primary" type="submit">حفظ التعديل</button><button class="btn btn-outline" type="button" data-modal-close>إلغاء</button></div></form>`, 'reference-modal');$('[data-modal-close]',layer)?.addEventListener('click',closeModal);$('#currency-edit-form',layer)?.addEventListener('submit',async(event)=>{event.preventDefault();try{await api(`admin/references/currencies/${item.id}`,{method:'PUT',body:JSON.stringify(Object.fromEntries(new FormData(event.currentTarget)))});closeModal();showToast('تم تعديل العملة وتحديث العرض مباشرة.','success');await refresh();}catch(error){showToast(error.message||'تعذر تعديل العملة.','error');}}); }));
+    $$('[data-currency-delete]',host).forEach(button=>button.addEventListener('click',async()=>{if(!(await confirmDialog('سيتم حذف العملة من البيانات المرجعية. هل تريد المتابعة؟','حذف العملة')))return;try{await api(`admin/references/currencies/${button.dataset.currencyDelete}`,{method:'DELETE'});showToast('تم حذف العملة.','success');await refresh();}catch(error){showToast(error.message||'تعذر حذف العملة.','error');}}));
+  }
+
+  async function dashboardExchangeRates(host){
+    const canManage=state.user?.roles.includes('super_admin'); const {items}=await api('admin/references/exchange-rates'); const {catalog}=await api('admin/catalog'); const currencies=catalog.currencies||[];
+    const rows=items.map(item=>`<tr><td>${esc(item.base_code)}</td><td>${esc(item.quote_code)}</td><td dir="ltr">${(Number(item.rate||0)*100000).toLocaleString('en-US',{maximumFractionDigits:2})}</td><td>${dateTime(item.effective_at)}</td><td>${Number(item.is_active)?status('active'):'<span class="status inactive">موقوف</span>'}</td><td>${canManage?`<button class="btn btn-outline btn-sm" data-rate-status="${item.id}:${Number(item.is_active)?'inactive':'active'}">${Number(item.is_active)?'إيقاف':'تفعيل'}</button>`:'—'}</td></tr>`).join('')||`<tr><td colspan="6">${empty('لا توجد أسعار صرف.')}</td></tr>`;
+    const defaultCurrency=currencies.find(item=>Number(item.is_default)===1&&Number(item.is_active)!==0); const defaultCurrencyId=defaultCurrency?.id||''; const quoteOptions=currencies.filter(item=>Number(item.id)!==Number(defaultCurrencyId)).map(item=>`<option value="${item.id}">${esc(item.code)} — ${esc(item.name_ar)}</option>`).join('');
+    host.innerHTML=`${dashTitle('أسعار الصرف','العملة الافتراضية هي أساس المقارنة، ويُدخل سعر العملة الأخرى مقابل 100000 منها.',canManage?'<button class="btn btn-primary" data-rate-add>＋ إضافة سعر صرف</button>':'')}<section class="panel"><div class="panel-head"><h3>أسعار الصرف (${items.length})</h3></div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>العملة الأساسية</th><th>عملة التسعير</th><th>السعر</th><th>تاريخ التفعيل</th><th>الحالة</th><th>الإجراء</th></tr></thead><tbody>${rows}</tbody></table></div></div></section>`;
+    $('[data-rate-add]',host)?.addEventListener('click',()=>{const layer=modal(`<h3>إضافة سعر صرف</h3><form id="rate-form" class="form-grid">${defaultCurrency ? `<div class="field"><label>العملة الأساسية المرجعية</label><input value="${esc(defaultCurrency.code)} — ${esc(defaultCurrency.name_ar)}" readonly><input type="hidden" name="base_currency_id" value="${defaultCurrencyId}"></div>` : '<div class="field wide"><small class="form-note">حدد عملة افتراضية أولًا من صفحة العملات لتصبح العملة الأساسية.</small></div>'}<div class="field"><label>العملة الأخرى</label><select name="quote_currency_id" required>${quoteOptions}</select></div><div class="field"><label>قيمة العملة الأساسية</label><input value="100000" readonly dir="ltr"></div><div class="field"><label>المبلغ المقابل للعملة الأخرى</label><input name="quote_amount" type="number" min="0.00000001" step="0.00000001" placeholder="اكتب المبلغ المقابل لـ 100000" required></div><div class="field wide"><small class="muted">مثال: إذا كان 100000 من العملة الأساسية يساوي 250 من العملة الأخرى، اكتب 250.</small></div><div class="field"><label>تاريخ التفعيل</label><input name="effective_at" type="datetime-local" required></div><div class="field"><label>تاريخ الانتهاء (اختياري)</label><input name="expires_at" type="datetime-local"></div><div class="modal-actions"><button class="btn btn-primary" type="submit">حفظ السعر</button><button class="btn btn-outline" type="button" data-modal-close>إلغاء</button></div></form>`, 'reference-modal');$('[data-modal-close]',layer)?.addEventListener('click',closeModal);$('#rate-form',layer)?.addEventListener('submit',async(event)=>{event.preventDefault();const body=Object.fromEntries(new FormData(event.currentTarget)); const quoteAmount=Number(body.quote_amount||0); if(!body.base_currency_id||!body.quote_currency_id||!Number.isFinite(quoteAmount)||quoteAmount<=0){showToast('حدد العملة الافتراضية والعملّة الأخرى وأدخل المبلغ المقابل لـ100000.','error');return;} body.rate=(quoteAmount/100000).toFixed(8); delete body.quote_amount;['effective_at','expires_at'].forEach(key=>{if(body[key])body[key]=String(body[key]).replace('T',' ')+':00';});try{await api('admin/references/exchange-rates',{method:'POST',body:JSON.stringify(body)});closeModal();showToast('تمت إضافة سعر الصرف.','success');dashboardExchangeRates(host);}catch(error){showToast(error.message,'error');}});});
+    $$('[data-rate-status]',host).forEach(button=>button.addEventListener('click',async()=>{const [id,next]=button.dataset.rateStatus.split(':');try{await api(`admin/references/exchange-rates/${id}/status`,{method:'PUT',body:JSON.stringify({status:next})});showToast('تم تحديث حالة سعر الصرف.','success');dashboardExchangeRates(host);}catch(error){showToast(error.message,'error');}}));
+  }
+
+  async function dashboardAgentFinance(host){
+    const {agents}=await api('admin/people'); const {catalog}=await api('admin/catalog'); const currencies=catalog.currencies||[];
+    const agentOptions=(agents||[]).map(item=>`<option value="${item.id}" data-currency="${item.wallet_currency_id||''}" data-credit="${item.credit_limit||0}" data-minimum="${item.minimum_balance||0}" data-status="${item.agent_status||'active'}" data-credit-enabled="${Number(item.credit_enabled)?'true':'false'}" data-block-minimum="${Number(item.block_at_minimum_balance)?'true':'false'}" data-commission-type="${item.commission_type||'percentage'}" data-commission-value="${item.commission_value||0}">${esc(item.full_name)} — ${esc(item.company_name)}</option>`).join('');
+    const currencyOptions=currencies.map(item=>`<option value="${item.id}">${esc(item.code)} — ${esc(item.name_ar)}</option>`).join('');
+    host.innerHTML=`${dashTitle('إعدادات الوكلاء المالية','عدّل إعدادات وكيل محدد فقط، مع إبقاء العملية محمية بمعاملة قاعدة بيانات.')}<section class="panel"><div class="panel-head"><h3>الإعدادات المالية</h3></div><div class="panel-body"><form id="agent-finance-page-form" class="form-grid"><div class="field"><label>الوكيل</label><select name="agent_id" id="finance-agent" required>${agentOptions||'<option value="">لا يوجد وكلاء</option>'}</select></div><div class="field"><label>العملة</label><select name="currency_id" id="finance-currency" required>${currencyOptions}</select></div><div class="field"><label>حد الائتمان</label><input name="credit_limit" id="finance-credit" type="number" min="0" step="0.01" required></div><div class="field"><label>الحد الأدنى</label><input name="minimum_balance" id="finance-minimum" type="number" min="0" step="0.01" required></div><div class="field"><label>حالة الحساب</label><select name="status" id="finance-status"><option value="active">نشط</option><option value="financially_blocked">موقوف ماليًا</option><option value="suspended">موقوف</option></select></div><div class="field"><label>الائتمان</label><select name="credit_enabled" id="finance-credit-enabled"><option value="true">مفعل</option><option value="false">معطل</option></select></div><div class="field"><label>حماية الحد الأدنى</label><select name="block_at_minimum_balance" id="finance-block-minimum"><option value="true">مفعلة</option><option value="false">معطلة</option></select></div><div class="field"><label>نوع العمولة</label><select name="commission_type" id="finance-commission-type"><option value="percentage">نسبة مئوية</option><option value="fixed">مبلغ ثابت</option></select></div><div class="field"><label>قيمة العمولة</label><input name="commission_value" id="finance-commission-value" type="number" min="0" step="0.01" required></div><div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="submit" ${agents?.length?'':'disabled'}>حفظ الإعدادات المالية</button></div></form></div></section>`;
+    const requestedAgent=new URLSearchParams(location.search).get('agent_id');if(requestedAgent&&$('#finance-agent',host)?.querySelector(`option[value="${CSS.escape(requestedAgent)}"]`))$('#finance-agent',host).value=requestedAgent;const fill=()=>{const option=$('#finance-agent',host)?.selectedOptions[0];if(!option)return;$('#finance-currency',host).value=option.dataset.currency||currencies[0]?.id||'';$('#finance-credit',host).value=option.dataset.credit||0;$('#finance-minimum',host).value=option.dataset.minimum||0;$('#finance-status',host).value=option.dataset.status||'active';$('#finance-credit-enabled',host).value=option.dataset.creditEnabled||'false';$('#finance-block-minimum',host).value=option.dataset.blockMinimum||'false';$('#finance-commission-type',host).value=option.dataset.commissionType||'percentage';$('#finance-commission-value',host).value=option.dataset.commissionValue||0;};fill();$('#finance-agent',host)?.addEventListener('change',fill);$('#agent-finance-page-form',host)?.addEventListener('submit',async(event)=>{event.preventDefault();const body=Object.fromEntries(new FormData(event.currentTarget));const id=body.agent_id;delete body.agent_id;try{await api(`admin/agents/${id}/financial-settings`,{method:'PUT',body:JSON.stringify(body)});showToast('تم تحديث الإعدادات المالية للوكيل.','success');dashboardAgentFinance(host);}catch(error){showToast(error.message,'error');}});
+  }
+
+  async function dashboardCompanyFinance(host){
+    const isSuper=state.user?.roles?.includes('super_admin');
+    const catalog=isSuper?(await api('admin/catalog')).catalog||{}:{};
+    const companies=catalog.companies||[];
+    const locationParams=new URLSearchParams(location.search); const queryCompany=locationParams.get('company_id'); const queryStart=locationParams.get('start_date')||''; const queryEnd=locationParams.get('end_date')||'';
+    const companyId=queryCompany||String(state.user?.company_id||companies[0]?.id||'');
+    if(!companyId){host.innerHTML=`${dashTitle('كشف حساب الشركة','لا توجد شركة مرتبطة بالحساب لعرض بياناتها المالية.')}<section class="panel"><div class="panel-body">${empty('أضف شركة أو اربط الحساب بشركة أولًا.')}</div></section>`;return;}
+    const query=`?company_id=${encodeURIComponent(companyId)}`; const transactionQuery=`?company_id=${encodeURIComponent(companyId)}${queryStart?`&start_date=${encodeURIComponent(queryStart)}`:''}${queryEnd?`&end_date=${encodeURIComponent(queryEnd)}`:''}`;
+    const [summary,transactions]=await Promise.all([api(`admin/company-finance/summary${query}`),api(`admin/company-finance/transactions${transactionQuery}`)]);
+    const company=summary.company||{}; const settings=summary.settings||{}; const accounts=summary.accounts||[]; const items=transactions.items||[];
+    const companySelect=isSuper?`<select name="company_id" aria-label="الشركة">${companies.map(item=>`<option value="${item.id}" ${String(item.id)===String(companyId)?'selected':''}>${esc(item.trade_name)}</option>`).join('')}</select>`:`<input type="text" value="${esc(company.trade_name||'الشركة المرتبطة')}" aria-label="الشركة" disabled>`;
+    const accountRows=accounts.map(item=>`<tr><td>${esc(item.name_ar)}</td><td>${esc(item.account_code)}</td><td>${esc(item.currency_code)}</td><td>${money(item.current_balance,item.currency_symbol)}</td><td>${Number(item.is_active)===1?status('active'):status('inactive')}</td></tr>`).join('')||`<tr><td colspan="5">${empty('لا توجد حسابات مالية مسجلة بعد؛ ستظهر حسابات متحصلات العملاء عند تأكيد الدفع.')}</td></tr>`;
+    const transactionRows=items.map(item=>`<tr><td>${dateTime(item.created_at)}</td><td>${esc(item.account_name)}</td><td>${esc(item.booking_number||'—')}</td><td>${money(item.debit_amount,item.currency_symbol)}</td><td>${money(item.credit_amount,item.currency_symbol)}</td><td>${esc(item.note_ar||item.transaction_type||'—')}</td><td>${esc(item.created_by||'—')}</td></tr>`).join('')||`<tr><td colspan="7">${empty('لا توجد حركات مالية خلال الفترة المحددة.')}</td></tr>`;
+    host.innerHTML=`${dashTitle('كشف حساب الشركة','أرصدة الحسابات وحركات التحصيل المسجلة من عمليات الدفع المؤكدة.')}<section class="panel company-finance-toolbar"><div class="panel-body"><form id="company-finance-filter" class="form-grid"><div class="field"><label>الشركة</label>${companySelect}</div><div class="field"><label>من تاريخ</label><input type="date" name="start_date" value="${esc(queryStart)}"></div><div class="field"><label>إلى تاريخ</label><input type="date" name="end_date" value="${esc(queryEnd)}"></div><div class="field"><label>&nbsp;</label><button class="btn btn-outline" type="submit">تحديث الكشف</button></div></form></div></section><section class="finance-account-grid">${accounts.length?accounts.map(item=>`<article class="finance-account-card"><span>${esc(item.name_ar)}</span><strong>${money(item.current_balance,item.currency_symbol)}</strong><small>${esc(item.currency_code)} · ${esc(item.account_code)}</small></article>`).join(''):`<article class="finance-account-card"><span>الحسابات</span><strong>0</strong><small>ستظهر الأرصدة عند تسجيل دفعة شركة أو تحويل بنكي.</small></article>`}</section><section class="panel"><div class="panel-head"><h3>الحسابات المالية</h3></div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>الحساب</th><th>الرمز</th><th>العملة</th><th>الرصيد</th><th>الحالة</th></tr></thead><tbody>${accountRows}</tbody></table></div></div></section><section class="panel"><div class="panel-head"><h3>إعدادات الشركة المالية</h3><span class="muted">تُحفظ على مستوى الشركة ولا تغيّر سجل الحركات السابقة.</span></div><div class="panel-body"><form id="company-finance-settings" class="form-grid"><div class="field"><label>دورة التسوية (بالأيام)</label><input type="number" name="settlement_cycle_days" min="1" max="365" value="${esc(settings.settlement_cycle_days??7)}" required></div><div class="field"><label>مدة استحقاق الدفع (بالأيام)</label><input type="number" name="payment_due_days" min="0" max="365" value="${esc(settings.payment_due_days??0)}" required></div><div class="field"><label>الحد الائتماني</label><input type="number" name="credit_limit_amount" min="0" step="0.01" value="${esc(settings.credit_limit_amount??0)}" required></div><label class="check-field"><input type="checkbox" name="allow_agent_credit" value="1" ${Number(settings.allow_agent_credit)===1?'checked':''}> السماح بالشراء الآجل للوكلاء المرتبطين بالشركة</label><div class="field wide"><label>ملاحظات مالية</label><textarea name="notes_ar" maxlength="500" rows="3">${esc(settings.notes_ar||'')}</textarea></div><div class="modal-actions wide"><button class="btn btn-primary" type="submit">حفظ الإعدادات</button></div></form></div></section><section class="panel" style="margin-top:18px"><div class="panel-head"><h3>الحركات المالية (${items.length})</h3><span class="muted">المدين = المبلغ الداخل إلى الحساب المسجل.</span></div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>التاريخ</th><th>الحساب</th><th>الحجز</th><th>مدين</th><th>دائن</th><th>البيان</th><th>بواسطة</th></tr></thead><tbody>${transactionRows}</tbody></table></div></div></section>`;
+    $('#company-finance-filter')?.addEventListener('submit',event=>{event.preventDefault();const data=new FormData(event.currentTarget);const params=new URLSearchParams({company_id:String(data.get('company_id')||companyId),start_date:String(data.get('start_date')||''),end_date:String(data.get('end_date')||'')});history.replaceState(null,'',`${location.pathname}?${params}`);loadDashboardPage('company_finance');});
+    $('#company-finance-settings')?.addEventListener('submit',async event=>{event.preventDefault();const data=new FormData(event.currentTarget);const body={settlement_cycle_days:Number(data.get('settlement_cycle_days')),payment_due_days:Number(data.get('payment_due_days')),credit_limit_amount:Number(data.get('credit_limit_amount')),allow_agent_credit:data.get('allow_agent_credit')==='1',notes_ar:String(data.get('notes_ar')||'')};try{await api(`admin/company-finance/settings${query}`,{method:'PUT',body:JSON.stringify(body)});showToast('تم حفظ إعدادات الشركة المالية.','success');}catch(error){showToast(error.message,'error');}});
+  }
+
+  async function dashboardAgentTransactions(host){
+    const {agents}=await api('admin/people'); const requested=new URLSearchParams(location.search).get('agent_id'); const agentId=requested&&agents.some(item=>String(item.id)===String(requested))?requested:String(agents[0]?.id||'');
+    const options=(agents||[]).map(item=>`<option value="${item.id}" ${String(item.id)===String(agentId)?'selected':''}>${esc(item.full_name)} — ${esc(item.company_name)}</option>`).join('');
+    let items=[]; if(agentId){items=(await api(`admin/agents/${agentId}/transactions`)).items||[];}
+    const rows=items.map(item=>`<tr><td>${dateTime(item.created_at)}</td><td>${esc(item.transaction_type)}</td><td>${money(item.debit_amount,item.currency_symbol)}</td><td>${money(item.credit_amount,item.currency_symbol)}</td><td>${money(item.balance_after,item.currency_symbol)}</td><td>${money(item.debt_after,item.currency_symbol)}</td><td>${esc(item.reason)}</td></tr>`).join('')||`<tr><td colspan="7">${empty('لا توجد حركات مالية لهذا الوكيل.')}</td></tr>`;
+    host.innerHTML=`${dashTitle('كشف حساب الوكيل','عرض الحركات المالية المسجلة للوكيل دون تعديل مباشر على الرصيد.')}<section class="panel"><div class="panel-head"><h3>حساب الوكيل</h3></div><div class="panel-body"><form id="agent-transactions-filter" class="form-grid"><div class="field"><label>الوكيل</label><select name="agent_id" required>${options||'<option value="">لا يوجد وكلاء</option>'}</select></div><div class="field"><label>&nbsp;</label><button class="btn btn-outline" type="submit">عرض الكشف</button></div></form></div></section><section class="panel" style="margin-top:18px"><div class="panel-head"><h3>الحركات المالية (${items.length})</h3></div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>التاريخ</th><th>العملية</th><th>مدين</th><th>دائن</th><th>الرصيد</th><th>الدين</th><th>السبب</th></tr></thead><tbody>${rows}</tbody></table></div></div></section>`;
+    $('#agent-transactions-filter',host)?.addEventListener('submit',(event)=>{event.preventDefault();const id=new FormData(event.currentTarget).get('agent_id');location.href=`agent-transactions.php?agent_id=${encodeURIComponent(id)}`;});
+  }
+
+  async function dashboardAgentCredit(host){
+    const {agents}=await api('admin/people'); const {catalog}=await api('admin/catalog'); const currencies=catalog.currencies||[];
+    const agentOptions=(agents||[]).map(item=>`<option value="${item.id}">${esc(item.full_name)} — ${esc(item.company_name)}</option>`).join(''); const currencyOptions=currencies.map(item=>`<option value="${item.id}">${esc(item.code)} — ${esc(item.name_ar)}</option>`).join('');
+    host.innerHTML=`${dashTitle('شحن رصيد الوكيل','كل عملية شحن تُسجل كحركة مالية داخل معاملة ذرية، ولا يُعدّل الرصيد مباشرة دون سجل.')}<section class="panel"><div class="panel-head"><h3>عملية شحن مستقلة</h3></div><div class="panel-body"><form id="agent-credit-page-form" class="form-grid"><div class="field"><label>الوكيل</label><select name="agent_id" required>${agentOptions||'<option value="">لا يوجد وكلاء</option>'}</select></div><div class="field"><label>العملة</label><select name="currency_id" required>${currencyOptions}</select></div><div class="field"><label>المبلغ</label><input name="amount" type="number" min="0.01" step="0.01" required></div><div class="field wide"><label>سبب الشحن</label><input name="reason" placeholder="تحويل أو تسوية مالية" maxlength="500" required></div><div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="submit" ${agents?.length?'':'disabled'}>تسجيل عملية الشحن</button></div></form></div></section>`;
+    $('#agent-credit-page-form',host)?.addEventListener('submit',async(event)=>{event.preventDefault();const body=Object.fromEntries(new FormData(event.currentTarget));const id=body.agent_id;delete body.agent_id;try{await api(`admin/agents/${id}/wallet/credit`,{method:'POST',body:JSON.stringify(body)});showToast('تم شحن الرصيد وتسجيل الحركة المالية.','success');event.currentTarget.reset();}catch(error){showToast(error.message,'error');}});
+  }
+
+  async function submitManagedOperation(event,endpoint,body,host,method='POST',reload=dashboardManagement){try{await api(endpoint,{method,body:JSON.stringify(body)});showToast('تم حفظ البيانات الإدارية.','success');reload(host);}catch(error){showToast(error.message,'error');}}
+  async function createOperation(event,endpoint,host,reload=dashboardOperations){event.preventDefault();try{await api(endpoint,{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(event.currentTarget)))});operationContextCache=null;showToast('تم حفظ البيانات التشغيلية.','success');await reload(host);closeModal();}catch(error){showToast(error.message,'error');}}
+  function bindBookingButtons(host){$$('[data-confirm]',host).forEach(b=>b.addEventListener('click',()=>confirmBooking(Number(b.dataset.confirm))));$$('[data-reject]',host).forEach(b=>b.addEventListener('click',()=>rejectBooking(Number(b.dataset.reject))));$$('[data-booking-detail]',host).forEach(b=>b.addEventListener('click',()=>showBookingDetail(Number(b.dataset.bookingDetail))));}
+    async function confirmBooking(id, after = null){if(!(await confirmDialog('سيتم تأكيد الحجز وإصدار التذاكر للمسافر. هل تريد المتابعة؟','تأكيد الحجز')))return;try{await api(`bookings/${id}/confirm`,{method:'PUT',body:'{}'});showToast('تم تأكيد الحجز وإصدار التذاكر.','success');if(typeof after==='function')return after();loadDashboardPage('bookings');}
+catch(error){showToast(error.message,'error');}}
+  async function receivePayment(id, after = null){const layer=modal(`<h2>تأكيد استلام الدفع</h2><p class="muted">سيتم تغيير حالة الدفع إلى «مدفوع» وتسجيل الحركة في الحساب المالي المرتبط. اكتب رقم المرجع إذا كان الدفع بتحويل بنكي.</p><form id="receive-payment-form" class="form-grid"><div class="field wide"><label for="payment-reference-number">رقم مرجع الدفع <span class="muted">(اختياري)</span></label><input id="payment-reference-number" name="reference_number" maxlength="128" dir="ltr" placeholder="رقم الإيصال أو التحويل"></div><div class="modal-actions wide"><button class="btn btn-primary" type="submit">تأكيد استلام الدفع</button><button class="btn btn-outline" type="button" data-modal-close>إلغاء</button></div></form>`, 'receive-payment-dialog');$('[data-modal-close]',layer)?.addEventListener('click',closeModal);$('#receive-payment-form',layer)?.addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget;const submit=form.querySelector('button[type="submit"]');if(submit){submit.disabled=true;submit.textContent='جارٍ تسجيل الدفع…';}try{await api(`bookings/${id}/payment`,{method:'PUT',body:JSON.stringify(Object.fromEntries(new FormData(form)))});closeModal();showToast('تم تأكيد استلام الدفع وتسجيل الحركة المالية.','success');if(typeof after==='function')return after();loadDashboardPage('bookings');}catch(error){showToast(error.message||'تعذر تسجيل استلام الدفع.', 'error');if(submit){submit.disabled=false;submit.textContent='تأكيد استلام الدفع';}}});}
+  async function rejectBooking(id, after = null){const layer=modal(`<h2>رفض الحجز الإداري</h2><p class="muted">اكتب سبب الرفض؛ سيظهر للعميل في تفاصيل الحجز وإشعاره. أما إلغاء العميل فيتم من حسابه ما دام الحجز قيد الانتظار.</p><form id="reject-booking-form"><div class="field"><label for="reject-booking-reason">سبب الإلغاء أو الرفض</label><textarea id="reject-booking-reason" name="reason" rows="4" maxlength="500" required placeholder="مثال: لم يتم تأكيد بيانات المسافر أو لا تتوفر المقاعد."></textarea></div><div class="modal-actions"><button class="btn btn-danger-outline" type="submit">تأكيد الرفض وإشعار العميل</button><button class="btn btn-outline" type="button" data-modal-close>رجوع</button></div></form>`,'reject-booking-dialog');$('[data-modal-close]',layer)?.addEventListener('click',closeModal);$('#reject-booking-form',layer)?.addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget;const reason=String(new FormData(form).get('reason')||'').trim();if(!reason)return;const submit=form.querySelector('button[type="submit"]');if(submit){submit.disabled=true;submit.textContent='جارٍ حفظ السبب…';}try{await api(`bookings/${id}/reject`,{method:'PUT',body:JSON.stringify({reason})});closeModal();showToast('تم رفض الحجز وتحرير المقعد وإشعار العميل.','success');if(typeof after==='function')return after();loadDashboardPage('bookings');}catch(error){showToast(error.message,'error');if(submit){submit.disabled=false;submit.textContent='تأكيد الرفض وإشعار العميل';}}});}
+  async function dashboardWallet(host){const {items}=await api('agent/wallet');host.innerHTML=`${dashTitle('الرصيد والائتمان','جميع الأرقام مفصولة حسب العملة.')}${stats(items.map(w=>({l:`المتاح للحجز (${w.currency_code})`,v:money(w.booking_available,w.currency_symbol),i:'◈',c:'#3b82f6'})))}<section class="panel" style="margin-top:18px"><div class="panel-head"><h3>تفاصيل المحافظ</h3></div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>العملة</th><th>الرصيد</th><th>الحد الائتماني</th><th>الدين المستخدم</th><th>المتبقي</th></tr></thead><tbody>${items.map(w=>`<tr><td>${esc(w.currency_code)}</td><td>${money(w.balance,w.currency_symbol)}</td><td>${money(w.credit_limit,w.currency_symbol)}</td><td>${money(w.used_debt,w.currency_symbol)}</td><td>${money(w.credit_available,w.currency_symbol)}</td></tr>`).join('')}</tbody></table></div></div></section>`;}
+  async function dashboardTransactions(host){const {items}=await api('agent/transactions');host.innerHTML=`${dashTitle('كشف الحساب','جميع الحركات المالية المسجلة للحساب.')}<section class="panel"><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>التاريخ</th><th>العملية</th><th>مدين</th><th>دائن</th><th>الرصيد</th><th>الدين</th><th>السبب</th></tr></thead><tbody>${items.length?items.map(i=>`<tr><td>${dateTime(i.created_at)}</td><td>${esc(i.transaction_type)}</td><td>${money(i.debit_amount,i.currency_symbol)}</td><td>${money(i.credit_amount,i.currency_symbol)}</td><td>${money(i.balance_after,i.currency_symbol)}</td><td>${money(i.debt_after,i.currency_symbol)}</td><td>${esc(i.reason)}</td></tr>`).join(''):`<tr><td colspan="7">${empty('لا توجد حركات مالية.')}</td></tr>`}</tbody></table></div></div></section>`;}
+  async function dashboardCommissions(host){const {items}=await api('agent/commissions');host.innerHTML=`${dashTitle('العمولات','تُحتسب عند تأكيد حجز الوكيل.')}<section class="panel"><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>الحجز</th><th>النوع</th><th>القيمة</th><th>العمولة</th><th>الحالة</th><th>التاريخ</th></tr></thead><tbody>${items.length?items.map(i=>`<tr><td>${esc(i.booking_number)}</td><td>${esc(i.commission_type)}</td><td>${esc(i.rate_value)}</td><td>${money(i.amount,i.currency_symbol)}</td><td>${status(i.status)}</td><td>${dateTime(i.created_at)}</td></tr>`).join(''):`<tr><td colspan="6">${empty('لا توجد عمولات بعد.')}</td></tr>`}</tbody></table></div></div></section>`;}
+  async function dashboardReports(host, filters={}){
+    const query=new URLSearchParams(Object.entries(filters).filter(([,value])=>value));
+    const [report,currencies,countries,companies]=await Promise.all([api(`reports/overview${query.toString()?`?${query}`:''}`),api('currencies'),api('countries'),api('companies')]);
+    const financialHeaders=report.report.can_view_financials?'<th>تكلفة الشركة</th><th>مستحق الشركة</th><th>عمولة المنصة</th>':'';const financialCells=(item)=>report.report.can_view_financials?`<td>${money(item.confirmed_company_cost,item.currency_symbol)}</td><td>${money(item.confirmed_company_payable,item.currency_symbol)}</td><td>${money(item.confirmed_platform_commission,item.currency_symbol)}</td>`:'';const columnCount=report.report.can_view_financials?9:6;const comparison=report.report.monthly_comparison||{};const comparisonTrend=Number(comparison.percentage||0);const comparisonPanel=`<section class="dashboard-report-summary report-comparison"><div class="info-box report-info-box report-info-current"><span class="info-box-icon bg-info"><i class="bi bi-calendar-check" aria-hidden="true"></i></span><div class="info-box-content"><span class="info-box-text">حجوزات الشهر الحالي</span><span class="info-box-number">${comparison.current_bookings||0}</span><span class="progress-description">${comparison.current_month||'هذا الشهر'} · مؤكدة: ${comparison.current_confirmed||0}</span></div></div><div class="info-box report-info-box report-info-previous"><span class="info-box-icon bg-secondary"><i class="bi bi-calendar3" aria-hidden="true"></i></span><div class="info-box-content"><span class="info-box-text">حجوزات الشهر السابق</span><span class="info-box-number">${comparison.previous_bookings||0}</span><span class="progress-description">${comparison.previous_month||'الشهر السابق'} · مؤكدة: ${comparison.previous_confirmed||0}</span></div></div><div class="info-box report-info-box ${comparisonTrend>0?'bg-success':comparisonTrend<0?'bg-danger':'bg-secondary'}"><span class="info-box-icon"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i></span><div class="info-box-content"><span class="info-box-text">التغير الشهري</span><span class="info-box-number">${comparisonTrend>0?'+':''}${comparisonTrend}%</span><span class="progress-description">${comparisonTrend>0?'ارتفاع':comparisonTrend<0?'انخفاض':'بدون تغير'} مقارنة بالشهر السابق</span></div></div></section>`;
+    host.innerHTML=`${dashTitle('التقارير الأساسية','صفِّ البيانات حسب الموقع والشركة والوكيل والرحلة والفترة والعملة.')}${comparisonPanel}<section class="panel" style="margin-bottom:18px"><div class="panel-body"><form id="report-filter" class="form-grid"><div class="field"><label>من تاريخ</label><input type="date" name="start_date" value="${esc(filters.start_date||'')}"></div><div class="field"><label>إلى تاريخ</label><input type="date" name="end_date" value="${esc(filters.end_date||'')}"></div><div class="field"><label>العملة</label><select name="currency_id"><option value="">كل العملات</option>${currencies.items.map(c=>`<option value="${c.id}" ${String(filters.currency_id)===String(c.id)?'selected':''}>${esc(c.code)} — ${esc(c.name_ar)}</option>`).join('')}</select></div><div class="field"><label>الدولة</label><select name="country_id"><option value="">كل الدول</option>${countries.items.map(c=>`<option value="${c.id}" ${String(filters.country_id)===String(c.id)?'selected':''}>${esc(c.name_ar)}</option>`).join('')}</select></div><div class="field"><label>الشركة</label><select name="company_id"><option value="">كل الشركات</option>${companies.items.map(c=>`<option value="${c.id}" ${String(filters.company_id)===String(c.id)?'selected':''}>${esc(c.trade_name)}</option>`).join('')}</select></div><div class="field"><label>معرف الوكيل</label><input name="agent_id" type="number" min="1" value="${esc(filters.agent_id||'')}" placeholder="اختياري"></div><div class="field"><label>معرف الرحلة</label><input name="trip_id" type="number" min="1" value="${esc(filters.trip_id||'')}" placeholder="اختياري"></div><div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="submit">تطبيق التصفية</button></div></form></div></section><section class="panel"><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>العملة</th><th>إجمالي الحجوزات</th><th>قيد الانتظار</th><th>المؤكدة</th><th>المبيعات المؤكدة</th><th>العمولات</th>${financialHeaders}</tr></thead><tbody>${report.report.by_currency.map(i=>`<tr><td>${esc(i.currency_code)}</td><td>${i.total_bookings}</td><td>${i.pending_bookings}</td><td>${i.confirmed_bookings}</td><td>${money(i.confirmed_sales,i.currency_symbol)}</td><td>${money(i.commissions,i.currency_symbol)}</td>${financialCells(i)}</tr>`).join('')||`<tr><td colspan="${columnCount}">${empty('لا توجد بيانات للفلاتر الحالية.')}</td></tr>`}</tbody></table></div></div></section>`;
+    $('#report-filter',host).addEventListener('submit',(event)=>{event.preventDefault();dashboardReports(host,Object.fromEntries(new FormData(event.currentTarget)));});
+  }
+  async function dashboardTickets(host){const {items}=await api('tickets');host.innerHTML=`${dashTitle('التذاكر','تذاكر الحجوزات المؤكدة ضمن نطاق حسابك.')}<section class="panel"><div class="panel-body">${bookingTicketsTable(items)}</div></section>`;$$('[data-ticket]').forEach(b=>b.addEventListener('click',()=>showTicket(Number(b.dataset.ticket))));}
+  function bookingTicketsTable(items){return `<div class="table-scroll"><table class="data-table"><thead><tr><th>رقم التذكرة</th><th>المسافر</th><th>المقعد</th><th>الرحلة</th><th>حالة التذكرة</th><th>حالة الدفع</th><th>نوع الدفع</th><th></th></tr></thead><tbody>${items.length?items.map(i=>`<tr><td>${esc(i.ticket_number)}</td><td>${esc(i.full_name_ar)}</td><td>${esc(seatLabel(i.seat_code))}</td><td>${esc(i.trip_number)}</td><td>${status(i.status)}</td><td><span class="ticket-payment-badge ${esc(i.payment_status || 'unpaid')}">${esc(paymentLabel(i.payment_status, i.payment_channel))}</span></td><td>${esc(({agent:'عند الوكيل',company:'في الشركة',bank_transfer:'تحويل بنكي'})[i.payment_channel] || '—')}</td><td><button class="btn btn-outline btn-sm" data-ticket="${i.id}">عرض التفاصيل</button></td></tr>`).join(''):`<tr><td colspan="8">${empty('لا توجد تذاكر صادرة.')}</td></tr>`}</tbody></table></div>`;}
+  async function updateTicket(id, backdrop){const form=$('[data-ticket-edit-form]',backdrop);if(!form)return;const submit=form.querySelector('button[type="submit"]');if(submit){submit.disabled=true;submit.textContent='جارٍ حفظ التعديل…';}try{await api(`tickets/${id}`,{method:'PUT',body:JSON.stringify(Object.fromEntries(new FormData(form)))});showToast('تم تحديث رقم المقعد والجنس.','success');closeModal();await loadDashboardPage('tickets');}catch(error){showToast(error.message,'error');if(submit){submit.disabled=false;submit.textContent='حفظ التعديل';}}}
+  async function showTicket(id){try{const {ticket}=await api(`tickets/${id}`);let seats=[];if(ticket.trip_id&&ticket.segment_id){try{seats=(await api(`trips/${ticket.trip_id}/seats?segment_id=${ticket.segment_id}`)).items||[];}catch{seats=[];}}const hasCoordinates=ticket.company_latitude!==null&&ticket.company_latitude!==''&&ticket.company_longitude!==null&&ticket.company_longitude!=='';const latitude=Number(ticket.company_latitude),longitude=Number(ticket.company_longitude);const mapLink=hasCoordinates&&Number.isFinite(latitude)&&Number.isFinite(longitude)?`<a class="btn btn-outline btn-sm" href="https://www.google.com/maps?q=${encodeURIComponent(`${latitude},${longitude}`)}" target="_blank" rel="noopener noreferrer">⌖ موقع شركة النقل على الخريطة</a>`:'';const canEdit=role==='admin'&&((state.user?.roles||[]).includes('super_admin')||(state.user?.permissions||[]).includes('confirm_booking'));const seatOptions=seats.length?seats.filter(s=>Number(s.is_booked)!==1||Number(s.id)===Number(ticket.bus_seat_id)).map(s=>`<option value="${esc(s.id)}" ${Number(s.id)===Number(ticket.bus_seat_id)?'selected':''}>المقعد ${esc(seatLabel(s.seat_code))}${Number(s.is_booked)===1?' — الحالي':''}</option>`).join(''):`<option value="${esc(ticket.bus_seat_id||'')}" selected>المقعد ${esc(seatLabel(ticket.seat_code))}</option>`;const editForm=canEdit?`<form class="ticket-edit-form" data-ticket-edit-form="${id}"><strong>تعديل بيانات التذكرة</strong><div class="form-grid"><div class="field"><label>رقم المقعد</label><select name="bus_seat_id" required>${seatOptions}</select></div><div class="field"><label>نوع الجنس</label><select name="gender" required><option value="male" ${ticket.gender==='male'?'selected':''}>ذكر</option><option value="female" ${ticket.gender==='female'?'selected':''}>أنثى</option></select></div></div><button class="btn btn-primary" type="submit">حفظ التعديل</button></form>`:'';const backdrop=modal(`<div class="ticket-card ticket-admin-print-card" style="box-shadow:none"><div class="ticket-head"><div>تذكرة سفر</div><h3>${esc(ticket.company_name)}</h3></div><div class="ticket-body"><div class="ticket-route"><div><b>الرحلة</b><span>${esc(ticket.trip_number)}</span></div><strong>←</strong><div><b>موعد المغادرة</b><span>${dateTime(ticket.departure_at)}</span></div></div><div class="ticket-grid"><div class="ticket-item"><span>المسافر</span><b>${esc(ticket.full_name_ar)}</b></div><div class="ticket-item"><span>المقعد</span><b>${esc(seatLabel(ticket.seat_code))}</b></div><div class="ticket-item"><span>رقم التذكرة</span><b>${esc(ticket.ticket_number)}</b></div><div class="ticket-item"><span>رقم الحجز</span><b>${esc(ticket.booking_number||'—')}</b></div><div class="ticket-item"><span>حالة التذكرة</span>${status(ticket.status)}</div><div class="ticket-item"><span>حالة الطلب</span>${status(ticket.booking_status||'—')}</div><div class="ticket-item"><span>حالة الدفع</span><span class="ticket-payment-badge ${esc(ticket.payment_status||'unpaid')}">${esc(paymentLabel(ticket.payment_status, ticket.payment_channel))}</span></div><div class="ticket-item"><span>نوع الدفع</span><b>${esc(({agent:'عند الوكيل',company:'في الشركة',bank_transfer:'تحويل بنكي'})[ticket.payment_channel] || '—')}</b></div>${ticket.payment_reference_number ? `<div class="ticket-item"><span>رقم العملية</span><b dir="ltr">${esc(ticket.payment_reference_number)}</b></div>` : ''}${ticket.payment_receipt_image_path ? `<div class="ticket-item"><span>إشعار التحويل</span><a href="${mediaPath(ticket.payment_receipt_image_path)}" target="_blank" rel="noopener">عرض الصورة</a></div>` : ''}<div class="ticket-item"><span>الجنس</span><b>${esc(genderLabel(ticket.gender))}</b></div></div>${mapLink?`<div class="ticket-map-link">${mapLink}<small class="muted">يُفتح موقع شركة النقل في تطبيق الخريطة.</small></div>`:''}<div class="qr-box"><canvas id="ticket-qr"></canvas><p class="muted">امسح الرمز للتحقق من صلاحية التذكرة.</p></div></div></div><div class="ticket-admin-actions"><button class="btn btn-primary" type="button" data-ticket-print><i class="bi bi-printer"></i> طباعة التذكرة</button><button class="btn btn-outline" type="button" data-ticket-save-image><i class="bi bi-download"></i> حفظ كصورة</button>${canEdit?'<span class="muted" style="align-self:center;font-size:.75rem">يمكن تعديل المقعد والجنس من النموذج أدناه.</span>':''}</div>${editForm}`,'ticket-view-modal');backdrop.classList.add('ticket-print-layer');$('[data-ticket-print]',backdrop)?.addEventListener('click',()=>window.print());$('[data-ticket-save-image]',backdrop)?.addEventListener('click',()=>saveTicketAsImage($('.ticket-admin-print-card',backdrop),ticket.ticket_number));$('[data-ticket-edit-form]',backdrop)?.addEventListener('submit',(event)=>{event.preventDefault();updateTicket(id,backdrop);});if(window.QRCode){window.QRCode.toCanvas($('#ticket-qr',backdrop),new URL(routeUrl(`tickets/verify/${ticket.qr_token}`),location.href).href,{width:150,margin:1});}}catch(error){showToast(error.message,'error');}}
+  async function showNotifications(asPage=false){try{const {items}=await api('notifications');const list=items.length?items.map(i=>`<div class="summary-row"><span><b>${esc(i.title_ar)}</b><br><small class="muted">${esc(i.body_ar)}</small></span><span>${i.read_at?'✓':'•'}</span></div>`).join(''):empty('لا توجد إشعارات جديدة.');if(asPage){$('#dash-page').innerHTML=`${dashTitle('الإشعارات','جميع تنبيهات حسابك.')}<section class="panel"><div class="panel-body">${list}</div></section>`;}else modal(`<button class="close">×</button><h2>الإشعارات</h2><div style="margin-top:12px">${list}</div>`); }catch(error){showToast(error.message,'error');}}
+  const baseDashboardCities = dashboardCities;
+  dashboardCities = async function(host){
+    await baseDashboardCities(host);
+    if(!(state.user?.roles?.includes('super_admin')||state.user?.permissions?.includes('manage_countries')))return;
+    separateCreateForm(host,{formId:'city-page-create',title:'إضافة مدينة',buttonText:'إضافة مدينة',bind:(form)=>bindSeparatedCreateForm(form,'admin/cities',host,dashboardCities)});
+    const titleArea=host.querySelector('.dash-title');
+    const search=document.createElement('input');
+    search.className='city-search';
+    search.type='search';
+    search.placeholder='بحث عن مدينة أو دولة…';
+    search.setAttribute('aria-label','بحث عن مدينة أو دولة');
+    titleArea?.append(search);
+    const cityRows=[...(host.querySelectorAll('.data-table tbody tr')||[])];
+    search.addEventListener('input',()=>{
+      const query=search.value.trim().toLocaleLowerCase('ar');
+      cityRows.forEach(row=>{row.hidden=Boolean(query&&!row.textContent.toLocaleLowerCase('ar').includes(query));});
+    });
+  };
+  const baseDashboardRoutes = dashboardRoutes;
+  dashboardRoutes = async function(host){
+    await baseDashboardRoutes(host);
+    separateCreateForm(host,{formId:'main-route-create',title:'إضافة مسار رئيسي',buttonText:'إضافة مسار رئيسي',bind:(form)=>bindSeparatedCreateForm(form,'admin/routes',host,dashboardRoutes,(current)=>{const selected=[...current.querySelector('[name="subroute_ids"]').selectedOptions].map(option=>Number(option.value)).filter((id)=>Number.isInteger(id)&&id>0);const companyId=Number(current.querySelector('[name="company_id"]')?.value||0);if(!companyId)throw new Error('اختر شركة المسار أولًا.');if(!selected.length)throw new Error('اختر مسارًا فرعيًا واحدًا على الأقل قبل الحفظ.');return {...Object.fromEntries(new FormData(current)),company_id:companyId,subroute_ids:selected};}),afterOpen:(form)=>form?.querySelector('[name="company_id"]')?.addEventListener('change',(event)=>{const selected=event.currentTarget.value;$$('option[data-company]',form).forEach(option=>{option.hidden=!!selected&&!!option.dataset.company&&option.dataset.company!==selected;option.selected=false;});})});
+  };
+  const baseDashboardRouteStops = dashboardRouteStops;
+  dashboardRouteStops = async function(host){
+    await baseDashboardRouteStops(host);
+    separateCreateForm(host,{formId:'subroute-page-create',title:'إضافة مسار فرعي',buttonText:'إضافة مسار فرعي',bind:(form)=>bindSeparatedCreateForm(form,'admin/subroutes',host,dashboardRouteStops)});
+  };
+  const baseDashboardTrips = dashboardTrips;
+  dashboardTrips = async function(host){
+    await baseDashboardTrips(host);
+    separateCreateForm(host,{formId:'trip-page-create',title:'إضافة رحلة',buttonText:'إضافة رحلة',bind:(form)=>bindSeparatedCreateForm(form,'admin/trips',host,dashboardTrips,(current)=>{const body=Object.fromEntries(new FormData(current));['departure_at','arrival_at'].forEach(field=>{if(String(body[field]||'').includes('T'))body[field]=`${String(body[field]).replace('T',' ')}:00`;});return body;})});
+  };
+  const baseDashboardCompanies = dashboardCompanies;
+  dashboardCompanies = async function(host) {
+    operationContextCache=null;
+    await baseDashboardCompanies(host);
+    const form = $('#company-page-create', host);
+    form?.querySelector('.field:last-child')?.insertAdjacentHTML('beforebegin', `<div class="field company-create-media-field"><label>شعار الشركة (اختياري)</label><label class="file-picker"><span>اختيار الشعار</span><input name="company_logo" type="file" accept="image/jpeg,image/png,image/webp"></label><small class="muted">JPG أو PNG أو WEBP — حتى 5 ميغابايت</small></div><div class="field company-create-media-field"><label>الصورة التعريفية (اختيارية)</label><label class="file-picker"><span>اختيار صورة الشركة</span><input name="company_cover" type="file" accept="image/jpeg,image/png,image/webp"></label><small class="muted">تظهر في بطاقة الشركة وبطاقات رحلاتها.</small></div><div class="field company-gallery-create-field wide"><label>معرض الشركة — رفع حتى ٦ صور دفعة واحدة</label><label class="file-picker company-gallery-bulk-picker"><span>اختيار صور المعرض</span><input name="company_gallery_files" type="file" accept="image/jpeg,image/png,image/webp" multiple><div class="company-gallery-selection" data-company-gallery-selection></div></label><small class="muted">حدد من 1 إلى 6 صور مرة واحدة، وسيحفظها النظام بالترتيب.</small></div>`);
+    form?.insertAdjacentHTML('afterend', `<aside class="company-form-media-hint"><span class="company-form-media-icon">◉</span><div><b>اختيار الوسائط داخل النموذج</b><small>اختر الشعار أو الصورة التعريفية الآن إن رغبت. بعد حفظ الشركة، يرفع النظام الملفات المختارة تلقائيًا إلى بطاقتها.</small></div></aside>`);
+    if(state.user?.roles?.includes('super_admin'))separateCreateForm(host,{formId:'company-page-create',title:'إضافة شركة نقل',buttonText:'إضافة شركة',bind:(modalForm)=>bindCompanyCreateWithMedia(modalForm,host),afterOpen:(modalForm)=>{syncCompanyForm();bindCompanyLocationMap(modalForm);}});
+  };
+  const baseDashboardBuses = dashboardBuses;
+  dashboardBuses = async function(host) {
+    await baseDashboardBuses(host);
+    const createForm=$('#bus-page-create',host);
+    const typeField=createForm?.querySelector('[name="bus_type"]')?.closest('.field');
+    if(typeField){typeField.innerHTML='<label>نوع الباص</label><select name="bus_type" required><option value="standard">اقتصادي</option><option value="tourist">سياحي</option></select>';
+      typeField.insertAdjacentHTML('afterend','<div class="bus-feature-grid"><label class="checkbox-line bus-feature-toggle"><input type="checkbox" name="is_air_conditioned" value="1"> ❄️ باص مكيف</label><label class="checkbox-line bus-feature-toggle"><input type="checkbox" name="has_usb_charging" value="1"> 🔌 شحن USB</label><label class="checkbox-line bus-feature-toggle"><input type="checkbox" name="has_wifi" value="1"> 📶 واي فاي</label><label class="checkbox-line bus-feature-toggle"><input type="checkbox" name="has_toilet" value="1"> 🚻 دورة مياه</label><label class="checkbox-line bus-feature-toggle"><input type="checkbox" name="has_entertainment" value="1"> 📺 شاشة وترفيه</label><label class="checkbox-line bus-feature-toggle"><input type="checkbox" name="has_power_outlet" value="1"> ⚡ منفذ كهرباء</label><label class="checkbox-line bus-feature-toggle"><input type="checkbox" name="has_seat_belts" value="1"> 🛡️ أحزمة أمان</label></div>');}
+    host.querySelectorAll('.bus-media-card').forEach((card)=>card.remove());
+    host.querySelectorAll('.bus-media-card').forEach((card)=>card.closest('.panel')?.remove());
+    [...host.querySelectorAll('.panel')].filter((panel)=>panel.querySelector('.panel-head h3')?.textContent.trim()==='صور الباصات').forEach((panel)=>panel.remove());
+    const { operations } = await api('admin/operations');
+    const cards = operations.buses.map((bus) => { const exterior=mediaPath(bus.exterior_image_path);const interior=mediaPath(bus.interior_image_path);return `<article class="bus-media-card"><div class="bus-media-head"><b>${esc(bus.bus_number)} — ${esc(bus.name_ar)}</b><small>${esc(bus.company_name)} · صور هذه البطاقة تظهر للعميل مع الرحلة.</small></div><div class="bus-media-slots"><div class="bus-media-slot">${exterior?`<img src="${exterior}" alt="صورة خارج الباص">`:`<span>صورة الخارج</span>`}<label class="file-picker"><span>اختيار صورة الخارج</span><input type="file" accept="image/jpeg,image/png,image/webp" data-bus-exterior-file="${bus.id}"></label><button class="btn btn-outline btn-sm" data-bus-media-upload="${bus.id}" data-slot="exterior">${exterior?'استبدال':'رفع'} صورة الخارج</button></div><div class="bus-media-slot">${interior?`<img src="${interior}" alt="صورة داخل الباص">`:`<span>صورة الداخل</span>`}<label class="file-picker"><span>اختيار صورة الداخل</span><input type="file" accept="image/jpeg,image/png,image/webp" data-bus-interior-file="${bus.id}"></label><button class="btn btn-outline btn-sm" data-bus-media-upload="${bus.id}" data-slot="interior">${interior?'استبدال':'رفع'} صورة الداخل</button></div></div></article>`; }).join('') || empty('أنشئ باصًا أولًا لإضافة صوره.');
+    host.insertAdjacentHTML('beforeend', `<section class="panel" style="margin-top:18px"><div class="panel-head"><h3>صور الباصات</h3></div><div class="panel-body"><div class="media-upload-grid">${cards}</div></div></section>`);
+    $$('[data-bus-media-upload]', host).forEach((button) => button.addEventListener('click', async () => { const slot = button.dataset.slot; const file = $(`[data-bus-${slot}-file="${button.dataset.busMediaUpload}"]`, host)?.files?.[0]; try { await uploadMedia(`admin/buses/${button.dataset.busMediaUpload}/media`, slot, file); showToast(`تم حفظ صورة ${slot==='interior'?'داخل':'خارج'} الباص.`,'success'); dashboardBuses(host); } catch (error) { showToast(error.message,'error'); } }));
+    separateCreateForm(host,{formId:'bus-page-create',title:'إضافة باص',buttonText:'إضافة باص',bind:(form)=>bindSeparatedCreateForm(form,'admin/buses',host,dashboardBuses)});
+    [...host.querySelectorAll('.panel')].filter((panel)=>panel.querySelector('.panel-head h3')?.textContent.trim()==='صور الباصات').forEach((panel)=>panel.remove());
+  };
+  const localDateTimeValue=(date)=>{const pad=(value)=>String(value).padStart(2,'0');return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;};
+  const busTypeLabel = (value) => ({ vip: 'سياحي', VIP: 'سياحي', tourist: 'سياحي', tourism: 'سياحي', standard: 'اقتصادي', normal: 'اقتصادي', regular: 'اقتصادي' }[String(value || '')] || String(value || 'غير محدد'));
+  const tripTimeLabel = (value) => {
+    const match = String(value || '').replace('T', ' ').match(/(?:^|\s)(\d{1,2}):(\d{2})/);
+    if (!match) return '—';
+    const hour = Number(match[1]); const minute = match[2]; const period = hour >= 12 ? 'مساءً' : 'صباحًا'; const displayHour = hour % 12 || 12;
+    return `${String(displayHour).padStart(2, '0')}:${minute} ${period}`;
+  };
+  const tripTimeInput = (arrival, departure) => { const raw = String(arrival || '').slice(0, 5); if (raw && raw !== '00:00') return raw; const match = String(departure || '').match(/(\d{1,2}):(\d{2})/); if (!match) return ''; const total = (Number(match[1]) * 60 + Number(match[2]) + 1440 - 30) % 1440; return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`; };
+  const tripDateTimeLabel = (value) => value ? `${new Intl.DateTimeFormat('ar-YE', { dateStyle: 'medium' }).format(new Date(String(value).replace(' ', 'T')))} — ${tripTimeLabel(value)}` : '—';
+  const tripDateInputValue = (value) => String(value || '').replace(' ', 'T').slice(0, 16);
+  const tripServerDateTime = (value) => { const raw = String(value || '').replace('T', ' '); return raw.length === 16 ? `${raw}:00` : raw; };
+  const tripStatusLabel = (value) => ({ open: 'مفتوحة', scheduled: 'مجدولة', boarding: 'قيد الصعود', completed: 'مكتملة', cancelled: 'ملغاة', expired: 'منتهية' }[String(value || '')] || String(value || ''));
+  const tripFieldOptions = (items, label, selected = '') => items.map(item => `<option value="${esc(item.id)}" ${String(item.id) === String(selected) ? 'selected' : ''}>${esc(label(item))}</option>`).join('');
+  const tripFormMarkup = (ctx, mode = 'create', trip = null) => {
+    const editing = mode === 'edit';
+    const selectedCompany = trip?.company_id || '';
+    const routes = ctx.operations.routes.filter(item => !selectedCompany || Number(item.company_id) === Number(selectedCompany));
+    const links = ctx.operations.route_subroute_links.filter(item => !trip || Number(item.route_id) === Number(trip.route_id));
+    const subroutes = links.map(link => ctx.operations.subroutes.find(item => Number(item.id) === Number(link.subroute_id))).filter(Boolean);
+    const uniqueSubroutes = [...new Map(subroutes.map(item => [Number(item.id), item])).values()];
+    const currentDate = tripDateInputValue(trip?.departure_at || '');
+    const agentCommissionType = trip?.agent_commission_type || 'percentage';
+    const agentCommissionValue = trip?.agent_commission_value ?? '';
+    const commissionFields = ctx.canManageFinance ? `<div class="field wide trip-agent-commission-field"><label>عمولة الوكيل (اختيارية)</label><div class="trip-commission-controls"><select name="agent_commission_type"><option value="percentage" ${agentCommissionType === 'fixed' ? '' : 'selected'}>نسبة مئوية من ربح التطبيق</option><option value="fixed" ${agentCommissionType === 'fixed' ? 'selected' : ''}>مبلغ ثابت لكل مسافر</option></select><input name="agent_commission_value" type="number" min="0" step="0.01" value="${esc(agentCommissionValue)}" placeholder="اتركه فارغًا لاستخدام إعداد الوكيل"></div><small class="muted">تُخصم هذه العمولة من ربح التطبيق فقط عند الحجز عبر وكيل. الحجز المباشر من العميل لا تُخصم منه عمولة.</small></div>` : '';
+    return `<form id="trip-editor-form" class="form-grid" data-trip-mode="${editing ? 'edit' : 'create'}" data-trip-id="${editing ? esc(trip.id) : ''}">
+      <div class="field"><label>الشركة</label><select id="trip-editor-company" name="company_id" ${editing ? 'disabled' : 'required'}><option value="">اختر الشركة</option>${tripFieldOptions(ctx.operations.companies, item => item.trade_name, selectedCompany)}</select></div>
+      <div class="field"><label>المسار الرئيسي</label><select id="trip-editor-route" name="route_id" required ${editing ? 'disabled' : (selectedCompany ? '' : 'disabled')}><option value="">${selectedCompany ? 'اختر المسار الرئيسي' : 'اختر الشركة أولًا'}</option>${tripFieldOptions(routes, item => `${item.code} — ${item.name_ar}`, trip?.route_id || '')}</select></div>
+      <div class="field wide"><div id="trip-route-segments-preview" class="trip-segments-preview"><div class="trip-segments-empty">اختر المسار الرئيسي لعرض المدن والأوقات والأسعار المرتبطة به.</div></div></div>
+      <select id="trip-editor-subroute" name="route_subroute_id" hidden>${uniqueSubroutes.map(item => `<option value="${esc(item.id)}" ${String(item.id) === String(trip?.route_subroute_id || '') ? 'selected' : ''}>${esc(item.origin_city_name)} ← ${esc(item.destination_city_name)}</option>`).join('')}</select>
+      ${editing ? '<div class="field"><label>مصدر المقاعد</label><div class="mediator-seat-note">مقاعد الوسيط — لا يوجد باص تابع للمنصة.</div></div>' : '<div class="field"><label>مصدر المقاعد</label><div class="mediator-seat-note">مقاعد الوسيط — سيتم إنشاء مخزون المقاعد تلقائيًا حسب العدد المدخل.</div></div>'}
+      <div class="field"><label for="trip-editor-schedule-mode">طريقة إنشاء الرحلة</label><select id="trip-editor-schedule-mode" name="schedule_mode" ${editing ? 'disabled' : ''}><option value="single">رحلة واحدة</option><option value="recurring">رحلات متكررة</option></select><small class="muted">اختر رحلة واحدة أو أنشئها في أيام محددة ضمن فترة.</small></div>
+      <div class="field"><label>تاريخ البداية</label><input id="trip-editor-date" name="start_date" type="date" value="${esc(currentDate.slice(0, 10))}" ${editing ? 'disabled' : 'required'}></div>
+      <div class="field" data-recurring-field hidden><label>تاريخ النهاية</label><input id="trip-editor-end-date" name="end_date" type="date" value="${esc(currentDate.slice(0, 10))}" ${editing ? 'disabled' : ''}></div>
+      <div class="field wide" data-recurring-field hidden><label>أيام التكرار</label><details class="weekday-multiselect" id="trip-weekday-menu"><summary><span>أيام الرحلة</span><strong data-weekday-summary>(0)</strong><span class="weekday-chevron">⌄</span></summary><div class="weekday-menu-panel"><button type="button" class="weekday-select-all" data-weekday-all>تحديد الكل</button><label class="weekday-search"><input type="search" placeholder="ابحث عن اليوم" data-weekday-search><span>×</span></label><div class="weekday-options-grid">${[['6','السبت'],['7','الأحد'],['1','الاثنين'],['2','الثلاثاء'],['3','الأربعاء'],['4','الخميس'],['5','الجمعة']].map(([value,label]) => `<label class="weekday-chip-label" data-weekday-option><input type="checkbox" name="weekdays" value="${value}"><span>${label}</span></label>`).join('')}</div></div></details></div>
+      <div class="field"><label for="trip-editor-type">نوع الرحلة</label><select id="trip-editor-type" name="trip_type"><option value="local" ${trip?.trip_type === 'international' ? '' : 'selected'}>محلي</option><option value="international" ${trip?.trip_type === 'international' ? 'selected' : ''}>دولي</option></select></div>
+      <div class="field"><label for="trip-editor-bus-type">فئة المقاعد</label><select id="trip-editor-bus-type" name="bus_type"><option value="normal" ${String(trip?.bus_type || 'normal').toLowerCase() === 'vip' ? '' : 'selected'}>اقتصادي</option><option value="VIP" ${String(trip?.bus_type || '').toLowerCase() === 'vip' ? 'selected' : ''}>سياحي</option></select><small class="muted">اختيار الفئة لا يحتاج إلى ربط باص.</small></div>
+      <div class="field"><label for="trip-editor-seat-count">عدد المقاعد</label><input id="trip-editor-seat-count" name="seat_count" type="number" min="1" max="200" step="1" value="${esc(trip?.seat_count || 40)}" required><small class="muted">من 1 إلى 200 مقعدًا</small></div>
+      ${commissionFields}
+      <div class="field" ${editing ? '' : 'hidden'}><label for="trip-editor-number">رقم الرحلة</label><input id="trip-editor-number" type="text" name="trip_number" value="${esc(trip?.trip_number || '')}" ${editing ? 'required' : ''}></div>
+      ${editing ? `<div class="field"><label for="trip-editor-departure">وقت المغادرة</label><input id="trip-editor-departure" type="datetime-local" name="departure_at" value="${esc(tripDateInputValue(trip?.departure_at || ''))}" required><small class="muted">يمكن تعديل الوقت عند تعديل رحلة قائمة.</small></div><div class="field"><label for="trip-editor-arrival">وقت الوصول</label><input id="trip-editor-arrival" type="datetime-local" name="arrival_at" value="${esc(tripDateInputValue(trip?.arrival_at || ''))}" required><small class="muted">يمكن تعديل الوقت عند تعديل رحلة قائمة.</small></div>` : `<input id="trip-editor-departure" type="hidden" name="departure_at" value=""><input id="trip-editor-arrival" type="hidden" name="arrival_at" value="">`}
+      <div class="field wide"><div class="trip-editor-price-note" id="trip-editor-price-note">${trip ? `العملة والأسعار الحالية تُقرأ من أسعار المقاطع المنسوخة للرحلة رقم ${esc(trip.trip_number)}.` : 'سيتم نسخ المقاعد والأسعار الحالية من المسار عند إنشاء الرحلة.'}</div></div>
+      <div class="field wide"><small class="muted">${editing ? 'يمكن تعديل رقم الرحلة والمواعيد. العلاقات التشغيلية مثل الشركة والمسار محمّلة من قاعدة البيانات وغير قابلة للتغيير بعد الإنشاء.' : 'اختر الشركة والمسار والمقطع والتاريخ وفئة المقاعد؛ يعبئ النظام المواعيد ورقم الرحلة تلقائيًا. المنصة وسيط حجز ولا تملك باصات؛ سيتم استخدام مقاعد الوسيط تلقائيًا.'}</small></div>
+      <div class="field"><label>&nbsp;</label><button id="trip-editor-submit" class="btn btn-primary" type="submit">${editing ? 'حفظ تعديل الرحلة' : 'إنشاء الرحلة'}</button></div>
+    </form>`;
+  };
+  const bindTripEditor = (layer, ctx, host, mode, trip = null) => {
+    const form = $('#trip-editor-form', layer); const company = $('#trip-editor-company', layer); const route = $('#trip-editor-route', layer); const subroute = $('#trip-editor-subroute', layer); const seatCount = $('#trip-editor-seat-count', layer); const scheduleMode = $('#trip-editor-schedule-mode', layer); const date = $('#trip-editor-date', layer); const number = $('#trip-editor-number', layer); const departure = $('#trip-editor-departure', layer); const arrival = $('#trip-editor-arrival', layer); const submit = $('#trip-editor-submit', layer); const weekdayMenu = $('#trip-weekday-menu', layer); const weekdayInputs = $$('input[name="weekdays"]', weekdayMenu);
+    const editing = mode === 'edit';
+    const activeSubroute = (id) => ctx.operations.subroutes.find(item => Number(item.id) === Number(id) && item.status === 'active');
+    const renderRouteSegments = (routeId) => { const preview = $('#trip-route-segments-preview', layer); if (!preview) return; const linked = ctx.operations.route_subroute_links.filter(link => Number(link.route_id) === Number(routeId)).sort((a, b) => Number(a.stop_order || 0) - Number(b.stop_order || 0)); if (!routeId) { preview.innerHTML = '<div class="trip-segments-empty">اختر المسار الرئيسي لعرض المدن والأوقات والأسعار المرتبطة به.</div>'; return; } if (!linked.length) { preview.innerHTML = '<div class="trip-segments-empty">لا توجد مقاطع مرتبطة بهذا المسار الرئيسي.</div>'; return; } preview.innerHTML = `<div class="trip-segments-head"><strong>مقاطع المسار المرتبطة</strong><span class="muted">${linked.length} مقطع</span></div><div class="trip-segments-container">${linked.map(link => { const subroute = activeSubroute(link.subroute_id) || link; const symbol = subroute.currency_symbol || link.currency_code || ''; return `<article class="trip-segment-card"><div class="trip-segment-cities"><b>${esc(subroute.origin_city_name || link.origin_city_name || '—')}</b><i>←</i><b>${esc(subroute.destination_city_name || link.destination_city_name || '—')}</b></div><div class="trip-segment-times"><div class="field-sm"><label>الحضور</label><input type="time" name="segment_attendance[${esc(link.subroute_id)}]" value="${esc(tripTimeInput(subroute.origin_arrival_time || link.origin_arrival_time, subroute.origin_departure_time || link.origin_departure_time))}"></div><div class="field-sm"><label>المغادرة</label><input type="time" name="segment_departure[${esc(link.subroute_id)}]" value="${esc(String(subroute.origin_departure_time || link.origin_departure_time || "00:00").slice(0,5))}"></div></div><div class="trip-segment-price"><span>السعر</span><strong>${money(subroute.amount ?? link.amount, symbol)}</strong></div></article>`; }).join('')}</div>`; };
+    const reset = (element, label) => { if (!element || editing) return; element.innerHTML = `<option value="">${label}</option>`; element.disabled = true; };
+    const updateTimeLabels = () => { const departureLabel = $('#trip-editor-departure-label', layer); const arrivalLabel = $('#trip-editor-arrival-label', layer); if (departureLabel) departureLabel.textContent = tripTimeLabel(departure?.value); if (arrivalLabel) arrivalLabel.textContent = tripTimeLabel(arrival?.value); };
+    const syncSchedule = () => { if (editing) return updateTimeLabels(); const selected = activeSubroute(subroute?.value); if (!selected || !date?.value) { if (departure) departure.value = ''; if (arrival) arrival.value = ''; updateTimeLabels(); return; } const departTime = String(selected.origin_departure_time || '').slice(0, 5); const arriveTime = String(selected.destination_arrival_time || '').slice(0, 5); if (!departTime || !arriveTime) return; const departAt = new Date(`${date.value}T${departTime}:00`); const arriveAt = new Date(`${date.value}T${arriveTime}:00`); if (arriveAt <= departAt) arriveAt.setDate(arriveAt.getDate() + 1); departure.value = localDateTimeValue(departAt); arrival.value = localDateTimeValue(arriveAt); number.value = `TR-${date.value.replaceAll('-', '')}-${String(route.value).padStart(3, '0')}-${String(subroute.value).padStart(3, '0')}`; updateTimeLabels(); };
+    const syncSubroutes = () => { renderRouteSegments(route?.value); if (editing) return; reset(subroute, 'اختر المسار الرئيسي أولًا'); if (!route?.value) return; const linked = ctx.operations.route_subroute_links.filter(link => Number(link.route_id) === Number(route.value)).map(link => ({ link, item: activeSubroute(link.subroute_id) })).filter(entry => entry.item); subroute.disabled = false; subroute.innerHTML = `<option value="">اختر المسار الفرعي</option>${linked.map(({ link, item }) => `<option value="${esc(item.id)}">${esc(link.origin_city_name)} ← ${esc(link.destination_city_name)} — ${tripTimeLabel(item.origin_departure_time)} إلى ${tripTimeLabel(item.destination_arrival_time)}</option>`).join('')}`; subroute.value = linked[0]?.item?.id || ''; syncSchedule(); };
+    const syncCompany = () => { if (editing) return; const companyId = Number(company?.value); reset(route, 'اختر الشركة أولًا'); reset(subroute, 'اختر المسار الرئيسي أولًا'); if (!companyId) { if (submit) submit.disabled = true; return; } const routes = ctx.operations.routes.filter(item => Number(item.company_id) === companyId && item.status === 'active'); route.disabled = false; route.innerHTML = `<option value="">اختر المسار الرئيسي</option>${tripFieldOptions(routes, item => `${item.code} — ${item.name_ar}`)}`; if (submit) submit.disabled = false; syncSchedule(); };
+    const updateWeekdaySummary = () => { const count = weekdayInputs.filter(input => input.checked).length; const summary = $('[data-weekday-summary]', weekdayMenu); if (summary) summary.textContent = `(${count})`; };
+    weekdayInputs.forEach(input => input.addEventListener('change', updateWeekdaySummary));
+    $('[data-weekday-all]', weekdayMenu)?.addEventListener('click', () => { const shouldCheck = weekdayInputs.some(input => !input.checked); weekdayInputs.forEach(input => { input.checked = shouldCheck; }); updateWeekdaySummary(); });
+    $('[data-weekday-search]', weekdayMenu)?.addEventListener('input', event => { const query = String(event.target.value || '').trim(); $$('[data-weekday-option]', weekdayMenu).forEach(option => { option.hidden = query !== '' && !option.textContent.includes(query); }); });
+    updateWeekdaySummary();
+    if (!editing && ctx.operations.companies.length === 1) { company.value = String(ctx.operations.companies[0].id); syncCompany(); }
+    const syncScheduleMode = () => { const recurring = scheduleMode?.value === 'recurring'; layer.querySelectorAll('[data-recurring-field]').forEach(field => { field.hidden = !recurring; }); if (!recurring && date?.value) { if ($('#trip-editor-end-date', layer)) $('#trip-editor-end-date', layer).value = date.value; } };
+    company?.addEventListener('change', () => { syncCompany(); }); scheduleMode?.addEventListener('change', syncScheduleMode); route?.addEventListener('change', syncSubroutes); subroute?.addEventListener('change', syncSchedule); date?.addEventListener('change', syncSchedule); departure?.addEventListener('change', updateTimeLabels); arrival?.addEventListener('change', updateTimeLabels); renderRouteSegments(route?.value); syncScheduleMode(); updateTimeLabels();
+    form?.addEventListener('submit', async (event) => { event.preventDefault(); try { const values = Object.fromEntries(new FormData(form)); values.weekdays = [...form.querySelectorAll('[name="weekdays"]:checked')].map(input => input.value); values.departure_at = tripServerDateTime(values.departure_at); values.arrival_at = tripServerDateTime(values.arrival_at); if (!editing && values.schedule_mode === 'recurring') { await api('admin/trips/recurring', { method: 'POST', body: JSON.stringify({ company_id: values.company_id, route_id: values.route_id, route_subroute_id: values.route_subroute_id, bus_id: values.bus_id, bus_type: values.bus_type, trip_type: values.trip_type, seat_count: values.seat_count, agent_commission_type: values.agent_commission_type, agent_commission_value: values.agent_commission_value, start_date: values.start_date, end_date: values.end_date, weekdays: values.weekdays, trip_number_prefix: 'TR' }) }); } else { delete values.schedule_mode; delete values.start_date; delete values.end_date; delete values.weekdays; const endpoint = editing ? `admin/trips/${trip.id}` : 'admin/trips'; const method = editing ? 'PUT' : 'POST'; if (editing) { delete values.route_id; delete values.route_subroute_id; delete values.bus_id; } await api(endpoint, { method, body: JSON.stringify(values) }); } closeModal(); showToast(editing ? 'تم تعديل الرحلة بنجاح.' : 'تم إنشاء الرحلة/الرحلات بنجاح.', 'success'); dashboardTrips(host); } catch (error) { showToast(error.message, 'error'); } });
+  };
+  const openTripEditor = (ctx, host, mode = 'create', trip = null) => { const layer = modal(`<h3>${mode === 'edit' ? 'تعديل الرحلة' : 'إضافة رحلة'}</h3><p class="muted">${mode === 'edit' ? 'تم تحميل بيانات الرحلة الحالية. عدّل الحقول المسموح بها ثم احفظ.' : 'أدخل بيانات الرحلة في لوحة مستقلة دون توسيع لوحة العرض الرئيسية.'}</p>${tripFormMarkup(ctx, mode, trip)}`, 'trip-editor-dialog'); bindTripEditor(layer, ctx, host, mode, trip); };
+  const routeCitiesSummary = (item, operations = null) => {
+    const links = (operations?.route_subroute_links || []).filter(link => Number(link.route_id) === Number(item.route_id)).sort((a, b) => Number(a.stop_order || 0) - Number(b.stop_order || 0));
+    const cities = [];
+    links.forEach(link => {
+      const origin = String(link.origin_city_name || '').trim();
+      const destination = String(link.destination_city_name || '').trim();
+      if (origin && cities[cities.length - 1] !== origin) cities.push(origin);
+      if (destination && cities[cities.length - 1] !== destination) cities.push(destination);
+    });
+    if (cities.length > 1) return cities.join(' ← ');
+    return item.subroute_origin_city_name ? `${item.subroute_origin_city_name} ← ${item.subroute_destination_city_name || '—'}` : '—';
+  };
+  const renderTripRows = (trips, canFinance = false, operations = null, displaySettings = {}) => trips.map(item => {
+    const showCompanyCost = canFinance && Number(displaySettings.show_company_cost ?? 0) === 1;
+    const showAvailableSeats = Number(displaySettings.show_available_seats ?? 1) === 1;
+    const showBookingsButton = Number(displaySettings.show_bookings_button ?? 1) === 1;
+    const total = Number(item.total_seats ?? item.seat_count ?? 0);
+    const booked = Number(item.booked_seats ?? 0);
+    const available = Math.max(0, Number(item.available_seats ?? (total - booked)));
+    const margin = Number(item.sale_amount || 0) - Number(item.company_amount || 0);
+    const subroute = esc(routeCitiesSummary(item, operations));
+    const finance = showCompanyCost ? `<td data-label="سعر الشركة علينا">${money(item.company_amount, item.currency_symbol)}</td><td data-label="هامش الربح"><strong class="trip-margin ${margin >= 0 ? 'positive' : 'negative'}">${money(margin, item.currency_symbol)}</strong></td>` : '';
+    const seatCell = showAvailableSeats ? `<td data-label="المقاعد"><strong>${available}</strong> متاح من ${total}<small class="muted">${booked} محجوز</small></td>` : '';
+    const bookingsButton = showBookingsButton ? `<button class="btn btn-outline btn-sm" data-trip-bookings="${esc(item.id)}">الحجوزات</button>` : '';
+    return `<tr data-trip-row-id="${esc(item.id)}">
+      <td data-label="رقم الرحلة"><strong dir="ltr">${esc(item.trip_number)}</strong><small class="muted">${esc(item.trip_type === 'international' ? 'دولية' : 'محلية')}</small></td>
+      <td data-label="الشركة">${esc(item.company_name)}</td>
+      <td data-label="المسار الرئيسي">${esc(item.route_name)}</td>
+      <td data-label="المسار الفرعي / المدن">${subroute}</td>
+      <td data-label="مصدر المقاعد"><span class="mediator-seat-badge">مقاعد وسيط</span><small class="muted">الفئة: ${esc(busTypeLabel(item.bus_type))}</small></td>
+      <td data-label="التاريخ واليوم">${tripDateTimeLabel(item.departure_at)}</td>
+      <td data-label="وقت الحضور">${tripTimeLabel(item.attendance_time || item.departure_at)}</td>
+      <td data-label="وقت المغادرة">${tripTimeLabel(item.departure_at)}</td>
+      <td data-label="سعر البيع"><strong>${money(item.sale_amount, item.currency_symbol)}</strong><small class="muted">${esc(item.currency_code || '')}</small></td>
+      ${finance}
+      ${seatCell}
+      <td data-label="الحالة">${status(item.status)}</td>
+      <td data-label="الإجراءات"><div class="trip-actions-cell"><button class="btn btn-outline btn-sm" data-trip-edit="${esc(item.id)}">تعديل</button>${bookingsButton}<button class="btn btn-outline btn-sm" data-trip-status="${esc(item.id)}">الحالة</button><button class="btn btn-outline btn-sm" data-trip-workflow="${esc(item.id)}">سير العمل</button><button class="btn btn-danger-outline btn-sm" data-trip-delete="${esc(item.id)}">حذف</button></div></td>
+    </tr>`;
+  }).join('');
+
+  const openTripBookings = async (trip, ctx, host, displaySettings = {}) => {
+    const layer = modal(`<h3>حجوزات الرحلة</h3><p class="muted">${esc(trip.trip_number)} — ${esc(trip.company_name)} · جارٍ تحميل الحجوزات…</p>`, 'trip-bookings-dialog');
+    try {
+      const response = await api(`admin/trips/${trip.id}/bookings`);
+      const items = response.items || [];
+      const showCommission = ctx.canManageFinance && Number(displaySettings.show_agent_commission ?? 1) === 1;
+      const labels = { pending: 'بانتظار التأكيد', confirmed: 'مؤكد', rejected: 'مرفوض', cancelled: 'ملغى', completed: 'مكتمل', expired: 'منتهي' };
+      const rows = items.map(item => `<tr><td data-label="رقم الحجز" dir="ltr"><strong>${esc(item.booking_number)}</strong></td><td data-label="العميل">${esc(item.customer_name || 'عميل مباشر')}</td><td data-label="الوكيل">${esc(item.agent_name || 'حجز مباشر')}</td><td data-label="المسافرون">${esc(item.passenger_count || 0)}</td><td data-label="الإجمالي">${money(item.total_amount, item.currency_symbol)}</td>${showCommission ? `<td data-label="عمولة الوكيل">${money(item.commission_amount, item.currency_symbol)}</td>` : ''}<td data-label="الحالة"><span class="status ${item.status === 'confirmed' ? 'active' : item.status === 'pending' ? 'pending' : 'cancelled'}">${esc(labels[item.status] || item.status)}</span></td><td data-label="تاريخ الإنشاء">${dateTime(item.created_at)}</td><td data-label="الإجراء"><button type="button" class="btn btn-outline btn-sm" data-trip-booking-detail="${esc(item.id)}">عرض التفاصيل</button></td></tr>`).join('') || `<tr><td colspan="${showCommission ? 9 : 8}">${empty('لا توجد حجوزات لهذه الرحلة.')}</td></tr>`;
+      layer.innerHTML = `<div class="modal-heading-row"><div><h3>حجوزات الرحلة</h3><p class="muted">${esc(trip.trip_number)} — ${esc(trip.company_name)}</p></div><span class="status active">${items.length} حجز</span></div><div class="table-scroll trip-bookings-table-wrap"><table class="data-table trip-bookings-table"><thead><tr><th>رقم الحجز</th><th>العميل</th><th>الوكيل</th><th>المسافرون</th><th>الإجمالي</th>${showCommission ? '<th>عمولة الوكيل</th>' : ''}<th>الحالة</th><th>تاريخ الإنشاء</th><th>الإجراء</th></tr></thead><tbody>${rows}</tbody></table></div><div class="modal-actions"><button class="btn btn-outline" type="button" data-trip-bookings-close>إغلاق</button></div>`;
+      $('[data-trip-bookings-close]', layer)?.addEventListener('click', closeModal);
+      $$('[data-trip-booking-detail]', layer).forEach(button => button.addEventListener('click', () => showBookingDetail(Number(button.dataset.tripBookingDetail))));
+    } catch (error) { closeModal(); showToast(error.message || 'تعذر جلب حجوزات الرحلة.', 'error'); }
+  };
+
+  const openTripWorkflow = (trip, ctx, host) => {
+    const sequence = ['scheduled', 'open', 'boarding', 'completed'];
+    const transitions = { scheduled: ['open', 'cancelled'], open: ['boarding', 'cancelled', 'expired'], boarding: ['completed', 'cancelled'], completed: [], cancelled: [], expired: [] };
+    const currentIndex = sequence.indexOf(trip.status);
+    const steps = sequence.map((value, index) => `<div class="trip-workflow-step ${value === trip.status ? 'current' : index < currentIndex ? 'done' : ''}"><span>${index < currentIndex ? '✓' : index + 1}</span><div><b>${tripStatusLabel(value)}</b><small>${value === trip.status ? 'المرحلة الحالية' : index < currentIndex ? 'تم اجتيازها' : 'مرحلة لاحقة'}</small></div></div>`).join('');
+    const actions = (transitions[trip.status] || []).map(value => `<button type="button" class="btn ${value === 'cancelled' ? 'btn-danger-outline' : 'btn-primary'}" data-workflow-status="${value}">${value === 'cancelled' ? 'إلغاء الرحلة' : `نقل إلى ${tripStatusLabel(value)}`}</button>`).join('');
+    const layer = modal(`<h3>سير عمل الرحلة</h3><p class="muted">${esc(trip.trip_number)} — ${esc(trip.company_name)}</p><div class="trip-workflow-summary"><span><b>المسار</b>${esc(trip.route_name || '—')}</span><span><b>الباص</b>${esc(trip.bus_name || 'مقاعد وسيط')}</span><span><b>المقاعد</b>${Number(trip.available_seats ?? 0)} متاح من ${Number(trip.total_seats ?? trip.seat_count ?? 0)}</span><span><b>الجدولة</b>${tripDateTimeLabel(trip.departure_at)}</span></div><div class="trip-workflow-timeline">${steps}</div><p class="workflow-hint">تسلسل الرحلة: مجدولة ← مفتوحة ← قيد الصعود ← مكتملة. الإلغاء يحافظ على السجل ويحدّث الحجوزات المرتبطة وفق صلاحية النظام.</p><div class="modal-actions">${actions || '<span class="muted">لا توجد إجراءات انتقال متاحة لهذه الحالة.</span>'}</div>`, 'trip-workflow-dialog');
+    layer.querySelectorAll('[data-workflow-status]').forEach(button => button.addEventListener('click', async () => { button.disabled = true; try { const result = await api(`admin/trips/${trip.id}/status`, { method: 'PUT', body: JSON.stringify({ status: button.dataset.workflowStatus }) }); closeModal(); showToast(result.affected_bookings ? `تم تحديث الحالة وتحديث ${result.affected_bookings} حجز.` : 'تم تحديث سير عمل الرحلة.', 'success'); clearOperationContextCache?.(); dashboardTrips(host); } catch (error) { button.disabled = false; showToast(error.message, 'error'); } }));
+  };
+
+  const openTripPriceEditor = async (ctx, host, filters) => {
+    const layer = modal('<h3>تعديل أسعار الرحلات</h3><p class="muted">جارٍ جلب الرحلات والأسعار السابقة ضمن الشركة ونطاق التاريخ المحددين...</p>', 'trip-price-dialog');
+    try {
+      const response = await api('admin/trips/prices/preview', { method: 'POST', body: JSON.stringify({ company_id: filters.company_id, from: filters.from, to: filters.to }) });
+      const preview = response.preview || {};
+      const trips = preview.trips || [];
+      if (!trips.length) {
+        layer.innerHTML = '<h3>تعديل أسعار الرحلات</h3><div class="trip-price-empty">لا توجد رحلات بأسعار مسجلة ضمن الشركة ونطاق التاريخ المحددين.</div><div class="modal-actions"><button class="btn btn-outline" type="button" data-price-close>إغلاق</button></div>';
+        $('[data-price-close]', layer)?.addEventListener('click', closeModal);
+        return;
+      }
+      const groups = trips.map(trip => {
+        const segments = trip.segments || [];
+        const samePrice = segments.length > 0 && segments.every(segment => Number(segment.currency_id) === Number(segments[0].currency_id) && Math.abs(Number(segment.previous_amount) - Number(segments[0].previous_amount)) < 0.000001);
+        const segmentKeys = segments.map(segment => `${segment.route_segment_id}:${segment.currency_id}`).join(',');
+        const fields = samePrice ? `<div class="field wide trip-price-all-field"><label>سعر البيع للكل <small>(${esc(segments[0].currency_code || '')})</small></label><small class="trip-price-previous">السعر السابق: ${money(segments[0].previous_amount, segments[0].currency_symbol)}</small><input type="number" min="0.01" step="0.01" value="${esc(segments[0].previous_amount)}" data-price-all required></div>` : `<div class="trip-price-different-note wide">توجد أسعار مختلفة؛ عدّل السعر لكل مقطع كما يلزم.</div>${segments.map(segment => `<div class="field trip-price-segment-field"><label>${esc(segment.origin_city_name)} ← ${esc(segment.destination_city_name)} <small>(${esc(segment.currency_code || '')})</small></label><small class="trip-price-previous">السعر السابق: ${money(segment.previous_amount, segment.currency_symbol)}</small><input type="number" min="0.01" step="0.01" value="${esc(segment.previous_amount)}" data-price-segment="${esc(segment.route_segment_id)}:${esc(segment.currency_id)}" required></div>`).join('')}`;
+        return `<section class="trip-price-group" data-price-trip="${esc(trip.id)}" data-price-segments="${esc(segmentKeys)}"><div class="trip-price-group-head"><div><strong>${esc(trip.trip_number)}</strong><span>${esc(trip.company_name)} · ${esc(trip.route_name)}</span></div><small>${tripDateTimeLabel(trip.departure_at)} · ${trip.trip_type === 'international' ? 'دولية' : 'محلية'}</small></div><div class="form-grid trip-price-fields">${fields}</div></section>`;
+      }).join('');
+      layer.innerHTML = `<h3>تعديل أسعار الرحلات</h3><p class="muted">الرحلات المحددة: ${trips.length} · من ${esc(preview.from)} إلى ${esc(preview.to)}. يظهر السعر السابق بجانب كل حقل قبل الحفظ.</p><div class="trip-price-groups">${groups}</div><div class="modal-actions"><button class="btn btn-primary" type="button" id="trip-price-save">حفظ الأسعار الجديدة</button><button class="btn btn-outline" type="button" data-price-close>إلغاء</button></div>`;
+      $('[data-price-close]', layer)?.addEventListener('click', closeModal);
+      $('#trip-price-save', layer)?.addEventListener('click', async event => {
+        const button = event.currentTarget;
+        const updates = [...layer.querySelectorAll('[data-price-trip]')].map(group => {
+          const keys = String(group.dataset.priceSegments || '').split(',').filter(Boolean);
+          const all = group.querySelector('[data-price-all]');
+          const prices = all ? keys.map(key => { const [route_segment_id, currency_id] = key.split(':'); return { route_segment_id, currency_id, amount: all.value }; }) : [...group.querySelectorAll('[data-price-segment]')].map(input => { const [route_segment_id, currency_id] = String(input.dataset.priceSegment).split(':'); return { route_segment_id, currency_id, amount: input.value }; });
+          return { trip_id: group.dataset.priceTrip, prices };
+        });
+        if (!updates.some(update => update.prices.some(price => Number(price.amount) > 0))) { showToast('أدخل سعرًا صحيحًا قبل الحفظ.', 'error'); return; }
+        button.disabled = true;
+        try {
+          const result = await api('admin/trips/prices', { method: 'PUT', body: JSON.stringify({ company_id: filters.company_id, from: filters.from, to: filters.to, updates }) });
+          closeModal(); showToast(`تم حفظ ${result.result?.changed_prices || 0} سعر وتحديث ${result.result?.affected_trips || 0} رحلة.`, 'success'); clearOperationContextCache?.(); dashboardTrips(host);
+        } catch (error) { button.disabled = false; showToast(error.message || 'تعذر حفظ أسعار الرحلات.', 'error'); }
+      });
+    } catch (error) { closeModal(); showToast(error.message || 'تعذر معاينة أسعار الرحلات.', 'error'); }
+  };
+
+  dashboardTrips = async function(host) {
+    const ctx = await operationContext(true);
+    let displaySettings = { show_company_cost: 0, show_available_seats: 1, show_bookings_button: 1, show_agent_commission: 1 };
+    try { displaySettings = (await api('admin/trip-display-settings')).settings || displaySettings; } catch {}
+    const trips = ctx.operations.trips || [];
+    const allCompanies = ctx.operations.companies || [];
+    const allRoutes = ctx.operations.routes || [];
+    const actualBusTypes = [...new Set([...ctx.operations.buses.map(item => item.bus_type), ...trips.map(item => item.bus_type)].filter(Boolean).map(String))];
+    const statuses = ['scheduled', 'open', 'boarding', 'completed', 'cancelled', 'expired'];
+    const showCompanyCost = ctx.canManageFinance && Number(displaySettings.show_company_cost ?? 0) === 1;
+    const showAvailableSeats = Number(displaySettings.show_available_seats ?? 1) === 1;
+    const showBookingsButton = Number(displaySettings.show_bookings_button ?? 1) === 1;
+    const financeHead = showCompanyCost ? '<th>سعر الشركة علينا</th><th>هامش الربح</th>' : '';
+    const seatHead = showAvailableSeats ? '<th>المقاعد</th>' : '';
+    const tableColumnCount = 11 + (showCompanyCost ? 2 : 0) + (showAvailableSeats ? 1 : 0);
+    host.innerHTML = `${dashTitle('الرحلات', 'عرض كامل للرحلات والفلاتر والنموذج التشغيلي مع الحفاظ على البيانات والصلاحيات.', '<button type="button" class="btn btn-primary" id="trip-add-button">＋ إضافة رحلة</button>')}
+      <section class="panel trip-management-board"><div class="panel-head"><div><h3>إدارة وعرض الرحلات</h3><span class="muted" id="trip-filter-count">عرض ${trips.length} رحلة</span></div><span class="status active">بيانات مباشرة</span></div><div class="panel-body">
+        <form id="trip-filter-form" class="form-grid trip-filter-form" autocomplete="off">
+          <div class="field"><label for="trip-filter-company">الشركة</label><select id="trip-filter-company" name="company_id"><option value="">كل الشركات</option>${allCompanies.map(item => `<option value="${esc(item.id)}">${esc(item.trade_name)}</option>`).join('')}</select></div>
+          <div class="field"><label for="trip-filter-route">المسار الرئيسي</label><select id="trip-filter-route" name="route_id" disabled><option value="">اختر الشركة أولًا</option></select></div>
+          <div class="field"><label for="trip-filter-bus-type">نوع الباص</label><select id="trip-filter-bus-type" name="bus_type"><option value="">كل الأنواع</option>${actualBusTypes.map(value => `<option value="${esc(value)}">${esc(busTypeLabel(value))}</option>`).join('')}</select></div>
+          <div class="field"><label for="trip-filter-trip-type">نوع الرحلة</label><select id="trip-filter-trip-type" name="trip_type"><option value="">كل الرحلات</option><option value="local">محلي</option><option value="international">دولي</option></select></div>
+          <div class="field"><label for="trip-filter-date-mode">طريقة البحث بالتاريخ</label><select id="trip-filter-date-mode" name="date_mode"><option value="none">كل التواريخ</option><option value="single">تاريخ محدد</option><option value="range">بين تاريخين</option></select></div>
+          <div class="field" data-trip-date-field="single" hidden><label for="trip-filter-date">التاريخ</label><input id="trip-filter-date" name="date" type="date"></div>
+          <div class="field" data-trip-date-field="range" hidden><label for="trip-filter-from">من تاريخ</label><input id="trip-filter-from" name="from" type="date"></div>
+          <div class="field" data-trip-date-field="range" hidden><label for="trip-filter-to">إلى تاريخ</label><input id="trip-filter-to" name="to" type="date"></div>
+          <div class="field"><label for="trip-filter-status">الحالة</label><select id="trip-filter-status" name="status"><option value="">كل الحالات</option>${statuses.map(value => `<option value="${value}">${tripStatusLabel(value)}</option>`).join('')}</select></div>
+          <div class="field filter-actions"><label>&nbsp;</label><button class="btn btn-outline" type="button" id="trip-filter-clear">مسح الفلاتر</button></div>
+        </form>
+        <div class="trip-price-tools"><span class="muted">لتعديل الأسعار، اختر شركة وحدد طريقة البحث «بين تاريخين» ثم اختر النطاق.</span><button type="button" class="btn btn-outline" id="trip-price-edit" disabled>تعديل الأسعار</button></div>
+        <div class="table-scroll"><table class="data-table trips-management-table"><thead><tr><th>رقم الرحلة</th><th>الشركة</th><th>المسار الرئيسي</th><th>المسار الفرعي / المدن</th><th>مصدر المقاعد</th><th>التاريخ واليوم</th><th>وقت الحضور</th><th>وقت المغادرة</th><th>سعر البيع</th>${financeHead}${seatHead}<th>الحالة</th><th>الإجراءات</th></tr></thead><tbody id="trip-table-body"></tbody></table></div><nav class="trip-pagination" aria-label="ترقيم الرحلات" id="trip-pagination"></nav>
+      </div></section>`;
+
+    const filterForm = $('#trip-filter-form', host); const body = $('#trip-table-body', host); const count = $('#trip-filter-count', host); const pagination = $('#trip-pagination', host); let page = 1; const pageSize = Math.max(trips.length, 1);
+    const routeSelect = $('#trip-filter-route', host); const companySelect = $('#trip-filter-company', host); const dateMode = $('#trip-filter-date-mode', host); const priceButton = $('#trip-price-edit', host);
+    const syncFilterRoutes = () => { const companyId = Number(companySelect.value || 0); const filteredRoutes = allRoutes.filter(item => companyId && Number(item.company_id) === companyId); routeSelect.innerHTML = `<option value="">${companyId ? 'كل مسارات الشركة' : 'اختر الشركة أولًا'}</option>${filteredRoutes.map(item => `<option value="${esc(item.id)}">${esc(item.code)} — ${esc(item.name_ar)}</option>`).join('')}`; routeSelect.disabled = !companyId; };
+    const syncDateFields = () => { const mode = dateMode.value; host.querySelectorAll('[data-trip-date-field]').forEach(field => { field.hidden = field.dataset.tripDateField !== mode; }); };
+    const syncPriceButton = () => { const values = Object.fromEntries(new FormData(filterForm)); const ready = Boolean(values.company_id && values.date_mode === 'range' && values.from && values.to && values.from <= values.to); if (priceButton) priceButton.disabled = !ready; };
+    const matches = () => { const values = Object.fromEntries(new FormData(filterForm)); const from = values.date_mode === 'single' ? values.date : values.from; const to = values.date_mode === 'single' ? values.date : values.to; return trips.filter(item => { const date = String(item.departure_at || '').slice(0, 10); const text = [item.trip_number, item.company_name, item.route_name, item.subroute_origin_city_name, item.subroute_destination_city_name, item.bus_name, item.bus_type].filter(Boolean).join(' ').toLocaleLowerCase('ar'); return (!values.company_id || Number(item.company_id) === Number(values.company_id)) && (!values.route_id || Number(item.route_id) === Number(values.route_id)) && (!values.bus_type || String(item.bus_type) === String(values.bus_type)) && (!values.trip_type || String(item.trip_type) === String(values.trip_type)) && (!values.status || String(item.status) === String(values.status)) && (!from || date >= from) && (!to || date <= to) && text; }); };
+    const redraw = () => { const filtered = matches(); page = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize))); const pageItems = filtered.slice((page - 1) * pageSize, page * pageSize); body.innerHTML = pageItems.length ? renderTripRows(pageItems, ctx.canManageFinance, ctx.operations, displaySettings) : `<tr><td colspan="${tableColumnCount}">${empty('لا توجد رحلات مطابقة للفلاتر الحالية.')}</td></tr>`; count.textContent = `عرض ${filtered.length} من ${trips.length} رحلة`; pagination.innerHTML = filtered.length > pageSize ? Array.from({ length: Math.ceil(filtered.length / pageSize) }, (_, index) => `<button type="button" class="btn btn-outline btn-sm ${index + 1 === page ? 'active' : ''}" data-trip-page="${index + 1}">${index + 1}</button>`).join('') : ''; pagination.querySelectorAll('[data-trip-page]').forEach(button => button.addEventListener('click', () => { page = Number(button.dataset.tripPage); redraw(); }));
+      body.querySelectorAll('[data-trip-edit]').forEach(button => button.addEventListener('click', () => { const trip = trips.find(item => Number(item.id) === Number(button.dataset.tripEdit)); if (trip) openTripEditor(ctx, host, 'edit', trip); }));
+      body.querySelectorAll('[data-trip-bookings]').forEach(button => button.addEventListener('click', () => { const trip = trips.find(item => Number(item.id) === Number(button.dataset.tripBookings)); if (trip) openTripBookings(trip, ctx, host, displaySettings); }));
+      body.querySelectorAll('[data-trip-workflow]').forEach(button => button.addEventListener('click', () => { const trip = trips.find(item => Number(item.id) === Number(button.dataset.tripWorkflow)); if (trip) openTripWorkflow(trip, ctx, host); }));
+      body.querySelectorAll('[data-trip-status]').forEach(button => button.addEventListener('click', () => { const trip = trips.find(item => Number(item.id) === Number(button.dataset.tripStatus)); if (!trip) return; const layer = modal(`<h3>تغيير حالة الرحلة</h3><p class="muted">${esc(trip.trip_number)} — ${esc(trip.company_name)}</p><p class="workflow-hint">المسار التشغيلي: مجدولة ← مفتوحة ← قيد الصعود ← مكتملة.</p><form id="trip-status-form"><select name="status" class="search-input">${statuses.map(value => `<option value="${value}" ${value === trip.status ? 'selected' : ''}>${tripStatusLabel(value)}</option>`).join('')}</select><button class="btn btn-primary" type="submit" style="margin-top:14px">حفظ الحالة</button></form>`, 'trip-status-dialog'); $('#trip-status-form', layer)?.addEventListener('submit', async event => { event.preventDefault(); try { const result = await api(`admin/trips/${trip.id}/status`, { method: 'PUT', body: JSON.stringify(Object.fromEntries(new FormData(event.currentTarget))) }); closeModal(); showToast(result.affected_bookings ? `تم تحديث الرحلة و${result.affected_bookings} حجز مرتبط.` : 'تم تحديث حالة الرحلة.', 'success'); clearOperationContextCache?.(); dashboardTrips(host); } catch (error) { showToast(error.message, 'error'); } }); }));
+      body.querySelectorAll('[data-trip-delete]').forEach(button => button.addEventListener('click', async () => { const trip = trips.find(item => Number(item.id) === Number(button.dataset.tripDelete)); if (!trip || !(await confirmDialog(`سيتم حذف الرحلة ${trip.trip_number} نهائيًا. هل تريد المتابعة؟`,'حذف الرحلة'))) return; try { await api(`admin/trips/${trip.id}`, { method: 'DELETE', body: '{}' }); showToast('تم حذف الرحلة.', 'success'); clearOperationContextCache?.(); dashboardTrips(host); } catch (error) { showToast(error.message, 'error'); } }));
+    };
+    companySelect.addEventListener('change', () => { syncFilterRoutes(); syncPriceButton(); page = 1; redraw(); }); dateMode.addEventListener('change', () => { syncDateFields(); syncPriceButton(); page = 1; redraw(); }); filterForm.querySelectorAll('select,input').forEach(input => input.addEventListener('change', () => { syncPriceButton(); page = 1; redraw(); })); filterForm.addEventListener('submit', event => { event.preventDefault(); syncPriceButton(); page = 1; redraw(); }); $('#trip-filter-clear', host).addEventListener('click', () => { filterForm.reset(); syncFilterRoutes(); syncDateFields(); syncPriceButton(); page = 1; redraw(); });
+    priceButton?.addEventListener('click', () => { const values = Object.fromEntries(new FormData(filterForm)); openTripPriceEditor(ctx, host, values); });
+    $('#trip-add-button', host)?.addEventListener('click', () => openTripEditor(ctx, host, 'create'));
+    syncFilterRoutes(); syncDateFields(); syncPriceButton(); redraw();
+  };
+  function notificationIds(items) { return (items || []).map(item => String(item.id)).filter(Boolean); }
+  async function refreshAdminSidebarBadges() { if (!state.user || role === 'customer') return; try { const data = await api('admin/sidebar-badges'); const badges = data.badges || {}; ['bookings','customers'].forEach(key => { const badge = document.querySelector(`[data-sidebar-badge="${key}"]`); if (!badge) return; const count = Number(badges[key] || 0); badge.textContent = count > 99 ? '99+' : String(count); badge.hidden = count < 1; badge.setAttribute('aria-label', `${count} ${key === 'bookings' ? 'حجوزات جديدة' : 'عملاء جدد'}`); }); } catch {} }
+  async function markAdminNotificationsByType(type) { if (!state.user || role === 'customer') return; try { const data = await api('notifications'); const items = (Array.isArray(data.items) ? data.items : []).filter(item => item.type === type && !item.read_at); if (items.length) await Promise.allSettled(items.map(item => api(`notifications/${item.id}/read`, { method: 'PUT', body: '{}' }))); await refreshNotificationBadge(); } catch {} }
+  async function refreshNotificationBadge({ autoPopup = false } = {}) { if (!state.user || role === 'customer') return; try { const data = await api('notifications'); const items = Array.isArray(data.items) ? data.items : []; const badge = $('#notification-badge'); const button = $('#open-notifications'); const count = Number(data.unread_count || 0); if (badge) { badge.textContent = count > 99 ? '99+' : String(count); badge.hidden = count < 1; } button?.classList.toggle('has-unread', count > 0); await refreshAdminSidebarBadges(); const currentIds = notificationIds(items); const stored = sessionStorage.getItem('admin-notification-ids'); if (stored === null) { sessionStorage.setItem('admin-notification-ids', JSON.stringify(currentIds)); } else if (autoPopup && !document.querySelector('.notifications-dialog') && items.some(item => !item.read_at && !JSON.parse(stored || '[]').includes(String(item.id)))) { sessionStorage.setItem('admin-notification-ids', JSON.stringify(currentIds)); showNotifications(false, data); } } catch {} }
+  function startAdminNotificationPolling() { if (!state.user || role === 'customer') return; if (state.adminNotificationTimer) clearInterval(state.adminNotificationTimer); refreshNotificationBadge(); state.adminNotificationTimer = setInterval(() => { if (document.visibilityState !== 'hidden') refreshNotificationBadge({ autoPopup: true }); }, 20000); }
+  showNotifications = async function(asPage = false, prefetched = null) {
+    try {
+      const data = prefetched || await api('notifications');
+      const items = Array.isArray(data.items) ? data.items : [];
+      const unreadItems = items.filter((item) => !item.read_at);
+      const unreadCount = unreadItems.length;
+      const list = unreadCount ? unreadItems.map((item) => `<button type="button" class="notification-row unread" data-notification-id="${esc(item.id)}"><span class="notification-row-icon">${item.type === 'new_booking' ? '▣' : '♢'}</span><span><b>${esc(item.title_ar)}</b><small>${esc(item.body_ar)}</small><em>${dateTime(item.created_at)}</em></span><i>جديد</i></button>`).join('') : empty('لا توجد إشعارات غير مقروءة حاليًا.');
+      const content = `<div class="notifications-heading"><span class="status ${unreadCount ? 'pending' : 'active'}" data-notification-count>${unreadCount} غير مقروء</span><span class="muted">تظهر هنا الإشعارات غير المقروءة فقط.</span></div><div class="notifications-list">${list}</div>`;
+      let parent;
+      if (asPage) {
+        $('#dash-page').innerHTML = `${dashTitle('الإشعارات','حجوزات جديدة وتنبيهات حسابك في مكان واحد.')}<section class="panel notification-panel"><div class="panel-body">${content}</div></section>`;
+        parent = $('#dash-page');
+      } else { parent = modal(`<h2>الإشعارات</h2>${content}`, 'notifications-dialog'); }
+      bindNotificationRows(parent);
+    } catch (error) { showToast(error.message, 'error'); }
+  };
+  function bindNotificationRows(parent) {
+    const scope = parent || document;
+    const list = $('.notifications-list', scope);
+    $$('[data-notification-id]', scope).forEach((button) => button.addEventListener('click', async () => {
+      if (button.disabled) return;
+      button.disabled = true;
+      try {
+        await api(`notifications/${button.dataset.notificationId}/read`, { method: 'PUT', body: '{}' });
+        button.remove();
+        const remaining = list?.querySelectorAll('[data-notification-id]').length || 0;
+        const countLabel = $('[data-notification-count]', scope);
+        if (countLabel) { countLabel.textContent = `${remaining} غير مقروء`; countLabel.classList.toggle('pending', remaining > 0); countLabel.classList.toggle('active', remaining === 0); }
+        if (!remaining && list) list.innerHTML = empty('لا توجد إشعارات غير مقروءة حاليًا.');
+        refreshNotificationBadge();
+      } catch (error) { button.disabled = false; showToast(error.message, 'error'); }
+    }));
+  }
+  function profileForm(user) { const polCode=String((state.settings&&state.settings.password_policy)||'medium'); const polMin=Number((state.settings&&state.settings.password_min_length)||0); const polAttr=polCode==='numeric'?'':`minlength="${polCode==='optional'?Math.max(4,polMin||6):Math.max(8,polMin||10)}"`; const polHint=passwordPolicyHint(polCode,polMin); return `<form id="profile-form" class="form-grid"><div class="field"><label>الاسم الكامل</label><input name="full_name" value="${esc(user.full_name || '')}" minlength="3" required></div><div class="field"><label>البريد الإلكتروني</label><input name="email" type="email" value="${esc(user.email || '')}" required></div><div class="field"><label>رقم الهاتف</label><input name="phone" value="${esc(user.phone || '')}" minlength="5" required></div><div class="field wide"><label>صورة العميل (اختيارية)</label><input name="profile_image" type="file" accept="image/jpeg,image/png,image/webp"><small class="muted">اتركها فارغة إذا لم ترغب في تغيير الصورة.</small></div><div class="field wide"><label>كلمة مرور جديدة (اختيارية)</label><input name="password" type="password" ${polAttr} autocomplete="new-password"><small class="muted">اتركها فارغة إذا لم ترغب في تغييرها. ${esc(polHint)}</small></div><div class="field wide"><button class="btn btn-primary" type="submit">حفظ بيانات الحساب</button></div></form>`; }
+  function openProfileEditor() { if (!state.user) return openAuth('login'); const layer = modal(`<h3>تعديل بيانات الحساب</h3><p class="muted">حدّث بياناتك الأساسية أو غيّر كلمة المرور عند الحاجة.</p>${profileForm(state.user)}`, 'profile-editor-dialog'); $('#profile-form', layer)?.addEventListener('submit', async event => { event.preventDefault(); try { const formData = new FormData(event.currentTarget); const image = formData.get('profile_image'); const values = Object.fromEntries([...formData.entries()].filter(([key]) => key !== 'profile_image')); state.user = (await api('auth/me', {method:'PUT', body:JSON.stringify(values)})).user; if (image instanceof File && image.size > 0) { const uploaded = await uploadMedia('auth/me/profile-image', 'profile', image); state.user.profile_image_path = uploaded.profile_image_path; } closeModal(); showToast('تم تحديث بيانات الحساب.', 'success'); if (role === 'customer') renderCustomerHome(); else renderDashboard(fixedAdminPage || state.dashboardPage); } catch (error) { showToast(error.message, 'error'); } }); }
+  function showProfileMenu() { if (!state.user) return openAuth('login'); const layer = modal(`<div class="profile-menu-card"><div class="profile-menu-avatar">${esc((state.user.full_name || 'م').trim().slice(0,1))}</div><h3>${esc(state.user.full_name)}</h3><p class="muted">${esc(state.user.email)}${state.user.phone ? ` · ${esc(state.user.phone)}` : ''}</p><div class="profile-menu-language-block"><span class="profile-menu-language-label"><i class="bi bi-translate" aria-hidden="true"></i> اللغة</span><div class="profile-menu-language-slot" aria-label="اختيار اللغة"></div></div><div class="profile-menu-actions"><button class="btn btn-primary" type="button" data-profile-edit>تعديل بيانات المستخدم</button><button class="btn btn-outline" type="button" data-profile-logout>تسجيل الخروج</button></div></div>`, 'profile-menu-dialog'); $('[data-profile-edit]', layer)?.addEventListener('click', openProfileEditor); $('[data-profile-logout]', layer)?.addEventListener('click', async () => { closeModal(); await logout(); }); }
+  function addSiteSettingsPanel(host, settings) { const languages=Array.isArray(settings.languages)&&settings.languages.length?settings.languages:[{id:1,code:'ar',name_ar:'العربية',name_native:'العربية',direction:'rtl'}]; const identities=settings.identity_translations||{}; const languageOptions=languages.map(l=>`<option value="${esc(l.code)}" ${String(settings.default_language_code||'ar')===String(l.code)?'selected':''}>${esc(l.name_native||l.name_ar||l.code)} (${esc(l.code)})</option>`).join(''); const identityFields=languages.map(l=>{const item=identities[String(l.id)]||{}; const fallback=l.code==='ar'?settings.site_name_ar||'منصة رحلة':''; const footer=l.code==='ar'?settings.footer_text_ar||`© ${new Date().getFullYear()} منصة رحلة`:''; return `<section class="site-language-fields" data-site-language="${esc(l.code)}" data-language-id="${esc(l.id)}"><h4><span>🌐</span> ${esc(l.name_native||l.name_ar||l.code)} <small dir="ltr">${esc(l.code.toUpperCase())}</small></h4><div class="form-grid"><div class="field"><label for="identity_site_name_${esc(l.code)}">اسم الموقع (${esc(l.code)})</label><input id="identity_site_name_${esc(l.code)}" name="identity_site_name_${esc(l.code)}" value="${esc(item.site_name||fallback)}" maxlength="180" ${l.code==='ar'?'required':''}></div><div class="field"><label for="identity_tagline_${esc(l.code)}">الوصف المختصر (${esc(l.code)})</label><input id="identity_tagline_${esc(l.code)}" name="identity_tagline_${esc(l.code)}" value="${esc(item.tagline|| (l.code==='ar'?settings.tagline_ar||'':''))}" maxlength="255"></div><div class="field wide"><label for="identity_footer_${esc(l.code)}">حقوق التذييل (${esc(l.code)})</label><input id="identity_footer_${esc(l.code)}" name="identity_footer_${esc(l.code)}" value="${esc(item.footer_text||footer)}" maxlength="255" ${l.code==='ar'?'required':''}></div></div></section>`;}).join(''); const panel=document.createElement('section'); panel.className='panel site-settings-panel'; panel.innerHTML=`<div class="panel-head"><div><h3>هوية الموقع واللغات</h3><span class="muted">اختر اللغة الافتراضية واكتب اسم الموقع والوصف وحقوق التذييل لكل لغة من اللغات المركزية.</span></div><span class="status active">إعدادات متعددة اللغات</span></div><div class="panel-body"><form id="site-settings-form" class="form-grid"><div class="field wide"><label for="default_language_code">اللغة الافتراضية للموقع</label><select id="default_language_code" name="default_language_code" required>${languageOptions}</select><small class="muted">تظهر هذه اللغة للزوار والمستخدمين الجدد، ويمكن لكل مستخدم تغيير لغته من قائمة الحساب.</small></div>${identityFields}<div class="field wide settings-save-actions"><button class="btn btn-primary" type="submit"><i class="bi bi-save2"></i> حفظ إعدادات الموقع</button><span class="settings-save-status" data-settings-save-status aria-live="polite">جاهز للحفظ</span></div></form><div class="site-brand-upload-grid"><div class="site-brand-preview">${settings.logo_path?`<img src="${mediaPath(settings.logo_path)}" alt="الشعار الحالي">`:'<span>الشعار</span>'}<b>شعار الموقع</b><label class="file-picker"><span>رفع/استبدال الشعار</span><input type="file" accept="image/jpeg,image/png,image/webp" data-site-media="logo"></label></div><div class="site-brand-preview">${settings.icon_path?`<img src="${mediaPath(settings.icon_path)}" alt="الأيقونة الحالية">`:'<span>الأيقونة</span>'}<b>أيقونة الموقع</b><label class="file-picker"><span>رفع/استبدال الأيقونة</span><input type="file" accept="image/jpeg,image/png,image/webp" data-site-media="icon"></label></div></div></div>`; host.append(panel); $('#site-settings-form',panel)?.addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget;const identitiesPayload={};languages.forEach(l=>{const code=String(l.code);identitiesPayload[code]={site_name:form.querySelector(`[name="identity_site_name_${code}"]`)?.value||'',tagline:form.querySelector(`[name="identity_tagline_${code}"]`)?.value||'',footer_text:form.querySelector(`[name="identity_footer_${code}"]`)?.value||''};});const ar=identitiesPayload.ar||{};const body={default_language_code:form.querySelector('[name="default_language_code"]')?.value||'ar',identity_translations:identitiesPayload,site_name_ar:ar.site_name||settings.site_name_ar||'',tagline_ar:ar.tagline||settings.tagline_ar||'',footer_text_ar:ar.footer_text||settings.footer_text_ar||'',password_policy:settings.password_policy||'medium'};try{state.settings=(await api('admin/site-settings',{method:'PUT',body:JSON.stringify(body)})).settings;showToast('تم حفظ إعدادات الموقع واللغات.','success');dashboardSettings(host);}catch(error){showToast(error.message,'error');}});$$('[data-site-media]',panel).forEach(input=>input.addEventListener('change',async event=>{const file=event.currentTarget.files?.[0];if(!file)return;try{const data=await uploadMedia('admin/site-settings/media',event.currentTarget.dataset.siteMedia,file);state.settings=data.settings;showToast('تم تحديث هوية الموقع.','success');dashboardSettings(host);}catch(error){showToast(error.message,'error');}})); }
+  function addTripDisplaySettingsPanel(host, settings) {
+    const panel = document.createElement('section');
+    panel.className = 'panel trip-display-settings-panel';
+    const checked = (key, fallback) => Number(settings?.[key] ?? fallback) === 1 ? 'checked' : '';
+    panel.innerHTML = `<div class="panel-head"><div><h3>إعدادات الرحلة</h3><span class="muted">تحكم في التفاصيل الظاهرة داخل عرض الرحلات ونافذة حجوزات كل رحلة.</span></div><span class="status active">تفضيلات الإدارة</span></div><div class="panel-body"><form id="trip-display-settings-form" class="trip-display-settings-form"><label class="settings-toggle"><input type="checkbox" name="show_company_cost" ${checked('show_company_cost', 0)}><span><b>إظهار سعر الشركة علينا</b><small>يظهر في جدول الرحلات فقط عند تفعيله، بينما يبقى متاحًا داخل نموذج التعديل للمخولين ماليًا.</small></span></label><label class="settings-toggle"><input type="checkbox" name="show_available_seats" ${checked('show_available_seats', 1)}><span><b>إظهار المقاعد</b><small>يعرض المتاح والمحجوز وإجمالي مقاعد الرحلة.</small></span></label><label class="settings-toggle"><input type="checkbox" name="show_bookings_button" ${checked('show_bookings_button', 1)}><span><b>إظهار زر عرض الحجوزات</b><small>يظهر زرًا داخل إجراءات الرحلة لفتح الحجوزات في نافذة منبثقة.</small></span></label><label class="settings-toggle"><input type="checkbox" name="show_agent_commission" ${checked('show_agent_commission', 1)}><span><b>إظهار عمولة الوكيل</b><small>يتحكم في ظهور عمولة الوكيل داخل نافذة حجوزات الرحلة للمخولين ماليًا.</small></span></label><label class="settings-toggle"><input type="checkbox" name="show_price_change_badge" ${checked('show_price_change_badge', 0)}><span><b>إظهار شارة زيادة السعر أو التخفيض</b><small>تعرض الشارة في بطاقات الموقع عندما يوجد سجل حقيقي لتعديل سعر الرحلة.</small></span></label><div class="settings-subheading"><i class="bi bi-wallet2"></i><strong>طرق الدفع المتاحة للعملاء</strong><a class="btn btn-outline btn-sm" href="settings.php?section=banks">إعدادات البنوك</a></div><label class="settings-toggle"><input type="checkbox" name="allow_agent_payment" ${checked('allow_agent_payment', 1)}><span><b>الدفع عند الوكيل</b><small>يظهر للعميل كخيار دفع نقدي عند الوكيل.</small></span></label><label class="settings-toggle"><input type="checkbox" name="allow_company_payment" ${checked('allow_company_payment', 1)}><span><b>الدفع في الشركة</b><small>يظهر للعميل كخيار دفع نقدي في مكتب الشركة.</small></span></label><label class="settings-toggle"><input type="checkbox" name="allow_bank_transfer" ${checked('allow_bank_transfer', 1)}><span><b>التحويل البنكي</b><small>يتطلب وجود حساب بنكي نشط بالعملة نفسها في صفحة البنوك.</small></span></label><div class="modal-actions settings-save-actions"><button class="btn btn-primary" type="submit"><i class="bi bi-save2"></i> حفظ إعدادات الرحلة</button><span class="settings-save-status" data-trip-settings-save-status aria-live="polite">جاهز للحفظ</span></div></form></div>`;
+    host.append(panel);
+    $('#trip-display-settings-form', panel)?.addEventListener('submit', async event => { event.preventDefault(); const form = event.currentTarget; const body = {}; form.querySelectorAll('input[type="checkbox"][name]').forEach(input => { body[input.name] = input.checked; }); const submit = form.querySelector('button[type="submit"]'); const stateNode = form.querySelector('[data-trip-settings-save-status]'); if (submit) { submit.disabled = true; submit.dataset.originalText = submit.innerHTML; submit.innerHTML = '<i class="bi bi-hourglass-split"></i> جارٍ الحفظ…'; } if (stateNode) { stateNode.className = 'settings-save-status is-saving'; stateNode.textContent = 'جارٍ حفظ الإعدادات…'; } try { const response = await api('admin/trip-display-settings', { method: 'PUT', body: JSON.stringify(body) }); showToast('تم حفظ إعدادات الرحلة.', 'success'); Object.assign(settings, response.settings || {}); if (stateNode) { stateNode.className = 'settings-save-status is-success'; stateNode.textContent = 'تم حفظ إعدادات الرحلة بنجاح.'; } } catch (error) { if (stateNode) { stateNode.className = 'settings-save-status is-error'; stateNode.textContent = `فشل الحفظ: ${error.message || 'تحقق من البيانات وحاول مرة أخرى.'}`; } showToast(error.message || 'تعذر حفظ إعدادات الرحلة.', 'error'); } finally { if (submit) { submit.disabled = false; submit.innerHTML = submit.dataset.originalText || '<i class="bi bi-save2"></i> حفظ إعدادات الرحلة'; } } });
+  }
+  const baseDashboardSettingsEnhanced = dashboardSettings;
+  async function renderContactSettingsSection(host, navigation){
+    const {items}=await api('admin/contacts');
+    const typeLabels={phone:'هاتف',whatsapp:'واتساب',email:'بريد إلكتروني',location:'موقع',hours:'ساعات العمل',custom:'مخصص'};
+    const typeOptions=Object.entries(typeLabels).map(([value,label])=>`<option value="${value}">${label}</option>`).join('');
+    let query='', activeStatus='all';
+    const formMarkup=(item=null,id='contact-settings-form')=>`<form id="${id}" class="form-grid contact-settings-form"><div class="field"><label for="contact_type">نوع القناة</label><select id="contact_type" name="type" required>${Object.entries(typeLabels).map(([value,label])=>`<option value="${value}" ${item?.type===value?'selected':''}>${label}</option>`).join('')}</select></div><div class="field"><label for="contact_title_ar">العنوان الظاهر</label><input id="contact_title_ar" name="title_ar" maxlength="160" value="${esc(item?.title_ar||'')}" placeholder="الهاتف الرئيسي" required></div><div class="field wide"><label for="contact_value">القيمة أو الرابط</label><input id="contact_value" name="value" maxlength="500" value="${esc(item?.value||'')}" placeholder="+967… أو support@example.com أو رابط الموقع" required><small class="muted">للهاتف وواتساب استخدم الرقم، وللبريد استخدم البريد الصحيح، وللموقع استخدم العنوان أو الرابط.</small></div><div class="field wide"><label for="contact_description_ar">التفصيل الظاهر للزائر <span class="muted">(اختياري)</span></label><textarea id="contact_description_ar" name="description_ar" maxlength="500" rows="2" placeholder="ساعات العمل أو وصف مختصر">${esc(item?.description_ar||'')}</textarea></div><div class="field"><label for="contact_icon">أيقونة Bootstrap</label><input id="contact_icon" name="icon" maxlength="80" value="${esc(item?.icon||'bi-info-circle')}" placeholder="bi-telephone"></div><div class="field"><label for="contact_sort_order">ترتيب الظهور</label><input id="contact_sort_order" name="sort_order" type="number" min="0" max="999" value="${esc(item?.sort_order??0)}" required></div><div class="field"><label for="contact_status">حالة القناة</label><select id="contact_status" name="status"><option value="active" ${!item||item.status==='active'?'selected':''}>نشطة وتظهر للعامة</option><option value="inactive" ${item&&item.status==='inactive'?'selected':''}>موقوفة ومخفية</option></select></div><div class="modal-actions wide"><button class="btn btn-primary" type="submit"><i class="bi bi-check2"></i> ${item?'حفظ التعديلات':'إضافة قناة التواصل'}</button><button class="btn btn-outline" type="button" data-modal-close>إلغاء</button></div></form>`;
+    const openEditor=(item=null)=>{const layer=modal(`<div class="contact-editor-heading"><span class="seat-eyebrow"><i class="bi bi-broadcast-pin"></i> ${item?'تعديل قناة':'قناة جديدة'}</span><h3>${item?'تعديل قناة التواصل':'إضافة قناة تواصل'}</h3><p class="muted">تظهر القنوات النشطة في صفحة اتصل بنا، ويمكن ترتيبها أو إيقافها دون حذف البيانات.</p></div>${formMarkup(item)}`,'contact-settings-editor');const form=layer.querySelector('#contact-settings-form');layer.querySelector('[data-modal-close]')?.addEventListener('click',closeModal);form?.addEventListener('submit',async(event)=>{event.preventDefault();const submit=form.querySelector('button[type="submit"]');if(submit)submit.disabled=true;try{await api(item?`admin/contacts/${item.id}`:'admin/contacts',{method:item?'PUT':'POST',body:JSON.stringify(Object.fromEntries(new FormData(form)))});closeModal();showToast(item?'تم تعديل قناة التواصل.':'تمت إضافة قناة التواصل.','success');await renderContactSettingsSection(host,navigation);}catch(error){showToast(error.message||'تعذر حفظ قناة التواصل.','error');if(submit)submit.disabled=false;}});};
+    const render=()=>{const normalized=query.trim().toLocaleLowerCase('ar');const filtered=items.filter(item=>(activeStatus==='all'||item.status===activeStatus)&&(!normalized||[item.type,item.title_ar,item.value,item.description_ar].join(' ').toLocaleLowerCase('ar').includes(normalized)));const rows=filtered.length?filtered.map(item=>`<tr><td><span class="contact-type-badge"><i class="bi ${esc(item.icon||'bi-info-circle')}"></i>${esc(typeLabels[item.type]||item.type)}</span></td><td><strong>${esc(item.title_ar)}</strong></td><td dir="ltr"><span class="contact-value-cell">${esc(item.value)}</span></td><td>${esc(item.description_ar||'—')}</td><td>${esc(item.sort_order)}</td><td>${item.status==='active'?'<span class="status active">نشطة</span>':'<span class="status inactive">موقوفة</span>'}</td><td><div class="table-actions"><button class="btn btn-outline btn-sm" type="button" data-contact-edit="${item.id}">تعديل</button><button class="btn btn-outline btn-sm" type="button" data-contact-status="${item.id}" data-next-status="${item.status==='active'?'inactive':'active'}">${item.status==='active'?'إيقاف':'تفعيل'}</button><button class="btn btn-danger-outline btn-sm" type="button" data-contact-delete="${item.id}">حذف</button></div></td></tr>`).join(''):`<tr><td colspan="7">${empty(normalized||activeStatus!=='all'?'لا توجد قنوات تطابق الفلتر الحالي.':'لا توجد قنوات تواصل بعد؛ أضف أول قناة لتظهر للزوار.')}</td></tr>`;host.innerHTML=`${dashTitle('إعدادات الاتصال','أدر القنوات التي تظهر في صفحة اتصل بنا، مع التحكم في الترتيب والحالة والقيمة المعروضة.')}${navigation}<section class="contact-settings-overview"><article><span>إجمالي القنوات</span><b>${items.length}</b><small>مسجلة في قاعدة البيانات</small></article><article><span>القنوات النشطة</span><b>${items.filter(item=>item.status==='active').length}</b><small>تظهر للعامة الآن</small></article><article><span>القنوات الموقوفة</span><b>${items.filter(item=>item.status!=='active').length}</b><small>محفوظة وغير ظاهرة</small></article><article><span>الرسائل الواردة</span><a class="btn btn-outline btn-sm" href="contact_messages.php">فتح إدارة الرسائل</a><small>مراجعة الحالات والرد الداخلي</small></article></section><section class="panel contact-settings-panel"><div class="panel-head"><div><h3>قنوات التواصل العامة</h3><span class="muted">تُرتب حسب رقم الترتيب ثم رقم السجل.</span></div><div class="contact-settings-head-actions"><a class="btn btn-outline btn-sm" href="../contact.php" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-left"></i> معاينة صفحة اتصل بنا</a><button class="btn btn-primary" type="button" data-contact-add><i class="bi bi-plus-lg"></i> إضافة قناة</button></div></div><div class="panel-body"><div class="contact-settings-filters"><label><i class="bi bi-search"></i><input type="search" name="contact-query" placeholder="ابحث بالعنوان أو القيمة أو التفصيل"></label><select name="contact-status"><option value="all">كل الحالات</option><option value="active">النشطة فقط</option><option value="inactive">الموقوفة فقط</option></select><button class="btn btn-outline" type="button" data-contact-clear>مسح الفلاتر</button></div><div class="table-scroll"><table class="data-table contact-settings-table"><thead><tr><th>النوع</th><th>العنوان</th><th>القيمة</th><th>التفصيل</th><th>الترتيب</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>${rows}</tbody></table></div></div></section>`;host.querySelector('[name="contact-query"]')?.addEventListener('input',event=>{query=event.currentTarget.value;render();});host.querySelector('[name="contact-status"]')?.addEventListener('change',event=>{activeStatus=event.currentTarget.value;render();});host.querySelector('[data-contact-clear]')?.addEventListener('click',()=>{query='';activeStatus='all';render();});host.querySelector('[data-contact-add]')?.addEventListener('click',()=>openEditor());host.querySelectorAll('[data-contact-edit]').forEach(button=>button.addEventListener('click',()=>openEditor(items.find(item=>Number(item.id)===Number(button.dataset.contactEdit)))));host.querySelectorAll('[data-contact-status]').forEach(button=>button.addEventListener('click',async()=>{button.disabled=true;try{await api(`admin/contacts/${button.dataset.contactStatus}/status`,{method:'PUT',body:JSON.stringify({status:button.dataset.nextStatus})});showToast('تم تحديث حالة قناة التواصل.','success');await renderContactSettingsSection(host,navigation);}catch(error){showToast(error.message||'تعذر تحديث الحالة.','error');button.disabled=false;}}));host.querySelectorAll('[data-contact-delete]').forEach(button=>button.addEventListener('click',()=>{const item=items.find(entry=>Number(entry.id)===Number(button.dataset.contactDelete));if(!item)return;const layer=modal(`<h3>حذف قناة التواصل؟</h3><p class="muted">سيتم حذف قناة <strong>${esc(item.title_ar)}</strong> نهائيًا. لا يؤثر ذلك على رسائل اتصل بنا المحفوظة.</p><div class="modal-actions"><button class="btn btn-danger" type="button" data-confirm-contact-delete>حذف القناة</button><button class="btn btn-outline" type="button" data-modal-close>إلغاء</button></div>`,'contact-delete-dialog');layer.querySelector('[data-modal-close]')?.addEventListener('click',closeModal);layer.querySelector('[data-confirm-contact-delete]')?.addEventListener('click',async(event)=>{const confirmButton=event.currentTarget;confirmButton.disabled=true;try{await api(`admin/contacts/${item.id}`,{method:'DELETE',body:'{}'});closeModal();showToast('تم حذف قناة التواصل.','success');await renderContactSettingsSection(host,navigation);}catch(error){showToast(error.message||'تعذر حذف القناة.','error');confirmButton.disabled=false;}});}));};
+    render();
+  }
+  async function renderPublicPageSettings(host, navigation) {
+    const { items } = await api('admin/cms/pages');
+    const pages = Array.isArray(items) ? items : [];
+
+    const statusLabel = (s) => ({
+      published: '<span class="status active">منشور</span>',
+      draft: '<span class="status pending">مسودة</span>',
+      disabled: '<span class="status inactive">معطل</span>'
+    }[s] || s);
+
+    // روابط المعاينة للصفحات الثابتة الحالية، مع الاعتماد على صفحة العرض الديناميكية للصفحات المخصصة.
+    const staticPreview = { about: '../about.php', contact: '../contact.php', privacy: '../privacy.php', developers: '../developers.php' };
+    const previewUrl = (page) => staticPreview[page.slug] || `../page.php?slug=${encodeURIComponent(page.slug)}`;
+
+    const cards = pages.map((page, idx) => `
+      <div class="panel cms-page-card" data-page-id="${page.id}">
+        <div class="panel-head">
+          <div>
+            <h3><i class="bi bi-file-earmark-richtext"></i> ${esc(page.title_ar)}</h3>
+            <span class="muted">/${esc(page.slug)}</span>
+          </div>
+          <div class="cms-page-status-badge">${statusLabel(page.status)}</div>
+        </div>
+        <div class="panel-body">
+          <div class="cms-page-actions">
+            <button class="btn btn-outline btn-sm" data-cms-move="up" data-page-id="${page.id}" title="تحريك لأعلى" ${idx === 0 ? 'disabled' : ''}><i class="bi bi-arrow-up"></i></button>
+            <button class="btn btn-outline btn-sm" data-cms-move="down" data-page-id="${page.id}" title="تحريك لأسفل" ${idx === pages.length - 1 ? 'disabled' : ''}><i class="bi bi-arrow-down"></i></button>
+            <button class="btn btn-primary btn-sm" data-cms-edit="${page.id}"><i class="bi bi-pencil-square"></i> تحرير المحتوى</button>
+            <button class="btn btn-outline btn-sm" data-cms-settings="${page.id}"><i class="bi bi-gear"></i> الإعدادات و SEO</button>
+            <button class="btn btn-outline btn-sm" data-cms-status="${page.id}" data-current-status="${page.status}">
+              ${page.status === 'published' ? '<i class="bi bi-eye-slash"></i> إيقاف' : '<i class="bi bi-eye"></i> تفعيل'}
+            </button>
+            <button class="btn btn-danger-outline btn-sm" data-cms-delete="${page.id}"><i class="bi bi-trash"></i> حذف</button>
+            <a href="${previewUrl(page)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm"><i class="bi bi-box-arrow-up-right"></i> معاينة</a>
+          </div>
+        </div>
+      </div>
+    `).join('');
+
+    host.innerHTML = `
+      ${dashTitle('إدارة محتوى المنصة', 'تحكم كامل في صفحات الموقع، الأقسام، والمكونات ديناميكياً.', `
+        <button class="btn btn-primary" id="cms-add-page">＋ إضافة صفحة جديدة</button>
+      `)}
+      ${navigation}
+      <div class="cms-pages-grid settings-content-area">
+        ${cards || empty('لا توجد صفحات حالياً. ابدأ بإضافة صفحة جديدة.')}
+      </div>
+    `;
+
+    // Bind Actions
+    $('#cms-add-page', host)?.addEventListener('click', () => openPageSettingsModal(null, host, navigation));
+    $$('[data-cms-settings]', host).forEach(btn => btn.addEventListener('click', () => {
+      const page = pages.find(p => String(p.id) === btn.dataset.cmsSettings);
+      openPageSettingsModal(page, host, navigation);
+    }));
+    $$('[data-cms-edit]', host).forEach(btn => btn.addEventListener('click', () => {
+      const page = pages.find(p => String(p.id) === btn.dataset.cmsEdit);
+      openPageEditor(page, host, navigation);
+    }));
+    $$('[data-cms-move]', host).forEach(btn => btn.addEventListener('click', async () => {
+      const id = Number(btn.dataset.pageId);
+      const idx = pages.findIndex(p => Number(p.id) === id);
+      const target = btn.dataset.cmsMove === 'up' ? idx - 1 : idx + 1;
+      if (idx < 0 || target < 0 || target >= pages.length) return;
+      const order = pages.map(p => Number(p.id));
+      [order[idx], order[target]] = [order[target], order[idx]];
+      btn.disabled = true;
+      try {
+        await api('admin/cms/pages/reorder', { method: 'POST', body: JSON.stringify({ order }) });
+        showToast('تم تحديث ترتيب الصفحات.', 'success');
+        renderPublicPageSettings(host, navigation);
+      } catch (e) { btn.disabled = false; showToast(e.message, 'error'); }
+    }));
+    $$('[data-cms-status]', host).forEach(btn => btn.addEventListener('click', async () => {
+      const newStatus = btn.dataset.currentStatus === 'published' ? 'disabled' : 'published';
+      try {
+        await api(`admin/cms/pages/${btn.dataset.cmsStatus}/status`, {
+          method: 'PUT',
+          body: JSON.stringify({ status: newStatus })
+        });
+        showToast('تم تحديث حالة الصفحة.', 'success');
+        renderPublicPageSettings(host, navigation);
+      } catch (e) { showToast(e.message, 'error'); }
+    }));
+    $$('[data-cms-delete]', host).forEach(btn => btn.addEventListener('click', async () => {
+      if (!await confirmDialog('هل أنت متأكد من حذف هذه الصفحة نهائياً؟ سيتم حذف جميع أقسامها ومحتوياتها.')) return;
+      try {
+        await api(`admin/cms/pages/${btn.dataset.cmsDelete}`, { method: 'DELETE' });
+        showToast('تم حذف الصفحة بنجاح.', 'success');
+        renderPublicPageSettings(host, navigation);
+      } catch (e) { showToast(e.message, 'error'); }
+    }));
+  }
+
+  function openPageSettingsModal(page, host, navigation) {
+    const isEdit = !!page;
+    const layer = modal(`
+      <h3>${isEdit ? 'إعدادات الصفحة والـ SEO' : 'إضافة صفحة جديدة'}</h3>
+      <form id="cms-page-settings-form" class="form-grid">
+        <div class="field wide">
+          <label>عنوان الصفحة (يظهر في المتصفح والقوائم)</label>
+          <input name="title_ar" value="${esc(page?.title_ar || '')}" required placeholder="مثلاً: من نحن">
+        </div>
+        <div class="field wide">
+          <label>رابط الصفحة (Slug)</label>
+          <input name="slug" value="${esc(page?.slug || '')}" required placeholder="مثلاً: about-us" pattern="[a-z0-9-]+">
+          <small class="muted">يستخدم في الرابط: /page.php?slug=about-us</small>
+        </div>
+        <div class="field">
+          <label>الحالة</label>
+          <select name="status">
+            <option value="published" ${page?.status === 'published' ? 'selected' : ''}>منشور (يظهر للعامة)</option>
+            <option value="draft" ${page?.status === 'draft' ? 'selected' : ''}>مسودة (للمعاينة فقط)</option>
+            <option value="disabled" ${page?.status === 'disabled' ? 'selected' : ''}>معطل (مخفي تماماً)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>الترتيب</label>
+          <input name="sort_order" type="number" value="${page?.sort_order || 0}">
+        </div>
+        <div class="field wide checkbox-group">
+          <label class="checkbox-line"><input type="checkbox" name="show_in_header" value="1" ${page?.show_in_header ? 'checked' : ''}> إظهار في القائمة الرئيسية</label>
+          <label class="checkbox-line"><input type="checkbox" name="show_in_footer" value="1" ${page?.show_in_footer ? 'checked' : ''}> إظهار في تذييل الموقع</label>
+          <label class="checkbox-line"><input type="checkbox" name="allow_search" value="1" ${page?.allow_search !== 0 ? 'checked' : ''}> السماح بالأرشفة في محركات البحث</label>
+          <label class="checkbox-line"><input type="checkbox" name="is_home" value="1" ${page?.is_home ? 'checked' : ''}> تعيين كصفحة رئيسية للموقع</label>
+        </div>
+        <div class="field wide">
+          <hr>
+          <h4>إعدادات SEO</h4>
+        </div>
+        <div class="field wide">
+          <label>عنوان SEO (Meta Title)</label>
+          <input name="seo_title" value="${esc(page?.seo_title || '')}">
+        </div>
+        <div class="field wide">
+          <label>وصف SEO (Meta Description)</label>
+          <textarea name="seo_description" rows="2">${esc(page?.seo_description || '')}</textarea>
+        </div>
+        <div class="field wide">
+          <label>الكلمات المفتاحية</label>
+          <input name="seo_keywords" value="${esc(page?.seo_keywords || '')}" placeholder="كلمة، كلمة أخرى">
+        </div>
+        <div class="field wide">
+          <label>عنوان المشاركة (OG Title)</label>
+          <input name="og_title" value="${esc(page?.og_title || '')}" placeholder="يظهر عند مشاركة الرابط على وسائل التواصل">
+        </div>
+        <div class="field wide">
+          <label>وصف المشاركة (OG Description)</label>
+          <textarea name="og_description" rows="2">${esc(page?.og_description || '')}</textarea>
+        </div>
+        <div class="field">
+          <label>الرابط الأساسي (Canonical)</label>
+          <input name="canonical_url" dir="ltr" value="${esc(page?.canonical_url || '')}" placeholder="https://example.com/page">
+        </div>
+        <div class="field">
+          <label>توجيه محركات البحث (Robots)</label>
+          <select name="robots">
+            <option value="index,follow" ${(!page || page.robots === 'index,follow') ? 'selected' : ''}>index,follow (أرشفة كاملة)</option>
+            <option value="noindex,follow" ${page?.robots === 'noindex,follow' ? 'selected' : ''}>noindex,follow (لا تفهرس)</option>
+            <option value="noindex,nofollow" ${page?.robots === 'noindex,nofollow' ? 'selected' : ''}>noindex,nofollow (إخفاء تام)</option>
+          </select>
+        </div>
+        <div class="modal-actions wide">
+          <button class="btn btn-primary" type="submit">${isEdit ? 'حفظ التغييرات' : 'إنشاء الصفحة'}</button>
+          <button class="btn btn-outline" type="button" data-modal-close>إلغاء</button>
+        </div>
+      </form>
+    `, 'cms-page-settings-dialog');
+
+    $('[data-modal-close]', layer)?.addEventListener('click', closeModal);
+    $('#cms-page-settings-form', layer)?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = Object.fromEntries(new FormData(e.currentTarget));
+      body.show_in_header = body.show_in_header ? 1 : 0;
+      body.show_in_footer = body.show_in_footer ? 1 : 0;
+      body.allow_search = body.allow_search ? 1 : 0;
+      body.is_home = body.is_home ? 1 : 0;
+
+      try {
+        if (isEdit) {
+          await api(`admin/cms/pages/${page.id}`, { method: 'PUT', body: JSON.stringify(body) });
+        } else {
+          await api('admin/cms/pages', { method: 'POST', body: JSON.stringify(body) });
+        }
+        closeModal();
+        showToast('تم حفظ بيانات الصفحة.', 'success');
+        renderPublicPageSettings(host, navigation);
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+  }
+
+  async function openPageEditor(pageData, host, navigation) {
+    const { page } = await api(`admin/cms/pages/${pageData.id}`);
+    const sections = page.sections || [];
+    const staticPreview = { about: '../about.php', contact: '../contact.php', privacy: '../privacy.php', developers: '../developers.php' };
+    const previewHref = staticPreview[page.slug] || `../page.php?slug=${encodeURIComponent(page.slug)}`;
+
+    const renderEditor = () => {
+      host.innerHTML = `
+        ${dashTitle(`تحرير صفحة: ${esc(page.title_ar)}`, 'أضف الأقسام، رتبها، وتحكم في محتواها بالسحب والإفلات.', `
+          <div class="cms-editor-header-actions">
+            <button class="btn btn-outline" id="cms-editor-back"><i class="bi bi-arrow-right"></i> عودة للقائمة</button>
+            <button class="btn btn-outline" id="cms-editor-versions"><i class="bi bi-clock-history"></i> الإصدارات</button>
+            <a class="btn btn-outline" href="${previewHref}" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right"></i> معاينة</a>
+            ${page.status === 'published'
+              ? '<button class="btn btn-danger-outline" id="cms-editor-publish"><i class="bi bi-eye-slash"></i> إلغاء النشر</button>'
+              : '<button class="btn btn-primary" id="cms-editor-publish"><i class="bi bi-send-check"></i> نشر الصفحة</button>'}
+            <button class="btn btn-outline" id="cms-editor-save"><i class="bi bi-cloud-check"></i> حفظ الصفحة</button>
+          </div>
+        `)}
+        <div class="cms-page-builder-container">
+          <div class="cms-sections-list" id="cms-sections-container">
+            ${sections.length ? sections.map((s, idx) => renderSectionItem(s, idx)).join('') : empty('لا توجد أقسام في هذه الصفحة. ابدأ بإضافة قسم جديد.')}
+          </div>
+          <div class="cms-builder-footer">
+            <button class="btn btn-primary btn-lg" id="cms-add-section">＋ إضافة قسم جديد للمحتوى</button>
+          </div>
+        </div>
+      `;
+
+      bindEditorActions();
+    };
+
+    const renderSectionItem = (s, idx) => `
+      <div class="cms-section-item panel" data-section-index="${idx}">
+        <div class="cms-section-handle"><i class="bi bi-grip-vertical"></i></div>
+        <div class="panel-head">
+          <div>
+            <h3>${getSectionIcon(s.type)} ${esc(getSectionLabel(s.type))}</h3>
+            <span class="muted">${esc(s.title_ar || 'بدون عنوان فرعي')}</span>
+          </div>
+          <div class="cms-section-tools">
+            <button class="btn btn-sm btn-outline" data-section-edit="${idx}"><i class="bi bi-gear"></i> الإعدادات</button>
+            <button class="btn btn-sm btn-danger-outline" data-section-delete="${idx}"><i class="bi bi-trash"></i></button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const getSectionLabel = (type) => ({
+      hero: 'عنوان رئيسي (Hero)',
+      text: 'نص وفقرات',
+      image: 'صورة منفردة',
+      gallery: 'معرض صور',
+      video: 'فيديو',
+      links: 'روابط وأزرار',
+      map: 'خريطة جوجل',
+      contact: 'بيانات الاتصال',
+      services: 'بطاقات الخدمات',
+      faq: 'الأسئلة الشائعة',
+      html: 'كود HTML مخصص',
+      divider: 'فاصل / قسم جديد'
+    }[type] || type);
+
+    const getSectionIcon = (type) => ({
+      hero: '<i class="bi bi-megaphone"></i>',
+      text: '<i class="bi bi-text-paragraph"></i>',
+      image: '<i class="bi bi-image"></i>',
+      gallery: '<i class="bi bi-images"></i>',
+      video: '<i class="bi bi-play-btn"></i>',
+      links: '<i class="bi bi-link-45deg"></i>',
+      map: '<i class="bi bi-geo-alt"></i>',
+      contact: '<i class="bi bi-person-lines-fill"></i>',
+      services: '<i class="bi bi-grid"></i>',
+      faq: '<i class="bi bi-patch-question"></i>',
+      html: '<i class="bi bi-code-slash"></i>',
+      divider: '<i class="bi bi-hr"></i>'
+    }[type] || '<i class="bi bi-app"></i>');
+
+    const bindEditorActions = () => {
+      $('#cms-editor-back', host)?.addEventListener('click', () => renderPublicPageSettings(host, navigation));
+      $('#cms-editor-save', host)?.addEventListener('click', async () => {
+        try {
+          await api(`admin/cms/pages/${page.id}/sections/sync`, {
+            method: 'POST',
+            body: JSON.stringify({ sections })
+          });
+          showToast('تم حفظ محتوى الصفحة بنجاح.', 'success');
+        } catch (e) { showToast(e.message, 'error'); }
+      });
+
+      $('#cms-editor-versions', host)?.addEventListener('click', () => openVersionsModal());
+
+      $('#cms-editor-publish', host)?.addEventListener('click', async (event) => {
+        const btn = event.currentTarget;
+        btn.disabled = true;
+        try {
+          if (page.status === 'published') {
+            await api(`admin/cms/pages/${page.id}/unpublish`, { method: 'POST', body: '{}' });
+            showToast('تم إلغاء نشر الصفحة (أصبحت مسودة).', 'success');
+          } else {
+            await api(`admin/cms/pages/${page.id}/publish`, { method: 'POST', body: '{}' });
+            showToast('تم نشر الصفحة وأصبحت ظاهرة للزوار.', 'success');
+          }
+          await openPageEditor(pageData, host, navigation);
+        } catch (e) { btn.disabled = false; showToast(e.message, 'error'); }
+      });
+
+      $('#cms-add-section', host)?.addEventListener('click', () => openAddSectionMenu());
+
+      $$('[data-section-edit]', host).forEach(btn => btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.sectionEdit);
+        openSectionSettingsModal(sections[idx], idx);
+      }));
+
+      $$('[data-section-delete]', host).forEach(btn => btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.sectionDelete);
+        sections.splice(idx, 1);
+        renderEditor();
+      }));
+
+      // Basic Drag and Drop (Simple sort order update)
+      const container = $('#cms-sections-container', host);
+      let draggedIdx = null;
+      container?.querySelectorAll('.cms-section-item').forEach(item => {
+        item.addEventListener('dragstart', () => { draggedIdx = Number(item.dataset.sectionIndex); item.classList.add('dragging'); });
+        item.addEventListener('dragend', () => { item.classList.remove('dragging'); draggedIdx = null; });
+      });
+      container?.addEventListener('dragover', e => {
+        e.preventDefault();
+        const afterElement = getDragAfterElement(container, e.clientY);
+        const dragging = $('.dragging', container);
+        if (afterElement == null) {
+          container.appendChild(dragging);
+        } else {
+          container.insertBefore(dragging, afterElement);
+        }
+      });
+      container?.addEventListener('drop', () => {
+        const newOrder = Array.from(container.querySelectorAll('.cms-section-item')).map(item => Number(item.dataset.sectionIndex));
+        const newSections = newOrder.map(idx => sections[idx]);
+        sections.length = 0;
+        sections.push(...newSections);
+        renderEditor();
+      });
+    };
+
+    const getDragAfterElement = (container, y) => {
+      const draggableElements = [...container.querySelectorAll('.cms-section-item:not(.dragging)')];
+      return draggableElements.reduce((closest, child) => {
+        const box = child.getBoundingClientRect();
+        const offset = y - box.top - box.height / 2;
+        if (offset < 0 && offset > closest.offset) {
+          return { offset: offset, element: child };
+        } else {
+          return closest;
+        }
+      }, { offset: Number.NEGATIVE_INFINITY }).element;
+    };
+
+    const openAddSectionMenu = () => {
+      const types = ['hero', 'text', 'image', 'gallery', 'video', 'links', 'map', 'contact', 'services', 'faq', 'html', 'divider'];
+      const layer = modal(`
+        <h3>إضافة قسم جديد</h3>
+        <div class="cms-add-section-grid">
+          ${types.map(t => `<button class="cms-add-section-btn" data-type="${t}">${getSectionIcon(t)} <span>${getSectionLabel(t)}</span></button>`).join('')}
+        </div>
+      `, 'cms-add-section-dialog');
+
+      $$('.cms-add-section-btn', layer).forEach(btn => btn.addEventListener('click', () => {
+        const type = btn.dataset.type;
+        sections.push({ type, title_ar: '', content: {}, is_active: 1 });
+        closeModal();
+        renderEditor();
+        openSectionSettingsModal(sections[sections.length - 1], sections.length - 1);
+      }));
+    };
+
+    const cmsRepeaterDefs = {
+      gallery: {
+        add: 'إضافة صورة',
+        empty: 'لا توجد صور بعد. اضغط "إضافة صورة" للبدء.',
+        fields: [
+          { key: 'image_url', label: 'الصورة', type: 'media', required: true },
+          { key: 'caption', label: 'وصف الصورة (اختياري)', type: 'text' }
+        ]
+      },
+      links: {
+        add: 'إضافة رابط',
+        empty: 'لا توجد روابط بعد.',
+        fields: [
+          { key: 'label', label: 'نص الرابط/الزر', type: 'text', required: true },
+          { key: 'url', label: 'الرابط', type: 'text', required: true, placeholder: 'https://... أو #anchor' },
+          { key: 'style', label: 'النمط', type: 'select', options: [['primary', 'زر أساسي'], ['outline', 'زر محدد']] },
+          { key: 'target', label: 'طريقة الفتح', type: 'select', options: [['_self', 'نفس النافذة'], ['_blank', 'نافذة جديدة']] }
+        ]
+      },
+      services: {
+        add: 'إضافة خدمة',
+        empty: 'لا توجد خدمات بعد.',
+        fields: [
+          { key: 'icon', label: 'الأيقونة (Bootstrap)', type: 'text', placeholder: 'bi-bus-front' },
+          { key: 'title', label: 'عنوان الخدمة', type: 'text', required: true },
+          { key: 'description', label: 'الوصف', type: 'textarea' },
+          { key: 'link', label: 'الرابط (اختياري)', type: 'text' }
+        ]
+      },
+      faq: {
+        add: 'إضافة سؤال',
+        empty: 'لا توجد أسئلة بعد.',
+        fields: [
+          { key: 'question', label: 'السؤال', type: 'text', required: true },
+          { key: 'answer', label: 'الجواب', type: 'textarea', required: true }
+        ]
+      }
+    };
+
+    const attachInlineMediaPicker = (wrap, input) => {
+      const trigger = wrap?.querySelector('[data-cms-media-select]');
+      if (!trigger || !input) return;
+      trigger.addEventListener('click', async () => {
+        const existing = wrap.querySelector('.cms-inline-media');
+        if (existing) { existing.remove(); return; }
+        const panel = document.createElement('div');
+        panel.className = 'cms-inline-media';
+        panel.innerHTML = `
+          <div class="cms-inline-media-head">
+            <input type="search" class="cms-inline-media-search" placeholder="ابحث في مكتبة الوسائط...">
+            <label class="btn btn-outline btn-sm"><i class="bi bi-upload"></i> رفع ملف<input type="file" class="cms-inline-media-file" hidden accept="image/*,application/pdf,video/mp4,video/webm"></label>
+          </div>
+          <div class="cms-inline-media-grid">جارٍ التحميل…</div>`;
+        wrap.append(panel);
+        const grid = panel.querySelector('.cms-inline-media-grid');
+        const load = async (search = '') => {
+          try {
+            const { items } = await api('admin/cms/media' + (search ? `?search=${encodeURIComponent(search)}` : ''));
+            grid.innerHTML = (items || []).length
+              ? items.map((m) => `<button type="button" class="cms-inline-media-item" data-url="${esc(m.path)}" title="${esc(m.title_ar || m.original_name)}">${String(m.mime_type || '').startsWith('image/') ? `<img src="${cmsAssetUrl(m.path)}" alt="" loading="lazy">` : `<span class="cms-inline-media-icon"><i class="bi ${String(m.mime_type || '').includes('pdf') ? 'bi-file-earmark-pdf' : 'bi-file-earmark-play'}"></i></span>`}<b>${esc(m.title_ar || m.original_name)}</b></button>`).join('')
+              : empty('لا توجد ملفات مطابقة.');
+            grid.querySelectorAll('.cms-inline-media-item').forEach((item) => item.addEventListener('click', () => { input.value = item.dataset.url; panel.remove(); }));
+          } catch (error) { grid.innerHTML = empty(error.message); }
+        };
+        load();
+        let timer;
+        panel.querySelector('.cms-inline-media-search')?.addEventListener('input', (event) => { clearTimeout(timer); timer = setTimeout(() => load(event.target.value.trim()), 300); });
+        panel.querySelector('.cms-inline-media-file')?.addEventListener('change', async (event) => {
+          const file = event.target.files?.[0];
+          if (!file) return;
+          try {
+            const form = new FormData();
+            form.append('file', file);
+            const response = await fetch(routeUrl('admin/cms/media'), { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', ...csrfHeaders() }, body: form });
+            const payload = await response.json().catch(() => null);
+            if (payload?.data?.csrf_token) state.csrf = payload.data.csrf_token;
+            if (!response.ok || !payload?.success) throw new Error(payload?.message || 'تعذر رفع الملف.');
+            input.value = payload.data.media.path;
+            panel.remove();
+            showToast('تم رفع الملف واختياره.', 'success');
+          } catch (error) { showToast(error.message, 'error'); }
+        });
+      });
+    };
+
+    const openSectionSettingsModal = (s, idx) => {
+      const content = s.content || {};
+      const draft = JSON.parse(JSON.stringify(content));
+      if (!Array.isArray(draft.items)) draft.items = [];
+      const repeater = cmsRepeaterDefs[s.type] ? s.type : null;
+
+      const mediaField = (name, label, value, opts = {}) => `
+        <div class="field ${opts.wide ? 'wide' : ''}">
+          <label>${label}</label>
+          <div class="cms-media-input">
+            <input name="${name}" value="${esc(value || '')}" ${opts.required ? 'required' : ''} placeholder="${esc(opts.placeholder || '')}">
+            <button type="button" class="btn btn-outline btn-sm" data-cms-media-select><i class="bi bi-images"></i> المكتبة</button>
+          </div>
+        </div>`;
+
+      let fields = `
+        <div class="field wide">
+          <label>عنوان القسم (اختياري)</label>
+          <input name="title_ar" value="${esc(s.title_ar || '')}" placeholder="يظهر كعنوان للقسم في الصفحة">
+        </div>`;
+
+      if (s.type === 'hero') {
+        fields += `
+          <div class="field wide"><label>نص العنوان الرئيسي</label><textarea name="text" rows="4" required>${esc(content.text || '')}</textarea></div>
+          <div class="field"><label>نص الزر (اختياري)</label><input name="btn_text" value="${esc(content.btn_text || '')}"></div>
+          <div class="field"><label>رابط الزر</label><input name="btn_link" value="${esc(content.btn_link || '')}" placeholder="# أو https://..."></div>`;
+      } else if (s.type === 'text') {
+        fields += `
+          <div class="field wide"><label>المحتوى النصي</label><textarea name="text" rows="6" required>${esc(content.text || '')}</textarea><small class="muted">يدعم أسطراً متعددة. للعناصر المتقدمة استخدم قسم HTML الآمن.</small></div>`;
+      } else if (s.type === 'image') {
+        fields += mediaField('image_url', 'الصورة', content.image_url, { wide: true, required: true }) + `
+          <div class="field"><label>النص البديل (Alt)</label><input name="alt" value="${esc(content.alt || '')}"></div>`;
+      } else if (s.type === 'video') {
+        fields += mediaField('video_url', 'رابط الفيديو (YouTube/Vimeo أو ملف mp4)', content.video_url, { wide: true, required: true, placeholder: 'https://www.youtube.com/watch?v=...' }) + `
+          <div class="field"><label>وصف الفيديو (اختياري)</label><input name="caption" value="${esc(content.caption || '')}"></div>`;
+      } else if (s.type === 'map') {
+        fields += `
+          <div class="field wide"><label>رابط تضمين الخريطة (iframe src)</label><input name="map_url" value="${esc(content.map_url || '')}" required placeholder="https://www.google.com/maps/embed?pb=..."></div>`;
+      } else if (s.type === 'contact') {
+        fields += `
+          <div class="field wide"><label>نص تمهيدي (اختياري)</label><textarea name="text" rows="3">${esc(content.text || '')}</textarea></div>
+          <div class="field"><label>عرض قنوات الاتصال المسجّلة</label><select name="show_channels"><option value="1" ${content.show_channels !== '0' ? 'selected' : ''}>نعم — من إعدادات الاتصال</option><option value="0" ${content.show_channels === '0' ? 'selected' : ''}>لا</option></select></div>
+          <div class="field"><label>عرض نموذج التواصل</label><select name="show_form"><option value="1" ${content.show_form !== '0' ? 'selected' : ''}>نعم</option><option value="0" ${content.show_form === '0' ? 'selected' : ''}>لا</option></select></div>`;
+      } else if (s.type === 'html') {
+        fields += `
+          <div class="field wide"><label>كود HTML (يُعقّم تلقائياً عند الحفظ)</label><textarea name="html" rows="8" dir="ltr" class="code-font">${esc(content.html || '')}</textarea><small class="muted">تُحذف الوسوم والسكربتات غير الآمنة تلقائياً.</small></div>`;
+      } else if (s.type === 'divider') {
+        fields += `
+          <div class="field"><label>نمط الفاصل</label><select name="style"><option value="line" ${content.style !== 'space' ? 'selected' : ''}>خط فاصل</option><option value="space" ${content.style === 'space' ? 'selected' : ''}>مسافة فارغة</option></select></div>
+          <div class="field"><label>الارتفاع/المسافة (بكسل)</label><input name="height" type="number" min="0" max="200" value="${esc(content.height || 40)}"></div>`;
+      }
+
+      if (repeater) {
+        const def = cmsRepeaterDefs[repeater];
+        fields += `
+          <div class="field wide cms-repeater-field">
+            <div class="cms-repeater-head"><label>عناصر القسم</label><button type="button" class="btn btn-outline btn-sm" data-repeater-add><i class="bi bi-plus-lg"></i> ${def.add}</button></div>
+            <div class="cms-repeater" data-repeater="${repeater}"></div>
+          </div>`;
+      }
+
+      const layer = modal(`
+        <h3>إعدادات قسم: ${getSectionLabel(s.type)}</h3>
+        <form id="cms-section-settings-form" class="form-grid">
+          ${fields}
+          <div class="modal-actions wide">
+            <button class="btn btn-primary" type="submit">تحديث القسم</button>
+            <button class="btn btn-outline" type="button" data-modal-close>إلغاء</button>
+          </div>
+        </form>
+      `, 'cms-section-settings-dialog');
+
+      $$('.cms-media-input', layer).forEach((wrap) => attachInlineMediaPicker(wrap, wrap.querySelector('input')));
+
+      const renderRepeater = () => {
+        const def = cmsRepeaterDefs[repeater];
+        const container = $('.cms-repeater', layer);
+        if (!def || !container) return;
+        if (!draft.items.length) {
+          container.innerHTML = empty(def.empty);
+          return;
+        }
+        container.innerHTML = draft.items.map((item, i) => `
+          <div class="cms-repeater-row" data-index="${i}">
+            <div class="cms-repeater-row-head"><span>#${i + 1}</span><button type="button" class="btn btn-danger-outline btn-sm" data-repeater-remove="${i}"><i class="bi bi-trash"></i></button></div>
+            <div class="form-grid">
+              ${def.fields.map((f) => {
+                const value = item[f.key] ?? '';
+                if (f.type === 'media') {
+                  return `<div class="field wide"><label>${f.label}</label><div class="cms-media-input"><input data-item-key="${f.key}" value="${esc(value)}" ${f.required ? 'required' : ''}${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}><button type="button" class="btn btn-outline btn-sm" data-cms-media-select><i class="bi bi-images"></i> المكتبة</button></div></div>`;
+                }
+                if (f.type === 'textarea') {
+                  return `<div class="field wide"><label>${f.label}</label><textarea data-item-key="${f.key}" rows="2" ${f.required ? 'required' : ''}>${esc(value)}</textarea></div>`;
+                }
+                if (f.type === 'select') {
+                  return `<div class="field"><label>${f.label}</label><select data-item-key="${f.key}">${f.options.map(([v, l]) => `<option value="${v}" ${String(value) === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`;
+                }
+                return `<div class="field"><label>${f.label}</label><input data-item-key="${f.key}" value="${esc(value)}" ${f.required ? 'required' : ''}${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}></div>`;
+              }).join('')}
+            </div>
+          </div>`).join('');
+        container.querySelectorAll('.cms-media-input').forEach((wrap) => attachInlineMediaPicker(wrap, wrap.querySelector('input')));
+        container.querySelectorAll('[data-repeater-remove]').forEach((btn) => btn.addEventListener('click', () => { draft.items.splice(Number(btn.dataset.repeaterRemove), 1); renderRepeater(); }));
+      };
+
+      if (repeater) {
+        renderRepeater();
+        $('[data-repeater-add]', layer)?.addEventListener('click', () => { draft.items.push({}); renderRepeater(); });
+        const syncItem = (event) => {
+          const input = event.target.closest?.('[data-item-key]');
+          const row = input?.closest('.cms-repeater-row');
+          if (!input || !row) return;
+          const i = Number(row.dataset.index);
+          if (draft.items[i]) draft.items[i][input.dataset.itemKey] = input.value;
+        };
+        layer.addEventListener('input', syncItem);
+        layer.addEventListener('change', syncItem);
+      }
+
+      $('[data-modal-close]', layer)?.addEventListener('click', closeModal);
+      $('#cms-section-settings-form', layer)?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const data = Object.fromEntries(new FormData(e.currentTarget));
+        s.title_ar = data.title_ar;
+        delete data.title_ar;
+        if (repeater) {
+          const items = [];
+          $$('.cms-repeater-row', layer).forEach((row) => {
+            const item = {};
+            $$('[data-item-key]', row).forEach((input) => { item[input.dataset.itemKey] = input.value; });
+            items.push(item);
+          });
+          data.items = items;
+        }
+        s.content = data;
+        closeModal();
+        renderEditor();
+      });
+    };
+
+    const openVersionsModal = async () => {
+      let versions = [];
+      try { versions = (await api(`admin/cms/pages/${page.id}/versions`)).items || []; }
+      catch (e) { showToast(e.message, 'error'); }
+      const layer = modal(`
+        <h3><i class="bi bi-clock-history"></i> إصدارات الصفحة</h3>
+        <p class="muted">يُحفظ حتى 30 إصداراً لكل صفحة. تُنشأ نسخة احتياطية تلقائياً قبل كل نشر أو استعادة للرجوع إليها عند الحاجة.</p>
+        <div class="cms-versions-toolbar">
+          <button class="btn btn-primary btn-sm" type="button" data-version-create><i class="bi bi-save"></i> حفظ الحالة الحالية كنسخة</button>
+        </div>
+        <div class="cms-versions-list">
+          ${versions.length ? versions.map((v) => `
+            <div class="cms-version-row">
+              <div class="cms-version-meta">
+                <b>#${esc(v.id)}</b>
+                <span class="cms-version-status ${v.status === 'published' ? 'is-published' : ''}">${v.status === 'published' ? 'منشور' : 'مسودة'}</span>
+                <span class="muted">${esc(v.created_at || '')}</span>
+                ${v.note ? `<span class="muted">· ${esc(v.note)}</span>` : ''}
+              </div>
+              <button class="btn btn-outline btn-sm" type="button" data-version-restore="${v.id}"><i class="bi bi-arrow-counterclockwise"></i> استعادة</button>
+            </div>`).join('') : empty('لا توجد إصدارات محفوظة بعد.')}
+        </div>
+        <div class="modal-actions"><button class="btn btn-outline" type="button" data-modal-close>إغلاق</button></div>
+      `, 'cms-versions-dialog');
+
+      $('[data-modal-close]', layer)?.addEventListener('click', closeModal);
+      $('[data-version-create]', layer)?.addEventListener('click', async (event) => {
+        const btn = event.currentTarget;
+        btn.disabled = true;
+        try {
+          await api(`admin/cms/pages/${page.id}/versions`, { method: 'POST', body: JSON.stringify({ status: page.status || 'draft', note: 'حفظ يدوي من المحرر' }) });
+          showToast('تم إنشاء نسخة جديدة.', 'success');
+          closeModal();
+          openVersionsModal();
+        } catch (e) { btn.disabled = false; showToast(e.message, 'error'); }
+      });
+      $$('[data-version-restore]', layer).forEach((btn) => btn.addEventListener('click', async () => {
+        if (!await confirmDialog('سيتم استبدال المحتوى الحالي بالنسخة المختارة، وسيُحفظ المحتوى الحالي كنسخة احتياطية قبل الاستعادة. متابعة؟')) return;
+        btn.disabled = true;
+        try {
+          await api(`admin/cms/versions/${btn.dataset.versionRestore}/restore`, { method: 'POST', body: '{}' });
+          showToast('تمت استعادة الإصدار المطلوب.', 'success');
+          closeModal();
+          await openPageEditor(pageData, host, navigation);
+        } catch (e) { btn.disabled = false; showToast(e.message, 'error'); }
+      }));
+    };
+
+    renderEditor();
+  }
+  async function renderPasswordPolicySection(host, navigation) {
+    const { policy } = await api('admin/password-policy');
+    const code = policy && policy.code ? policy.code : 'medium';
+    const minLength = Number(policy && policy.min_length) || 10;
+    const labels = { normal: 'عادية — أحرف فقط', medium: 'متوسطة — حروف وأرقام', complex: 'معقدة — حرف كبير وصغير ورقم ورمز', numeric: 'أرقام فقط — أي عدد من الخانات', optional: 'اختياري — أرقام أو حروف (اختيار المستخدم)' };
+    const options = Object.keys(labels).map((value) => `<option value="${value}" ${code === value ? 'selected' : ''}>${labels[value]}</option>`).join('');
+    host.innerHTML = `${dashTitle('سياسات كلمة المرور', 'تحكّم في قوة كلمة المرور وعدد خاناتها لكل مستخدمي الموقع، ويُفرض العدد على مستوى قاعدة البيانات.')}${navigation}<section class="panel password-policy-panel"><div class="panel-head"><div><h3>سياسة كلمة المرور الموحّدة</h3><span class="muted">تنطبق على تسجيل الحسابات وتغيير كلمة المرور وإنشاء المستخدمين من الإدارة.</span></div><span class="status active">سياسة عامة للموقع</span></div><div class="panel-body"><form id="password-policy-form" class="form-grid"><div class="field"><label for="password_policy">مستوى السياسة</label><select id="password_policy" name="password_policy" required>${options}</select><small class="muted">يحدد قواعد التعقيد المطبّقة على كلمة المرور.</small></div><div class="field"><label for="password_min_length">عدد الخانات (الحد الأدنى للطول)</label><input id="password_min_length" name="password_min_length" type="number" min="4" max="64" value="${minLength}" required><small class="muted" data-policy-length-hint>مسموح بين 4 و64 خانة، ويُفرض عبر قيد CHECK على مستوى قاعدة البيانات.</small></div><div class="field wide"><div class="password-policy-preview"><b>المتطلبات الفعلية:</b> <span data-policy-preview></span></div></div><div class="field wide settings-save-actions"><button class="btn btn-primary" type="submit"><i class="bi bi-save2"></i> حفظ سياسة كلمة المرور</button><span class="settings-save-status" data-policy-save-status aria-live="polite">جاهز للحفظ</span></div></form></div></section>`;
+    const form = $('#password-policy-form', host);
+    const policySelect = form.querySelector('[name="password_policy"]');
+    const lengthInput = form.querySelector('[name="password_min_length"]');
+    const preview = () => { const level = policySelect.value; const isNumeric = level === 'numeric'; const isOptional = level === 'optional'; lengthInput.disabled = isNumeric; lengthInput.required = !isNumeric; const minCh = isOptional ? 4 : 8; lengthInput.min = String(minCh); if (!isNumeric && Number(lengthInput.value) < minCh) lengthInput.value = String(minCh); const len = Number(lengthInput.value) || 0; const map = { normal: `${len} أحرف على الأقل.`, medium: `${len} أحرف على الأقل مع حروف وأرقام.`, complex: `${len} حرفًا على الأقل مع حرف كبير وصغير ورقم ورمز.`, numeric: 'أرقام فقط بأي عدد من الخانات.', optional: `${len} خانة على الأقل، وتُقبل الأرقام فقط أو الحروف فقط بحسب اختيار المستخدم.` }; const hint = form.querySelector('[data-policy-length-hint]'); if (hint) hint.textContent = isNumeric ? 'غير مطلوب في سياسة الأرقام فقط، ويُحفظ تلقائيًا كـ 0.' : `مسموح بين ${minCh} و64 خانة، ويُفرض عبر قيد CHECK على مستوى قاعدة البيانات.`; form.querySelector('[data-policy-preview]').textContent = map[level] || ''; };
+    preview();
+    policySelect?.addEventListener('change', preview);
+    lengthInput?.addEventListener('input', preview);
+    form.addEventListener('submit', async (event) => { event.preventDefault(); const submit = form.querySelector('button[type="submit"]'); const statusNode = form.querySelector('[data-policy-save-status]'); if (submit) submit.disabled = true; if (statusNode) { statusNode.className = 'settings-save-status is-saving'; statusNode.textContent = 'جارٍ الحفظ…'; } try { await api('admin/password-policy', { method: 'PUT', body: JSON.stringify(Object.fromEntries(new FormData(form))) }); showToast('تم حفظ سياسة كلمة المرور وتطبيقها على الموقع.', 'success'); if (statusNode) { statusNode.className = 'settings-save-status is-success'; statusNode.textContent = 'تم حفظ السياسة بنجاح.'; } } catch (error) { if (statusNode) { statusNode.className = 'settings-save-status is-error'; statusNode.textContent = `فشل الحفظ: ${error.message || 'تحقق من البيانات.'}`; } showToast(error.message || 'تعذر حفظ سياسة كلمة المرور.', 'error'); } finally { if (submit) submit.disabled = false; } });
+  }
+  const CMS_LOCATIONS = [['header', 'القائمة الرئيسية'], ['footer', 'تذييل الموقع'], ['services', 'قائمة الخدمات'], ['contact', 'قائمة التواصل'], ['social', 'روابط التواصل الاجتماعي'], ['quick', 'روابط سريعة']];
+  const cmsMediaTypeLabel = (t) => ({ image: 'صورة', document: 'ملف', video: 'فيديو', other: 'أخرى' }[t] || t || '—');
+  const cmsFormatBytes = (bytes) => { const n = Number(bytes || 0); if (!n) return '0 بايت'; const units = ['بايت', 'كيلوبايت', 'ميجابايت', 'جيجابايت']; const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024))); return `${(n / Math.pow(1024, i)).toFixed(i ? 1 : 0)} ${units[i]}`; };
+  const cmsSubNav = (active) => {
+    const tabs = [['pages', 'الصفحات'], ['media', 'مكتبة الوسائط'], ['menus', 'القوائم والروابط'], ['branches', 'فروع الاتصال'], ['redirects', 'إعادة التوجيه'], ['cms-settings', 'إعدادات المحتوى']];
+    return `<nav class="cms-subnav">${tabs.map(([key, label]) => `<a class="cms-subnav-tab ${active === key ? 'active' : ''}" href="settings.php?section=${key}">${label}</a>`).join('')}</nav>`;
+  };
+
+  async function renderCmsMediaSection(host, navigation) {
+    const [{ items: files }, { items: folders }] = await Promise.all([api('admin/cms/media'), api('admin/cms/media/folders')]);
+    let search = '';
+    let folderFilter = '';
+
+    const folderName = (id) => folders.find((f) => String(f.id) === String(id))?.name_ar || '';
+    const renderGrid = () => {
+      const q = search.trim().toLocaleLowerCase('ar');
+      const filtered = files.filter((f) => {
+        if (folderFilter && String(f.folder_id || '') !== folderFilter) return false;
+        if (q && ![f.title_ar, f.original_name, f.alt_text_ar].join(' ').toLocaleLowerCase('ar').includes(q)) return false;
+        return true;
+      });
+      const grid = $('#cms-media-grid', host);
+      if (!grid) return;
+      grid.innerHTML = filtered.length ? filtered.map((f) => {
+        const url = cmsAssetUrl(f.path);
+        const isImage = String(f.mime_type || '').startsWith('image/');
+        const preview = isImage ? `<img src="${url}" alt="${esc(f.alt_text_ar || f.title_ar || '')}" loading="lazy">` : `<span class="cms-media-fileicon"><i class="bi ${String(f.mime_type || '').includes('pdf') ? 'bi-file-earmark-pdf' : (String(f.mime_type || '').startsWith('video/') ? 'bi-file-earmark-play' : 'bi-file-earmark')}"></i></span>`;
+        return `<figure class="cms-media-card" data-media-id="${f.id}"><div class="cms-media-thumb">${preview}</div><figcaption><b title="${esc(f.title_ar || f.original_name)}">${esc(f.title_ar || f.original_name)}</b><span class="muted">${cmsMediaTypeLabel(f.media_type)} · ${cmsFormatBytes(f.file_size)}${f.width ? ` · ${f.width}×${f.height}` : ''}${f.folder_id ? ` · ${esc(folderName(f.folder_id))}` : ''}</span><div class="cms-media-actions"><button class="btn btn-outline btn-sm" type="button" data-media-copy="${esc(url)}"><i class="bi bi-link-45deg"></i> نسخ الرابط</button><button class="btn btn-outline btn-sm" type="button" data-media-edit="${f.id}"><i class="bi bi-pencil"></i></button><button class="btn btn-danger-outline btn-sm" type="button" data-media-delete="${f.id}"><i class="bi bi-trash"></i></button></div></figcaption></figure>`;
+      }).join('') : empty('لا توجد ملفات مطابقة.');
+      $$('[data-media-copy]', grid).forEach((btn) => btn.addEventListener('click', async () => { try { await navigator.clipboard.writeText(btn.dataset.mediaCopy); showToast('تم نسخ رابط الملف.', 'success'); } catch { showToast('تعذر النسخ، انسخ الرابط يدوياً: ' + btn.dataset.mediaCopy, 'info'); } }));
+      $$('[data-media-edit]', grid).forEach((btn) => btn.addEventListener('click', () => openMediaEdit(files.find((f) => String(f.id) === btn.dataset.mediaEdit))));
+      $$('[data-media-delete]', grid).forEach((btn) => btn.addEventListener('click', async () => {
+        const file = files.find((f) => String(f.id) === btn.dataset.mediaDelete);
+        if (!file || !await confirmDialog('سيتم حذف الملف نهائياً من المكتبة ومن الخادم. هل أنت متأكد؟')) return;
+        try { await api(`admin/cms/media/${file.id}`, { method: 'DELETE' }); showToast('تم حذف الملف.', 'success'); await renderCmsMediaSection(host, navigation); } catch (e) { showToast(e.message, 'error'); }
+      }));
+    };
+
+    const openMediaEdit = (file) => {
+      if (!file) return;
+      const layer = modal(`<h3>تعديل بيانات الملف</h3><form id="cms-media-edit-form" class="form-grid"><div class="field wide"><label>العنوان</label><input name="title_ar" value="${esc(file.title_ar || '')}"></div><div class="field wide"><label>النص البديل (Alt)</label><input name="alt_text_ar" value="${esc(file.alt_text_ar || '')}"></div><div class="field"><label>المجلد</label><select name="folder_id"><option value="">بدون مجلد</option>${folders.map((fo) => `<option value="${fo.id}" ${String(file.folder_id) === String(fo.id) ? 'selected' : ''}>${esc(fo.name_ar)}</option>`).join('')}</select></div><div class="modal-actions wide"><button class="btn btn-primary" type="submit">حفظ</button><button class="btn btn-outline" type="button" data-modal-close>إلغاء</button></div></form>`, 'cms-section-settings-dialog');
+      $('[data-modal-close]', layer)?.addEventListener('click', closeModal);
+      $('#cms-media-edit-form', layer)?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try { await api(`admin/cms/media/${file.id}`, { method: 'PUT', body: JSON.stringify(Object.fromEntries(new FormData(e.currentTarget))) }); closeModal(); showToast('تم تحديث بيانات الملف.', 'success'); await renderCmsMediaSection(host, navigation); } catch (err) { showToast(err.message, 'error'); }
+      });
+    };
+
+    host.innerHTML = `${dashTitle('مكتبة الوسائط', 'ارفع الصور والملفات، نظّمها في مجلدات، وانسخ روابطها لاستخدامها في الصفحات.')}${navigation}${cmsSubNav('media')}
+      <section class="panel">
+        <div class="panel-head"><div><h3>ملفات المكتبة</h3><span class="muted">الملفات المسموحة: صور (JPG/PNG/WEBP/GIF)، PDF، فيديو (MP4/WEBM).</span></div>
+          <div class="cms-toolbar">
+            <label class="cms-upload-btn btn btn-primary btn-sm"><i class="bi bi-cloud-upload"></i> رفع ملف<input type="file" id="cms-media-upload" hidden accept="image/*,application/pdf,video/mp4,video/webm"></label>
+            <button class="btn btn-outline btn-sm" type="button" data-folder-add><i class="bi bi-folder-plus"></i> مجلد جديد</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="cms-media-filters">
+            <input type="search" id="cms-media-search" placeholder="ابحث بالاسم أو العنوان...">
+            <select id="cms-media-folder"><option value="">كل المجلدات</option>${folders.map((f) => `<option value="${f.id}">${esc(f.name_ar)} (${esc(f.files_count || 0)})</option>`).join('')}</select>
+          </div>
+          <div class="cms-media-grid" id="cms-media-grid"></div>
+        </div>
+      </section>`;
+
+    renderGrid();
+    $('#cms-media-search', host)?.addEventListener('input', (e) => { search = e.target.value; renderGrid(); });
+    $('#cms-media-folder', host)?.addEventListener('change', (e) => { folderFilter = e.target.value; renderGrid(); });
+    $('#cms-media-upload', host)?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const form = new FormData();
+        form.append('file', file);
+        if (folderFilter) form.append('folder_id', folderFilter);
+        const response = await fetch(routeUrl('admin/cms/media'), { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', ...csrfHeaders() }, body: form });
+        const payload = await response.json().catch(() => null);
+        if (payload?.data?.csrf_token) state.csrf = payload.data.csrf_token;
+        if (!response.ok || !payload?.success) throw new Error(payload?.message || 'تعذر رفع الملف.');
+        showToast('تم رفع الملف بنجاح.', 'success');
+        await renderCmsMediaSection(host, navigation);
+      } catch (err) { showToast(err.message, 'error'); e.target.value = ''; }
+    });
+    $('[data-folder-add]', host)?.addEventListener('click', () => {
+      const layer = modal(`<h3>مجلد جديد</h3><form id="cms-folder-form" class="form-grid"><div class="field wide"><label>اسم المجلد</label><input name="name_ar" required maxlength="180"></div><div class="modal-actions wide"><button class="btn btn-primary" type="submit">إنشاء المجلد</button><button class="btn btn-outline" type="button" data-modal-close>إلغاء</button></div></form>`, 'cms-section-settings-dialog');
+      $('[data-modal-close]', layer)?.addEventListener('click', closeModal);
+      $('#cms-folder-form', layer)?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try { await api('admin/cms/media/folders', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(e.currentTarget))) }); closeModal(); showToast('تم إنشاء المجلد.', 'success'); await renderCmsMediaSection(host, navigation); } catch (err) { showToast(err.message, 'error'); }
+      });
+    });
+  }
+
+  async function renderCmsMenusSection(host, navigation) {
+    const { items, pages } = await api('admin/cms/menus');
+    const pageMap = new Map((Array.isArray(pages) ? pages : []).map((p) => [String(p.id), p]));
+    const render = () => {
+      const panels = CMS_LOCATIONS.map(([loc, label]) => {
+        const list = items.filter((m) => m.location === loc).sort((a, b) => Number(a.sort_order) - Number(b.sort_order) || Number(a.id) - Number(b.id));
+        const rows = list.length ? list.map((m, i) => {
+          const target = m.page_id ? (pageMap.get(String(m.page_id)) ? `/${esc(pageMap.get(String(m.page_id)).slug)}` : `#${m.page_id}`) : esc(m.url || '');
+          return `<tr><td>${i + 1}</td><td><strong>${esc(m.title_ar)}</strong>${m.icon ? ` <i class="bi ${esc(m.icon)}"></i>` : ''}</td><td dir="ltr" class="muted">${target}</td><td>${Number(m.is_active) === 1 ? '<span class="status active">ظاهر</span>' : '<span class="status inactive">مخفي</span>'}</td><td><div class="table-actions"><button class="btn btn-outline btn-sm" type="button" data-menu-move="${m.id}" data-dir="-1" ${i === 0 ? 'disabled' : ''}><i class="bi bi-arrow-up"></i></button><button class="btn btn-outline btn-sm" type="button" data-menu-move="${m.id}" data-dir="1" ${i === list.length - 1 ? 'disabled' : ''}><i class="bi bi-arrow-down"></i></button><button class="btn btn-outline btn-sm" type="button" data-menu-edit="${m.id}"><i class="bi bi-pencil"></i></button><button class="btn btn-danger-outline btn-sm" type="button" data-menu-delete="${m.id}"><i class="bi bi-trash"></i></button></div></td></tr>`;
+        }).join('') : `<tr><td colspan="5">${empty('لا توجد عناصر في هذا الموقع.')}</td></tr>`;
+        return `<section class="panel"><div class="panel-head"><h3>${label}</h3><button class="btn btn-primary btn-sm" type="button" data-menu-add="${loc}"><i class="bi bi-plus-lg"></i> إضافة رابط</button></div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>#</th><th>العنوان</th><th>الوجهة</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>${rows}</tbody></table></div></div></section>`;
+      }).join('');
+
+      return panels;
+    };
+
+    host.innerHTML = `${dashTitle('القوائم والروابط', 'أدر روابط القائمة الرئيسية والتذييل وقوائم الخدمات والتواصل.')}${navigation}${cmsSubNav('menus')}<div class="cms-menu-groups">${render()}</div>`;
+
+    $$('[data-menu-add]', host).forEach((btn) => btn.addEventListener('click', () => {
+      const loc = btn.dataset.menuAdd;
+      const layer = modal(`<h3>إضافة عنصر قائمة</h3><form id="cms-menu-form" class="form-grid"><div class="field"><label>العنوان الظاهر</label><input name="title_ar" required maxlength="100"></div><input type="hidden" name="location" value="${loc}"><div class="field"><label>صفحة مرتبطة (اختياري)</label><select name="page_id"><option value="">بدون</option>${Array.from(pageMap.values()).map((p) => `<option value="${p.id}">${esc(p.title_ar)} (/${esc(p.slug)})</option>`).join('')}</select></div><div class="field"><label>أو رابط مخصص</label><input name="url" dir="ltr" placeholder="https://... أو #قسم"></div><div class="field"><label>أيقونة Bootstrap (اختياري)</label><input name="icon" placeholder="bi-link-45deg"></div><div class="field"><label>طريقة الفتح</label><select name="target"><option value="_self">نفس النافذة</option><option value="_blank">نافذة جديدة</option></select></div><div class="field"><label>الترتيب</label><input name="sort_order" type="number" value="${items.filter((m) => m.location === loc).length}"></div><div class="field"><label>الحالة</label><select name="is_active"><option value="1">ظاهر</option><option value="0">مخفي</option></select></div><div class="modal-actions wide"><button class="btn btn-primary" type="submit">إضافة العنصر</button><button class="btn btn-outline" type="button" data-modal-close>إلغاء</button></div></form>`, 'cms-section-settings-dialog');
+      $('[data-modal-close]', layer)?.addEventListener('click', closeModal);
+      $('#cms-menu-form', layer)?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const body = Object.fromEntries(new FormData(e.currentTarget));
+        body.is_active = body.is_active === '1' ? 1 : 0;
+        if (!body.page_id) delete body.page_id;
+        try { await api('admin/cms/menus', { method: 'POST', body: JSON.stringify(body) }); closeModal(); showToast('تم إضافة عنصر القائمة.', 'success'); await renderCmsMenusSection(host, navigation); } catch (err) { showToast(err.message, 'error'); }
+      });
+    }));
+
+    $$('[data-menu-edit]', host).forEach((btn) => btn.addEventListener('click', () => {
+      const menu = items.find((m) => String(m.id) === btn.dataset.menuEdit);
+      openMenuEditor(menu, menu?.location);
+    }));
+    function openMenuEditor(menu, loc) {
+      const layer = modal(`<h3>تعديل عنصر القائمة</h3><form id="cms-menu-edit-form" class="form-grid"><div class="field"><label>العنوان الظاهر</label><input name="title_ar" required maxlength="100" value="${esc(menu?.title_ar || '')}"></div><div class="field"><label>الموقع</label><select name="location">${CMS_LOCATIONS.map(([v, l]) => `<option value="${v}" ${menu?.location === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div><div class="field"><label>صفحة مرتبطة (اختياري)</label><select name="page_id"><option value="">بدون</option>${Array.from(pageMap.values()).map((p) => `<option value="${p.id}" ${String(menu?.page_id) === String(p.id) ? 'selected' : ''}>${esc(p.title_ar)} (/${esc(p.slug)})</option>`).join('')}</select></div><div class="field"><label>أو رابط مخصص</label><input name="url" dir="ltr" value="${esc(menu?.url || '')}"></div><div class="field"><label>أيقونة Bootstrap (اختياري)</label><input name="icon" value="${esc(menu?.icon || '')}"></div><div class="field"><label>طريقة الفتح</label><select name="target"><option value="_self" ${menu?.target !== '_blank' ? 'selected' : ''}>نفس النافذة</option><option value="_blank" ${menu?.target === '_blank' ? 'selected' : ''}>نافذة جديدة</option></select></div><div class="field"><label>الترتيب</label><input name="sort_order" type="number" value="${esc(menu?.sort_order ?? 0)}"></div><div class="field"><label>الحالة</label><select name="is_active"><option value="1" ${Number(menu?.is_active) === 1 ? 'selected' : ''}>ظاهر</option><option value="0" ${Number(menu?.is_active) !== 1 ? 'selected' : ''}>مخفي</option></select></div><div class="modal-actions wide"><button class="btn btn-primary" type="submit">حفظ التعديلات</button><button class="btn btn-outline" type="button" data-modal-close>إلغاء</button></div></form>`, 'cms-section-settings-dialog');
+      $('[data-modal-close]', layer)?.addEventListener('click', closeModal);
+      $('#cms-menu-edit-form', layer)?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const body = Object.fromEntries(new FormData(e.currentTarget));
+        body.is_active = body.is_active === '1' ? 1 : 0;
+        if (!body.page_id) delete body.page_id;
+        try { await api(`admin/cms/menus/${menu.id}`, { method: 'PUT', body: JSON.stringify(body) }); closeModal(); showToast('تم حفظ التعديلات.', 'success'); await renderCmsMenusSection(host, navigation); } catch (err) { showToast(err.message, 'error'); }
+      });
+    }
+    $$('[data-menu-delete]', host).forEach((btn) => btn.addEventListener('click', async () => {
+      if (!await confirmDialog('سيتم حذف هذا الرابط من القائمة. متابعة؟')) return;
+      try { await api(`admin/cms/menus/${btn.dataset.menuDelete}`, { method: 'DELETE' }); showToast('تم حذف الرابط.', 'success'); await renderCmsMenusSection(host, navigation); } catch (e) { showToast(e.message, 'error'); }
+    }));
+    $$('[data-menu-move]', host).forEach((btn) => btn.addEventListener('click', async () => {
+      const id = btn.dataset.menuMove;
+      const dir = Number(btn.dataset.dir);
+      const current = items.find((m) => String(m.id) === id);
+      if (!current) return;
+      const list = items.filter((m) => m.location === current.location).sort((a, b) => Number(a.sort_order) - Number(b.sort_order) || Number(a.id) - Number(b.id));
+      const idx = list.findIndex((m) => String(m.id) === id);
+      const swap = idx + dir;
+      if (swap < 0 || swap >= list.length) return;
+      [list[idx], list[swap]] = [list[swap], list[idx]];
+      try { await api('admin/cms/menus/reorder', { method: 'POST', body: JSON.stringify({ order: list.map((m) => m.id) }) }); showToast('تم تحديث الترتيب.', 'success'); await renderCmsMenusSection(host, navigation); } catch (e) { showToast(e.message, 'error'); }
+    }));
+  }
+
+  async function renderCmsBranchesSection(host, navigation) {
+    const { items } = await api('admin/cms/branches');
+    const openEditor = (branch = null) => {
+      const b = branch || {};
+      const layer = modal(`<h3>${branch ? 'تعديل الفرع' : 'إضافة فرع جديد'}</h3><form id="cms-branch-form" class="form-grid"><div class="field wide"><label>اسم الفرع</label><input name="name_ar" required maxlength="180" value="${esc(b.name_ar || '')}"></div><div class="field wide"><label>العنوان</label><input name="address_ar" maxlength="500" value="${esc(b.address_ar || '')}"></div><div class="field"><label>الهاتف</label><input name="phone" dir="ltr" value="${esc(b.phone || '')}"></div><div class="field"><label>واتساب</label><input name="whatsapp" dir="ltr" value="${esc(b.whatsapp || '')}"></div><div class="field"><label>البريد الإلكتروني</label><input name="email" type="email" dir="ltr" value="${esc(b.email || '')}"></div><div class="field"><label>ساعات العمل</label><input name="hours_ar" value="${esc(b.hours_ar || '')}"></div><div class="field wide"><label>رابط الخريطة (iframe src)</label><input name="map_url" dir="ltr" value="${esc(b.map_url || '')}"></div><div class="field"><label>خط العرض (Latitude)</label><input name="latitude" dir="ltr" value="${esc(b.latitude || '')}"></div><div class="field"><label>خط الطول (Longitude)</label><input name="longitude" dir="ltr" value="${esc(b.longitude || '')}"></div><div class="field"><label>الترتيب</label><input name="sort_order" type="number" value="${esc(b.sort_order ?? 0)}"></div><div class="field"><label>الحالة</label><select name="status"><option value="active" ${(b.status || 'active') === 'active' ? 'selected' : ''}>نشط</option><option value="inactive" ${b.status === 'inactive' ? 'selected' : ''}>موقوف</option></select></div><div class="modal-actions wide"><button class="btn btn-primary" type="submit">${branch ? 'حفظ التعديلات' : 'إضافة الفرع'}</button><button class="btn btn-outline" type="button" data-modal-close>إلغاء</button></div></form>`, 'cms-section-settings-dialog');
+      $('[data-modal-close]', layer)?.addEventListener('click', closeModal);
+      $('#cms-branch-form', layer)?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try { await api(branch ? `admin/cms/branches/${branch.id}` : 'admin/cms/branches', { method: branch ? 'PUT' : 'POST', body: JSON.stringify(Object.fromEntries(new FormData(e.currentTarget))) }); closeModal(); showToast('تم حفظ الفرع.', 'success'); await renderCmsBranchesSection(host, navigation); } catch (err) { showToast(err.message, 'error'); }
+      });
+    };
+    const rows = items.length ? items.map((b) => `<tr><td><strong>${esc(b.name_ar)}</strong></td><td>${esc(b.address_ar || '—')}</td><td dir="ltr">${esc(b.phone || '—')}</td><td dir="ltr">${esc(b.whatsapp || '—')}</td><td dir="ltr">${esc(b.email || '—')}</td><td>${esc(b.sort_order)}</td><td>${b.status === 'active' ? '<span class="status active">نشط</span>' : '<span class="status inactive">موقوف</span>'}</td><td><div class="table-actions"><button class="btn btn-outline btn-sm" type="button" data-branch-edit="${b.id}"><i class="bi bi-pencil"></i></button><button class="btn btn-danger-outline btn-sm" type="button" data-branch-delete="${b.id}"><i class="bi bi-trash"></i></button></div></td></tr>`).join('') : `<tr><td colspan="8">${empty('لا توجد فروع بعد. أضف أول فرع.')}</td></tr>`;
+    host.innerHTML = `${dashTitle('فروع الاتصال', 'أضف أكثر من فرع مع العناوين ووسائل الاتصال وساعات العمل.')}${navigation}${cmsSubNav('branches')}<section class="panel"><div class="panel-head"><div><h3>الفروع</h3><span class="muted">تظهر الفروع النشطة في صفحة اتصل بنا.</span></div><button class="btn btn-primary" type="button" id="cms-branch-add"><i class="bi bi-plus-lg"></i> إضافة فرع</button></div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>الفرع</th><th>العنوان</th><th>الهاتف</th><th>واتساب</th><th>البريد</th><th>الترتيب</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>${rows}</tbody></table></div></div></section>`;
+    $('#cms-branch-add', host)?.addEventListener('click', () => openEditor());
+    $$('[data-branch-edit]', host).forEach((btn) => btn.addEventListener('click', () => openEditor(items.find((b) => String(b.id) === btn.dataset.branchEdit))));
+    $$('[data-branch-delete]', host).forEach((btn) => btn.addEventListener('click', async () => {
+      if (!await confirmDialog('سيتم حذف الفرع نهائياً. متابعة؟')) return;
+      try { await api(`admin/cms/branches/${btn.dataset.branchDelete}`, { method: 'DELETE' }); showToast('تم حذف الفرع.', 'success'); await renderCmsBranchesSection(host, navigation); } catch (e) { showToast(e.message, 'error'); }
+    }));
+  }
+
+  async function renderCmsRedirectsSection(host, navigation) {
+    const { items } = await api('admin/cms/redirects');
+    const rows = (Array.isArray(items) ? items : []).length ? items.map((r) => `<tr><td dir="ltr">${esc(r.old_slug)}</td><td dir="ltr">${esc(r.new_slug)}</td><td>${esc(r.status_code || 301)}</td><td>${esc(r.hits || 0)}</td><td><button class="btn btn-danger-outline btn-sm" type="button" data-redirect-delete="${r.id}"><i class="bi bi-trash"></i> حذف</button></td></tr>`).join('') : `<tr><td colspan="5">${empty('لا توجد قواعد إعادة توجيه. تُنشأ تلقائياً عند تغيير روابط الصفحات.')}</td></tr>`;
+    host.innerHTML = `${dashTitle('إعادة التوجيه', 'روابط قديمة تُحوَّل تلقائياً إلى الصفحات الجديدة عند تغيير الـ Slug.')}${navigation}${cmsSubNav('redirects')}<section class="panel"><div class="panel-head"><div><h3>قواعد إعادة التوجيه</h3><span class="muted">تُسجَّل تلقائياً عند تغيير رابط أي صفحة للحفاظ على الروابط القديمة.</span></div></div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>الرابط القديم</th><th>الرابط الجديد</th><th>نوع التحويل</th><th>عدد المرات</th><th>الإجراء</th></tr></thead><tbody>${rows}</tbody></table></div></div></section>`;
+    $$('[data-redirect-delete]', host).forEach((btn) => btn.addEventListener('click', async () => {
+      if (!await confirmDialog('سيتم حذف قاعدة إعادة التوجيه. متابعة؟')) return;
+      try { await api(`admin/cms/redirects/${btn.dataset.redirectDelete}`, { method: 'DELETE' }); showToast('تم حذف القاعدة.', 'success'); await renderCmsRedirectsSection(host, navigation); } catch (e) { showToast(e.message, 'error'); }
+    }));
+  }
+
+  async function renderCmsContentSettingsSection(host, navigation) {
+    const { settings } = await api('admin/cms/settings');
+    const s = settings || {};
+    host.innerHTML = `${dashTitle('إعدادات المحتوى', 'إعدادات عامة للعرض و SEO الافتراضي وسلوك الصفحات المعطلة.')}${navigation}${cmsSubNav('cms-settings')}
+      <section class="panel"><div class="panel-head"><div><h3>إعدادات المحتوى</h3><span class="muted">تنبيه: لا تُخزَّن هنا أي مفاتيح API أو أسرار — تُدار حصراً من ملف الإعدادات على الخادم.</span></div></div>
+        <div class="panel-body"><form id="cms-settings-form" class="form-grid">
+          <div class="field"><label>عنوان SEO الافتراضي</label><input name="seo_default_title" value="${esc(s.seo_default_title || '')}" maxlength="255"></div>
+          <div class="field"><label>الكلمات المفتاحية الافتراضية</label><input name="seo_default_keywords" value="${esc(s.seo_default_keywords || '')}"></div>
+          <div class="field wide"><label>وصف SEO الافتراضي</label><textarea name="seo_default_description" rows="2">${esc(s.seo_default_description || '')}</textarea></div>
+          <div class="field"><label>سلوك الصفحة المعطلة</label><select name="disabled_page_behavior"><option value="404" ${(s.disabled_page_behavior || '404') === '404' ? 'selected' : ''}>إظهار خطأ 404</option><option value="redirect_home" ${s.disabled_page_behavior === 'redirect_home' ? 'selected' : ''}>تحويل للصفحة الرئيسية</option><option value="message" ${s.disabled_page_behavior === 'message' ? 'selected' : ''}>رسالة "الصفحة غير متاحة"</option></select></div>
+          <div class="field"><label>الرابط الأساسي لواجهة API</label><input name="api_base_url" dir="ltr" value="${esc(s.api_base_url || '')}" placeholder="https://.../api/v1"></div>
+          <div class="field wide"><label>مقدمة صفحة المطورين/API</label><textarea name="api_docs_intro" rows="2">${esc(s.api_docs_intro || '')}</textarea></div>
+          <div class="field wide"><label>كود تضمين خريطة الاتصال (iframe)</label><textarea name="contact_map_embed" rows="2" dir="ltr">${esc(s.contact_map_embed || '')}</textarea><small class="muted">يُعقّم تلقائياً عند الحفظ.</small></div>
+          <div class="field wide"><label>ملاحظة التذييل</label><input name="footer_note" value="${esc(s.footer_note || '')}"></div>
+          <div class="modal-actions wide"><button class="btn btn-primary" type="submit"><i class="bi bi-save2"></i> حفظ إعدادات المحتوى</button></div>
+        </form></div></section>`;
+    $('#cms-settings-form', host)?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try { await api('admin/cms/settings', { method: 'PUT', body: JSON.stringify(Object.fromEntries(new FormData(e.currentTarget))) }); showToast('تم حفظ إعدادات المحتوى.', 'success'); } catch (err) { showToast(err.message, 'error'); }
+    });
+  }
+
+  dashboardSettings = async function(host) {
+    const query = new URLSearchParams(location.search);
+    const section = query.get('section') || 'site';
+    const navigation = `<section class="panel settings-navigation">
+      <div class="panel-head">
+        <div>
+          <h3>أقسام إعدادات المنصة</h3>
+          <span class="muted">اختر القسم المطلوب بدل جمع النماذج في شاشة واحدة.</span>
+        </div>
+      </div>
+      <div class="panel-body settings-section-grid">
+        <a class="settings-section-card ${section === 'site' ? 'active' : ''}" href="settings.php?section=site"><b>هوية الموقع</b><small>الاسم والوصف والحقوق والشعار والأيقونة</small></a>
+        <a class="settings-section-card ${section === 'contact' ? 'active' : ''}" href="settings.php?section=contact"><b>قنوات الاتصال</b><small>الهاتف والبريد وواتساب والعنوان وساعات العمل</small></a>
+        <a class="settings-section-card ${section === 'trips' ? 'active' : ''}" href="settings.php?section=trips"><b>إعدادات الرحلة</b><small>إظهار السعر علينا والمقاعد والعمولة وشارة تغير السعر وزر الحجوزات والدفع</small></a>
+        <a class="settings-section-card ${section === 'banks' ? 'active' : ''}" href="settings.php?section=banks"><b>إعدادات البنوك</b><small>إضافة الحسابات البنكية وطرق التحويل المتاحة للعملاء</small></a>
+        <a class="settings-section-card ${section === 'password' ? 'active' : ''}" href="settings.php?section=password"><b>سياسات كلمة المرور</b><small>مستوى السياسة وعدد الخانات المطبّق على مستوى قاعدة البيانات</small></a>
+        <a class="settings-section-card ${section === 'payment' ? 'active' : ''}" href="settings.php?section=payment"><b>إعدادات الدفع والضريبة</b><small>وسائل الدفع والمزودون والمفاتيح السرية والضريبة والفوترة</small></a>
+        <a class="settings-section-card ${section === 'otp' ? 'active' : ''}" href="settings.php?section=otp"><b>إعدادات OTP</b><small>التحقق بخطوتين وقنوات الإرسال والمزودون والسجل</small></a>
+        <a class="settings-section-card" href="contact_messages.php"><b>رسائل اتصل بنا</b><small>عرض الرسائل الواردة وإدارة حالتها</small></a>
+        <a class="settings-section-card" href="settings.php?section=bookings"><b>إعدادات الحجوزات</b><small>إدارة الحجوزات من صفحة الحجوزات الحالية</small></a>
+        <a class="settings-section-card" href="settings.php?section=agents"><b>إعدادات الوكلاء</b><small>بيانات الوكلاء من الصفحة المتخصصة</small></a>
+        <a class="settings-section-card" href="settings.php?section=customers"><b>إعدادات العملاء</b><small>بيانات العملاء من الصفحة المتخصصة</small></a>
+        <a class="settings-section-card" href="settings.php?section=ticket"><b>تصميم التذاكر</b><small>عرض وإدارة التذاكر من الصفحة الحالية</small></a>
+        <a class="settings-section-card ${section === 'pages' ? 'active' : ''}" href="settings.php?section=pages"><b><i class="bi bi-file-earmark-richtext"></i> محتوى الصفحات العامة</b><small>إنشاء وتحرير صفحات الموقع وأقسامها و SEO</small></a>
+        <a class="settings-section-card ${section === 'media' ? 'active' : ''}" href="settings.php?section=media"><b><i class="bi bi-images"></i> مكتبة الوسائط</b><small>رفع الصور والملفات وإدارتها ونسخ روابطها</small></a>
+        <a class="settings-section-card ${section === 'menus' ? 'active' : ''}" href="settings.php?section=menus"><b><i class="bi bi-list-nested"></i> القوائم والروابط</b><small>رئيسية وسفلية وقوائم الخدمات والتواصل</small></a>
+        <a class="settings-section-card ${section === 'branches' ? 'active' : ''}" href="settings.php?section=branches"><b><i class="bi bi-geo"></i> فروع الاتصال</b><small>عناوين وهواتف الفروع المتعددة</small></a>
+        <a class="settings-section-card ${section === 'redirects' ? 'active' : ''}" href="settings.php?section=redirects"><b><i class="bi bi-signpost-split"></i> إعادة التوجيه</b><small>روابط قديمة تُحوَّل تلقائياً للصفحات الجديدة</small></a>
+        <a class="settings-section-card ${section === 'cms-settings' ? 'active' : ''}" href="settings.php?section=cms-settings"><b><i class="bi bi-sliders2"></i> إعدادات المحتوى</b><small>SEO الافتراضي وسلوك الصفحات المعطلة</small></a>
+      </div>
+    </section>`;
+
+    host.innerHTML = `${dashTitle('الإعدادات', 'تنظيم إعدادات المنصة في أقسام مستقلة وواضحة.')}${navigation}<div class="settings-content-area"></div>`;
+    const contentArea = host.querySelector('.settings-content-area');
+
+    const standaloneSections = {
+      bookings: { title: 'إعدادات الحجوزات', text: 'لا توجد حقول إعدادات حجز مستقلة محفوظة في المخطط الحالي؛ تم الحفاظ على الوظائف الحالية ونقل إدارتها إلى الصفحة المتخصصة.', link: 'bookings.php', label: 'فتح إدارة الحجوزات' },
+      agents: { title: 'إعدادات الوكلاء', text: 'بيانات الوكلاء والعمولات والمحافظ محفوظة في الجداول التشغيلية الحالية وتدار من الصفحات المتخصصة.', link: 'agent-finance.php', label: 'فتح الإعدادات المالية للوكلاء' },
+      customers: { title: 'إعدادات العملاء', text: 'إعدادات العملاء الحالية مرتبطة ببيانات الحسابات والعملاء، وتبقى إدارتها من الصفحة المتخصصة دون إنشاء حقول وهمية.', link: 'customers.php', label: 'فتح إدارة العملاء' },
+      ticket: { title: 'إعدادات تصميم التذكرة', text: 'لا توجد إعدادات تصميم مستقلة محفوظة في قاعدة البيانات الحالية؛ تم الإبقاء على عرض التذاكر ووظائفها دون تغيير.', link: 'tickets.php', label: 'فتح إدارة التذاكر' },
+      about: { title: 'من نحن', text: 'المحتوى الحالي لصفحة من نحن لا يملك حقولًا إدارية مستقلة في المخطط الحالي؛ هذه معاينة مباشرة للمحتوى العام دون تغييره.', link: '../about.php', label: 'معاينة صفحة من نحن' }
+    };
+
+    if (standaloneSections[section]) {
+      const item = standaloneSections[section];
+      contentArea.innerHTML = `<section class="panel settings-standalone-panel"><div class="panel-head"><h3>${item.title}</h3></div><div class="panel-body"><p class="muted">${item.text}</p><a class="btn btn-outline" href="${item.link}">${item.label}</a></div></section>`;
+      return;
+    }
+
+    if (section === 'pages') {
+      try {
+        await renderPublicPageSettings(host, navigation);
+      } catch (error) {
+        contentArea.innerHTML = `<section class="panel"><div class="panel-body">${empty(error.message)}</div></section>`;
+      }
+      return;
+    }
+
+    if (section === 'media') {
+      try { await renderCmsMediaSection(host, navigation); }
+      catch (error) { contentArea.innerHTML = `<section class="panel"><div class="panel-body">${empty(error.message)}</div></section>`; }
+      return;
+    }
+
+    if (section === 'menus') {
+      try { await renderCmsMenusSection(host, navigation); }
+      catch (error) { contentArea.innerHTML = `<section class="panel"><div class="panel-body">${empty(error.message)}</div></section>`; }
+      return;
+    }
+
+    if (section === 'branches') {
+      try { await renderCmsBranchesSection(host, navigation); }
+      catch (error) { contentArea.innerHTML = `<section class="panel"><div class="panel-body">${empty(error.message)}</div></section>`; }
+      return;
+    }
+
+    if (section === 'redirects') {
+      try { await renderCmsRedirectsSection(host, navigation); }
+      catch (error) { contentArea.innerHTML = `<section class="panel"><div class="panel-body">${empty(error.message)}</div></section>`; }
+      return;
+    }
+
+    if (section === 'cms-settings') {
+      try { await renderCmsContentSettingsSection(host, navigation); }
+      catch (error) { contentArea.innerHTML = `<section class="panel"><div class="panel-body">${empty(error.message)}</div></section>`; }
+      return;
+    }
+
+    if (section === 'trips') {
+      try {
+        const response = await api('admin/trip-display-settings');
+        addTripDisplaySettingsPanel(contentArea, response.settings || {});
+      } catch (error) {
+        contentArea.innerHTML = `<section class="panel"><div class="panel-body">${empty(error.message)}</div></section>`;
+      }
+      return;
+    }
+
+    if (section === 'banks') {
+      try {
+        await dashboardBanks(host, navigation);
+      } catch (error) {
+        contentArea.innerHTML = `<section class="panel"><div class="panel-body">${empty(error.message)}</div></section>`;
+      }
+      return;
+    }
+
+    if (section === 'password') {
+      try {
+        await renderPasswordPolicySection(host, navigation);
+      } catch (error) {
+        contentArea.innerHTML = `<section class="panel"><div class="panel-body">${empty(error.message)}</div></section>`;
+      }
+      return;
+    }
+
+    if (section === 'contact') {
+      try {
+        await renderContactSettingsSection(host, navigation);
+      } catch (error) {
+        contentArea.innerHTML = `<section class="panel"><div class="panel-body">${empty(error.message)}</div></section>`;
+      }
+      return;
+    }
+
+    if (section === 'payment') {
+      try {
+        await dashboardPaymentSettingsV2(host, navigation);
+      } catch (error) {
+        contentArea.innerHTML = `<section class="panel"><div class="panel-body">${empty(error.message)}</div></section>`;
+      }
+      return;
+    }
+
+    if (section === 'otp') {
+      try {
+        await dashboardOtpSettings(host, navigation);
+      } catch (error) {
+        contentArea.innerHTML = `<section class="panel"><div class="panel-body">${empty(error.message)}</div></section>`;
+      }
+      return;
+    }
+
+    try {
+      const { settings } = await api('admin/site-settings');
+      state.settings = settings;
+      addSiteSettingsPanel(contentArea, settings);
+    } catch (error) {
+      contentArea.innerHTML = `<section class="panel"><div class="panel-body">${empty(error.message)}</div></section>`;
+    }
+  };
+  const baseDashboardHomeEnhanced = dashboardHome;
+  dashboardHome = async function(host) { await baseDashboardHomeEnhanced(host); try { const {summary} = await api('dashboard/summary'); const extra = document.createElement('section'); extra.className = 'dashboard-insight-grid'; extra.innerHTML = `<div class="info-box dashboard-extra-info-box"><span class="info-box-icon bg-danger"><i class="bi bi-x-octagon" aria-hidden="true"></i></span><div class="info-box-content"><span class="info-box-text">حجوزات مرفوضة</span><span class="info-box-number">${summary.rejected_bookings || 0}</span><span class="progress-description">تحتاج إلى مراجعة أسباب الرفض</span></div></div><div class="info-box dashboard-extra-info-box"><span class="info-box-icon bg-info"><i class="bi bi-bus-front" aria-hidden="true"></i></span><div class="info-box-content"><span class="info-box-text">إجمالي الرحلات</span><span class="info-box-number">${summary.trips || 0}</span><span class="progress-description">${summary.open_trips || 0} رحلة مفتوحة الآن</span></div></div><div class="info-box dashboard-extra-info-box"><span class="info-box-icon bg-success"><i class="bi bi-building" aria-hidden="true"></i></span><div class="info-box-content"><span class="info-box-text">الشركات النشطة</span><span class="info-box-number">${summary.companies || 0}</span><span class="progress-description">ضمن نطاق الحساب الحالي</span></div></div>`; host.append(extra); } catch {} };
+  const originalOpenAccountDrawer = openAccountDrawer;
+  openAccountDrawer = function() { originalOpenAccountDrawer(); const layer = $('.account-drawer-layer'); if (state.user && layer) { const actions = $('.drawer-actions', layer); actions?.insertAdjacentHTML('afterbegin', '<button data-drawer-action="profile"><span>◉</span> تعديل بياناتي</button>'); layer.addEventListener('click', event => { if (event.target.closest('[data-drawer-action="profile"]')) { closeAccountDrawer(); openProfileEditor(); } }); } };
+  const enhanceCompanyMediaInputs = () => {
+    if (document.body.dataset.companyMediaEnhancements === 'ready') return;
+    document.body.dataset.companyMediaEnhancements = 'ready';
+    document.addEventListener('change', (event) => {
+      const input = event.target;
+      if (!(input instanceof HTMLInputElement) || input.type !== 'file' || !/^company_(logo|cover|gallery_\d+|gallery_files)$/.test(input.name)) return;
+      const holder = input.closest('.file-picker, .company-gallery-file');
+      if (!holder) return;
+      if (input.name === 'company_gallery_files') {
+        let selection = holder.querySelector('[data-company-gallery-selection]');
+        if (!selection) { selection = document.createElement('div'); selection.className = 'company-gallery-selection'; holder.append(selection); }
+        selection.innerHTML = '';
+        const files = Array.from(input.files || []).slice(0, 6);
+        files.forEach((file, index) => { const img = document.createElement('img'); img.alt = `معاينة صورة المعرض ${index + 1}`; img.title = file.name; img.src = URL.createObjectURL(file); selection.append(img); });
+        holder.classList.toggle('has-file', files.length > 0);
+        const label = holder.querySelector('span'); if (label) label.textContent = files.length ? `تم اختيار ${files.length} صور — اضغط لتغييرها` : 'اختيار صور المعرض';
+        return;
+      }
+      let preview = holder.querySelector('.company-media-preview');
+      let selection = holder.querySelector('.company-media-selection');
+      if (!preview) { preview = document.createElement('img'); preview.className = 'company-media-preview'; preview.alt = 'معاينة الصورة المختارة'; preview.hidden = true; holder.append(preview); }
+      if (!selection) { selection = document.createElement('span'); selection.className = 'company-media-selection'; holder.append(selection); }
+      const file = input.files?.[0];
+      const oldUrl = preview.dataset.objectUrl;
+      if (oldUrl) URL.revokeObjectURL(oldUrl);
+      holder.classList.toggle('has-file', Boolean(file));
+      if (!file) { preview.hidden = true; preview.removeAttribute('src'); selection.textContent = 'لم يتم اختيار ملف'; return; }
+      const objectUrl = URL.createObjectURL(file);
+      preview.dataset.objectUrl = objectUrl;
+      preview.src = objectUrl;
+      preview.hidden = false;
+      selection.textContent = file.name;
+    });
+  };
+  enhanceCompanyMediaInputs();
+  const clearOperationContextCache = () => { operationContextCache = null; };
+  window.BusAdminCore = { $, $$, api, esc, money, dateTime, status, empty, modal, closeModal, showToast, operationContext, clearOperationContextCache, dashTitle, operationsTable, time12Field, timeField, buildSubrouteBody, bindSubrouteTimeSuggestion, separateCreateForm, bindSeparatedCreateForm };
+  const loadDashboardPageWithSetup = loadDashboardPage;
+  loadDashboardPage = async function (page) {
+    if (page !== 'system_setup') return loadDashboardPageWithSetup(page);
+    if (fixedAdminPage !== 'system_setup') {
+      window.location.assign('system_setup.php');
+      return;
+    }
+    if (!$('#dash-page')) return;
+    operationContextCache = null;
+    state.dashboardPage = page;
+    sessionStorage.setItem('bus-dashboard-page', page);
+    $$('#sidebar [data-dash], #sidebar [data-system-setup]').forEach((button) => {
+      const buttonPage = button.dataset.dash || (button.hasAttribute('data-system-setup') ? 'system_setup' : '');
+      button.classList.toggle('active', buttonPage === page);
+    });
+    const [title, breadcrumb] = dashboardPageMeta[page];
+    $('#template-page-title').textContent = title;
+    $('#template-page-breadcrumb').textContent = breadcrumb;
+    const host = $('#dash-page');
+    try {
+      dashboardSystemSetup(host);
+    } catch (error) {
+      host.innerHTML = empty(error?.message || 'تعذر تحميل تهيئة النظام.');
+    }
+  };
+  function createBusLayoutTemplate(template) {
+    const isDouble = template === 'tourist-double';
+    const isTwoOne = template === 'tourist-2x1';
+    const isRegular = template === 'regular-2x2';
+    const floorCount = isDouble ? 2 : 1;
+    const columns = isTwoOne ? [0, 2, 8] : [0, 2, 8, 10];
+    const rows = isDouble ? 8 : (isRegular ? 8 : 10);
+    const seats = [];
+    for (let floor = 1; floor <= floorCount; floor += 1) {
+      for (let row = 0; row < rows; row += 1) {
+        columns.forEach((x, columnIndex) => {
+          const side = x < 5 ? 'left' : 'right';
+          const code = isDouble ? `F${floor}-${String.fromCharCode(65 + columnIndex)}${row + 1}` : `${String.fromCharCode(65 + columnIndex)}${row + 1}`;
+          seats.push({ id: 0, seat_code: code, seat_row: row + 1, column_code: String.fromCharCode(65 + columnIndex), x_position: x, y_position: row, rotation: 0, side_code: side, floor_no: floor, seat_type: row === 0 && !isRegular ? 'vip' : 'regular', is_active: 1 });
+        });
+      }
+    }
+    const elements = [];
+    for (let floor = 1; floor <= floorCount; floor += 1) {
+      elements.push({ element_type: 'driver', label_ar: 'السائق', x_position: 0, y_position: 0, width_units: 2, height_units: 1, rotation: 0, floor_no: floor });
+      elements.push({ element_type: 'steering', label_ar: 'عجلة القيادة', x_position: 0, y_position: 0, width_units: 1, height_units: 1, rotation: 0, floor_no: floor });
+      elements.push({ element_type: 'door', label_ar: 'باب الصعود', x_position: 10, y_position: 0, width_units: 2, height_units: 1, rotation: 0, floor_no: floor });
+      elements.push({ element_type: 'aisle', label_ar: 'الممر', x_position: 5, y_position: 1, width_units: 2, height_units: rows, rotation: 0, floor_no: floor });
+      if (isRegular) elements.push({ element_type: 'standing_area', label_ar: 'مساحة وقوف', x_position: 0, y_position: rows + 1, width_units: 4, height_units: 1, rotation: 0, floor_no: floor });
+      elements.push({ element_type: 'exit', label_ar: 'مخرج خلفي', x_position: 10, y_position: rows + 1, width_units: 2, height_units: 1, rotation: 0, floor_no: floor });
+    }
+    return { seats, elements, floorCount };
+  }
+  function busSeatMapMarkup(bus, activeFloor = 1) {
+    const allSeats = Array.isArray(bus.seats) ? bus.seats : [];
+    if (!allSeats.length) return empty('لا يوجد مخطط مقاعد لهذا الباص.');
+    const floorCount = Math.max(1, Math.min(2, Number(bus.floor_count || 1)));
+    const floor = Math.max(1, Math.min(floorCount, Number(activeFloor || 1)));
+    const seats = allSeats.filter((seat) => Number(seat.floor_no || 1) === floor);
+    const allElements = Array.isArray(bus.layout_elements) ? bus.layout_elements : [];
+    const elements = allElements.filter((element) => Number(element.floor_no || 1) === floor);
+    const rowCandidates = [8];
+    seats.forEach((seat) => rowCandidates.push((Number.isFinite(Number(seat.y_position)) ? Number(seat.y_position) : 0) + 2));
+    elements.forEach((element) => rowCandidates.push((Number.isFinite(Number(element.y_position)) ? Number(element.y_position) : 0) + (Number.isFinite(Number(element.height_units)) ? Number(element.height_units) : 1) + 1));
+    const layoutRows = Math.max(...rowCandidates.filter((value) => Number.isFinite(value)));
+    const typeClass = {regular: 'is-regular', vip: 'is-vip', female_only: 'is-female', disabled: 'is-disabled'};
+    const typeLabel = {regular: 'عادي', vip: 'VIP', female_only: 'نساء فقط', disabled: 'ذوو الإعاقة'};
+    const seatMarkup = seats.map((seat) => {
+      const index = allSeats.indexOf(seat);
+      const x = Number.isFinite(Number(seat.x_position)) ? Number(seat.x_position) : ({A:0,B:2,C:8,D:10}[seat.column_code] ?? 0);
+      const y = Number.isFinite(Number(seat.y_position)) ? Number(seat.y_position) : Math.max(0, Number(seat.seat_row || 1) - 1);
+      const active = Number(seat.is_active) === 1;
+      return `<button type="button" draggable="true" class="bus-seat ${typeClass[seat.seat_type] || 'is-regular'} ${active ? 'is-active' : 'is-frozen'}" data-designer-seat="${seat.id || index}" data-seat-index="${index}" style="--seat-x:${x};--seat-y:${y};--seat-rotation:${Number(seat.rotation || 0)}deg" title="${esc(seat.seat_code)} · ${esc(typeLabel[seat.seat_type] || 'عادي')}"><span class="bus-seat__back" aria-hidden="true"></span><span class="bus-seat__cushion" aria-hidden="true"></span><span class="bus-seat__arm bus-seat__arm--left" aria-hidden="true"></span><span class="bus-seat__arm bus-seat__arm--right" aria-hidden="true"></span><i class="bi bi-armchair bus-seat__icon" aria-hidden="true"></i><span class="bus-seat__code">${esc(seat.seat_code)}</span></button>`;
+    }).join('');
+    const iconFor = {driver: 'person-workspace', steering: 'circle', door: 'door-open', aisle: 'arrows-vertical', stairs: 'arrow-up-square', bathroom: 'door-closed', exit: 'box-arrow-left', standing_area: 'people', custom: 'square'};
+    const driverIndex = allElements.findIndex((element) => Number(element.floor_no || 1) === floor && element.element_type === 'driver');
+    const steeringIndex = allElements.findIndex((element) => Number(element.floor_no || 1) === floor && element.element_type === 'steering');
+    const elementMarkup = elements.filter((element) => !['driver', 'steering'].includes(element.element_type)).map((element) => {
+      const index = allElements.indexOf(element);
+      return `<div class="bus-layout-element element-${esc(element.element_type)}" draggable="true" data-designer-element="${element.id || index}" data-element-index="${index}" style="--element-x:${Number(element.x_position || 0)};--element-y:${Number(element.y_position || 0)};--element-w:${Number(element.width_units || 2)};--element-h:${Number(element.height_units || 1)};--element-rotation:${Number(element.rotation || 0)}deg"><i class="bi bi-${iconFor[element.element_type] || 'square'}"></i><span>${esc(element.label_ar || element.element_type)}</span></div>`;
+    }).join('');
+    const floorTabs = floorCount > 1 ? `<div class="bus-floor-tabs" role="tablist">${Array.from({length: floorCount}, (_, index) => index + 1).map((item) => `<button type="button" class="${item === floor ? 'active' : ''}" data-layout-floor="${item}" role="tab">الطابق ${item}</button>`).join('')}</div>` : '';
+    const legend = `<div class="bus-seatmap-legend"><span class="legend-item"><i class="bus-seat-sample is-active"></i>متاح للحجز</span><span class="legend-item"><i class="bus-seat-sample is-frozen"></i>مجمّد</span><span class="legend-item"><i class="bus-seat-sample is-vip"></i>VIP</span><span class="legend-item"><i class="bus-seat-sample is-female"></i>نساء فقط</span><span class="legend-item"><i class="bus-seat-sample is-disabled"></i>ذوو الإعاقة</span></div>`;
+    const driverAttrs = driverIndex >= 0 ? ` data-designer-element="${allElements[driverIndex].id || driverIndex}" data-element-index="${driverIndex}" draggable="true"` : '';
+    const steeringAttrs = steeringIndex >= 0 ? ` data-designer-element="${allElements[steeringIndex].id || steeringIndex}" data-element-index="${steeringIndex}" draggable="true"` : '';
+    return `<div class="bus-seatmap bus-seatmap-designer" data-layout-designer data-floor="${floor}">${floorTabs}<div class="bus-shell"><div class="bus-cabin-top"><span class="bus-front-chip bus-front-label"><i class="bi bi-window"></i> مقدمة الباص</span><span class="bus-front-chip bus-door"><i class="bi bi-door-open"></i> باب الصعود</span></div><div class="bus-cockpit"><div class="bus-dashboard"><span>لوحة القيادة</span><i class="bi bi-speedometer2"></i></div><div class="bus-driver-seat"${driverAttrs}><i class="bi bi-person-fill"></i><small>السائق</small></div><div class="bus-steering-wheel"${steeringAttrs}><i class="bi bi-circle"></i></div></div><div class="bus-layout-grid" data-layout-grid style="--layout-rows:${layoutRows};grid-template-rows:repeat(${layoutRows},38px)">${elementMarkup}${seatMarkup}<div class="bus-aisle-guide" aria-hidden="true"></div></div><div class="bus-cabin-foot"><i class="bi bi-arrow-down-circle"></i> مؤخرة الباص · مخرج</div></div>${legend}<small class="muted">منظور علوي: المقدمة في الأعلى، السائق وعجلة القيادة في الجهة اليسرى، والممر في المنتصف. اسحب أي مقعد أو عنصر، واضغط عليه لتحريره.</small></div>`;
+  }
+  async function dashboardSeatManagement(host) {
+    const response = await api('admin/seat-management');
+    const buses = response.buses || [];
+    const selectedId = Number(host.dataset.selectedBus || buses[0]?.id || 0);
+    const selected = buses.find((bus) => Number(bus.id) === selectedId) || buses[0];
+    const activeCount = (bus) => (bus?.seats || []).filter((seat) => Number(seat.is_active) === 1).length;
+    const inactiveCount = (bus) => (bus?.seats || []).length - activeCount(bus);
+    const render = (bus) => {
+      if (!bus) { host.innerHTML = `${dashTitle('إدارة المقاعد', 'اختر الباص لإدارة المقاعد وتفعيلها أو تجميدها.')}${empty('لا توجد باصات مرتبطة بحسابك.')}`; return; }
+      host.dataset.selectedBus = String(bus.id);
+      const trips = Array.isArray(bus.trips) ? bus.trips : [];
+      const tripsMarkup = trips.length ? trips.map((trip) => `<div class="seat-trip-row"><span><b>${esc(trip.trip_number || '—')}</b><small>${esc(trip.route_name || '—')} · ${dateTime(trip.departure_at)}</small></span><em>${Number(trip.available_seats || 0)} متاح / ${Number(trip.booked_seats || 0)} محجوز</em></div>`).join('') : '<p class="muted">لا توجد رحلات مرتبطة حاليًا.</p>';
+      const activeFloor = Number(host.dataset.layoutFloor || 1);
+      host.innerHTML = `${dashTitle('إدارة المقاعد', 'اختر الباص ثم جمّد المقاعد التي لا تريد استقبال حجوزات عليها أو أعد تفعيلها.')}
+        <section class="panel seat-management-selector"><div class="panel-body"><div class="seat-management-selector-grid"><div class="field"><label for="seat-management-bus">الباص</label><select id="seat-management-bus">${buses.map((item) => `<option value="${item.id}" ${Number(item.id) === Number(bus.id) ? 'selected' : ''}>${esc(item.name_ar || 'باص')} · ${esc(item.bus_number || '—')} · ${esc(item.company_name || '—')}</option>`).join('')}</select></div><div class="seat-management-selected-info"><span>المخطط الحالي</span><strong>${esc(bus.name_ar || '—')}</strong><small>${esc(bus.bus_type || '—')} · ${esc(bus.plate_number || '—')}</small></div></div></div></section>
+        ${stats([{l:'إجمالي المقاعد',v:(bus.seats || []).length,i:'▦',c:'#3b82f6'},{l:'مقاعد نشطة',v:activeCount(bus),i:'✓',c:'#10b981'},{l:'مقاعد مجمّدة',v:inactiveCount(bus),i:'⏸',c:'#ef4444'}])}
+         <section class="panel seat-management-layout"><div class="panel-head"><div><h3>محرر مخطط ${esc(bus.name_ar || '')}</h3><span class="muted">المخطط مستقل عن حالة الحجز؛ صمّم المقاعد والعناصر ثم احفظه للباص.</span></div><span class="status active">${activeCount(bus)} نشط من ${(bus.seats || []).length}</span></div><div class="panel-body"><div class="seat-designer-toolbar"><button type="button" class="btn btn-outline btn-sm" data-layout-template="tourist-2x2">قالب سياحي 2+2</button><button type="button" class="btn btn-outline btn-sm" data-layout-template="tourist-2x1">قالب سياحي 2+1</button><button type="button" class="btn btn-outline btn-sm" data-layout-template="regular-2x2">قالب عادي 2+2</button><button type="button" class="btn btn-outline btn-sm" data-layout-template="tourist-double">سياحي طابقان</button><button type="button" class="btn btn-outline btn-sm" data-layout-add-seat>إضافة مقعد</button><select data-layout-add-element aria-label="إضافة عنصر للمخطط"><option value="">إضافة عنصر</option><option value="driver">السائق</option><option value="steering">عجلة القيادة</option><option value="door">الباب</option><option value="aisle">الممر</option><option value="stairs">الدرج</option><option value="bathroom">الحمام</option><option value="exit">مخرج</option><option value="standing_area">مساحة وقوف</option><option value="custom">عنصر مخصص</option></select><button type="button" class="btn btn-primary btn-sm" data-layout-save>حفظ المخطط</button><span class="settings-save-status" data-layout-status>لم يتم تعديل المخطط</span></div>${busSeatMapMarkup(bus, activeFloor)}<div class="seat-designer-editor" data-seat-editor hidden></div></div></section>
+        <section class="panel seat-management-trips"><div class="panel-head"><div><h3>الرحلات المرتبطة</h3><span class="muted">أحدث الرحلات على هذا الباص مع حالة الإشغال.</span></div><span class="status active">${trips.length} رحلة</span></div><div class="panel-body"><div class="seat-trips-list">${tripsMarkup}</div></div></section>`;
+      $('#seat-management-bus', host)?.addEventListener('change', (event) => { const next = buses.find((item) => Number(item.id) === Number(event.target.value)); if (next) render(next); });
+      const seats = bus.seats || [];
+      const elements = bus.layout_elements || [];
+      const editor = $('[data-seat-editor]', host);
+      const selectSeat = (index) => { const seat = seats[index]; if (!seat || !editor) return; editor.hidden = false; editor.innerHTML = `<div class="seat-editor-card"><strong>تعديل المقعد ${esc(seat.seat_code)}</strong><div class="form-grid"><div class="field"><label>رقم المقعد</label><input data-seat-code value="${esc(seat.seat_code)}"></div><div class="field"><label>النوع</label><select data-seat-type><option value="regular" ${seat.seat_type==='regular'?'selected':''}>عادي</option><option value="vip" ${seat.seat_type==='vip'?'selected':''}>VIP</option><option value="female_only" ${seat.seat_type==='female_only'?'selected':''}>نساء فقط</option><option value="disabled" ${seat.seat_type==='disabled'?'selected':''}>ذوو الإعاقة</option></select></div><div class="field"><label>الطابق</label><select data-seat-floor><option value="1" ${Number(seat.floor_no||1)===1?'selected':''}>الأول</option><option value="2" ${Number(seat.floor_no||1)===2?'selected':''}>الثاني</option></select></div><div class="field"><label>الدوران</label><select data-seat-rotation><option value="0">0°</option><option value="90" ${Number(seat.rotation)===90?'selected':''}>90°</option><option value="180" ${Number(seat.rotation)===180?'selected':''}>180°</option><option value="270" ${Number(seat.rotation)===270?'selected':''}>270°</option></select></div><label class="check-field"><input type="checkbox" data-seat-active ${Number(seat.is_active)===1?'checked':''}> متاح للحجز</label></div><div class="modal-actions"><button type="button" class="btn btn-primary btn-sm" data-seat-apply>تطبيق</button><button type="button" class="btn btn-danger-outline btn-sm" data-seat-remove>حذف المقعد</button></div></div>`; editor.querySelector('[data-seat-apply]')?.addEventListener('click',()=>{seat.seat_code=String(editor.querySelector('[data-seat-code]').value||'').trim().toUpperCase();seat.seat_type=editor.querySelector('[data-seat-type]').value;seat.floor_no=Number(editor.querySelector('[data-seat-floor]').value);seat.rotation=Number(editor.querySelector('[data-seat-rotation]').value);seat.is_active=editor.querySelector('[data-seat-active]').checked?1:0;editor.hidden=true;render(bus);}); editor.querySelector('[data-seat-remove]')?.addEventListener('click',()=>{seats.splice(index,1);editor.hidden=true;render(bus);}); };
+      const selectElement = (index) => { const element = elements[index]; if (!element || !editor) return; editor.hidden = false; editor.innerHTML = `<div class="seat-editor-card"><strong>تعديل العنصر ${esc(element.label_ar || element.element_type)}</strong><div class="form-grid"><div class="field"><label>الاسم</label><input data-element-label value="${esc(element.label_ar || '')}"></div><div class="field"><label>الطابق</label><select data-element-floor><option value="1" ${Number(element.floor_no||1)===1?'selected':''}>الأول</option><option value="2" ${Number(element.floor_no||1)===2?'selected':''}>الثاني</option></select></div><div class="field"><label>العرض</label><input type="number" min="1" max="12" data-element-width value="${Number(element.width_units||2)}"></div><div class="field"><label>الارتفاع</label><input type="number" min="1" max="8" data-element-height value="${Number(element.height_units||1)}"></div><div class="field"><label>الدوران</label><input type="number" step="90" data-element-rotation value="${Number(element.rotation||0)}"></div></div><div class="modal-actions"><button type="button" class="btn btn-primary btn-sm" data-element-apply>تطبيق</button><button type="button" class="btn btn-danger-outline btn-sm" data-element-remove>حذف العنصر</button></div></div>`; editor.querySelector('[data-element-apply]')?.addEventListener('click',()=>{element.label_ar=String(editor.querySelector('[data-element-label]').value||'').trim();element.floor_no=Number(editor.querySelector('[data-element-floor]').value);element.width_units=Number(editor.querySelector('[data-element-width]').value||2);element.height_units=Number(editor.querySelector('[data-element-height]').value||1);element.rotation=Number(editor.querySelector('[data-element-rotation]').value||0);editor.hidden=true;render(bus);}); editor.querySelector('[data-element-remove]')?.addEventListener('click',()=>{elements.splice(index,1);editor.hidden=true;render(bus);}); };
+      $$('[data-designer-seat]', host).forEach((button)=>{button.addEventListener('click',()=>selectSeat(Number(button.dataset.seatIndex)));button.addEventListener('dragstart',(event)=>{event.dataTransfer.setData('text/plain',`seat:${button.dataset.seatIndex}`);});});
+      $$('[data-designer-element]', host).forEach((elementNode)=>{elementNode.addEventListener('click',()=>selectElement(Number(elementNode.dataset.elementIndex)));elementNode.addEventListener('dragstart',(event)=>{event.dataTransfer.setData('text/plain',`element:${elementNode.dataset.elementIndex}`);});});
+      $('[data-layout-grid]', host)?.addEventListener('dragover',(event)=>event.preventDefault());
+      $('[data-layout-grid]', host)?.addEventListener('drop',(event)=>{event.preventDefault();const payload=event.dataTransfer.getData('text/plain');const [kind,indexValue]=payload.split(':');const index=Number(indexValue);const grid=event.currentTarget.getBoundingClientRect();const x=Math.max(0,Math.min(11,Math.floor(((event.clientX-grid.left)/grid.width)*12)));const y=Math.max(0,Math.min(29,Math.floor(((event.clientY-grid.top)/grid.height)*30)));if(kind==='seat'&&seats[index]){seats[index].x_position=x;seats[index].y_position=y;seats[index].floor_no=Number(host.dataset.layoutFloor||1);render(bus);}if(kind==='element'&&elements[index]){elements[index].x_position=x;elements[index].y_position=y;elements[index].floor_no=Number(host.dataset.layoutFloor||1);render(bus);}});
+      $$('[data-layout-floor]',host).forEach((button)=>button.addEventListener('click',()=>{host.dataset.layoutFloor=button.dataset.layoutFloor;render(bus);}));
+      $$('[data-layout-template]',host).forEach((button)=>button.addEventListener('click',()=>{const template=createBusLayoutTemplate(button.dataset.layoutTemplate);seats.splice(0,seats.length,...template.seats);elements.splice(0,elements.length,...template.elements);bus.floor_count=template.floorCount;host.dataset.layoutFloor='1';render(bus);}));
+      $('[data-layout-add-seat]',host)?.addEventListener('click',()=>{const next=seats.length+1;const floor=Number(host.dataset.layoutFloor||1);seats.push({id:0,seat_code:`S${next}`,seat_row:Math.floor(seats.length/4)+1,column_code:'A',x_position:0,y_position:Math.floor(seats.length/4),rotation:0,side_code:'left',floor_no:floor,seat_type:'regular',is_active:1});render(bus);});
+      $('[data-layout-add-element]',host)?.addEventListener('change',(event)=>{const type=event.target.value;if(!type)return;const floor=Number(host.dataset.layoutFloor||1);elements.push({element_type:type,label_ar:{driver:'السائق',steering:'عجلة القيادة',door:'الباب',aisle:'الممر',stairs:'الدرج',bathroom:'الحمام',exit:'مخرج',standing_area:'مساحة وقوف',custom:'عنصر مخصص'}[type],x_position:type==='door'?10:5,y_position:1,width_units:type==='aisle'?2:type==='standing_area'?4:2,height_units:type==='aisle'?6:1,rotation:0,floor_no:floor});event.target.value='';render(bus);});
+      $('[data-layout-save]',host)?.addEventListener('click',async()=>{const status=$('[data-layout-status]',host);try{status.textContent='جارٍ التحقق والحفظ…';const occupied=new Set();for(const seat of seats){const key=`${Number(seat.floor_no||1)}:${Number(seat.x_position||0)}:${Number(seat.y_position||0)}`;if(occupied.has(key))throw new Error(`يوجد تداخل عند المقعد ${seat.seat_code}.`);occupied.add(key);}await api(`admin/buses/${bus.id}/layout`,{method:'PUT',body:JSON.stringify({seats,elements,floor_count:Number(bus.floor_count||1)})});status.textContent='تم حفظ المخطط';showToast('تم حفظ مخطط الباص دون تغيير الحجوزات.','success');const fresh=(await api('admin/seat-management')).buses||[];const updated=fresh.find((item)=>Number(item.id)===Number(bus.id));if(updated)render(updated);}catch(error){status.textContent=error.message||'فشل الحفظ';showToast(error.message||'تعذر حفظ المخطط.','error');}});
+    };
+    render(selected);
+  }
+  const loadDashboardPageWithSeats = loadDashboardPage;
+  loadDashboardPage = async function(page) {
+    if (page !== 'seat_management') return loadDashboardPageWithSeats(page);
+    if (!$('#dash-page')) return;
+    operationContextCache = null;
+    state.dashboardPage = page;
+    sessionStorage.setItem('bus-dashboard-page', page);
+    $$('#sidebar [data-dash], #sidebar [data-system-setup]').forEach((button) => button.classList.toggle('active', (button.dataset.dash || '') === page));
+    const meta = dashboardPageMeta[page];
+    $('#template-page-title').textContent = meta[0];
+    $('#template-page-breadcrumb').textContent = meta[1];
+    const host = $('#dash-page');
+    host.innerHTML = empty('يتم تحميل بيانات المقاعد…');
+    try { await dashboardSeatManagement(host); } catch (error) { host.innerHTML = empty(error?.message || 'تعذر تحميل إدارة المقاعد.'); showToast(error?.message || 'تعذر تحميل إدارة المقاعد.', 'error'); }
+  };
+  const dashboardSidebarBase = dashboardSidebar;
+  dashboardSidebar = function(active = 'home') {
+    const markup = dashboardSidebarBase(active);
+    const allowed = role !== 'agent' && (state.user?.roles?.includes('super_admin') || state.user?.permissions?.includes('manage_buses'));
+    if (!allowed || markup.includes('data-dash="seat_management"')) return markup;
+    const item = `<a href="seats.php" class="template-nav-btn ${active === 'seat_management' ? 'active' : ''}" data-dash="seat_management" title="إدارة المقاعد"><span class="template-nav-icon">▦</span><span class="template-nav-label">إدارة المقاعد</span></a>`;
+    window.BusAdminSidebarSearchItems = [...(window.BusAdminSidebarSearchItems || []), {id: 'seat_management', label: 'إدارة المقاعد'}];
+    return markup.includes('<a href="trips.php"') ? markup.replace('<a href="trips.php"', `${item}<a href="trips.php"`) : markup.replace('</nav>', `${item}</nav>`);
+  };
+  const startBootstrap = () => bootstrap().catch((error) => {
+    console.error('تعذر تهيئة واجهة المنصة:', error);
+    if (root) root.innerHTML = `<section class="card login-gate"><h1>تعذر تحميل الواجهة</h1><p class="muted">${esc(error?.message || 'حدث خطأ غير متوقع.')}</p><button class="btn btn-primary" data-action="retry-bootstrap">إعادة المحاولة</button></section>`;
+    $('[data-action="retry-bootstrap"]')?.addEventListener('click', bootstrap);
+  });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startBootstrap, { once: true }); else startBootstrap();
+})();

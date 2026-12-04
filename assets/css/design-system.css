@@ -1,0 +1,809 @@
+:root {
+  color-scheme: light;
+  --ds-font: "Tajawal", system-ui, sans-serif;
+  --ds-bg: #f4f7fb;
+  --ds-surface: #ffffff;
+  --ds-surface-soft: #f8fafc;
+  --ds-text: #172b43;
+  --ds-muted: #61758b;
+  --ds-line: #dce5ef;
+  --ds-primary: #1769aa;
+  --ds-primary-hover: #12578f;
+  --ds-focus: rgb(23 105 170 / 24%);
+  --ds-shadow: 0 8px 26px rgb(22 42 66 / 8%);
+  --ds-radius: 16px;
+}
+
+html {
+  scroll-behavior: smooth;
+  text-size-adjust: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+
+body.customer-page {
+  min-width: 320px;
+  background: var(--ds-bg);
+  color: var(--ds-text);
+  font-family: var(--ds-font);
+  line-height: 1.6;
+  transition: background-color .2s ease, color .2s ease;
+}
+
+body.customer-page.public-dark {
+  color-scheme: dark;
+  --ds-bg: #0b1724;
+  --ds-surface: #122536;
+  --ds-surface-soft: #0d1c2a;
+  --ds-text: #e7eef5;
+  --ds-muted: #a9bbca;
+  --ds-line: #30485c;
+  --ds-primary: #78c5ec;
+  --ds-primary-hover: #a0dcf7;
+  --ds-focus: rgb(120 197 236 / 28%);
+  --ds-shadow: 0 12px 32px rgb(0 0 0 / 24%);
+}
+
+.rihla-public {
+  --pub-n50: var(--ds-bg);
+  --pub-n100: color-mix(in srgb, var(--ds-surface) 82%, var(--ds-bg));
+  --pub-n200: var(--ds-line);
+  --pub-n500: var(--ds-muted);
+  --pub-n600: color-mix(in srgb, var(--ds-muted) 76%, var(--ds-text));
+  --pub-n800: var(--ds-text);
+  --pub-n900: var(--ds-text);
+  --pub-soft: color-mix(in srgb, var(--ds-primary) 12%, var(--ds-surface));
+  min-width: 0;
+  color: var(--ds-text);
+  font-family: var(--ds-font);
+}
+
+.rihla-public .site-header {
+  background: color-mix(in srgb, var(--ds-surface) 94%, transparent);
+  border-color: var(--ds-line);
+}
+
+.rihla-public .nav-container,
+.rihla-public main,
+.rihla-public .inner-page,
+.rihla-public .results-section {
+  min-width: 0;
+}
+
+.rihla-public .brand,
+.rihla-public .nav-link,
+.rihla-public .public-mobile-link,
+.rihla-public .public-mobile-account-button {
+  color: var(--ds-text);
+}
+
+.rihla-public .search-card,
+.rihla-public .approved-trip-card,
+.rihla-public .available-companies-inner,
+.rihla-public .public-info-card,
+.rihla-public .public-copy,
+.rihla-public .public-contact,
+.rihla-public .public-contact-form-wrap,
+.rihla-public .developer-card,
+.rihla-public .developer-section,
+.rihla-public .developer-cta,
+.rihla-public .public-empty {
+  color: var(--ds-text);
+  border-color: var(--ds-line);
+  background: var(--ds-surface);
+  box-shadow: var(--ds-shadow);
+}
+
+.rihla-public .site-footer,
+.rihla-public .public-mobile-drawer {
+  background: var(--ds-surface);
+  color: var(--ds-text);
+  border-color: var(--ds-line);
+}
+
+.rihla-public .approved-company-name,
+.rihla-public .approved-city,
+.rihla-public .approved-price,
+.rihla-public .results-title,
+.rihla-public .inner-head h1,
+.rihla-public .public-copy h2,
+.rihla-public .public-info-card strong,
+.rihla-public .public-contact strong {
+  color: var(--ds-text);
+}
+
+.rihla-public .muted,
+.rihla-public .approved-price-label,
+.rihla-public .approved-time-label,
+.rihla-public .public-copy p,
+.rihla-public .public-contact small {
+  color: var(--ds-muted);
+}
+
+.rihla-public .search-input,
+.rihla-public input,
+.rihla-public select,
+.rihla-public textarea {
+  min-width: 0;
+  color: var(--ds-text);
+  background-color: var(--ds-surface);
+  border-color: var(--ds-line);
+}
+
+.rihla-public input::placeholder,
+.rihla-public textarea::placeholder {
+  color: var(--ds-muted);
+  opacity: .8;
+}
+
+.rihla-public :where(button, a, input, select, textarea, [tabindex]):focus-visible,
+.template-dashboard :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid var(--ds-focus);
+  outline-offset: 2px;
+}
+
+.booking-layout {
+  width: min(1220px, calc(100% - 40px));
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 350px);
+  align-items: start;
+  gap: clamp(14px, 2.2vw, 26px);
+  margin-inline: auto;
+}
+
+.booking-layout > *,
+.booking-main,
+.booking-sidebar,
+.seat-map-card,
+.passenger-form,
+.modern-ticket,
+.payment-page {
+  min-width: 0;
+}
+
+.booking-main,
+.booking-sidebar,
+.payment-selection-dialog {
+  color: var(--ds-text);
+  border-color: var(--ds-line);
+  background: var(--ds-surface);
+}
+
+.booking-sidebar {
+  position: sticky;
+  top: 92px;
+  box-shadow: var(--ds-shadow);
+}
+
+.seat-trip-banner,
+.seat-map-card,
+.summary-route-card,
+.seat-availability-strip > div,
+.passenger-main .passenger-form,
+.ticket-time-strip > div,
+.payment-method-card,
+.bank-payment-fields,
+.bank-account-preview {
+  color: var(--ds-text);
+  border-color: var(--ds-line);
+  background: var(--ds-surface-soft);
+}
+
+.seat-selection-head h1,
+.seat-map-head h2,
+.summary-card-heading h2,
+.summary-company > div strong,
+.seat-availability-strip strong,
+.passenger-step-head h1,
+.passenger-main .passenger-form h3,
+.summary-total-row strong,
+.ticket-city strong,
+.ticket-section-title h2,
+.ticket-time-strip strong,
+.ticket-facts strong,
+.ticket-qr-area h3 {
+  color: var(--ds-text);
+}
+
+.seat-trip-route span,
+.seat-trip-details span,
+.seat-availability-strip span,
+.summary-card-heading > div > span,
+.summary-route-card > span,
+.summary-company > div span,
+.selection-summary-head span,
+.summary-secure,
+.passenger-main .field label,
+.ticket-city span,
+.ticket-time-strip span,
+.ticket-facts span,
+.ticket-passenger-row small {
+  color: var(--ds-muted);
+}
+
+.passenger-main .field input,
+.passenger-main .field select,
+.passenger-main .field textarea,
+.payment-selection-form input,
+.payment-selection-form select,
+.payment-selection-form textarea {
+  color: var(--ds-text);
+  background: var(--ds-surface);
+  border-color: var(--ds-line);
+}
+
+.seat-grid-rows,
+.seat-side {
+  min-width: 0;
+}
+
+.seat-card {
+  min-width: 0;
+  min-height: 58px;
+}
+
+.passenger-main .form-grid,
+.customer-profile-card .form-grid,
+.payment-method-list,
+.ticket-facts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.payment-page {
+  align-items: start;
+}
+
+.payment-main {
+  padding: clamp(18px, 3vw, 32px);
+}
+
+.payment-selection-dialog {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.payment-dialog-head {
+  border-color: var(--ds-line);
+}
+
+.payment-dialog-head h2,
+.payment-method-card strong,
+.payment-summary strong,
+.bank-account-preview strong,
+.bank-account-preview b {
+  color: var(--ds-text);
+}
+
+.payment-method-card {
+  min-height: 76px;
+  border-radius: 14px;
+}
+
+.payment-method-card.selected {
+  border-color: var(--ds-primary);
+  background: color-mix(in srgb, var(--ds-primary) 10%, var(--ds-surface));
+}
+
+.payment-method-card small,
+.payment-summary,
+.bank-account-preview span {
+  color: var(--ds-muted);
+}
+
+.payment-summary,
+.bank-account-preview {
+  border-color: var(--ds-line);
+}
+
+.ticket-page {
+  width: min(900px, calc(100% - 32px));
+}
+
+.modern-ticket {
+  color: var(--ds-text);
+  border-color: var(--ds-line) !important;
+  background: var(--ds-surface) !important;
+  box-shadow: var(--ds-shadow) !important;
+}
+
+.ticket-route-hero,
+.ticket-time-strip,
+.ticket-facts,
+.ticket-passenger-row,
+.ticket-actions {
+  border-color: var(--ds-line);
+}
+
+.ticket-time-strip > div {
+  background: var(--ds-surface-soft);
+}
+
+.ticket-actions {
+  background: var(--ds-surface-soft);
+}
+
+.modal-backdrop {
+  z-index: 1200 !important;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)) !important;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.modal-shell {
+  box-sizing: border-box;
+  width: min(720px, 100%) !important;
+  max-width: 100% !important;
+  max-height: min(88vh, 900px) !important;
+  max-height: min(88dvh, 900px) !important;
+  margin: auto;
+  overflow: auto !important;
+  overscroll-behavior: contain;
+  border: 1px solid var(--ds-line) !important;
+  border-radius: var(--ds-radius) !important;
+  background: var(--ds-surface) !important;
+  color: var(--ds-text) !important;
+  box-shadow: 0 24px 70px rgb(8 24 42 / 24%) !important;
+  font-family: var(--ds-font);
+}
+
+.modal-shell h1,
+.modal-shell h2,
+.modal-shell h3,
+.modal-shell label {
+  color: var(--ds-text);
+}
+
+.modal-shell p,
+.modal-shell .muted,
+.modal-shell small {
+  color: var(--ds-muted);
+}
+
+.modal-shell input,
+.modal-shell select,
+.modal-shell textarea {
+  max-width: 100%;
+  color: var(--ds-text);
+  background: var(--ds-surface);
+  border-color: var(--ds-line);
+}
+
+.modal-close,
+.modal-shell > .close {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+}
+
+.toast-wrap {
+  z-index: 1300;
+  font-family: var(--ds-font);
+}
+
+.toast {
+  border-color: var(--ds-line) !important;
+  background: var(--ds-surface) !important;
+  color: var(--ds-text) !important;
+}
+
+.table-scroll,
+.table-responsive,
+.data-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.data-table {
+  min-width: 620px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.dashboard-shell.template-dashboard {
+  --ds-admin-bg: #f3f6fa;
+  --ds-admin-surface: #ffffff;
+  --ds-admin-soft: #f7f9fc;
+  --ds-admin-text: #1c2d42;
+  --ds-admin-muted: #60748a;
+  --ds-admin-line: #dce4ed;
+  --ds-admin-primary: #1769aa;
+  --ds-admin-shadow: 0 8px 24px rgb(26 45 68 / 7%);
+  min-width: 0;
+  background: var(--ds-admin-bg) !important;
+  color: var(--ds-admin-text) !important;
+  font-family: var(--ds-font);
+}
+
+.dashboard-shell.template-dashboard[data-theme="dark"] {
+  --ds-admin-bg: #111b29;
+  --ds-admin-surface: #1a293a;
+  --ds-admin-soft: #152336;
+  --ds-admin-text: #e7eef7;
+  --ds-admin-muted: #aab9ca;
+  --ds-admin-line: #34475d;
+  --ds-admin-primary: #77b7f2;
+  --ds-admin-shadow: 0 12px 30px rgb(0 0 0 / 23%);
+  color-scheme: dark;
+}
+
+.template-dashboard .template-main,
+.template-dashboard .dash-page,
+.template-dashboard .template-content,
+.template-dashboard #dash-page {
+  min-width: 0;
+  background-color: var(--ds-admin-bg) !important;
+  color: var(--ds-admin-text);
+}
+
+.template-dashboard .template-topbar,
+.template-dashboard .template-sidebar,
+.template-dashboard .template-user,
+.template-dashboard .template-icon-btn,
+.template-dashboard .template-search,
+.template-dashboard .template-search input {
+  color: var(--ds-admin-text) !important;
+  border-color: var(--ds-admin-line) !important;
+  background-color: var(--ds-admin-surface) !important;
+}
+
+.template-dashboard .template-topbar {
+  box-shadow: 0 4px 18px rgb(20 39 61 / 6%) !important;
+}
+
+.template-dashboard .template-topbar h1,
+.template-dashboard .dash-title h2,
+.template-dashboard .panel-head h3,
+.template-dashboard .dashboard-smart-card .stat-value,
+.template-dashboard .dashboard-smart-card h3,
+.template-dashboard .dashboard-trip-card strong {
+  color: var(--ds-admin-text) !important;
+}
+
+.template-dashboard .template-breadcrumb,
+.template-dashboard .dash-title p,
+.template-dashboard .muted,
+.template-dashboard .dashboard-smart-card .stat-label,
+.template-dashboard .dashboard-smart-card .stat-details {
+  color: var(--ds-admin-muted) !important;
+}
+
+.template-dashboard :is(.panel, .stat-card, .small-box, .info-box, .dashboard-smart-card,
+  .dashboard-trip-card, .settings-section-card, .settings-navigation, .permission-group-card,
+  .permission-item-card, .finance-account-card, .system-setup-page-card, .dashboard-extra-info-box) {
+  min-width: 0;
+  border-color: var(--ds-admin-line) !important;
+  background-color: var(--ds-admin-surface) !important;
+  color: var(--ds-admin-text) !important;
+  box-shadow: var(--ds-admin-shadow);
+}
+
+.template-dashboard :is(.panel-head, .permission-group-card-head, .dashboard-data-panel .panel-head) {
+  border-color: var(--ds-admin-line) !important;
+  background-color: var(--ds-admin-soft) !important;
+}
+
+.template-dashboard .panel-body,
+.template-dashboard .dashboard-smart-card .stat-period-row,
+.template-dashboard .data-table td {
+  color: var(--ds-admin-text);
+}
+
+.template-dashboard .data-table th {
+  color: var(--ds-admin-muted) !important;
+  border-color: var(--ds-admin-line) !important;
+  background: var(--ds-admin-soft) !important;
+}
+
+.template-dashboard .data-table td {
+  border-color: var(--ds-admin-line) !important;
+}
+
+.template-dashboard .data-table tbody tr:hover td {
+  background: color-mix(in srgb, var(--ds-admin-primary) 7%, var(--ds-admin-surface)) !important;
+}
+
+.template-dashboard :is(input, select, textarea, .form-control, .search-input, .translation-input) {
+  max-width: 100%;
+  color: var(--ds-admin-text) !important;
+  border-color: var(--ds-admin-line) !important;
+  background-color: var(--ds-admin-surface) !important;
+}
+
+.template-dashboard :is(input, select, textarea)::placeholder {
+  color: var(--ds-admin-muted);
+}
+
+.template-dashboard label {
+  color: var(--ds-admin-text);
+}
+
+.template-dashboard .btn-primary {
+  background: var(--ds-admin-primary) !important;
+}
+
+.template-dashboard .btn-outline {
+  color: var(--ds-admin-text) !important;
+  border-color: var(--ds-admin-line) !important;
+  background: var(--ds-admin-surface) !important;
+}
+
+.template-dashboard .btn-outline:hover {
+  background: color-mix(in srgb, var(--ds-admin-primary) 9%, var(--ds-admin-surface)) !important;
+}
+
+.template-dashboard .template-sidebar .template-nav-btn {
+  color: var(--ds-admin-muted) !important;
+}
+
+.template-dashboard .template-sidebar .template-nav-btn.active {
+  color: var(--ds-admin-primary) !important;
+  background: color-mix(in srgb, var(--ds-admin-primary) 13%, var(--ds-admin-surface)) !important;
+}
+
+.template-dashboard :is(.stats-grid, .dashboard-smart-grid, .dashboard-insight-grid,
+  .dash-grid, .dashboard-chart-grid, .dashboard-lower-grid, .dashboard-ranking-grid,
+  .dashboard-filter-grid, .permissions-overview, .finance-account-grid) {
+  min-width: 0;
+}
+
+body.dashboard-page[data-theme="dark"] .modal-shell {
+  border-color: #34475d !important;
+  background: #1a293a !important;
+  color: #e7eef7 !important;
+}
+
+body.dashboard-page[data-theme="dark"] .modal-shell :is(h1, h2, h3, label, strong) {
+  color: #e7eef7;
+}
+
+body.dashboard-page[data-theme="dark"] .modal-shell :is(input, select, textarea) {
+  border-color: #40546b;
+  background: #152336;
+  color: #e7eef7;
+}
+
+body.customer-page.public-dark .modal-shell {
+  border-color: var(--ds-line) !important;
+  background: var(--ds-surface) !important;
+  color: var(--ds-text) !important;
+}
+
+body.customer-page.public-dark .modal-shell :is(h1, h2, h3, label, strong) {
+  color: var(--ds-text);
+}
+
+body.customer-page.public-dark .modal-shell :is(input, select, textarea) {
+  border-color: var(--ds-line);
+  background: var(--ds-surface-soft);
+  color: var(--ds-text);
+}
+
+/* Monthly comparison line: bottom row of the metric card, below the details text. */
+.template-dashboard .dashboard-smart-grid .dashboard-smart-card,
+.template-dashboard .dashboard-smart-grid .small-box.dashboard-smart-card {
+  height: auto !important;
+}
+
+.template-dashboard .dashboard-smart-grid .dashboard-smart-card .stat-compare-trend {
+  order: 6 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  flex-wrap: wrap !important;
+  gap: 3px 6px !important;
+  width: 100% !important;
+  margin: 6px 0 0 !important;
+  padding-top: 6px !important;
+  border-top: 1px dashed #e2e8f0 !important;
+  font-size: .66rem !important;
+  font-weight: 800 !important;
+  line-height: 1.4 !important;
+}
+
+.template-dashboard .dashboard-smart-grid .dashboard-smart-card .stat-compare-trend > i {
+  flex: 0 0 auto !important;
+  font-size: .95rem !important;
+}
+
+.template-dashboard .dashboard-smart-grid .dashboard-smart-card .stat-compare-trend > b {
+  flex: 0 0 auto !important;
+  font-size: .84rem !important;
+  font-weight: 900 !important;
+  white-space: nowrap !important;
+  direction: ltr !important;
+  unicode-bidi: isolate !important;
+}
+
+.template-dashboard .dashboard-smart-grid .dashboard-smart-card .stat-compare-trend > small {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  font-size: .6rem !important;
+  font-weight: 700 !important;
+  color: #64748b !important;
+}
+
+.template-dashboard .dashboard-smart-grid .dashboard-smart-card .stat-compare-trend.trend-up {
+  color: #059669 !important;
+}
+
+.template-dashboard .dashboard-smart-grid .dashboard-smart-card .stat-compare-trend.trend-down {
+  color: #dc2626 !important;
+}
+
+.template-dashboard .dashboard-smart-grid .dashboard-smart-card .stat-compare-trend.trend-flat {
+  color: #64748b !important;
+}
+
+.template-dashboard[data-theme="dark"] .dashboard-smart-grid .dashboard-smart-card .stat-compare-trend {
+  border-color: #263c58 !important;
+}
+
+.template-dashboard[data-theme="dark"] .dashboard-smart-grid .dashboard-smart-card .stat-compare-trend > small {
+  color: #a9b8cd !important;
+}
+
+.template-dashboard[data-theme="dark"] .dashboard-smart-grid .dashboard-smart-card .stat-compare-trend.trend-up {
+  color: #34d399 !important;
+}
+
+.template-dashboard[data-theme="dark"] .dashboard-smart-grid .dashboard-smart-card .stat-compare-trend.trend-down {
+  color: #fb7185 !important;
+}
+
+@media (max-width: 980px) {
+  .booking-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .booking-sidebar {
+    position: static;
+  }
+
+  .template-dashboard :is(.dashboard-chart-grid, .dashboard-lower-grid, .dashboard-ranking-grid) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+@media (max-width: 700px) {
+  .booking-layout {
+    width: calc(100% - 28px);
+  }
+
+  .seat-selection-head,
+  .passenger-step-head {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .seat-trip-banner,
+  .ticket-qr-area {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .seat-trip-details {
+    justify-content: flex-start;
+  }
+
+  .seat-availability-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+  }
+
+  .seat-availability-strip > div {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    gap: 2px;
+    padding: 9px 5px;
+    text-align: center;
+  }
+
+  .seat-availability-strip i {
+    grid-row: auto;
+  }
+
+  .seat-availability-strip span {
+    font-size: .65rem;
+  }
+
+  .payment-main {
+    padding: 18px 14px;
+  }
+
+  .modal-shell {
+    max-height: calc(100dvh - 24px) !important;
+    border-radius: 14px !important;
+  }
+
+  .template-dashboard :is(.stats-grid, .dashboard-smart-grid, .dashboard-insight-grid) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .template-dashboard .dash-title {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 460px) {
+  .booking-layout,
+  .ticket-page {
+    width: calc(100% - 20px);
+  }
+
+  .seat-selection-panel,
+  .passenger-main,
+  .payment-main {
+    padding: 15px 12px;
+  }
+
+  .seat-map-card {
+    padding: 12px 8px;
+  }
+
+  .seat-row {
+    grid-template-columns: minmax(0, 1fr) 30px minmax(0, 1fr);
+    gap: 5px;
+  }
+
+  .seat-side {
+    gap: 5px;
+  }
+
+  .seat-card {
+    min-height: 52px;
+    border-radius: 10px;
+  }
+
+  .seat-card-state {
+    font-size: .52rem;
+  }
+
+  .seat-column-labels {
+    grid-template-columns: minmax(0, 1fr) 30px minmax(0, 1fr);
+    gap: 5px;
+  }
+
+  .passenger-main .form-grid,
+  .customer-profile-card .form-grid,
+  .payment-method-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .passenger-main .form-grid .wide,
+  .customer-profile-card .form-grid .wide {
+    grid-column: auto;
+  }
+
+  .ticket-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .template-dashboard :is(.stats-grid, .dashboard-smart-grid, .dashboard-insight-grid) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .template-dashboard .dashboard-filter-grid,
+  .template-dashboard .permissions-overview {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .template-dashboard .template-content,
+  .template-dashboard #dash-page {
+    padding-inline: 12px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
