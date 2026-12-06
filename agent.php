@@ -23,7 +23,7 @@ $bootstrapCss = (string) ($languageContext['bootstrap_css'] ?? 'https://cdn.jsde
   <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="<?= Security::escape($bootstrapCss) ?>">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="assets/css/app.css?v=20261205-02">
+  <link rel="stylesheet" href="assets/css/app.css?v=20261207-02">
 </head>
 
 <body class="dashboard-page" data-api-base="api/v1" data-language-code="<?= Security::escape($languageCode) ?>" data-language-direction="<?= Security::escape($languageDirection) ?>">
@@ -31,7 +31,7 @@ $bootstrapCss = (string) ($languageContext['bootstrap_css'] ?? 'https://cdn.jsde
   <script src="assets/js/qrcode.min.js?v=1" defer></script>
   <script src="assets/js/qrcode-compat.js?v=1" defer></script>
   <script src="assets/js/i18n.js?v=20260909-01" defer></script>
-  <script src="assets/js/app.js?v=20261205-03" defer></script>
+  <script src="assets/js/app.js?v=20261207-04" defer></script>
 </body>
 
 </html>

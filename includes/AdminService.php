@@ -78,6 +78,8 @@ final class AdminService
         foreach ($buses as &$bus) {
             $busId = (int) $bus['id'];
             $bus['seats'] = $this->all('SELECT id, seat_code, seat_row, column_code, x_position, y_position, rotation, side_code, floor_no, seat_type, is_active FROM bus_seats WHERE bus_id = :bus_id ORDER BY floor_no, y_position, x_position, seat_row, column_code, id', ['bus_id' => $busId]);
+            $bookedSeatRows = $this->all('SELECT DISTINCT bs.seat_code FROM booking_seats bks INNER JOIN bookings bk ON bk.id = bks.booking_id INNER JOIN bus_seats bs ON bs.id = bks.bus_seat_id WHERE bs.bus_id = :bus_id AND bk.status NOT IN (\'cancelled\', \'rejected\', \'expired\')', ['bus_id' => $busId]);
+            $bus['booked_seat_codes'] = array_values(array_map(static fn($row) => (string) $row['seat_code'], $bookedSeatRows));
             $bus['layout_elements'] = $this->all('SELECT id, element_type, label_ar, x_position, y_position, width_units, height_units, rotation, floor_no, metadata_json, sort_order FROM bus_layout_elements WHERE bus_id = :bus_id ORDER BY floor_no, sort_order, id', ['bus_id' => $busId]);
             $bus['trips'] = $this->all("SELECT t.id, t.trip_number, t.departure_at, t.status,
                 r.name_ar AS route_name,
