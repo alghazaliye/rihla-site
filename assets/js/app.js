@@ -68,7 +68,7 @@
   const esc = (value) => String(value ?? '').replace(/[&<>'"]/g, (char) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#39;', '"':'&quot;' }[char]));
   const uiLocale = () => (document.documentElement.lang || document.body?.dataset?.languageCode || 'ar').toLowerCase().startsWith('en') ? 'en-US' : 'ar-YE';
   const money = (amount, symbol = '') => `${new Intl.NumberFormat(uiLocale(), { maximumFractionDigits: 2 }).format(Number(amount || 0))} ${esc(symbol)}`;
-  const seatLabel = (value) => { const raw = String(value ?? '').trim(); const match = raw.match(/(\d+)$/); return match ? new Intl.NumberFormat('en-US', { useGrouping: false }).format(Number(match[1])) : raw.replace(/^V/i, ''); };
+  const seatLabel = (value) => { const raw = String(value ?? '').trim(); const match = raw.match(/(\d+)$/); return match ? new Intl.NumberFormat(uiLocale(), { useGrouping: false }).format(Number(match[1])) : raw.replace(/^V/i, ''); };
   const genderLabel = (value) => ({ male: 'ذكر', female: 'أنثى' }[String(value || '')] || '—');
   const paymentLabel = (value, channel = '') => { const normalized = String(value || ''); if (normalized === 'paid') return ({ agent: 'مدفوع للوكيل', company: 'مستلم في الشركة', bank_transfer: 'تحويل بنكي مؤكد' }[String(channel || '')] || 'مدفوع'); return ({ unpaid: 'غير مسدد', pending: 'قيد المراجعة', refunded: 'مسترد' }[normalized] || normalized || '—'); };
   const dateTime = (value) => value ? new Intl.DateTimeFormat(uiLocale(), { dateStyle:'medium', timeStyle:'short' }).format(new Date(value.replace(' ', 'T'))) : '—';
@@ -1937,7 +1937,7 @@ catch(error){showToast(error.message,'error');}}
     const subroute = esc(routeCitiesSummary(item, operations));
     const finance = showCompanyCost ? `<td data-label="سعر الشركة علينا">${money(item.company_amount, item.currency_symbol)}</td><td data-label="هامش الربح"><strong class="trip-margin ${margin >= 0 ? 'positive' : 'negative'}">${money(margin, item.currency_symbol)}</strong></td>` : '';
     const seatCell = showAvailableSeats ? `<td data-label="المقاعد"><strong>${available}</strong> متاح من ${total}<small class="muted">${booked} محجوز</small></td>` : '';
-    const bookingsButton = showBookingsButton ? `<button class="btn btn-outline btn-sm" data-trip-bookings="${esc(item.id)}">الحجوزات</button>` : '';
+    const bookingsButton = showBookingsButton ? `<button class="btn btn-outline btn-sm" data-trip-bookings="${esc(item.id)}" title="عرض الحجوزات"><i class="bi bi-people"></i> الحجوزات</button>` : '';
     return `<tr data-trip-row-id="${esc(item.id)}">
       <td data-label="رقم الرحلة"><strong dir="ltr">${esc(item.trip_number)}</strong><small class="muted">${esc(item.trip_type === 'international' ? 'دولية' : 'محلية')}</small></td>
       <td data-label="الشركة">${esc(item.company_name)}</td>
@@ -1951,9 +1951,23 @@ catch(error){showToast(error.message,'error');}}
       ${finance}
       ${seatCell}
       <td data-label="الحالة">${status(item.status)}</td>
-      <td data-label="الإجراءات"><div class="trip-actions-cell"><button class="btn btn-outline btn-sm" data-trip-edit="${esc(item.id)}">تعديل</button>${bookingsButton}<button class="btn btn-outline btn-sm" data-trip-status="${esc(item.id)}">الحالة</button><button class="btn btn-outline btn-sm" data-trip-workflow="${esc(item.id)}">سير العمل</button><button class="btn btn-danger-outline btn-sm" data-trip-delete="${esc(item.id)}">حذف</button></div></td>
+      <td data-label="الإجراءات">
+        <div class="trip-actions-cell">
+          <button class="btn btn-outline btn-sm" data-trip-edit="${esc(item.id)}" title="تعديل البيانات"><i class="bi bi-pencil"></i> تعديل</button>
+          <button class="btn btn-outline btn-sm" data-trip-single-price="${esc(item.id)}" title="تعديل السعر"><i class="bi bi-currency-dollar"></i> السعر</button>
+          <button class="btn btn-outline btn-sm" data-trip-workflow="${esc(item.id)}" title="سير العمل التشغيلي"><i class="bi bi-diagram-3"></i> سير العمل</button>
+          ${bookingsButton}
+          <button class="btn btn-outline btn-sm" data-trip-status="${esc(item.id)}" title="تغيير الحالة"><i class="bi bi-info-circle"></i> الحالة</button>
+          <button class="btn btn-danger-outline btn-sm" data-trip-delete="${esc(item.id)}" title="حذف الرحلة"><i class="bi bi-trash"></i> حذف</button>
+        </div>
+      </td>
     </tr>`;
   }).join('');
+
+  const openTripSinglePriceEditor = async (trip, ctx, host) => {
+    const filters = { company_id: trip.company_id, from: String(trip.departure_at).slice(0, 10), to: String(trip.departure_at).slice(0, 10) };
+    await openTripPriceEditor(ctx, host, filters);
+  };
 
   const openTripBookings = async (trip, ctx, host, displaySettings = {}) => {
     const layer = modal(`<h3>حجوزات الرحلة</h3><p class="muted">${esc(trip.trip_number)} — ${esc(trip.company_name)} · جارٍ تحميل الحجوزات…</p>`, 'trip-bookings-dialog');
@@ -1971,11 +1985,22 @@ catch(error){showToast(error.message,'error');}}
 
   const openTripWorkflow = (trip, ctx, host) => {
     const sequence = ['scheduled', 'open', 'boarding', 'completed'];
-    const transitions = { scheduled: ['open', 'cancelled'], open: ['boarding', 'cancelled', 'expired'], boarding: ['completed', 'cancelled'], completed: [], cancelled: [], expired: [] };
+    const transitions = {
+      scheduled: ['open', 'cancelled'],
+      open: ['scheduled', 'boarding', 'cancelled', 'expired'],
+      boarding: ['open', 'completed', 'cancelled'],
+      completed: ['boarding'],
+      cancelled: ['scheduled'],
+      expired: ['open']
+    };
     const currentIndex = sequence.indexOf(trip.status);
-    const steps = sequence.map((value, index) => `<div class="trip-workflow-step ${value === trip.status ? 'current' : index < currentIndex ? 'done' : ''}"><span>${index < currentIndex ? '✓' : index + 1}</span><div><b>${tripStatusLabel(value)}</b><small>${value === trip.status ? 'المرحلة الحالية' : index < currentIndex ? 'تم اجتيازها' : 'مرحلة لاحقة'}</small></div></div>`).join('');
-    const actions = (transitions[trip.status] || []).map(value => `<button type="button" class="btn ${value === 'cancelled' ? 'btn-danger-outline' : 'btn-primary'}" data-workflow-status="${value}">${value === 'cancelled' ? 'إلغاء الرحلة' : `نقل إلى ${tripStatusLabel(value)}`}</button>`).join('');
-    const layer = modal(`<h3>سير عمل الرحلة</h3><p class="muted">${esc(trip.trip_number)} — ${esc(trip.company_name)}</p><div class="trip-workflow-summary"><span><b>المسار</b>${esc(trip.route_name || '—')}</span><span><b>الباص</b>${esc(trip.bus_name || 'مقاعد وسيط')}</span><span><b>المقاعد</b>${Number(trip.available_seats ?? 0)} متاح من ${Number(trip.total_seats ?? trip.seat_count ?? 0)}</span><span><b>الجدولة</b>${tripDateTimeLabel(trip.departure_at)}</span></div><div class="trip-workflow-timeline">${steps}</div><p class="workflow-hint">تسلسل الرحلة: مجدولة ← مفتوحة ← قيد الصعود ← مكتملة. الإلغاء يحافظ على السجل ويحدّث الحجوزات المرتبطة وفق صلاحية النظام.</p><div class="modal-actions">${actions || '<span class="muted">لا توجد إجراءات انتقال متاحة لهذه الحالة.</span>'}</div>`, 'trip-workflow-dialog');
+    const steps = sequence.map((value, index) => `<div class="trip-workflow-step ${value === trip.status ? 'current' : (currentIndex !== -1 && index < currentIndex) ? 'done' : ''}"><span>${(currentIndex !== -1 && index < currentIndex) ? '✓' : index + 1}</span><div><b>${tripStatusLabel(value)}</b><small>${value === trip.status ? 'المرحلة الحالية' : (currentIndex !== -1 && index < currentIndex) ? 'تم اجتيازها' : 'مرحلة لاحقة'}</small></div></div>`).join('');
+    const actions = (transitions[trip.status] || []).map(value => {
+      const isDanger = ['cancelled'].includes(value);
+      const isBack = (sequence.indexOf(value) !== -1 && sequence.indexOf(trip.status) !== -1 && sequence.indexOf(value) < sequence.indexOf(trip.status)) || (trip.status === 'cancelled' || trip.status === 'expired');
+      return `<button type="button" class="btn ${isDanger ? 'btn-danger-outline' : isBack ? 'btn-outline' : 'btn-primary'}" data-workflow-status="${value}">${isDanger ? 'إلغاء الرحلة' : isBack ? `تراجع إلى ${tripStatusLabel(value)}` : `نقل إلى ${tripStatusLabel(value)}`}</button>`;
+    }).join('');
+    const layer = modal(`<h3>سير عمل الرحلة</h3><p class="muted">${esc(trip.trip_number)} — ${esc(trip.company_name)}</p><div class="trip-workflow-summary"><span><b>المسار</b>${esc(trip.route_name || '—')}</span><span><b>الباص</b>${esc(trip.bus_name || 'مقاعد وسيط')}</span><span><b>المقاعد</b>${Number(trip.available_seats ?? 0)} متاح من ${Number(trip.total_seats ?? trip.seat_count ?? 0)}</span><span><b>الجدولة</b>${tripDateTimeLabel(trip.departure_at)}</span></div><div class="trip-workflow-timeline">${steps}</div><p class="workflow-hint">تسلسل الرحلة: مجدولة ← مفتوحة ← قيد الصعود ← مكتملة. يمكنك الانتقال بين الحالات أو التراجع عند الضرورة لتصحيح الأخطاء التشغيلية.</p><div class="modal-actions">${actions || '<span class="muted">لا توجد إجراءات انتقال متاحة لهذه الحالة.</span>'}</div>`, 'trip-workflow-dialog');
     layer.querySelectorAll('[data-workflow-status]').forEach(button => button.addEventListener('click', async () => { button.disabled = true; try { const result = await api(`admin/trips/${trip.id}/status`, { method: 'PUT', body: JSON.stringify({ status: button.dataset.workflowStatus }) }); closeModal(); showToast(result.affected_bookings ? `تم تحديث الحالة وتحديث ${result.affected_bookings} حجز.` : 'تم تحديث سير عمل الرحلة.', 'success'); clearOperationContextCache?.(); dashboardTrips(host); } catch (error) { button.disabled = false; showToast(error.message, 'error'); } }));
   };
 
@@ -2059,6 +2084,7 @@ catch(error){showToast(error.message,'error');}}
     const redraw = () => { const filtered = matches(); page = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize))); const pageItems = filtered.slice((page - 1) * pageSize, page * pageSize); body.innerHTML = pageItems.length ? renderTripRows(pageItems, ctx.canManageFinance, ctx.operations, displaySettings) : `<tr><td colspan="${tableColumnCount}">${empty('لا توجد رحلات مطابقة للفلاتر الحالية.')}</td></tr>`; count.textContent = `عرض ${filtered.length} من ${trips.length} رحلة`; pagination.innerHTML = filtered.length > pageSize ? Array.from({ length: Math.ceil(filtered.length / pageSize) }, (_, index) => `<button type="button" class="btn btn-outline btn-sm ${index + 1 === page ? 'active' : ''}" data-trip-page="${index + 1}">${index + 1}</button>`).join('') : ''; pagination.querySelectorAll('[data-trip-page]').forEach(button => button.addEventListener('click', () => { page = Number(button.dataset.tripPage); redraw(); }));
       body.querySelectorAll('[data-trip-edit]').forEach(button => button.addEventListener('click', () => { const trip = trips.find(item => Number(item.id) === Number(button.dataset.tripEdit)); if (trip) openTripEditor(ctx, host, 'edit', trip); }));
       body.querySelectorAll('[data-trip-bookings]').forEach(button => button.addEventListener('click', () => { const trip = trips.find(item => Number(item.id) === Number(button.dataset.tripBookings)); if (trip) openTripBookings(trip, ctx, host, displaySettings); }));
+      body.querySelectorAll('[data-trip-single-price]').forEach(button => button.addEventListener('click', () => { const trip = trips.find(item => Number(item.id) === Number(button.dataset.tripSinglePrice)); if (trip) openTripSinglePriceEditor(trip, ctx, host); }));
       body.querySelectorAll('[data-trip-workflow]').forEach(button => button.addEventListener('click', () => { const trip = trips.find(item => Number(item.id) === Number(button.dataset.tripWorkflow)); if (trip) openTripWorkflow(trip, ctx, host); }));
       body.querySelectorAll('[data-trip-status]').forEach(button => button.addEventListener('click', () => { const trip = trips.find(item => Number(item.id) === Number(button.dataset.tripStatus)); if (!trip) return; const layer = modal(`<h3>تغيير حالة الرحلة</h3><p class="muted">${esc(trip.trip_number)} — ${esc(trip.company_name)}</p><p class="workflow-hint">المسار التشغيلي: مجدولة ← مفتوحة ← قيد الصعود ← مكتملة.</p><form id="trip-status-form"><select name="status" class="search-input">${statuses.map(value => `<option value="${value}" ${value === trip.status ? 'selected' : ''}>${tripStatusLabel(value)}</option>`).join('')}</select><button class="btn btn-primary" type="submit" style="margin-top:14px">حفظ الحالة</button></form>`, 'trip-status-dialog'); $('#trip-status-form', layer)?.addEventListener('submit', async event => { event.preventDefault(); try { const result = await api(`admin/trips/${trip.id}/status`, { method: 'PUT', body: JSON.stringify(Object.fromEntries(new FormData(event.currentTarget))) }); closeModal(); showToast(result.affected_bookings ? `تم تحديث الرحلة و${result.affected_bookings} حجز مرتبط.` : 'تم تحديث حالة الرحلة.', 'success'); clearOperationContextCache?.(); dashboardTrips(host); } catch (error) { showToast(error.message, 'error'); } }); }));
       body.querySelectorAll('[data-trip-delete]').forEach(button => button.addEventListener('click', async () => { const trip = trips.find(item => Number(item.id) === Number(button.dataset.tripDelete)); if (!trip || !(await confirmDialog(`سيتم حذف الرحلة ${trip.trip_number} نهائيًا. هل تريد المتابعة؟`,'حذف الرحلة'))) return; try { await api(`admin/trips/${trip.id}`, { method: 'DELETE', body: '{}' }); showToast('تم حذف الرحلة.', 'success'); clearOperationContextCache?.(); dashboardTrips(host); } catch (error) { showToast(error.message, 'error'); } }));
