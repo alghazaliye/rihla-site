@@ -46,3 +46,29 @@
 .bus-seatmap-designer .bus-driver-seat{right:auto;left:10px}.bus-seatmap-designer .bus-steering-wheel{right:auto;left:25px}.bus-seatmap-designer .bus-cockpit:after{content:'دخول السائق';position:absolute;left:8px;bottom:8px;color:#64748b;font-size:.48rem;font-weight:900}.template-dashboard[data-theme="dark"] .bus-seatmap-designer .bus-cockpit:after{color:#cbd5e1}
 .bus-floor-tabs{display:flex;justify-content:center;gap:6px;margin:0 0 8px}.bus-floor-tabs button{border:1px solid var(--dash-border);border-radius:999px;padding:6px 13px;background:var(--dash-card);color:var(--dash-muted);font:800 .72rem inherit;cursor:pointer}.bus-floor-tabs button.active{border-color:#3b82f6;background:#2563eb;color:#fff;box-shadow:0 4px 10px rgb(37 99 235/.22)}
 .bus-layout-element{cursor:grab;user-select:none}.bus-layout-element:active{cursor:grabbing}.bus-layout-element.element-driver{border-style:solid}.bus-layout-element.element-steering{border-color:#64748b;background:#e2e8f0;color:#334155}.bus-layout-element.element-aisle{border-style:dashed;border-color:#94a3b8;background:rgb(148 163 184/.12);color:#64748b;writing-mode:vertical-rl}.bus-layout-element.element-exit{border-color:#ef4444;background:#fee2e2;color:#b91c1c}.bus-layout-element.element-stairs{border-color:#06b6d4;background:#cffafe;color:#0e7490}.bus-layout-element.element-custom{border-color:#94a3b8}.bus-seatmap-designer .bus-seat{cursor:grab}.bus-seatmap-designer .bus-seat:active{cursor:grabbing}.bus-seatmap-designer .bus-seat__icon{display:block}.template-dashboard[data-theme="dark"] .bus-floor-tabs button{background:#102130;border-color:#375064;color:#cbd5e1}.template-dashboard[data-theme="dark"] .bus-floor-tabs button.active{background:#2563eb;color:#fff}.template-dashboard[data-theme="dark"] .bus-layout-element.element-steering{background:#334155;color:#e2e8f0}.template-dashboard[data-theme="dark"] .bus-layout-element.element-aisle{background:rgb(148 163 184/.15);color:#cbd5e1}.template-dashboard[data-theme="dark"] .bus-layout-element.element-exit{background:#54202a;color:#fecaca}.template-dashboard[data-theme="dark"] .bus-layout-element.element-stairs{background:#164e63;color:#a5f3fc}
+
+/* --------------------------------------------------------------
+   Driver seat – appears at the front of the layout.
+   Visually distinct, not selectable and labelled “سائق”.
+   -------------------------------------------------------------- */
+.seat.driver,
+.bus-seat.driver {
+  background: #e0e0e0;               /* light‑grey background */
+  border: 2px dashed #777;            /* dashed border to hint it is not a passenger seat */
+  cursor: default;                  /* default cursor, not pointer */
+  pointer-events: none;              /* prevents click/selection */
+  position: relative;                /* for ::after pseudo‑element */
+}
+
+.seat.driver::after,
+.bus-seat.driver::after {
+  content: "سائق";
+  font-size: .75rem;
+  color: #333;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
