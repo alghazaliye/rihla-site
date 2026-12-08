@@ -183,12 +183,22 @@ if ($route === 'auth/otp/login/request' && $method === 'POST') {
     Response::success('تم إرسال رمز التحقق.', $otp->startLogin(Security::jsonInput()), 202);
 }
 
+if ($route === 'auth/otp/password-reset/request' && $method === 'POST') {
+    Security::assertCsrf();
+    Response::success('تم تجهيز رمز استعادة كلمة المرور.', $otp->startPasswordReset(Security::jsonInput()), 202);
+}
+
 if ($route === 'auth/otp/verify' && $method === 'POST') {
     Security::assertCsrf();
     $result = $otp->verify(Security::jsonInput(), $auth);
     $csrfToken = Security::csrfToken();
     session_write_close();
     Response::success('تم التحقق بنجاح.', [...$result, 'csrf_token' => $csrfToken]);
+}
+
+if ($route === 'auth/password/reset' && $method === 'POST') {
+    Security::assertCsrf();
+    Response::success('تم تغيير كلمة المرور بنجاح.', $otp->completePasswordReset(Security::jsonInput()));
 }
 
 if ($route === 'auth/otp/resend' && $method === 'POST') {
@@ -244,6 +254,50 @@ if ($route === 'admin/otp-test' && $method === 'POST') {
     Security::assertCsrf();
     $actor = $auth->requirePermissions(['manage_settings']);
     Response::success('تم تنفيذ اختبار قناة OTP.', $otp->sendTest(Security::jsonInput(), $actor), 202);
+}
+
+if ($route === 'admin/otp-providers' && $method === 'GET') {
+    $auth->requirePermissions(['manage_settings']);
+    Response::success('تم جلب مزودي OTP.', $otp->adminProviders());
+}
+
+if ($route === 'admin/otp-providers' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_settings']);
+    Response::success('تم إضافة مزود OTP.', $otp->saveProvider(Security::jsonInput(), $actor), 201);
+}
+
+if (preg_match('#^admin/otp-providers/(\d+)$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_settings']);
+    $input = Security::jsonInput();
+    $input['id'] = (int) $matches[1];
+    Response::success('تم تحديث مزود OTP.', $otp->saveProvider($input, $actor));
+}
+
+if (preg_match('#^admin/otp-providers/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
+    Security::assertCsrf();
+    $auth->requirePermissions(['manage_settings']);
+    Response::success('تم حذف مزود OTP.', $otp->deleteProvider((int) $matches[1]));
+}
+
+if (preg_match('#^admin/otp-providers/(\d+)/status$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_settings']);
+    $input = Security::jsonInput();
+    Response::success('تم تحديث حالة مزود OTP.', $otp->setProviderStatus((int) $matches[1], !empty($input['is_enabled']), $actor));
+}
+
+if (preg_match('#^admin/otp-providers/(\d+)/default$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_settings']);
+    Response::success('تم تعيين مزود OTP الافتراضي.', $otp->setProviderDefault((int) $matches[1], $actor));
+}
+
+if (preg_match('#^admin/otp-providers/(\d+)/test$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $auth->requirePermissions(['manage_settings']);
+    Response::success('تم اختبار اتصال مزود OTP.', $otp->testProvider((int) $matches[1]));
 }
 
 if ($route === 'auth/logout' && $method === 'POST') {
