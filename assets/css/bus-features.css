@@ -1,4 +1,29 @@
 .rihla-public .trip-feature-badge{display:inline-flex;align-items:center;gap:4px;margin-inline-start:5px;padding:3px 7px;border-radius:999px;font-size:.68rem;font-weight:800;white-space:nowrap}.rihla-public .trip-feature-badge.air{background:#e5f6ff;color:#087ea4}.rihla-public .trip-feature-badge.usb{background:#e9f8ed;color:#16804b}.rihla-public .trip-feature-badge.wifi{background:#eee9ff;color:#6941c6}.rihla-public .trip-feature-badge.toilet{background:#fff1e5;color:#b54708}.rihla-public .trip-feature-badge.entertainment{background:#ffe8f1;color:#c11574}.rihla-public .trip-feature-badge.power{background:#fff6d6;color:#9a6700}.rihla-public .trip-feature-badge.safety{background:#e8f0ff;color:#2457b2}.public-dark .rihla-public .trip-feature-badge.air{background:#173d52;color:#8ed4f5}.public-dark .rihla-public .trip-feature-badge.usb{background:#174b3a;color:#7ee2ad}.public-dark .rihla-public .trip-feature-badge.wifi{background:#302354;color:#c7b5ff}.public-dark .rihla-public .trip-feature-badge.toilet{background:#51351f;color:#ffc58f}.public-dark .rihla-public .trip-feature-badge.entertainment{background:#512440;color:#ffacd5}.public-dark .rihla-public .trip-feature-badge.power{background:#51451d;color:#ffe38a}.public-dark .rihla-public .trip-feature-badge.safety{background:#1f365d;color:#a9c6ff}
-.rihla-public .approved-trip-card .approved-card-footer .approved-book{width:auto!important;min-width:112px!important;height:42px!important;min-height:42px!important;padding:8px 14px!important;flex:0 0 auto!important;align-self:center!important;font-size:.82rem!important;line-height:1.2!important;white-space:nowrap!important}
-@media(max-width:700px){.rihla-public .approved-trip-card .approved-card-footer .approved-book{min-width:112px!important;height:42px!important;font-size:.8rem!important}}
+.approved-trip-card .approved-card-footer .approved-book{width:auto!important;min-width:112px!important;height:42px!important;min-height:42px!important;padding:8px 14px!important;flex:0 0 auto!important;align-self:center!important;font-size:.82rem!important;line-height:1.2!important;white-space:nowrap!important}
+@media(max-width:700px){.approved-trip-card .approved-card-footer .approved-book{min-width:112px!important;height:42px!important;font-size:.8rem!important}}
 .template-dashboard .bus-feature-grid{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:8px}.template-dashboard .bus-feature-toggle{display:flex;align-items:center;gap:8px;min-height:42px;padding:9px 11px;border:1px solid var(--ui-line,#dbe5ee);border-radius:11px;background:var(--ui-surface,#fff);color:var(--ui-text,#172a3b);font-size:.8rem;font-weight:800}.template-dashboard .bus-feature-toggle input{width:18px!important;min-height:18px!important;accent-color:var(--ui-blue,#007aff)}.template-dashboard[data-theme="dark"] .bus-feature-toggle{background:#203f4b!important;border-color:#3b6471!important;color:#edf7f7!important}@media(max-width:640px){.template-dashboard .bus-feature-grid{grid-template-columns:1fr}}
+
+/* --------------------------------------------------------------
+   Driver seat – shared with admin view
+   Visually distinct, not selectable and labelled “سائق”.
+   -------------------------------------------------------------- */
+.seat.driver,
+.bus-seat.driver {
+  background: #f5f5f5;               /* slightly brighter for public UI */
+  border: 2px dashed #999;
+  cursor: default;
+  pointer-events: none;
+  position: relative;
+}
+
+.seat.driver::after,
+.bus-seat.driver::after {
+  content: "سائق";
+  font-size: .75rem;
+  color: #555;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
