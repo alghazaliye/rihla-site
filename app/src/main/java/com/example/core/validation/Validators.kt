@@ -7,27 +7,93 @@ import com.example.domain.model.SeatMap
 import com.example.domain.model.SeatStatus
 import com.example.domain.model.SeatType
 
+import java.util.Calendar
+import java.util.TimeZone
+
 object Validators {
     private val EMAIL_REGEX = Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
     private val PHONE_REGEX = Regex("^[0-9]{7,15}$")
-    private val DATE_REGEX = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+    private val DATE_REGEX = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$")
     private val PASSPORT_REGEX = Regex("^[A-Za-z0-9-]{5,20}$")
     private val OTP_REGEX = Regex("^[0-9]{4,8}$")
 
     fun isValidEmail(email: String): Boolean = EMAIL_REGEX.matches(email.trim())
 
     fun isValidPhone(phone: String): Boolean =
-        PHONE_REGEX.matches(phone.trim().replace(" ", "").replace("-", ""))
+        PHONE_REGEX.matches(normalizeAsciiDigits(phone).replace(" ", "").replace("-", ""))
 
     fun isValidPassword(password: String, minLength: Int = 8): Boolean =
         password.length >= minLength
 
     fun isValidOtp(code: String, minLen: Int = 4, maxLen: Int = 8): Boolean {
-        val trimmed = code.trim()
+        val trimmed = normalizeAsciiDigits(code)
         return OTP_REGEX.matches(trimmed) && trimmed.length in minLen..maxLen
     }
 
-    fun isValidDate(date: String): Boolean = DATE_REGEX.matches(date.trim())
+    fun normalizeAsciiDigits(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return trimmed
+        return buildString(trimmed.length) {
+            for (ch in trimmed) {
+                when (ch) {
+                    in '٠'..'٩' -> append(('0'.code + (ch - '٠')).toChar())
+                    in '۰'..'۹' -> append(('0'.code + (ch - '۰')).toChar())
+                    else -> append(ch)
+                }
+            }
+        }
+    }
+
+    fun normalizeAsciiDate(raw: String): String {
+        val ascii = normalizeAsciiDigits(raw).replace('/', '-')
+        val parts = ascii.split('-')
+        if (parts.size == 3 && parts[0].length == 4) {
+            val y = parts[0]
+            val m = parts[1].padStart(2, '0')
+            val d = parts[2].padStart(2, '0')
+            return "$y-$m-$d"
+        }
+        return ascii
+    }
+
+    fun parseUtcDateParts(date: String): Triple<Int, Int, Int>? {
+        val normalized = normalizeAsciiDate(date)
+        val match = DATE_REGEX.matchEntire(normalized) ?: return null
+        val year = match.groupValues[1].toIntOrNull() ?: return null
+        val month = match.groupValues[2].toIntOrNull() ?: return null
+        val day = match.groupValues[3].toIntOrNull() ?: return null
+        if (year !in 1900..2100 || month !in 1..12) return null
+        return try {
+            val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                isLenient = false
+                clear()
+                set(Calendar.YEAR, year)
+                set(Calendar.MONTH, month - 1)
+                set(Calendar.DAY_OF_MONTH, day)
+            }
+            cal.timeInMillis // triggers lenient validation
+            Triple(year, month, day)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun isValidDate(date: String): Boolean = parseUtcDateParts(date) != null
+
+    fun isValidPastOrTodayDate(date: String): Boolean {
+        val (year, month, day) = parseUtcDateParts(date) ?: return false
+        val now = Calendar.getInstance()
+        val curYear = now.get(Calendar.YEAR)
+        val curMonth = now.get(Calendar.MONTH) + 1
+        val curDay = now.get(Calendar.DAY_OF_MONTH)
+        return when {
+            year < curYear -> true
+            year > curYear -> false
+            month < curMonth -> true
+            month > curMonth -> false
+            else -> day <= curDay
+        }
+    }
 
     fun validateSearchRoute(originCityId: String?, destinationCityId: String?, date: String, isArabic: Boolean): String? {
         return when {
@@ -64,17 +130,27 @@ object Validators {
             if (isArabic) "رقم الجواز غير صالح (5 إلى 20 حرفًا/رقمًا)" else "Invalid passport number (5-20 chars)"
         } else null
 
-        val birthDateErr = if (!isValidDate(form.birthDate)) {
-            if (isArabic) "أدخل تاريخ الميلاد بصيغة YYYY-MM-DD" else "Enter birth date as YYYY-MM-DD"
-        } else null
+        val normalizedBirth = normalizeAsciiDate(form.birthDate)
+        val birthDateErr = when {
+            !isValidDate(normalizedBirth) ->
+                if (isArabic) "أدخل تاريخ الميلاد بصيغة YYYY-MM-DD" else "Enter birth date as YYYY-MM-DD"
+            !isValidPastOrTodayDate(normalizedBirth) ->
+                if (isArabic) "تاريخ الميلاد لا يمكن أن يكون في المستقبل" else "Birth date cannot be in the future"
+            else -> null
+        }
 
         val birthPlaceErr = if (form.birthPlace.trim().length < 2) {
             if (isArabic) "أدخل مكان الميلاد" else "Enter birth place"
         } else null
 
-        val issueDateErr = if (!isValidDate(form.passportIssueDate)) {
-            if (isArabic) "أدخل تاريخ إصدار الجواز بصيغة YYYY-MM-DD" else "Enter passport issue date as YYYY-MM-DD"
-        } else null
+        val normalizedIssue = normalizeAsciiDate(form.passportIssueDate)
+        val issueDateErr = when {
+            !isValidDate(normalizedIssue) ->
+                if (isArabic) "أدخل تاريخ إصدار الجواز بصيغة YYYY-MM-DD" else "Enter passport issue date as YYYY-MM-DD"
+            !isValidPastOrTodayDate(normalizedIssue) ->
+                if (isArabic) "تاريخ إصدار الجواز لا يمكن أن يكون في المستقبل" else "Passport issue date cannot be in the future"
+            else -> null
+        }
 
         val issuePlaceErr = if (form.passportIssuePlace.trim().length < 2) {
             if (isArabic) "أدخل مكان إصدار الجواز" else "Enter passport issue place"
@@ -161,20 +237,108 @@ object SeatLayoutCalculator {
         return normalized.toIntOrNull()
     }
 
+    private val STRUCTURAL_SEAT_TYPES = setOf(
+        SeatType.EMPTY,
+        SeatType.AISLE,
+        SeatType.DRIVER,
+        SeatType.DOOR,
+    )
+
+    fun hasDistinctGridCoordinates(seats: List<BusSeat>, seatMapRows: Int): Boolean {
+        val passengerSeats = seats.filter { it.type !in STRUCTURAL_SEAT_TYPES }
+        if (passengerSeats.isEmpty()) return false
+        val hasNonTrivialCoords = seats.any { it.row > 1 || it.column > 1 } || seatMapRows > 1
+        if (!hasNonTrivialCoords) return false
+        val coords = passengerSeats.map { it.row to it.column }
+        return coords.toSet().size == coords.size
+    }
+
+    private fun visualColumnRank(column: Int, usesCenterCol5: Boolean): Int =
+        if (usesCenterCol5 && column == 5) 2 else column * 2
+
+    fun assignSequentialDisplayNumbers(seats: List<BusSeat>): List<BusSeat> {
+        if (seats.isEmpty()) return seats
+        val passengerEntries = seats.mapIndexedNotNull { idx, seat ->
+            if (seat.type in STRUCTURAL_SEAT_TYPES) null else idx to seat
+        }
+        if (passengerEntries.isEmpty()) return seats
+
+        val maxAcceptableNum = passengerEntries.size.coerceAtLeast(60)
+        val seenRaw = HashSet<String>()
+        val needsSequential = passengerEntries.any { (_, seat) ->
+            val raw = seat.seatNumber.trim()
+            if (raw.isEmpty() || !seenRaw.add(raw)) {
+                true
+            } else {
+                val numeric = parseSeatNumericOrder(raw)
+                numeric != null && (numeric <= 0 || numeric > maxAcceptableNum)
+            }
+        }
+        if (!needsSequential) {
+            return seats.map { seat ->
+                if (seat.displayNumber == seat.seatNumber) seat
+                else seat.copy(displayNumber = seat.seatNumber)
+            }
+        }
+
+        val maxRow = seats.maxOfOrNull { it.row } ?: 1
+        val hasGrid = hasDistinctGridCoordinates(seats, maxRow)
+        val assignedNumbers = HashMap<Int, String>(passengerEntries.size)
+
+        if (hasGrid) {
+            val groupedByRow = passengerEntries.groupBy { it.second.row }
+            val usesCenterCol5 = groupedByRow.values.any { row ->
+                row.size >= 5 && row.any { it.second.column == 5 } && row.any { it.second.column == 3 }
+            }
+            var seq = 1
+            groupedByRow.keys.sorted().forEachIndexed { rowIdx, rowNum ->
+                val rowEntries = groupedByRow.getValue(rowNum)
+                val isCenterBack = usesCenterCol5 && rowEntries.size >= 5
+                val ltrSorted = rowEntries.sortedWith(
+                    compareBy<Pair<Int, BusSeat>>(
+                        { visualColumnRank(it.second.column, isCenterBack) },
+                        { it.first },
+                    ),
+                )
+                val ordered = if (rowIdx % 2 == 1) ltrSorted.reversed() else ltrSorted
+                ordered.forEach { (originalIdx, _) ->
+                    assignedNumbers[originalIdx] = (seq++).toString()
+                }
+            }
+        } else {
+            val sortedPassengerIndices = passengerEntries.sortedWith(
+                compareBy<Pair<Int, BusSeat>>(
+                    { parseSeatNumericOrder(it.second.seatNumber) ?: parseSeatNumericOrder(it.second.id) ?: Int.MAX_VALUE },
+                    { it.first },
+                ),
+            )
+            sortedPassengerIndices.forEachIndexed { seqIdx, (originalIdx, _) ->
+                assignedNumbers[originalIdx] = (seqIdx + 1).toString()
+            }
+        }
+
+        return seats.mapIndexed { idx, seat ->
+            val display = assignedNumbers[idx] ?: seat.displayNumber
+            seat.copy(displayNumber = display)
+        }
+    }
+
     fun buildCoachRows(seatMap: SeatMap): List<List<CoachSlot>> {
         if (seatMap.seats.isEmpty()) return emptyList()
 
-        // Canonical 52-seat coach layout matching standard RTL coach numbering:
+        val passengerSeats = seatMap.seats.filter { it.type !in STRUCTURAL_SEAT_TYPES }
+        val hasDistinctCoords = hasDistinctGridCoordinates(seatMap.seats, seatMap.rows)
+
+        // Canonical 52-seat coach layout matching standard RTL coach numbering when server does not supply explicit grid coordinates:
         // Row 1: [1, Empty, Aisle, 2, 3]
         // Rows 2..12: [4r-1, 4r-2, Aisle, 4r-3, 4r-4] (e.g. [7,6 | 5,4] ... [47,46 | 45,44])
         // Row 13 (5-seat back row): [52, 51, 50, 49, 48]
-        val passengerSeats = seatMap.seats.filter {
-            it.type !in setOf(SeatType.EMPTY, SeatType.AISLE, SeatType.DRIVER, SeatType.DOOR)
-        }
-        if (passengerSeats.size == 52) {
+        if (!hasDistinctCoords && passengerSeats.size == 52) {
             val bySeatNum = mutableMapOf<Int, BusSeat>()
             for (seat in passengerSeats) {
-                val n = parseSeatNumericOrder(seat.seatNumber) ?: parseSeatNumericOrder(seat.id)
+                val n = parseSeatNumericOrder(seat.displayNumber)
+                    ?: parseSeatNumericOrder(seat.seatNumber)
+                    ?: parseSeatNumericOrder(seat.id)
                 if (n != null && n in 1..52 && !bySeatNum.containsKey(n)) {
                     bySeatNum[n] = seat
                 }
@@ -209,23 +373,70 @@ object SeatLayoutCalculator {
             }
         }
 
-        val hasRowMetadata = seatMap.seats.any { it.row > 1 || it.column > 1 } || seatMap.rows > 1
-        if (!hasRowMetadata && seatMap.seats.size > 4) {
-            return seatMap.seats.chunked(4).map { chunk ->
-                val padded = List(4) { idx -> chunk.getOrNull(idx) }
-                listOf(
-                    padded[0]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
-                    padded[1]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
-                    CoachSlot.Aisle,
-                    padded[2]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
-                    padded[3]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+        // Unpositioned layouts (32-seat, 2+1, 1+1, or arbitrary seat count without distinct row/col metadata)
+        if (!hasDistinctCoords) {
+            val orderedSeats = (if (passengerSeats.isNotEmpty()) passengerSeats else seatMap.seats)
+                .sortedWith(
+                    compareBy<BusSeat>(
+                        { parseSeatNumericOrder(it.displayNumber) ?: parseSeatNumericOrder(it.seatNumber) ?: Int.MAX_VALUE },
+                    ),
                 )
+            val cols = seatMap.columns
+            val (leftCount, rightCount) = when {
+                cols == 2 || (seatMap.aisleAfterColumn == 1 && cols <= 2) -> 1 to 1
+                cols == 3 && seatMap.aisleAfterColumn == 1 -> 1 to 2
+                cols == 3 -> 2 to 1
+                else -> 2 to 2
+            }
+            val perRow = leftCount + rightCount
+            val rawChunks = if (perRow == 4 && orderedSeats.size >= 9 && orderedSeats.size % 4 == 1) {
+                val head = orderedSeats.dropLast(5).chunked(4)
+                head + listOf(orderedSeats.takeLast(5))
+            } else {
+                orderedSeats.chunked(perRow)
+            }
+            return rawChunks.mapIndexed { rowIdx, chunk ->
+                val serpentineChunk = if (rowIdx % 2 == 1) chunk.reversed() else chunk
+                if (serpentineChunk.size == 5 && perRow == 4) {
+                    serpentineChunk.map { CoachSlot.Seat(it) }
+                } else {
+                    val rowSlots = mutableListOf<CoachSlot>()
+                    for (i in 0 until leftCount) {
+                        rowSlots += serpentineChunk.getOrNull(i)?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty
+                    }
+                    rowSlots += CoachSlot.Aisle
+                    for (i in 0 until rightCount) {
+                        rowSlots += serpentineChunk.getOrNull(leftCount + i)?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty
+                    }
+                    rowSlots
+                }
             }
         }
 
+        // Explicit distinct grid coordinates (supports 52, 32, 2+2, 2+1, 1+2, 1+1, explicit AISLE, custom back row)
         val maxRow = seatMap.seats.maxOfOrNull { it.row }?.coerceAtLeast(seatMap.rows) ?: seatMap.rows
         val maxCol = seatMap.seats.maxOfOrNull { it.column }?.coerceAtLeast(seatMap.columns) ?: seatMap.columns
         val grouped = seatMap.seats.groupBy { it.row }
+
+        val hasExplicitAisleCells = seatMap.seats.any { it.type == SeatType.AISLE }
+        if (hasExplicitAisleCells) {
+            val aisleCols = seatMap.seats.filter { it.type == SeatType.AISLE }.map { it.column }.toSet()
+            return (1..maxRow).mapNotNull { r ->
+                val rowSeats = grouped[r]?.sortedBy { it.column }.orEmpty()
+                if (rowSeats.isEmpty()) return@mapNotNull null
+                val byCol = rowSeats.associateBy { it.column }
+                (1..maxCol).map { c ->
+                    val seat = byCol[c]
+                    when {
+                        seat?.type == SeatType.AISLE -> CoachSlot.Aisle
+                        seat?.type == SeatType.EMPTY -> CoachSlot.Empty
+                        seat != null -> CoachSlot.Seat(seat)
+                        c in aisleCols -> CoachSlot.Aisle
+                        else -> CoachSlot.Empty
+                    }
+                }
+            }
+        }
 
         val standardRows = grouped.values.filter { row ->
             row.count { it.type !in setOf(SeatType.EMPTY, SeatType.AISLE) } <= 4
@@ -241,6 +452,7 @@ object SeatLayoutCalculator {
 
             val visibleSeats = rowSeats.filter { it.type !in setOf(SeatType.EMPTY, SeatType.AISLE) }
             val byCol = visibleSeats.associateBy { it.column }
+
             if (visibleSeats.size >= 5) {
                 if (!usesCol3AsAisle && byCol[5] != null && byCol[3] != null && byCol[4] != null) {
                     return@mapNotNull listOfNotNull(
@@ -251,16 +463,33 @@ object SeatLayoutCalculator {
                         byCol[4],
                     ).map { CoachSlot.Seat(it) }
                 }
-                return@mapNotNull visibleSeats.take(5).map { CoachSlot.Seat(it) }
+                return@mapNotNull visibleSeats.map { CoachSlot.Seat(it) }
             }
 
-            if (maxCol <= 3) {
+            if (maxCol == 2) {
                 return@mapNotNull listOf(
                     byCol[1]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
-                    byCol[2]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
                     CoachSlot.Aisle,
-                    byCol[3]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                    byCol[2]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
                 )
+            }
+
+            if (maxCol == 3) {
+                return@mapNotNull if (seatMap.aisleAfterColumn == 1) {
+                    listOf(
+                        byCol[1]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                        CoachSlot.Aisle,
+                        byCol[2]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                        byCol[3]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                    )
+                } else {
+                    listOf(
+                        byCol[1]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                        byCol[2]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                        CoachSlot.Aisle,
+                        byCol[3]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                    )
+                }
             }
 
             if (usesCol3AsAisle) {
@@ -273,14 +502,54 @@ object SeatLayoutCalculator {
                 )
             } else {
                 val middleSeat = byCol[5]
-                listOf(
-                    byCol[1]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
-                    byCol[2]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
-                    if (middleSeat != null) CoachSlot.Seat(middleSeat) else CoachSlot.Aisle,
-                    byCol[3]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
-                    byCol[4]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
-                )
+                if (middleSeat != null) {
+                    listOf(
+                        byCol[1]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                        byCol[2]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                        CoachSlot.Seat(middleSeat),
+                        byCol[3]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                        byCol[4]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                    )
+                } else {
+                    val aisleAfter = (seatMap.aisleAfterColumn ?: 2).coerceIn(1, (maxCol - 1).coerceAtLeast(1))
+                    val slots = mutableListOf<CoachSlot>()
+                    for (c in 1..maxCol.coerceAtMost(4)) {
+                        slots += byCol[c]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty
+                        if (c == aisleAfter) {
+                            slots += CoachSlot.Aisle
+                        }
+                    }
+                    slots
+                }
             }
+        }
+    }
+
+    fun describeLayout(seatMap: SeatMap, isArabic: Boolean): String {
+        val passengerCount = seatMap.seats.count { it.type !in STRUCTURAL_SEAT_TYPES }
+        val rows = buildCoachRows(seatMap)
+        val typicalAisleRow = rows.firstOrNull { row ->
+            CoachSlot.Aisle in row && row.count { it is CoachSlot.Seat } >= 2
+        }
+        val configLabel = if (typicalAisleRow != null) {
+            val aisleIdx = typicalAisleRow.indexOf(CoachSlot.Aisle)
+            val leftSeats = typicalAisleRow.subList(0, aisleIdx).count { it is CoachSlot.Seat || it is CoachSlot.Empty }
+            val rightSeats = typicalAisleRow.subList(aisleIdx + 1, typicalAisleRow.size).count { it is CoachSlot.Seat || it is CoachSlot.Empty }
+            if (isArabic) "${toArabicNumerals(leftSeats.toString())}+${toArabicNumerals(rightSeats.toString())}"
+            else "$leftSeats+$rightSeats"
+        } else {
+            ""
+        }
+        val countText = if (isArabic) {
+            "${toArabicNumerals(passengerCount.toString())} مقعداً"
+        } else {
+            "$passengerCount seats"
+        }
+        return if (configLabel.isNotBlank()) {
+            val prefix = if (isArabic) "توزيع" else "Layout"
+            "$countText • $prefix $configLabel"
+        } else {
+            countText
         }
     }
 

@@ -38,6 +38,7 @@ data class BookingFlowUiState(
     val citiesError: String? = null,
     val upcomingTrips: List<TripSummary> = emptyList(),
     val isLoadingUpcomingTrips: Boolean = false,
+    val upcomingTripsError: String? = null,
     val searchQuery: TripSearchQuery = TripSearchQuery(
         travelDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()),
         passengersCount = 1,
@@ -113,15 +114,27 @@ class BookingFlowViewModel(
         }
     }
 
+    fun refreshHomeData() {
+        loadCities()
+        loadUpcomingTrips()
+    }
+
     fun loadUpcomingTrips(limit: Int = 20) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingUpcomingTrips = true) }
+            _uiState.update { it.copy(isLoadingUpcomingTrips = true, upcomingTripsError = null) }
             when (val res = repository.getUpcomingTrips(limit)) {
                 is ApiResult.Success -> _uiState.update {
-                    it.copy(upcomingTrips = res.data, isLoadingUpcomingTrips = false)
+                    it.copy(
+                        upcomingTrips = res.data,
+                        isLoadingUpcomingTrips = false,
+                        upcomingTripsError = null,
+                    )
                 }
                 is ApiResult.Error -> _uiState.update {
-                    it.copy(isLoadingUpcomingTrips = false)
+                    it.copy(
+                        isLoadingUpcomingTrips = false,
+                        upcomingTripsError = res.error.userMessage,
+                    )
                 }
             }
         }
@@ -451,7 +464,7 @@ class BookingFlowViewModel(
         return seats.map { seat ->
             existingBySeatId[seat.id] ?: PassengerForm(
                 seatId = seat.id,
-                seatNumber = seat.seatNumber,
+                seatNumber = seat.displayNumber.ifBlank { seat.seatNumber },
                 phoneCountryCode = "+967",
             )
         }
@@ -844,7 +857,10 @@ class BookingFlowViewModel(
         val state = _uiState.value
         if (state.isCheckingPendingBooking) return
         val tripId = state.tripDetail?.summary?.id
-        val selectedSeatNumbers = state.selectedSeats.map { it.seatNumber.trim() }.filter { it.isNotEmpty() }.toSet()
+        val selectedSeatNumbers = state.selectedSeats
+            .flatMap { listOf(it.seatNumber.trim(), it.displayNumber.trim()) }
+            .filter { it.isNotEmpty() }
+            .toSet()
 
         viewModelScope.launch {
             _uiState.update { it.copy(isCheckingPendingBooking = true, bookingSubmitError = null) }

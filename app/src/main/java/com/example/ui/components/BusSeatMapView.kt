@@ -6,6 +6,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -152,13 +155,32 @@ fun BusSeatMapView(
 ) {
     val semantic = LocalRihlaSemanticColors.current
     val coachRows = remember(seatMap) { SeatLayoutCalculator.buildCoachRows(seatMap) }
+    val layoutSummary = remember(seatMap, isArabic) {
+        SeatLayoutCalculator.describeLayout(seatMap, isArabic)
+    }
+    val maxSlotsInRow = remember(coachRows) {
+        coachRows.maxOfOrNull { it.size }?.coerceAtLeast(3) ?: 5
+    }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
+        // 48.dp min touch target per seat slot + 26.dp inner horizontal padding
+        val minChassisForSlots = (maxSlotsInRow * 48 + 26).dp
+        val preferredMaxChassis = when {
+            maxSlotsInRow <= 3 -> 244.dp // 1+1 compact cabin
+            maxSlotsInRow == 4 -> 276.dp // 2+1 / 1+2 cabin
+            maxSlotsInRow == 5 -> 304.dp // 2+2 & 5-seat back row
+            else -> (maxSlotsInRow * 52 + 28).dp
+        }
+        val chassisWidth = maxWidth.coerceAtMost(preferredMaxChassis)
+            .coerceAtLeast(minOf(minChassisForSlots, maxWidth))
+        val needsHorizontalScroll = minChassisForSlots > maxWidth
+        val hScrollState = rememberScrollState()
+
         Surface(
-            modifier = Modifier.widthIn(min = 276.dp, max = 294.dp),
+            modifier = Modifier.width(chassisWidth),
             shape = RoundedCornerShape(32.dp),
             color = semantic.seatBusChassis,
             border = BorderStroke(1.2.dp, semantic.seatBusBorder),
@@ -172,79 +194,139 @@ fun BusSeatMapView(
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    // Steering wheel aligned cleanly directly above far-left Seat 1
+                    // Header row: steering wheel + bus capacity/layout pill
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 2.dp),
-                        horizontalArrangement = if (seatMap.driverOnLeft) Arrangement.Start else Arrangement.End,
+                            .padding(horizontal = 10.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        SteeringWheelIcon(
-                            color = Color(0xFF64748B),
-                            modifier = Modifier.size(22.dp),
-                        )
+                        if (seatMap.driverOnLeft) {
+                            SteeringWheelIcon(
+                                color = Color(0xFF64748B),
+                                modifier = Modifier.size(22.dp),
+                            )
+                            BusLayoutBadge(
+                                text = layoutSummary,
+                                isArabic = isArabic,
+                            )
+                        } else {
+                            BusLayoutBadge(
+                                text = layoutSummary,
+                                isArabic = isArabic,
+                            )
+                            SteeringWheelIcon(
+                                color = Color(0xFF64748B),
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
 
-                    // Dynamic coach rows: 2+2 rows keep tight left/right pairs with wide center aisle;
-                    // 5-seat back row distributes evenly so middle seat 50 centers in the aisle.
-                    coachRows.forEach { rowSlots ->
-                        val aisleIndex = rowSlots.indexOf(CoachSlot.Aisle)
-                        if (aisleIndex >= 0) {
-                            val leftSlots = rowSlots.subList(0, aisleIndex)
-                            val rightSlots = rowSlots.subList(aisleIndex + 1, rowSlots.size)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(0.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    leftSlots.forEach { slot ->
-                                        CoachSlotCell(
-                                            slot = slot,
-                                            selectedSeatIds = selectedSeatIds,
-                                            isArabic = isArabic,
-                                            onSeatClick = onSeatClick,
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.weight(1f))
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(0.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    rightSlots.forEach { slot ->
-                                        CoachSlotCell(
-                                            slot = slot,
-                                            selectedSeatIds = selectedSeatIds,
-                                            isArabic = isArabic,
-                                            onSeatClick = onSeatClick,
-                                        )
-                                    }
-                                }
+                    val rowsContentModifier = if (needsHorizontalScroll) {
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(hScrollState)
+                    } else {
+                        Modifier.fillMaxWidth()
+                    }
+
+                    Column(
+                        modifier = rowsContentModifier,
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        // Dynamic coach rows: supports 52-seat, 32-seat, 2+2, 2+1, 1+2, 1+1, and custom back rows
+                        coachRows.forEach { rowSlots ->
+                            val rowWidthMod = if (needsHorizontalScroll) {
+                                Modifier.width((maxSlotsInRow * 48).dp)
+                            } else {
+                                Modifier.fillMaxWidth()
                             }
-                        } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                rowSlots.forEach { slot ->
-                                    CoachSlotCell(
-                                        slot = slot,
-                                        selectedSeatIds = selectedSeatIds,
-                                        isArabic = isArabic,
-                                        onSeatClick = onSeatClick,
-                                    )
+                            val aisleCount = rowSlots.count { it == CoachSlot.Aisle }
+                            val aisleIndex = rowSlots.indexOf(CoachSlot.Aisle)
+                            if (aisleCount == 1 && aisleIndex >= 0) {
+                                val leftSlots = rowSlots.subList(0, aisleIndex)
+                                val rightSlots = rowSlots.subList(aisleIndex + 1, rowSlots.size)
+                                Row(
+                                    modifier = rowWidthMod,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        leftSlots.forEach { slot ->
+                                            CoachSlotCell(
+                                                slot = slot,
+                                                selectedSeatIds = selectedSeatIds,
+                                                isArabic = isArabic,
+                                                onSeatClick = onSeatClick,
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.weight(1f))
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        rightSlots.forEach { slot ->
+                                            CoachSlotCell(
+                                                slot = slot,
+                                                selectedSeatIds = selectedSeatIds,
+                                                isArabic = isArabic,
+                                                onSeatClick = onSeatClick,
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    modifier = rowWidthMod,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    rowSlots.forEach { slot ->
+                                        CoachSlotCell(
+                                            slot = slot,
+                                            selectedSeatIds = selectedSeatIds,
+                                            isArabic = isArabic,
+                                            onSeatClick = onSeatClick,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun BusLayoutBadge(
+    text: String,
+    isArabic: Boolean,
+) {
+    val semantic = LocalRihlaSemanticColors.current
+    val dir = if (isArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
+    CompositionLocalProvider(LocalLayoutDirection provides dir) {
+        Surface(
+            modifier = Modifier.testTag("bus_layout_badge"),
+            shape = RoundedCornerShape(999.dp),
+            color = semantic.tripCardInnerSurface,
+            border = BorderStroke(1.dp, semantic.seatBusBorder),
+        ) {
+            Text(
+                text = text,
+                color = semantic.tripCardTextMuted,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
         }
     }
 }
@@ -336,8 +418,8 @@ private fun SeatCell(
 ) {
     val semantic = LocalRihlaSemanticColors.current
     val selectable = SeatLayoutCalculator.isSelectable(seat)
-    val displayNumber = remember(seat.seatNumber, isArabic) {
-        SeatLayoutCalculator.formatSeatDisplay(seat.seatNumber, isArabic)
+    val displayNumber = remember(seat.displayNumber, seat.seatNumber, isArabic) {
+        SeatLayoutCalculator.formatSeatDisplay(seat.displayNumber.ifBlank { seat.seatNumber }, isArabic)
     }
 
     val (fillColor, borderColor, textColor) = when {
@@ -404,7 +486,7 @@ private fun SeatCell(
                     "Seat $displayNumber, $statusText"
                 }
             }
-            .testTag("seat_cell_${seat.seatNumber}"),
+            .testTag("seat_cell_${seat.displayNumber.ifBlank { seat.seatNumber }}"),
         contentAlignment = Alignment.Center,
     ) {
         // Top-down bus armchair silhouette matching reference screenshot

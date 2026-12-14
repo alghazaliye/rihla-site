@@ -37,6 +37,7 @@ class RihlaApiContractTest {
         val csrfHeader: String?,
         val contentType: String?,
         val bodyText: String,
+        val countryIdQuery: String? = null,
     )
 
     private class FakeSessionStorage : SessionStorage {
@@ -82,6 +83,7 @@ class RihlaApiContractTest {
                 csrfHeader = req.header("X-CSRF-Token"),
                 contentType = req.header("Content-Type") ?: req.body?.contentType()?.toString(),
                 bodyText = bodyBuf.readUtf8(),
+                countryIdQuery = req.url.queryParameter("country_id"),
             )
             calls.add(recorded)
             val (code, json) = handler(recorded)
@@ -155,9 +157,10 @@ class RihlaApiContractTest {
 
         val loginRes = repo.login("sara@rihla.test", "Password123")
         assertTrue(loginRes is ApiResult.Success && loginRes.data is LoginOutcome.Authenticated)
-        assertEquals(listOf("auth/login", "auth/token"), calls.map { it.route })
-        assertEquals("csrf-from-login", calls[1].csrfHeader)
-        assertTrue(calls[1].bodyText.contains("تطبيق رحلة Android"))
+        assertEquals(listOf("auth/otp/channels", "auth/login", "auth/token"), calls.map { it.route })
+        val tokenCall = calls.first { it.route == "auth/token" }
+        assertEquals("csrf-from-login", tokenCall.csrfHeader)
+        assertTrue(tokenCall.bodyText.contains("تطبيق رحلة Android"))
 
         val readRes = repo.markNotificationRead("n-1")
         assertTrue(readRes is ApiResult.Success)
@@ -631,5 +634,27 @@ class RihlaApiContractTest {
         assertEquals("+967770000000", (repo.getContactChannels() as ApiResult.Success).data.single().value)
         assertTrue(repo.sendContactMessage("سارة", "sara@rihla.test", null, "استفسار", "مرحبا بكم") is ApiResult.Success)
         assertTrue(calls.any { it.route == "contact-messages" && it.method == "POST" })
+    }
+
+    @Test
+    fun `getCities(null) queries countries first and fetches cities per country without hitting 422`() = runTest {
+        val (repo, calls) = buildWireRepo { call ->
+            when {
+                call.route == "countries" -> 200 to """{"success":true,"data":{"items":[{"id":"1","name_ar":"اليمن","phone_code":"+967"},{"id":"2","name_ar":"السعودية","phone_code":"+966"}]}}"""
+                call.route == "cities" && call.countryIdQuery == "1" ->
+                    200 to """{"success":true,"data":{"items":[{"id":"10","country_id":"1","name_ar":"صنعاء"},{"id":"11","country_id":"1","name_ar":"عدن"}]}}"""
+                call.route == "cities" && call.countryIdQuery == "2" ->
+                    200 to """{"success":true,"data":{"items":[{"id":"20","country_id":"2","name_ar":"جدة"}]}}"""
+                call.route == "cities" ->
+                    422 to """{"success":false,"error_code":"VALIDATION_ERROR","message":"country_id required"}"""
+                else -> 200 to """{"success":true,"data":{}}"""
+            }
+        }
+
+        val res = repo.getCities(null)
+        assertTrue(res is ApiResult.Success)
+        val cities = (res as ApiResult.Success).data
+        assertEquals(listOf("صنعاء", "عدن", "جدة"), cities.map { it.name })
+        assertTrue(calls.none { it.route == "cities" && it.countryIdQuery.isNullOrBlank() })
     }
 }

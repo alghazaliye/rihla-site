@@ -1,7 +1,7 @@
 # Rihla (رِحلة) Android Customer API Integration Audit & Implementation Report
 
 **Audit Reference:** `RIHLA ANDROID CUSTOMER API DOCUMENTATION`  
-**Target Package:** `com.example` (`applicationId = "com.aistudio.rihla.qwmzkt"`)  
+**Target Package:** `com.example` (`applicationId = "com.aistudio.rihla.v2k9mx"`)  
 **Audit Date:** December 14, 2026
 
 ---

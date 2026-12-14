@@ -265,6 +265,7 @@ data class BusSeat(
     val occupantGender: SeatOccupantGender? = null,
     val priceAmount: Double? = null,
     val currencyCode: String? = null,
+    val displayNumber: String = seatNumber,
 )
 
 data class SeatMap(

@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -36,8 +37,6 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,9 +46,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -88,9 +85,6 @@ import com.example.domain.model.PaymentChannelOption
 import com.example.domain.model.UserProfile
 import com.example.ui.theme.LocalRihlaSemanticColors
 import com.example.ui.viewmodel.BookingFlowUiState
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 private enum class InlineDateTarget { BIRTH_DATE, PASSPORT_ISSUE_DATE }
 
@@ -357,7 +351,7 @@ fun InlinePassengerBookingCard(
                         DarkDateSelectorField(
                             label = if (isArabic) "تاريخ الميلاد" else "Birth Date",
                             value = form.birthDate,
-                            placeholder = "",
+                            placeholder = if (isArabic) "اختر التاريخ (YYYY-MM-DD)" else "Select date (YYYY-MM-DD)",
                             error = errors.birthDate,
                             onClick = { dateDialogTarget = safeIdx to InlineDateTarget.BIRTH_DATE },
                             testTag = "passenger_${safeIdx}_birth_date",
@@ -388,7 +382,7 @@ fun InlinePassengerBookingCard(
                         DarkDateSelectorField(
                             label = if (isArabic) "تاريخ إصدار الجواز" else "Passport Issue Date",
                             value = form.passportIssueDate,
-                            placeholder = "",
+                            placeholder = if (isArabic) "اختر التاريخ (YYYY-MM-DD)" else "Select date (YYYY-MM-DD)",
                             error = errors.passportIssueDate,
                             onClick = { dateDialogTarget = safeIdx to InlineDateTarget.PASSPORT_ISSUE_DATE },
                             testTag = "passenger_${safeIdx}_passport_issue_date",
@@ -511,35 +505,36 @@ fun InlinePassengerBookingCard(
 
     if (dateDialogTarget != null) {
         val (idx, target) = dateDialogTarget!!
-        val pickerState = rememberDatePickerState()
-        DatePickerDialog(
-            onDismissRequest = { dateDialogTarget = null },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pickerState.selectedDateMillis?.let { millis ->
-                            val formatted = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
-                            onUpdatePassenger(idx) { f ->
-                                when (target) {
-                                    InlineDateTarget.BIRTH_DATE -> f.copy(birthDate = formatted)
-                                    InlineDateTarget.PASSPORT_ISSUE_DATE -> f.copy(passportIssueDate = formatted)
-                                }
-                            }
-                        }
-                        dateDialogTarget = null
-                    },
-                ) {
-                    Text(stringResource(R.string.confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { dateDialogTarget = null }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
-        ) {
-            DatePicker(state = pickerState)
+        val targetPassenger = state.passengers.getOrNull(idx)
+        val initialDate = when (target) {
+            InlineDateTarget.BIRTH_DATE -> targetPassenger?.birthDate.orEmpty()
+            InlineDateTarget.PASSPORT_ISSUE_DATE -> targetPassenger?.passportIssueDate.orEmpty()
         }
+        val dialogTitle = when (target) {
+            InlineDateTarget.BIRTH_DATE -> if (isArabic) "اختر تاريخ الميلاد" else "Select Birth Date"
+            InlineDateTarget.PASSPORT_ISSUE_DATE -> if (isArabic) "اختر تاريخ إصدار الجواز" else "Select Passport Issue Date"
+        }
+        val mode = when (target) {
+            InlineDateTarget.BIRTH_DATE -> RihlaDatePickerMode.BIRTH_DATE
+            InlineDateTarget.PASSPORT_ISSUE_DATE -> RihlaDatePickerMode.PASSPORT_ISSUE_DATE
+        }
+        RihlaDatePickerDialog(
+            title = dialogTitle,
+            initialDate = initialDate,
+            mode = mode,
+            isArabic = isArabic,
+            darkWebsiteStyle = true,
+            onDismiss = { dateDialogTarget = null },
+            onConfirm = { formatted ->
+                onUpdatePassenger(idx) { f ->
+                    when (target) {
+                        InlineDateTarget.BIRTH_DATE -> f.copy(birthDate = formatted)
+                        InlineDateTarget.PASSPORT_ISSUE_DATE -> f.copy(passportIssueDate = formatted)
+                    }
+                }
+                dateDialogTarget = null
+            },
+        )
     }
 }
 
@@ -724,15 +719,26 @@ private fun DarkDateSelectorField(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = value.ifBlank { placeholder },
-                    color = if (value.isBlank()) semantic.tripCardTextMuted.copy(alpha = 0.65f) else Color.White,
-                    fontSize = 14.sp,
-                )
+                if (value.isBlank()) {
+                    Text(
+                        text = placeholder,
+                        color = semantic.tripCardTextMuted.copy(alpha = 0.72f),
+                        fontSize = 13.5.sp,
+                    )
+                } else {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = value,
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
                 Icon(
-                    imageVector = Icons.Filled.KeyboardArrowDown,
+                    imageVector = Icons.Filled.CalendarMonth,
                     contentDescription = label,
-                    tint = semantic.tripCardTextMuted,
+                    tint = semantic.tripCardCyanAccent,
                     modifier = Modifier.size(20.dp),
                 )
             }

@@ -372,9 +372,9 @@ fun BookingReviewPaymentScreen(
                                 }
                                 Text(
                                     text = if (isArabic) {
-                                        "المقاعد (${state.selectedSeats.size}): ${state.selectedSeats.joinToString("، ") { SeatLayoutCalculator.toArabicNumerals(it.seatNumber) }}"
+                                        "المقاعد (${state.selectedSeats.size}): ${state.selectedSeats.joinToString("، ") { SeatLayoutCalculator.toArabicNumerals(it.displayNumber.ifBlank { it.seatNumber }) }}"
                                     } else {
-                                        "Seats (${state.selectedSeats.size}): ${state.selectedSeats.joinToString(", ") { it.seatNumber }}"
+                                        "Seats (${state.selectedSeats.size}): ${state.selectedSeats.joinToString(", ") { it.displayNumber.ifBlank { it.seatNumber } }}"
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,

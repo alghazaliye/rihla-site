@@ -244,7 +244,7 @@ fun SeatSelectionScreen(
                                 } else {
                                     val separator = if (isArabic) "، " else ", "
                                     state.selectedSeats.joinToString(separator) {
-                                        SeatLayoutCalculator.formatSeatDisplay(it.seatNumber, isArabic)
+                                        SeatLayoutCalculator.formatSeatDisplay(it.displayNumber.ifBlank { it.seatNumber }, isArabic)
                                     }
                                 },
                                 color = semantic.tripCardCyanAccent,

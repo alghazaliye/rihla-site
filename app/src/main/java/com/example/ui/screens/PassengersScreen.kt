@@ -32,12 +32,11 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,9 +44,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,17 +61,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.core.validation.Validators
 import com.example.domain.model.PassengerFieldErrors
 import com.example.domain.model.PassengerForm
 import com.example.domain.model.PassengerGender
 import com.example.domain.model.UserProfile
 import com.example.ui.components.LtrOutlinedTextField
+import com.example.ui.components.RihlaDatePickerDialog
+import com.example.ui.components.RihlaDatePickerMode
 import com.example.ui.components.RihlaPrimaryButton
 import com.example.ui.components.RihlaTopAppBar
 import com.example.ui.viewmodel.BookingFlowUiState
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 private enum class DateTargetField { BIRTH_DATE, PASSPORT_ISSUE_DATE }
 
@@ -266,35 +263,36 @@ fun PassengersScreen(
 
     if (dateDialogTarget != null) {
         val (idx, target) = dateDialogTarget!!
-        val pickerState = rememberDatePickerState()
-        DatePickerDialog(
-            onDismissRequest = { dateDialogTarget = null },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pickerState.selectedDateMillis?.let { millis ->
-                            val formatted = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
-                            onUpdatePassenger(idx) { f ->
-                                when (target) {
-                                    DateTargetField.BIRTH_DATE -> f.copy(birthDate = formatted)
-                                    DateTargetField.PASSPORT_ISSUE_DATE -> f.copy(passportIssueDate = formatted)
-                                }
-                            }
-                        }
-                        dateDialogTarget = null
-                    },
-                ) {
-                    Text(stringResource(R.string.confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { dateDialogTarget = null }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
-        ) {
-            DatePicker(state = pickerState)
+        val targetForm = state.passengers.getOrNull(idx)
+        val initialDate = when (target) {
+            DateTargetField.BIRTH_DATE -> targetForm?.birthDate.orEmpty()
+            DateTargetField.PASSPORT_ISSUE_DATE -> targetForm?.passportIssueDate.orEmpty()
         }
+        val title = when (target) {
+            DateTargetField.BIRTH_DATE -> if (isArabic) "اختر تاريخ الميلاد" else "Select Birth Date"
+            DateTargetField.PASSPORT_ISSUE_DATE -> if (isArabic) "اختر تاريخ إصدار الجواز" else "Select Passport Issue Date"
+        }
+        val mode = when (target) {
+            DateTargetField.BIRTH_DATE -> RihlaDatePickerMode.BIRTH_DATE
+            DateTargetField.PASSPORT_ISSUE_DATE -> RihlaDatePickerMode.PASSPORT_ISSUE_DATE
+        }
+        RihlaDatePickerDialog(
+            title = title,
+            initialDate = initialDate,
+            mode = mode,
+            isArabic = isArabic,
+            darkWebsiteStyle = false,
+            onDismiss = { dateDialogTarget = null },
+            onConfirm = { formatted ->
+                onUpdatePassenger(idx) { f ->
+                    when (target) {
+                        DateTargetField.BIRTH_DATE -> f.copy(birthDate = formatted)
+                        DateTargetField.PASSPORT_ISSUE_DATE -> f.copy(passportIssueDate = formatted)
+                    }
+                }
+                dateDialogTarget = null
+            },
+        )
     }
 }
 
@@ -444,18 +442,19 @@ private fun PassengerFormCard(
 
             LtrOutlinedTextField(
                 value = form.birthDate,
-                onValueChange = { v -> onUpdate { it.copy(birthDate = v) } },
+                onValueChange = { v -> onUpdate { it.copy(birthDate = Validators.normalizeAsciiDigits(v).replace('/', '-')) } },
                 label = if (isArabic) "تاريخ الميلاد (YYYY-MM-DD) *" else "Birth Date (YYYY-MM-DD) *",
+                placeholder = "1995-04-12",
+                keyboardType = KeyboardType.Number,
                 isError = errors.birthDate != null,
                 supportingText = errors.birthDate,
                 trailingIcon = {
-                    Icon(
-                        Icons.Filled.CalendarMonth,
-                        contentDescription = if (isArabic) "اختر التاريخ" else "Pick date",
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clickable(onClick = onPickBirthDate),
-                    )
+                    IconButton(onClick = onPickBirthDate) {
+                        Icon(
+                            Icons.Filled.CalendarMonth,
+                            contentDescription = if (isArabic) "اختر التاريخ" else "Pick date",
+                        )
+                    }
                 },
                 testTag = "passenger_${index}_birth_date",
             )
@@ -484,18 +483,19 @@ private fun PassengerFormCard(
 
             LtrOutlinedTextField(
                 value = form.passportIssueDate,
-                onValueChange = { v -> onUpdate { it.copy(passportIssueDate = v) } },
+                onValueChange = { v -> onUpdate { it.copy(passportIssueDate = Validators.normalizeAsciiDigits(v).replace('/', '-')) } },
                 label = if (isArabic) "تاريخ إصدار الجواز (YYYY-MM-DD) *" else "Passport Issue Date (YYYY-MM-DD) *",
+                placeholder = "2023-01-10",
+                keyboardType = KeyboardType.Number,
                 isError = errors.passportIssueDate != null,
                 supportingText = errors.passportIssueDate,
                 trailingIcon = {
-                    Icon(
-                        Icons.Filled.CalendarMonth,
-                        contentDescription = if (isArabic) "اختر التاريخ" else "Pick date",
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clickable(onClick = onPickPassportIssueDate),
-                    )
+                    IconButton(onClick = onPickPassportIssueDate) {
+                        Icon(
+                            Icons.Filled.CalendarMonth,
+                            contentDescription = if (isArabic) "اختر التاريخ" else "Pick date",
+                        )
+                    }
                 },
                 testTag = "passenger_${index}_passport_issue_date",
             )

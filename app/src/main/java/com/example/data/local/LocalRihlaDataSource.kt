@@ -163,6 +163,8 @@ class LocalRihlaDataSource {
         seedTrips.forEach { trip ->
             seatMapsByTrip[trip.summary.id] = buildCoachSeats(
                 tripId = trip.summary.id,
+                totalSeats = trip.summary.totalSeats,
+                isTwoPlusOne = trip.summary.id == "33",
                 price = trip.summary.priceAmount,
                 currency = trip.summary.currencyCode,
             ).toMutableList()
@@ -507,13 +509,16 @@ class LocalRihlaDataSource {
         val seed = seedTrips.firstOrNull { it.summary.id == tripId }
             ?: return ApiResult.Error(ApiError.NotFound("خريطة المقاعد غير متاحة."))
         val seats = seatMapsByTrip[tripId]?.toList().orEmpty()
+        val maxRow = seats.maxOfOrNull { it.row } ?: 1
+        val maxCol = seats.maxOfOrNull { it.column } ?: 4
+        val aisleAfter = if (maxCol <= 2) 1 else 2
         ApiResult.Success(
             SeatMap(
                 tripId = tripId,
                 segmentId = segmentId ?: seed.summary.defaultSegmentId,
-                rows = 12,
-                columns = 5,
-                aisleAfterColumn = 2,
+                rows = maxRow,
+                columns = maxCol,
+                aisleAfterColumn = aisleAfter,
                 driverOnLeft = true,
                 hasDoorsMetadata = false,
                 seats = seats,
@@ -776,7 +781,7 @@ class LocalRihlaDataSource {
                     tripNumber = "TR-000027",
                     routeType = "indirect",
                     attendanceTime = "21:44:00",
-                    totalSeats = 49,
+                    totalSeats = 52,
                     rating = 4.8,
                     ratingCount = 24,
                     galleryImages = emptyList(),
@@ -814,7 +819,7 @@ class LocalRihlaDataSource {
                     tripNumber = "TR-000028",
                     routeType = "direct",
                     attendanceTime = "06:30:00",
-                    totalSeats = 49,
+                    totalSeats = 52,
                     rating = 4.9,
                     ratingCount = 41,
                     galleryImages = emptyList(),
@@ -852,7 +857,7 @@ class LocalRihlaDataSource {
                     tripNumber = "TR-000029",
                     routeType = "indirect",
                     attendanceTime = "15:30:00",
-                    totalSeats = 49,
+                    totalSeats = 52,
                     rating = 4.6,
                     ratingCount = 18,
                     galleryImages = emptyList(),
@@ -889,7 +894,7 @@ class LocalRihlaDataSource {
                     tripNumber = "TR-000030",
                     routeType = "direct",
                     attendanceTime = "08:00:00",
-                    totalSeats = 49,
+                    totalSeats = 32,
                     rating = 4.5,
                     ratingCount = 15,
                     galleryImages = emptyList(),
@@ -925,7 +930,7 @@ class LocalRihlaDataSource {
                     tripNumber = "TR-000031",
                     routeType = "direct",
                     attendanceTime = "13:30:00",
-                    totalSeats = 49,
+                    totalSeats = 52,
                     rating = 4.7,
                     ratingCount = 33,
                     galleryImages = emptyList(),
@@ -963,7 +968,7 @@ class LocalRihlaDataSource {
                     tripNumber = "TR-000032",
                     routeType = "direct",
                     attendanceTime = "09:00:00",
-                    totalSeats = 49,
+                    totalSeats = 32,
                     rating = 4.8,
                     ratingCount = 52,
                     galleryImages = emptyList(),
@@ -999,7 +1004,7 @@ class LocalRihlaDataSource {
                     tripNumber = "TR-000033",
                     routeType = "direct",
                     attendanceTime = "07:30:00",
-                    totalSeats = 49,
+                    totalSeats = 32,
                     rating = 4.6,
                     ratingCount = 19,
                     galleryImages = emptyList(),
@@ -1038,7 +1043,7 @@ class LocalRihlaDataSource {
                     tripNumber = "TR-000034",
                     routeType = "direct",
                     attendanceTime = "17:00:00",
-                    totalSeats = 49,
+                    totalSeats = 32,
                     rating = 4.9,
                     ratingCount = 64,
                     galleryImages = emptyList(),
@@ -1060,66 +1065,97 @@ class LocalRihlaDataSource {
 
     private fun buildCoachSeats(
         tripId: String,
+        totalSeats: Int,
+        isTwoPlusOne: Boolean,
         price: Double,
         currency: String,
     ): List<BusSeat> {
         val seats = mutableListOf<BusSeat>()
-        var number = 1
-        val preReservedMale = setOf(3, 8, 15, 22)
+        val preReservedMale = setOf(3, 8, 14, 22)
         val preReservedFemale = setOf(6, 18, 25)
         val vipSeats = setOf(1, 2, 3, 4)
         val ladiesSeats = setOf(5, 6, 7)
 
-        // 11 standard 2+2 rows (columns 1, 2, aisle=3, 4, 5)
-        for (row in 1..11) {
-            for (col in listOf(1, 2, 4, 5)) {
-                val seatNum = number++
-                val status = when {
-                    seatNum in preReservedMale || seatNum in preReservedFemale -> SeatStatus.RESERVED
-                    else -> SeatStatus.AVAILABLE
-                }
-                val gender = when (seatNum) {
-                    in preReservedMale -> SeatOccupantGender.MALE
-                    in preReservedFemale -> SeatOccupantGender.FEMALE
-                    else -> null
-                }
-                val type = when (seatNum) {
-                    in vipSeats -> SeatType.VIP
-                    in ladiesSeats -> SeatType.LADIES
-                    9 -> SeatType.ACCESSIBLE
-                    else -> SeatType.STANDARD
-                }
-                seats.add(
-                    BusSeat(
-                        id = "${tripId}_s_$seatNum",
-                        seatNumber = seatNum.toString(),
-                        row = row,
-                        column = col,
-                        status = status,
-                        type = type,
-                        occupantGender = gender,
-                        priceAmount = price,
-                        currencyCode = currency,
-                    ),
-                )
+        fun buildSeat(seatNum: Int, row: Int, col: Int): BusSeat {
+            val status = if (seatNum in preReservedMale || seatNum in preReservedFemale) {
+                SeatStatus.RESERVED
+            } else {
+                SeatStatus.AVAILABLE
             }
-        }
-        // Row 12: 5-seat back row
-        for (col in 1..5) {
-            val seatNum = number++
-            seats.add(
-                BusSeat(
-                    id = "${tripId}_s_$seatNum",
-                    seatNumber = seatNum.toString(),
-                    row = 12,
-                    column = col,
-                    status = SeatStatus.AVAILABLE,
-                    type = SeatType.STANDARD,
-                    priceAmount = price,
-                    currencyCode = currency,
-                ),
+            val gender = when (seatNum) {
+                in preReservedMale -> SeatOccupantGender.MALE
+                in preReservedFemale -> SeatOccupantGender.FEMALE
+                else -> null
+            }
+            val type = when (seatNum) {
+                in vipSeats -> SeatType.VIP
+                in ladiesSeats -> SeatType.LADIES
+                9 -> SeatType.ACCESSIBLE
+                else -> SeatType.STANDARD
+            }
+            return BusSeat(
+                id = "${tripId}_s_$seatNum",
+                seatNumber = seatNum.toString(),
+                displayNumber = seatNum.toString(),
+                row = row,
+                column = col,
+                status = status,
+                type = type,
+                occupantGender = gender,
+                priceAmount = price,
+                currencyCode = currency,
             )
         }
+
+        if (totalSeats == 32 && isTwoPlusOne) {
+            // 32-seat 2+1 serpentine layout: 10 rows x 3 seats (cols 1, 2 | 3) + 1 row x 2 seats
+            var number = 1
+            for (row in 1..10) {
+                val cols = if (row % 2 == 1) listOf(1, 2, 3) else listOf(3, 2, 1)
+                for (col in cols) {
+                    seats.add(buildSeat(number++, row, col))
+                }
+            }
+            for (col in listOf(1, 2)) {
+                seats.add(buildSeat(number++, 11, col))
+            }
+            return seats
+        }
+
+        if (totalSeats == 32) {
+            // 32-seat 2+2 serpentine layout: 8 rows x 4 seats (cols 1, 2 | aisle=3 | 4, 5)
+            var number = 1
+            for (row in 1..8) {
+                val cols = if (row % 2 == 1) listOf(1, 2, 4, 5) else listOf(5, 4, 2, 1)
+                for (col in cols) {
+                    seats.add(buildSeat(number++, row, col))
+                }
+            }
+            return seats
+        }
+
+        // Canonical 52-seat coach layout:
+        // Row 1: [1, Empty, Aisle, 2, 3]
+        seats.add(buildSeat(1, 1, 1))
+        seats.add(buildSeat(2, 1, 4))
+        seats.add(buildSeat(3, 1, 5))
+
+        // Rows 2..12: [4r-1, 4r-2 | Aisle | 4r-3, 4r-4]
+        for (row in 2..12) {
+            val base = row * 4
+            seats.add(buildSeat(base - 4, row, 5))
+            seats.add(buildSeat(base - 3, row, 4))
+            seats.add(buildSeat(base - 2, row, 2))
+            seats.add(buildSeat(base - 1, row, 1))
+        }
+
+        // Row 13: 5-seat back row [52, 51, 50, 49, 48]
+        seats.add(buildSeat(48, 13, 5))
+        seats.add(buildSeat(49, 13, 4))
+        seats.add(buildSeat(50, 13, 3))
+        seats.add(buildSeat(51, 13, 2))
+        seats.add(buildSeat(52, 13, 1))
+
         return seats
     }
 

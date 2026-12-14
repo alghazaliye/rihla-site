@@ -946,11 +946,12 @@ object TripCardFormatters {
     fun routeTypeLabel(routeType: String?, isArabic: Boolean): String {
         val normalized = routeType?.trim()?.lowercase()?.replace('-', '_')?.replace(' ', '_').orEmpty()
         return when (normalized) {
-            "direct" -> if (isArabic) "مباشر" else "Direct"
-            "indirect", "non_direct", "transit", "stopover" -> if (isArabic) "غير مباشر" else "Indirect"
+            "direct", "normal", "regular", "standard", "scheduled", "nonstop", "non_stop", "one_way", "مباشر", "عادي" ->
+                if (isArabic) "مباشر" else "Direct"
+            "indirect", "non_direct", "transit", "stopover", "with_stops", "multi_stop", "multi_segment", "connecting", "via", "غير_مباشر" ->
+                if (isArabic) "غير مباشر" else "Indirect"
             "round_trip", "two_way" -> if (isArabic) "ذهاب وعودة" else "Round Trip"
-            "one_way" -> if (isArabic) "ذهاب فقط" else "One Way"
-            else -> if (normalized.isNotBlank()) routeType!!.trim() else if (isArabic) "غير مباشر" else "Indirect"
+            else -> if (isArabic) "غير مباشر" else "Indirect"
         }
     }
 
@@ -958,11 +959,10 @@ object TripCardFormatters {
         val clean = busType?.trim()?.takeIf { it.isNotBlank() } ?: return null
         val normalized = clean.lowercase().replace('-', '_').replace(' ', '_')
         return when (normalized) {
-            "tourist", "touristic", "tourism", "coach", "سياحي" ->
+            "tourist", "touristic", "tourism", "coach", "vip", "سياحي" ->
                 if (isArabic) "سياحي" else "Tourist"
             "economy", "economic", "eco", "standard", "regular", "normal", "اقتصادي", "إقتصادي" ->
                 if (isArabic) "إقتصادي" else "Economy"
-            "vip" -> "VIP"
             "luxury", "deluxe", "premium", "first_class", "first", "royal" ->
                 if (isArabic) "فاخر" else "Luxury"
             "business", "executive" ->

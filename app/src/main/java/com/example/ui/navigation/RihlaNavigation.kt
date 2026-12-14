@@ -278,7 +278,10 @@ fun RihlaRootNav(
                     sessionState = sessionState,
                     splashError = splashError,
                     isArabic = isArabic,
-                    onRetry = appViewModel::bootstrapSession,
+                    onRetry = {
+                        appViewModel.bootstrapSession()
+                        bookingViewModel.refreshHomeData()
+                    },
                     onNavigateToHome = {
                         navController.navigate(RihlaRoute.HOME_SEARCH) {
                             popUpTo(RihlaRoute.SPLASH) { inclusive = true }
@@ -425,6 +428,7 @@ fun RihlaRootNav(
                     onSelectDate = bookingViewModel::selectTravelDate,
                     onSetPassengersCount = bookingViewModel::setPassengersCount,
                     onReloadCities = bookingViewModel::loadCities,
+                    onReloadUpcomingTrips = { bookingViewModel.loadUpcomingTrips() },
                     onSearchTrips = {
                         bookingViewModel.searchTrips(isArabic) {
                             navController.navigate(RihlaRoute.TRIP_RESULTS)

@@ -13,7 +13,7 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.rihla.qwmzkt"
+    applicationId = "com.aistudio.rihla.v2k9mx"
     minSdk = 24
     targetSdk = 36
     versionCode = 1
@@ -48,7 +48,7 @@ android {
       val releaseBaseUrl =
         (project.findProperty("RIHLA_API_BASE_URL_RELEASE") as String?)
           ?: System.getenv("RIHLA_API_BASE_URL_RELEASE")
-          ?: "https://YOUR_DOMAIN/api/v1/"
+          ?: "http://100.88.166.4:8081/rihla-site/api/v1/"
       buildConfigField("String", "API_BASE_URL", "\"$releaseBaseUrl\"")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.

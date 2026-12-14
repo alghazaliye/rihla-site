@@ -1122,8 +1122,9 @@ private fun ElectronicTicketSectionCard(
                             selected = idx == selectedTicketIndex,
                             onClick = { onSelectTicketIndex(idx) },
                             label = {
+                                val formattedSeat = SeatLayoutCalculator.formatSeatDisplay(item.seatNumber, isArabic)
                                 Text(
-                                    if (isArabic) "مقعد ${item.seatNumber}" else "Seat ${item.seatNumber}",
+                                    if (isArabic) "مقعد $formattedSeat" else "Seat $formattedSeat",
                                 )
                             },
                         )

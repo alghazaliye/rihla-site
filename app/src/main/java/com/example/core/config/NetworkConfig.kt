@@ -11,13 +11,34 @@ object NetworkConfig {
     val rawBaseUrl: String
         get() = BuildConfig.API_BASE_URL.trim()
 
+    private val permittedCleartextDevHosts = setOf(
+        "100.88.166.4",
+        "10.0.2.2",
+        "127.0.0.1",
+        "localhost",
+    )
+
+    private fun extractHost(url: String): String {
+        val afterScheme = url.substringAfter("://", "")
+        val authority = afterScheme.substringBefore('/')
+        return authority.substringBefore(':').lowercase()
+    }
+
+    fun isExplicitlyPermittedDevHttp(url: String): Boolean {
+        if (!url.startsWith("http://", ignoreCase = true)) return false
+        return extractHost(url) in permittedCleartextDevHosts
+    }
+
     val status: BackendConfigStatus
         get() {
             val url = rawBaseUrl
             if (url.isBlank() || url.contains("YOUR_DOMAIN", ignoreCase = true)) {
                 return BackendConfigStatus.PLACEHOLDER_UNCONFIGURED
             }
-            if (!BuildConfig.DEBUG && !url.startsWith("https://", ignoreCase = true)) {
+            if (!BuildConfig.DEBUG &&
+                !url.startsWith("https://", ignoreCase = true) &&
+                !isExplicitlyPermittedDevHttp(url)
+            ) {
                 return BackendConfigStatus.INVALID_HTTPS_IN_RELEASE
             }
             return BackendConfigStatus.CONFIGURED
@@ -51,7 +72,7 @@ object NetworkConfig {
         return if (isDebugBuild) {
             url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
         } else {
-            url.startsWith("https://", ignoreCase = true)
+            url.startsWith("https://", ignoreCase = true) || isExplicitlyPermittedDevHttp(url)
         }
     }
 

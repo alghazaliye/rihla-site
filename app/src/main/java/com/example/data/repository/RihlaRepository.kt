@@ -7,6 +7,7 @@ import com.example.core.network.ApiResult
 import com.example.core.network.RetrofitProvider
 import com.example.core.network.RihlaCookieJar
 import com.example.core.security.SessionStorage
+import com.example.core.validation.Validators
 import com.example.data.remote.RihlaApiService
 import com.example.data.remote.dto.ApiEnvelope
 import com.example.data.remote.dto.AuthResponseDto
@@ -66,6 +67,9 @@ import com.example.domain.model.UserProfile
 import com.example.domain.model.UserSessionItem
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
@@ -525,9 +529,9 @@ class RihlaRepositoryImpl(
                     phoneCountryCode = profile.phoneCountryCode.trim(),
                     phone = profile.phone.trim(),
                     passportNumber = profile.passportNumber.trim().takeIf { it.isNotEmpty() },
-                    birthDate = profile.birthDate.trim().takeIf { it.isNotEmpty() },
+                    birthDate = Validators.normalizeAsciiDate(profile.birthDate).takeIf { it.isNotEmpty() },
                     birthPlace = profile.birthPlace.trim().takeIf { it.isNotEmpty() },
-                    passportIssueDate = profile.passportIssueDate.trim().takeIf { it.isNotEmpty() },
+                    passportIssueDate = Validators.normalizeAsciiDate(profile.passportIssueDate).takeIf { it.isNotEmpty() },
                     passportIssuePlace = profile.passportIssuePlace.trim().takeIf { it.isNotEmpty() },
                     nationality = profile.nationality.trim().takeIf { it.isNotEmpty() },
                 ),
@@ -562,25 +566,54 @@ class RihlaRepositoryImpl(
     }
 
     override suspend fun getCountries(): ApiResult<List<CountryOption>> = safeApiCall {
-        unwrapResponse(api.getCountries()).items.orEmpty().map { it.toDomain() }
+        val payload = unwrapResponse(api.getCountries())
+        (payload.items ?: payload.countries).orEmpty().map { it.toDomain() }
     }
 
     override suspend fun getCities(countryId: String?): ApiResult<List<CityOption>> = safeApiCall {
-        val items = unwrapResponse(api.getCities(countryId?.takeIf { it.isNotBlank() })).items.orEmpty()
-        if (items.isNotEmpty() || !countryId.isNullOrBlank()) {
-            items.map { it.toDomain() }
-        } else {
-            val countries = unwrapResponse(api.getCountries()).items.orEmpty()
-            val allCities = mutableListOf<CityOption>()
-            for (country in countries) {
-                val cid = country.id?.takeIf { it.isNotBlank() } ?: continue
-                val res = runCatching { unwrapResponse(api.getCities(cid)).items.orEmpty() }.getOrNull()
-                if (res != null) {
-                    allCities.addAll(res.map { it.toDomain() })
-                }
-            }
-            allCities.distinctBy { it.id }
+        val trimmedCountryId = countryId?.trim()?.takeIf { it.isNotEmpty() }
+        if (trimmedCountryId != null) {
+            val payload = unwrapResponse(api.getCities(trimmedCountryId))
+            return@safeApiCall (payload.items ?: payload.cities).orEmpty().map { it.toDomain() }
         }
+
+        // PHP backend `GET cities` requires `country_id` (returns 422 if omitted).
+        // Fetch countries first, then aggregate cities across every country.
+        val countriesResult = runCatching {
+            val payload = unwrapResponse(api.getCountries())
+            (payload.items ?: payload.countries).orEmpty()
+        }
+        val countries = countriesResult.getOrNull().orEmpty()
+        if (countries.isNotEmpty()) {
+            val countryIds = countries.mapNotNull { it.id?.trim()?.takeIf { id -> id.isNotEmpty() } }.distinct()
+            val perCountryResults = coroutineScope {
+                countryIds.map { cid ->
+                    async {
+                        runCatching {
+                            val payload = unwrapResponse(api.getCities(cid))
+                            (payload.items ?: payload.cities).orEmpty().map { it.toDomain() }
+                        }
+                    }
+                }.awaitAll()
+            }
+            val collected = perCountryResults.flatMap { it.getOrNull().orEmpty() }.distinctBy { it.id }
+            if (collected.isNotEmpty()) {
+                return@safeApiCall collected
+            }
+            val firstFailure = perCountryResults.firstNotNullOfOrNull { it.exceptionOrNull() }
+            if (firstFailure != null) throw firstFailure
+            return@safeApiCall emptyList()
+        }
+
+        // If `countries` failed (e.g. NetworkUnavailable), propagate unless unfiltered `cities` works on a mock server.
+        val fallbackAttempt = runCatching {
+            val payload = unwrapResponse(api.getCities(null))
+            (payload.items ?: payload.cities).orEmpty().map { it.toDomain() }
+        }
+        if (fallbackAttempt.isSuccess) {
+            return@safeApiCall fallbackAttempt.getOrThrow()
+        }
+        throw (countriesResult.exceptionOrNull() ?: fallbackAttempt.exceptionOrNull()!!)
     }
 
     override suspend fun getCurrencies(): ApiResult<List<CurrencyOption>> = safeApiCall {
@@ -601,7 +634,8 @@ class RihlaRepositoryImpl(
     }
 
     override suspend fun getUpcomingTrips(limit: Int): ApiResult<List<TripSummary>> = safeApiCall {
-        val trips = unwrapResponse(api.getUpcomingTrips(limit)).items.orEmpty().map { it.toDomain() }
+        val payload = unwrapResponse(api.getUpcomingTrips(limit))
+        val trips = (payload.items ?: payload.trips).orEmpty().map { it.toDomain() }
         enrichTripsWithCompanyMedia(trips)
     }
 
@@ -619,14 +653,15 @@ class RihlaRepositoryImpl(
         passengers: Int,
         busType: String?,
     ): ApiResult<List<TripSummary>> = safeApiCall {
-        val trips = unwrapResponse(
+        val payload = unwrapResponse(
             api.searchTrips(
                 originCityId = originCityId,
                 destinationCityId = destinationCityId,
                 date = date,
                 busType = busType?.takeIf { it.isNotBlank() },
             ),
-        ).items.orEmpty()
+        )
+        val trips = (payload.items ?: payload.trips).orEmpty()
             .map { it.toDomain() }
             .let { list ->
                 if (passengers > 1) list.filter { it.availableSeats >= passengers } else list
@@ -674,9 +709,9 @@ class RihlaRepositoryImpl(
                     phoneCountryCode = p.phoneCountryCode.trim(),
                     phone = p.phone.trim(),
                     passportNumber = p.passportNumber.trim(),
-                    birthDate = p.birthDate.trim(),
+                    birthDate = Validators.normalizeAsciiDate(p.birthDate),
                     birthPlace = p.birthPlace.trim(),
-                    passportIssueDate = p.passportIssueDate.trim(),
+                    passportIssueDate = Validators.normalizeAsciiDate(p.passportIssueDate),
                     passportIssuePlace = p.passportIssuePlace.trim(),
                 )
             },

@@ -137,6 +137,91 @@ class HybridRihlaRepositoryTest {
         assertEquals(listOf(CityOption("99", "المدينة البعيدة")), cities)
     }
 
+    @Test
+    fun `52-seat and 32-seat trips preserve exact capacities, seat 15 consistency, and prevent double booking`() = runTest {
+        val repo = HybridRihlaRepository(
+            remote = UnreachableRemoteRepository(),
+            local = LocalRihlaDataSource(),
+            probeTimeoutMs = 200L,
+            isConfiguredProvider = { true },
+        )
+        repo.checkHealth()
+        repo.login("traveler@rihla.app", "12345678")
+
+        // 1. 52-seat coach (Trip 27)
+        val map52 = (repo.getSeatMap("27", "seg-27") as ApiResult.Success).data
+        assertEquals(52, map52.seats.size)
+        assertEquals(13, map52.rows)
+        val seat15 = map52.seats.first { it.displayNumber == "15" }
+        assertEquals("15", seat15.seatNumber)
+        assertEquals(SeatStatus.AVAILABLE, seat15.status)
+
+        val passenger = PassengerForm(
+            seatId = seat15.id,
+            seatNumber = seat15.displayNumber,
+            fullNameAr = "عمر الغزالي",
+            gender = PassengerGender.MALE,
+            phoneCountryCode = "+967",
+            phone = "771234567",
+            passportNumber = "P1234567",
+            birthDate = "1995-03-10",
+            birthPlace = "صنعاء",
+            passportIssueDate = "2023-01-10",
+            passportIssuePlace = "صنعاء",
+        )
+        val booked52 = (repo.createBooking(
+            tripId = "27",
+            segmentId = "seg-27",
+            seatIds = listOf(seat15.seatNumber),
+            passengers = listOf(passenger),
+            paymentChannelCode = "company",
+            bankAccountId = null,
+            transferReference = null,
+        ) as ApiResult.Success).data
+        assertEquals(listOf("15"), booked52.seatNumbers)
+
+        val ticket52 = (repo.getTicketDetail(booked52.ticketId!!) as ApiResult.Success).data
+        assertEquals("15", ticket52.seatNumber)
+
+        // Attempt double-booking the same seat 15 must return SeatConflict
+        val duplicateAttempt = repo.createBooking(
+            tripId = "27",
+            segmentId = "seg-27",
+            seatIds = listOf(seat15.seatNumber),
+            passengers = listOf(passenger),
+            paymentChannelCode = "company",
+            bankAccountId = null,
+            transferReference = null,
+        )
+        assertTrue(duplicateAttempt is ApiResult.Error && duplicateAttempt.error is ApiError.SeatConflict)
+
+        // 2. 32-seat 2+2 serpentine bus (Trip 30)
+        val map32TwoPlusTwo = (repo.getSeatMap("30", "seg-30") as ApiResult.Success).data
+        assertEquals(32, map32TwoPlusTwo.seats.size)
+        assertEquals(8, map32TwoPlusTwo.rows)
+        val seat32 = map32TwoPlusTwo.seats.first { it.displayNumber == "32" }
+        assertEquals(SeatStatus.AVAILABLE, seat32.status)
+
+        // 3. 32-seat 2+1 serpentine VIP bus (Trip 33)
+        val map32TwoPlusOne = (repo.getSeatMap("33", "seg-33") as ApiResult.Success).data
+        assertEquals(32, map32TwoPlusOne.seats.size)
+        assertEquals(11, map32TwoPlusOne.rows)
+        assertEquals(3, map32TwoPlusOne.columns)
+        val seat20 = map32TwoPlusOne.seats.first { it.displayNumber == "20" }
+        val booked32 = (repo.createBooking(
+            tripId = "33",
+            segmentId = "seg-33",
+            seatIds = listOf(seat20.seatNumber),
+            passengers = listOf(passenger.copy(seatId = seat20.id, seatNumber = seat20.displayNumber)),
+            paymentChannelCode = "company",
+            bankAccountId = null,
+            transferReference = null,
+        ) as ApiResult.Success).data
+        assertEquals(listOf("20"), booked32.seatNumbers)
+        val ticket32 = (repo.getTicketDetail(booked32.ticketId!!) as ApiResult.Success).data
+        assertEquals("20", ticket32.seatNumber)
+    }
+
     private open class BaseFakeRepo : RihlaRepository {
         private val lang = MutableStateFlow(AppLanguage.ARABIC)
         override val languageFlow: Flow<AppLanguage> = lang

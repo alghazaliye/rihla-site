@@ -46,6 +46,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -89,7 +90,10 @@ import com.example.domain.model.CityOption
 import com.example.domain.model.TripSummary
 import com.example.ui.components.BackendStatusNoticeBanner
 import com.example.ui.components.BookingStatusChip
+import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InlineErrorBanner
+import com.example.ui.components.LoadingSkeletonList
+import com.example.ui.components.NetworkErrorState
 import com.example.ui.components.RihlaAvailableTripsHeader
 import com.example.ui.components.RihlaBrandMark
 import com.example.ui.components.RihlaPrimaryButton
@@ -121,6 +125,7 @@ fun HomeSearchScreen(
     onSelectDate: (String) -> Unit,
     onSetPassengersCount: (Int) -> Unit,
     onReloadCities: () -> Unit,
+    onReloadUpcomingTrips: () -> Unit = {},
     onSearchTrips: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenLogin: () -> Unit,
@@ -348,6 +353,18 @@ fun HomeSearchScreen(
                     )
 
                     InlineErrorBanner(message = bookingState.searchValidationError)
+                    if (bookingState.citiesError != null && bookingState.cities.isEmpty()) {
+                        InlineErrorBanner(message = bookingState.citiesError)
+                        OutlinedButton(
+                            onClick = onReloadCities,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("home_retry_cities_button"),
+                        ) {
+                            Text(if (isArabic) "إعادة تحميل المدن" else "Reload Cities")
+                        }
+                    }
 
                     // Origin + Animated Swap + Destination
                     Box(modifier = Modifier.fillMaxWidth()) {
@@ -355,17 +372,35 @@ fun HomeSearchScreen(
                             CitySelectorRow(
                                 label = stringResource(R.string.field_origin_city),
                                 selectedCity = bookingState.searchQuery.originCity?.name,
-                                placeholder = stringResource(R.string.select_city_placeholder),
+                                placeholder = if (bookingState.isLoadingCities && bookingState.cities.isEmpty()) {
+                                    stringResource(R.string.loading)
+                                } else {
+                                    stringResource(R.string.select_city_placeholder)
+                                },
                                 icon = Icons.Filled.TripOrigin,
-                                onClick = { pickingOrigin = true },
+                                onClick = {
+                                    if (bookingState.cities.isEmpty() && !bookingState.isLoadingCities) {
+                                        onReloadCities()
+                                    }
+                                    pickingOrigin = true
+                                },
                                 testTag = "origin_city_button",
                             )
                             CitySelectorRow(
                                 label = stringResource(R.string.field_destination_city),
                                 selectedCity = bookingState.searchQuery.destinationCity?.name,
-                                placeholder = stringResource(R.string.select_city_placeholder),
+                                placeholder = if (bookingState.isLoadingCities && bookingState.cities.isEmpty()) {
+                                    stringResource(R.string.loading)
+                                } else {
+                                    stringResource(R.string.select_city_placeholder)
+                                },
                                 icon = Icons.Filled.LocationOn,
-                                onClick = { pickingOrigin = false },
+                                onClick = {
+                                    if (bookingState.cities.isEmpty() && !bookingState.isLoadingCities) {
+                                        onReloadCities()
+                                    }
+                                    pickingOrigin = false
+                                },
                                 testTag = "destination_city_button",
                             )
                         }
@@ -511,31 +546,54 @@ fun HomeSearchScreen(
                 }
             }
 
-            // Upcoming server trips section ONLY when GET trips/upcoming returns real trips
-            if (bookingState.upcomingTrips.isNotEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = RihlaSpacing.lg, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    RihlaAvailableTripsHeader(
-                        count = bookingState.upcomingTrips.size,
-                        isArabic = isArabic,
-                        titleColor = MaterialTheme.colorScheme.onBackground,
-                    )
-                    bookingState.upcomingTrips.take(10).forEach { trip ->
-                        RihlaTripShowcaseCard(
-                            trip = trip,
+            // Upcoming server trips section with loading / error / empty handling
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = RihlaSpacing.lg, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                when {
+                    bookingState.isLoadingUpcomingTrips && bookingState.upcomingTrips.isEmpty() -> {
+                        LoadingSkeletonList(count = 2)
+                    }
+                    bookingState.upcomingTripsError != null && bookingState.upcomingTrips.isEmpty() -> {
+                        NetworkErrorState(
+                            message = bookingState.upcomingTripsError,
+                            onRetry = onReloadUpcomingTrips,
+                        )
+                    }
+                    bookingState.upcomingTrips.isNotEmpty() -> {
+                        RihlaAvailableTripsHeader(
+                            count = bookingState.upcomingTrips.size,
                             isArabic = isArabic,
-                            onBookClick = { onSelectUpcomingTrip(trip) },
-                            cardTestTag = "home_upcoming_trip_${trip.id}",
-                            actionTestTag = "home_upcoming_trip_book_${trip.id}",
+                            titleColor = MaterialTheme.colorScheme.onBackground,
+                        )
+                        bookingState.upcomingTrips.take(10).forEach { trip ->
+                            RihlaTripShowcaseCard(
+                                trip = trip,
+                                isArabic = isArabic,
+                                onBookClick = { onSelectUpcomingTrip(trip) },
+                                cardTestTag = "home_upcoming_trip_${trip.id}",
+                                actionTestTag = "home_upcoming_trip_book_${trip.id}",
+                            )
+                        }
+                    }
+                    else -> {
+                        EmptyStateCard(
+                            title = if (isArabic) "لا توجد رحلات قادمة حاليًا" else "No upcoming trips available",
+                            subtitle = if (isArabic) {
+                                "اضغط تحديث لإعادة جلب أحدث الرحلات من الخادم أو ابحث بالمسار والتاريخ."
+                            } else {
+                                "Tap refresh to reload upcoming trips or search by route and date."
+                            },
+                            actionLabel = if (isArabic) "تحديث الرحلات" else "Refresh Trips",
+                            onAction = onReloadUpcomingTrips,
                         )
                     }
                 }
-                Spacer(Modifier.height(RihlaSpacing.md))
             }
+            Spacer(Modifier.height(RihlaSpacing.md))
 
             // Honest Backend Connectivity Status Banner below search card
             Box(modifier = Modifier.padding(horizontal = RihlaSpacing.lg)) {
@@ -588,6 +646,22 @@ fun HomeSearchScreen(
                         .testTag("city_search_input"),
                 )
                 when {
+                    bookingState.isLoadingCities && bookingState.cities.isEmpty() -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CircularProgressIndicator()
+                            Text(
+                                text = stringResource(R.string.loading),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     bookingState.cities.isEmpty() -> {
                         Column(
                             modifier = Modifier

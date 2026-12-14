@@ -290,6 +290,7 @@ class RihlaDomainAndMappingTest {
         assertFalse(NetworkConfig.isHttpsValidForRelease("https://YOUR_DOMAIN/api/v1/", isDebugBuild = false))
         assertFalse(NetworkConfig.isHttpsValidForRelease("http://api.example.com/api/v1/", isDebugBuild = false))
         assertTrue(NetworkConfig.isHttpsValidForRelease("https://api.example.com/api/v1/", isDebugBuild = false))
+        assertTrue(NetworkConfig.isHttpsValidForRelease("http://100.88.166.4:8081/rihla-site/api/v1/", isDebugBuild = false))
         assertTrue(NetworkConfig.isHttpsValidForRelease("http://10.0.2.2/api/v1/", isDebugBuild = true))
         assertEquals(
             "http://100.88.166.4:8081/rihla-site/api/v1/",
@@ -488,12 +489,15 @@ class RihlaDomainAndMappingTest {
         assertEquals("مدة الانتظار" to "30 د", center)
         assertEquals("غير مباشر", TripCardFormatters.routeTypeLabel(trip.routeType, isArabic = true))
         assertEquals("مباشر", TripCardFormatters.routeTypeLabel("direct", isArabic = true))
+        assertEquals("مباشر", TripCardFormatters.routeTypeLabel("normal", isArabic = true))
+        assertEquals("غير مباشر", TripCardFormatters.routeTypeLabel("stopover", isArabic = true))
         assertEquals("سياحي", TripCardFormatters.busTypeLabel("tourist", isArabic = true))
+        assertEquals("سياحي", TripCardFormatters.busTypeLabel("vip", isArabic = true))
         assertEquals("إقتصادي", TripCardFormatters.busTypeLabel("economy", isArabic = true))
         assertEquals("إقتصادي", TripCardFormatters.busTypeLabel("economic", isArabic = true))
         assertEquals("إقتصادي", TripCardFormatters.busTypeLabel("standard", isArabic = true))
-        assertEquals("VIP", TripCardFormatters.busTypeLabel("vip", isArabic = true))
         assertEquals("Tourist", TripCardFormatters.busTypeLabel("tourist", isArabic = false))
+        assertEquals("Tourist", TripCardFormatters.busTypeLabel("vip", isArabic = false))
         assertEquals("Economy", TripCardFormatters.busTypeLabel("economy", isArabic = false))
         assertEquals("لا توجد تقييمات بعد", TripCardFormatters.ratingLabel(trip.rating, trip.ratingCount, isArabic = true))
         assertEquals("4.8 (12)", TripCardFormatters.ratingLabel(4.8, 12, isArabic = true))
@@ -604,6 +608,31 @@ class RihlaDomainAndMappingTest {
         assertEquals("44", (rows52[11][4] as CoachSlot.Seat).seat.seatNumber)
         assertEquals(listOf("52", "51", "50", "49", "48"), rows52[12].map { (it as CoachSlot.Seat).seat.seatNumber })
         assertEquals("٥٢", SeatLayoutCalculator.formatSeatDisplay("52", isArabic = true))
+
+        // Verify offset backend IDs/codes like 101, 102, 103 display sequentially as 1, 2, 3
+        // while keeping raw seatNumber/id untouched for server booking submission
+        val offsetSeatMap = SeatMapDto(
+            tripId = "t-offset",
+            rows = 1,
+            columns = 4,
+            seats = listOf(
+                BusSeatDto(id = "101", seatCode = "101", seatRow = 1, columnCode = "A", seatIsAvailable = true),
+                BusSeatDto(id = "102", seatCode = "102", seatRow = 1, columnCode = "C", seatIsAvailable = true),
+                BusSeatDto(id = "103", seatCode = "103", seatRow = 1, columnCode = "D", seatIsAvailable = true),
+            ),
+        ).toDomain()
+        assertEquals(listOf("1", "2", "3"), offsetSeatMap.seats.map { it.displayNumber })
+        assertEquals(listOf("101", "102", "103"), offsetSeatMap.seats.map { it.seatNumber })
+        assertEquals(listOf("101", "102", "103"), offsetSeatMap.seats.map { it.id })
+    }
+
+    @Test
+    fun `passenger date normalization and calendar validation handle Arabic digits and invalid dates`() {
+        assertEquals("1995-04-05", Validators.normalizeAsciiDate("١٩٩٥/٤/٥"))
+        assertTrue(Validators.isValidDate("١٩٩٥-٠٤-٠٥"))
+        assertFalse(Validators.isValidDate("1995-02-30"))
+        assertFalse(Validators.isValidPastOrTodayDate("2099-01-01"))
+        assertTrue(Validators.isValidPastOrTodayDate("1995-04-12"))
     }
 
     @Test
@@ -737,5 +766,127 @@ class RihlaDomainAndMappingTest {
         assertNotNull(m2)
         assertTrue(m2!!.size >= 33)
         assertNull(com.example.ui.components.QrCodeGenerator.encodeToMatrix("   "))
+    }
+
+    @Test
+    fun `seat calculator supports 32-seat 2+2 serpentine, 32-seat 2+1, 1+1, 1+2, and explicit aisle`() {
+        // 1. Unpositioned 32-seat bus (2+2 serpentine, must NOT use 52-seat layout)
+        val unpositioned32 = SeatMapDto(
+            tripId = "t-32-flat",
+            rows = 8,
+            columns = 4,
+            seats = (1..32).map { n ->
+                BusSeatDto(id = "$n", seatCode = "${100 + n}", seatRow = 1, columnCode = "A", seatIsAvailable = true)
+            },
+        ).toDomain()
+        assertEquals(32, unpositioned32.seats.size)
+        assertEquals((1..32).map { it.toString() }, unpositioned32.seats.map { it.displayNumber })
+        val rows32 = SeatLayoutCalculator.buildCoachRows(unpositioned32)
+        assertEquals(8, rows32.size)
+        assertEquals("1", (rows32[0][0] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("2", (rows32[0][1] as CoachSlot.Seat).seat.displayNumber)
+        assertTrue(rows32[0][2] is CoachSlot.Aisle)
+        assertEquals("3", (rows32[0][3] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("4", (rows32[0][4] as CoachSlot.Seat).seat.displayNumber)
+        // Row 2 serpentine reversed: 8, 7 | Aisle | 6, 5
+        assertEquals("8", (rows32[1][0] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("7", (rows32[1][1] as CoachSlot.Seat).seat.displayNumber)
+        assertTrue(rows32[1][2] is CoachSlot.Aisle)
+        assertEquals("6", (rows32[1][3] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("5", (rows32[1][4] as CoachSlot.Seat).seat.displayNumber)
+        // Row 8 serpentine reversed: 32, 31 | Aisle | 30, 29
+        assertEquals("32", (rows32[7][0] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("31", (rows32[7][1] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("30", (rows32[7][3] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("29", (rows32[7][4] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("٣٢ مقعداً • توزيع ٢+٢", SeatLayoutCalculator.describeLayout(unpositioned32, isArabic = true))
+        assertEquals("32 seats • Layout 2+2", SeatLayoutCalculator.describeLayout(unpositioned32, isArabic = false))
+
+        // 2. Grid-coordinated 32-seat 2+1 bus (10 rows x 3 + 1 row x 2) with offset backend IDs
+        val seats32TwoPlusOne = mutableListOf<BusSeatDto>()
+        var rawId = 201
+        for (r in 1..10) {
+            for (c in listOf("A", "B", "C")) {
+                val id = rawId++
+                seats32TwoPlusOne += BusSeatDto(id = "$id", seatCode = "$id", seatRow = r, columnCode = c, seatIsAvailable = true)
+            }
+        }
+        seats32TwoPlusOne += BusSeatDto(id = "${rawId}", seatCode = "${rawId}", seatRow = 11, columnCode = "A", seatIsAvailable = true)
+        rawId++
+        seats32TwoPlusOne += BusSeatDto(id = "${rawId}", seatCode = "${rawId}", seatRow = 11, columnCode = "B", seatIsAvailable = true)
+        val map32TwoPlusOne = SeatMapDto(tripId = "t-32-21", rows = 11, columns = 3, seats = seats32TwoPlusOne).toDomain()
+        assertEquals(32, map32TwoPlusOne.seats.size)
+        val rows32TwoPlusOne = SeatLayoutCalculator.buildCoachRows(map32TwoPlusOne)
+        assertEquals(11, rows32TwoPlusOne.size)
+        assertEquals("1", (rows32TwoPlusOne[0][0] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("2", (rows32TwoPlusOne[0][1] as CoachSlot.Seat).seat.displayNumber)
+        assertTrue(rows32TwoPlusOne[0][2] is CoachSlot.Aisle)
+        assertEquals("3", (rows32TwoPlusOne[0][3] as CoachSlot.Seat).seat.displayNumber)
+        // Row 2 serpentine RTL: col1=6, col2=5 | Aisle | col3=4
+        assertEquals("6", (rows32TwoPlusOne[1][0] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("5", (rows32TwoPlusOne[1][1] as CoachSlot.Seat).seat.displayNumber)
+        assertTrue(rows32TwoPlusOne[1][2] is CoachSlot.Aisle)
+        assertEquals("4", (rows32TwoPlusOne[1][3] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("31", (rows32TwoPlusOne[10][0] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("32", (rows32TwoPlusOne[10][1] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("٣٢ مقعداً • توزيع ٢+١", SeatLayoutCalculator.describeLayout(map32TwoPlusOne, isArabic = true))
+
+        // 3. 1+1 compact VIP minibus (columns = 2)
+        val mapOnePlusOne = SeatMapDto(
+            tripId = "t-1-1",
+            rows = 2,
+            columns = 2,
+            seats = listOf(
+                BusSeatDto(id = "1", seatCode = "1", seatRow = 1, columnCode = "A", seatIsAvailable = true),
+                BusSeatDto(id = "2", seatCode = "2", seatRow = 1, columnCode = "B", seatIsAvailable = true),
+                BusSeatDto(id = "3", seatCode = "3", seatRow = 2, columnCode = "A", seatIsAvailable = true),
+                BusSeatDto(id = "4", seatCode = "4", seatRow = 2, columnCode = "B", seatIsAvailable = true),
+            ),
+        ).toDomain()
+        val rowsOnePlusOne = SeatLayoutCalculator.buildCoachRows(mapOnePlusOne)
+        assertEquals(2, rowsOnePlusOne.size)
+        assertEquals(3, rowsOnePlusOne[0].size)
+        assertEquals("1", (rowsOnePlusOne[0][0] as CoachSlot.Seat).seat.displayNumber)
+        assertTrue(rowsOnePlusOne[0][1] is CoachSlot.Aisle)
+        assertEquals("2", (rowsOnePlusOne[0][2] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("4 seats • Layout 1+1", SeatLayoutCalculator.describeLayout(mapOnePlusOne, isArabic = false))
+
+        // 4. 1+2 bus with aisleAfterColumn = 1
+        val mapOnePlusTwo = SeatMapDto(
+            tripId = "t-1-2",
+            rows = 1,
+            columns = 3,
+            aisleAfterColumn = 1,
+            seats = listOf(
+                BusSeatDto(id = "1", seatCode = "1", seatRow = 1, columnCode = "A", seatIsAvailable = true),
+                BusSeatDto(id = "2", seatCode = "2", seatRow = 1, columnCode = "B", seatIsAvailable = true),
+                BusSeatDto(id = "3", seatCode = "3", seatRow = 1, columnCode = "C", seatIsAvailable = true),
+            ),
+        ).toDomain()
+        val rowsOnePlusTwo = SeatLayoutCalculator.buildCoachRows(mapOnePlusTwo)
+        assertEquals("1", (rowsOnePlusTwo[0][0] as CoachSlot.Seat).seat.displayNumber)
+        assertTrue(rowsOnePlusTwo[0][1] is CoachSlot.Aisle)
+        assertEquals("2", (rowsOnePlusTwo[0][2] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("3", (rowsOnePlusTwo[0][3] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("3 seats • Layout 1+2", SeatLayoutCalculator.describeLayout(mapOnePlusTwo, isArabic = false))
+
+        // 5. Explicit AISLE & DOOR cells preserved cleanly
+        val explicitAisleMap = SeatMapDto(
+            tripId = "t-door",
+            rows = 2,
+            columns = 4,
+            seats = listOf(
+                BusSeatDto(id = "1", seatCode = "1", seatRow = 1, column = 1, seatType = "standard", seatIsAvailable = true),
+                BusSeatDto(id = "a1", seatCode = "A1", seatRow = 1, column = 2, seatType = "aisle", seatIsAvailable = false),
+                BusSeatDto(id = "d1", seatCode = "DOOR", seatRow = 1, column = 3, seatType = "door", seatIsAvailable = false),
+                BusSeatDto(id = "2", seatCode = "2", seatRow = 1, column = 4, seatType = "standard", seatIsAvailable = true),
+            ),
+        ).toDomain()
+        val explicitRows = SeatLayoutCalculator.buildCoachRows(explicitAisleMap)
+        assertEquals(1, explicitRows.size)
+        assertEquals("1", (explicitRows[0][0] as CoachSlot.Seat).seat.displayNumber)
+        assertTrue(explicitRows[0][1] is CoachSlot.Aisle)
+        assertEquals(SeatType.DOOR, (explicitRows[0][2] as CoachSlot.Seat).seat.type)
+        assertEquals("2", (explicitRows[0][3] as CoachSlot.Seat).seat.displayNumber)
     }
 }

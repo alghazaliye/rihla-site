@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Devices
@@ -36,6 +37,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -59,10 +61,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.core.validation.Validators
 import com.example.domain.model.CustomerSavedProfile
 import com.example.domain.model.PassengerGender
 import com.example.domain.model.UserProfile
 import com.example.ui.components.InlineErrorBanner
+import com.example.ui.components.RihlaDatePickerDialog
+import com.example.ui.components.RihlaDatePickerMode
 import com.example.ui.components.LoadingSkeletonList
 import com.example.ui.components.LtrOutlinedTextField
 import com.example.ui.components.RihlaPrimaryButton
@@ -226,11 +231,23 @@ fun CustomerSecurityScreen(
                                 label = if (isArabic) "رقم الجواز / الهوية" else "Passport / ID Number",
                                 testTag = "saved_profile_passport",
                             )
+                            var savedProfileDateMode by remember { mutableStateOf<RihlaDatePickerMode?>(null) }
                             LtrOutlinedTextField(
                                 value = profile.birthDate,
-                                onValueChange = { v -> onUpdateCustomerProfile { it.copy(birthDate = v) } },
+                                onValueChange = { v ->
+                                    onUpdateCustomerProfile { it.copy(birthDate = Validators.normalizeAsciiDigits(v).replace('/', '-')) }
+                                },
                                 label = if (isArabic) "تاريخ الميلاد (YYYY-MM-DD)" else "Birth Date (YYYY-MM-DD)",
                                 placeholder = "1995-04-12",
+                                keyboardType = KeyboardType.Number,
+                                trailingIcon = {
+                                    IconButton(onClick = { savedProfileDateMode = RihlaDatePickerMode.BIRTH_DATE }) {
+                                        Icon(
+                                            Icons.Filled.CalendarMonth,
+                                            contentDescription = if (isArabic) "اختر التاريخ" else "Pick date",
+                                        )
+                                    }
+                                },
                                 testTag = "saved_profile_birth_date",
                             )
                             OutlinedTextField(
@@ -242,11 +259,49 @@ fun CustomerSecurityScreen(
                             )
                             LtrOutlinedTextField(
                                 value = profile.passportIssueDate,
-                                onValueChange = { v -> onUpdateCustomerProfile { it.copy(passportIssueDate = v) } },
+                                onValueChange = { v ->
+                                    onUpdateCustomerProfile { it.copy(passportIssueDate = Validators.normalizeAsciiDigits(v).replace('/', '-')) }
+                                },
                                 label = if (isArabic) "تاريخ إصدار الجواز (YYYY-MM-DD)" else "Passport Issue Date",
                                 placeholder = "2022-01-10",
+                                keyboardType = KeyboardType.Number,
+                                trailingIcon = {
+                                    IconButton(onClick = { savedProfileDateMode = RihlaDatePickerMode.PASSPORT_ISSUE_DATE }) {
+                                        Icon(
+                                            Icons.Filled.CalendarMonth,
+                                            contentDescription = if (isArabic) "اختر التاريخ" else "Pick date",
+                                        )
+                                    }
+                                },
                                 testTag = "saved_profile_issue_date",
                             )
+                            savedProfileDateMode?.let { mode ->
+                                RihlaDatePickerDialog(
+                                    title = when (mode) {
+                                        RihlaDatePickerMode.BIRTH_DATE ->
+                                            if (isArabic) "اختر تاريخ الميلاد" else "Select Birth Date"
+                                        RihlaDatePickerMode.PASSPORT_ISSUE_DATE ->
+                                            if (isArabic) "اختر تاريخ إصدار الجواز" else "Select Passport Issue Date"
+                                    },
+                                    initialDate = when (mode) {
+                                        RihlaDatePickerMode.BIRTH_DATE -> profile.birthDate
+                                        RihlaDatePickerMode.PASSPORT_ISSUE_DATE -> profile.passportIssueDate
+                                    },
+                                    mode = mode,
+                                    isArabic = isArabic,
+                                    darkWebsiteStyle = false,
+                                    onDismiss = { savedProfileDateMode = null },
+                                    onConfirm = { formatted ->
+                                        onUpdateCustomerProfile {
+                                            when (mode) {
+                                                RihlaDatePickerMode.BIRTH_DATE -> it.copy(birthDate = formatted)
+                                                RihlaDatePickerMode.PASSPORT_ISSUE_DATE -> it.copy(passportIssueDate = formatted)
+                                            }
+                                        }
+                                        savedProfileDateMode = null
+                                    },
+                                )
+                            }
                             OutlinedTextField(
                                 value = profile.passportIssuePlace,
                                 onValueChange = { v -> onUpdateCustomerProfile { it.copy(passportIssuePlace = v) } },

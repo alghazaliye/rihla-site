@@ -1,6 +1,7 @@
 package com.example.data.remote.dto
 
 import com.example.core.config.NetworkConfig
+import com.example.core.validation.SeatLayoutCalculator
 import com.example.domain.model.AppNotification
 import com.example.domain.model.BankAccountOption
 import com.example.domain.model.BookingRecord
@@ -40,6 +41,9 @@ data class HealthDto(
 @JsonClass(generateAdapter = true)
 data class ItemsPayloadDto<T>(
     val items: List<T>? = null,
+    val countries: List<T>? = null,
+    val cities: List<T>? = null,
+    val trips: List<T>? = null,
     val notifications: List<T>? = null,
     val channels: List<T>? = null,
     val sessions: List<T>? = null,
@@ -314,12 +318,15 @@ data class CountryDto(
     val id: String? = null,
     val code: String? = null,
     @Json(name = "name_ar") val nameAr: String? = null,
+    @Json(name = "name_en") val nameEn: String? = null,
     val name: String? = null,
     @Json(name = "phone_code") val phoneCode: String? = null,
 ) {
     fun toDomain(): CountryOption = CountryOption(
         id = id.orEmpty(),
-        name = nameAr ?: name.orEmpty(),
+        name = nameAr?.takeIf { it.isNotBlank() }
+            ?: name?.takeIf { it.isNotBlank() }
+            ?: nameEn.orEmpty(),
         phoneCode = phoneCode.orEmpty(),
     )
 }
@@ -328,12 +335,17 @@ data class CountryDto(
 data class CityDto(
     val id: String? = null,
     @Json(name = "name_ar") val nameAr: String? = null,
+    @Json(name = "name_en") val nameEn: String? = null,
+    @Json(name = "city_name") val cityName: String? = null,
     val name: String? = null,
     @Json(name = "country_id") val countryId: String? = null,
 ) {
     fun toDomain(): CityOption = CityOption(
         id = id.orEmpty(),
-        name = nameAr ?: name.orEmpty(),
+        name = nameAr?.takeIf { it.isNotBlank() }
+            ?: name?.takeIf { it.isNotBlank() }
+            ?: cityName?.takeIf { it.isNotBlank() }
+            ?: nameEn.orEmpty(),
         countryId = countryId,
     )
 }
@@ -809,15 +821,24 @@ data class SeatMapDto(
     val currency: String? = null,
 ) {
     fun toDomain(): SeatMap {
-        val mappedSeats = (items ?: seats).orEmpty().map { it.toDomain() }
+        val mappedSeats = SeatLayoutCalculator.assignSequentialDisplayNumbers(
+            (items ?: seats).orEmpty().map { it.toDomain() },
+        )
         val maxRow = mappedSeats.maxOfOrNull { it.row } ?: 1
         val maxCol = mappedSeats.maxOfOrNull { it.column } ?: 4
+        val resolvedCols = (columns ?: maxCol).coerceAtLeast(1)
+        val defaultAisle = when {
+            resolvedCols == 2 -> 1
+            resolvedCols == 3 -> 2
+            resolvedCols >= 4 -> 2
+            else -> null
+        }
         return SeatMap(
             tripId = tripId.orEmpty(),
             segmentId = segmentId,
             rows = (rows ?: maxRow).coerceAtLeast(1),
-            columns = (columns ?: maxCol).coerceAtLeast(1),
-            aisleAfterColumn = aisleAfterColumn ?: if ((columns ?: maxCol) >= 4) 2 else null,
+            columns = resolvedCols,
+            aisleAfterColumn = aisleAfterColumn ?: defaultAisle,
             driverOnLeft = driverOnLeft ?: true,
             hasDoorsMetadata = hasDoorsMetadata ?: false,
             seats = mappedSeats,
