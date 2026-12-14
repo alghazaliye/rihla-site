@@ -10,7 +10,6 @@ import com.example.domain.model.BookingRecord
 import com.example.domain.model.BookingStatus
 import com.example.domain.model.BusSeat
 import com.example.domain.model.CityOption
-import com.example.domain.model.CompanyRatingSummary
 import com.example.domain.model.CountryOption
 import com.example.domain.model.OtpChallenge
 import com.example.domain.model.OtpChannel
@@ -24,7 +23,6 @@ import com.example.domain.model.SeatType
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.TicketRecord
 import com.example.domain.model.TripDetail
-import com.example.domain.model.TripReviewResult
 import com.example.domain.model.TripSummary
 import com.example.domain.model.UserProfile
 import com.example.ui.viewmodel.AuthViewModel
@@ -420,64 +418,114 @@ class RihlaViewModelsTest {
     }
 
     @Test
-    fun `ratings load and submitBookingReview updates reviewed state and success banner`() = runTest {
+    fun `booking timeout sets bookingTimeoutUnconfirmed and verifyBookingAfterTimeout recovers existing booking`() = runTest {
         val repo = FakeRihlaRepository()
-        repo.companyRatingsResult = ApiResult.Success(
-            listOf(
-                CompanyRatingSummary(
-                    id = "c1",
-                    name = "شركة المتصدار",
-                    busTypes = listOf("tourist"),
-                    rating = 4.7,
-                    ratingCount = 24,
-                    completedTripsCount = 15,
-                ),
-            ),
-        )
-        repo.bookingsResult = ApiResult.Success(
-            listOf(
-                BookingRecord(
-                    id = "b-100",
-                    bookingNumber = "RHL-100",
-                    status = BookingStatus.COMPLETED,
-                    statusLabel = "مكتمل",
-                    routeSummary = "صنعاء ← جدة",
-                    travelDate = "2026-12-01",
-                    departureTime = "08:00",
-                    carrierName = "شركة المتصدار",
-                    totalAmount = 50000.0,
-                    currencyCode = "ر.ي",
-                    seatNumbers = listOf("1"),
-                    passengerNames = listOf("سارة"),
-                    tripId = "trip-100",
-                    companyId = "c1",
-                    reviewSubmitted = false,
-                ),
-            ),
-        )
-        val vm = BookingsTicketsViewModel(repo)
-        vm.loadRatingsData(isAuthenticated = true)
+        val vm = BookingFlowViewModel(repo)
         advanceUntilIdle()
 
-        assertEquals(1, vm.ratingsState.value.companies.size)
-        assertEquals(1, vm.bookingsState.value.bookings.count { it.status == BookingStatus.COMPLETED && !it.reviewSubmitted })
-
-        var submittedCalled = false
-        vm.submitBookingReview(
-            bookingId = "b-100",
-            rating = 5,
-            companyRating = 5,
-            agentRating = null,
-            recommendation = true,
-            comment = "رحلة ممتازة",
-            onSessionExpired = {},
-            onSubmitted = { submittedCalled = true },
+        val summary = TripSummary(
+            id = "trip-55",
+            carrierName = "رِحلة",
+            originCityName = "صنعاء",
+            originStationName = "أ",
+            destinationCityName = "عدن",
+            destinationStationName = "ب",
+            departureTime = "08:00",
+            arrivalTime = "16:00",
+            durationText = "8س",
+            priceAmount = 20000.0,
+            currencyCode = "YER",
+            availableSeats = 10,
         )
+        repo.tripDetailResult = ApiResult.Success(TripDetail(summary, emptyList(), emptyList(), emptyList(), emptyList()))
+        val seat = BusSeat("s1", "12", 1, 1, SeatStatus.AVAILABLE, SeatType.STANDARD)
+        repo.seatMapResult = ApiResult.Success(SeatMap("trip-55", null, 1, 1, seats = listOf(seat), currencyCode = "YER"))
+        vm.loadTripDetail("trip-55")
+        vm.loadSeatMap("trip-55", null)
         advanceUntilIdle()
+        vm.toggleSeat(seat)
+        vm.preparePassengerForms()
+        vm.updatePassenger(0) {
+            it.copy(
+                fullNameAr = "أحمد علي",
+                gender = PassengerGender.MALE,
+                phone = "771234567",
+                passportNumber = "P12345",
+                birthDate = "1995-01-01",
+                birthPlace = "صنعاء",
+                passportIssueDate = "2022-01-01",
+                passportIssuePlace = "صنعاء",
+            )
+        }
 
-        assertTrue(submittedCalled)
-        assertNotNull(vm.ratingsState.value.reviewSubmitSuccess)
-        assertTrue(vm.bookingsState.value.bookings.first { it.id == "b-100" }.reviewSubmitted)
+        repo.createBookingResult = ApiResult.Error(ApiError.Timeout())
+        vm.submitBooking(isArabic = true, onSessionExpired = {}, onSeatConflict = {})
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.bookingTimeoutUnconfirmed)
+        assertEquals(null, vm.uiState.value.createdBooking)
+
+        val serverCreated = BookingRecord(
+            id = "b-55",
+            bookingNumber = "RHL-55",
+            status = BookingStatus.PENDING,
+            statusLabel = "بانتظار الدفع",
+            routeSummary = "صنعاء ← عدن",
+            travelDate = "2026-12-20",
+            departureTime = "08:00",
+            carrierName = "رِحلة",
+            totalAmount = 20000.0,
+            currencyCode = "YER",
+            seatNumbers = listOf("12"),
+            passengerNames = listOf("أحمد علي"),
+            tripId = "trip-55",
+        )
+        repo.bookingsListResult = ApiResult.Success(listOf(serverCreated))
+        vm.verifyBookingAfterTimeout(isArabic = true, onSessionExpired = {})
+        advanceUntilIdle()
+        assertEquals(false, vm.uiState.value.bookingTimeoutUnconfirmed)
+        assertEquals("b-55", vm.uiState.value.createdBooking?.id)
+    }
+
+    @Test
+    fun `authViewModel rejects profile photo larger than 2MB and supports submitRegisterWithOtp`() = runTest {
+        val repo = FakeRihlaRepository()
+        val authVm = AuthViewModel(repo)
+        val oversized = ByteArray(2 * 1024 * 1024 + 10)
+        authVm.uploadProfilePhoto(oversized, "big.jpg", "image/jpeg", isArabic = true) {}
+        advanceUntilIdle()
+        assertNotNull(authVm.editProfileState.value.bannerError)
+
+        authVm.updateRegisterDraft {
+            it.copy(
+                fullName = "منى أحمد",
+                phone = "771122334",
+                email = "mona@rihla.test",
+                password = "Password123",
+                confirmPassword = "Password123",
+            )
+        }
+        var challengeGot: OtpChallenge? = null
+        authVm.submitRegisterWithOtp(isArabic = true, channel = "whatsapp") {
+            challengeGot = it
+        }
+        advanceUntilIdle()
+        assertEquals("ch-reg-1", challengeGot?.challengeId)
+    }
+
+    @Test
+    fun `cancelBooking rejects short non-empty reason and AccountSupportViewModel loads support pages`() = runTest {
+        val repo = FakeRihlaRepository()
+        val bookingsVm = BookingsTicketsViewModel(repo)
+        bookingsVm.cancelBooking("b-1", "no", onSessionExpired = {})
+        assertNotNull(bookingsVm.bookingsState.value.cancelBookingError)
+
+        val supportVm = com.example.ui.viewmodel.AccountSupportViewModel(repo)
+        supportVm.loadSupportOverview()
+        advanceUntilIdle()
+        assertEquals(1, supportVm.supportState.value.cmsPages.size)
+        supportVm.sendContactMessage("أحمد", "ahmed@rihla.test", null, "استفسار", "رسالة دعم فني", isArabic = true)
+        advanceUntilIdle()
+        assertNotNull(supportVm.supportState.value.contactSuccessMessage)
     }
 
     private class FakeRihlaRepository : RihlaRepository {
@@ -494,20 +542,8 @@ class RihlaViewModelsTest {
         var createBookingResult: ApiResult<BookingRecord> = ApiResult.Success(
             BookingRecord("b1", "RHL-1", BookingStatus.PENDING, "قيد الانتظار", "", "", "", "", 0.0, "SAR", emptyList(), emptyList()),
         )
-        var bookingsResult: ApiResult<List<BookingRecord>> = ApiResult.Success(emptyList())
-        var companyRatingsResult: ApiResult<List<CompanyRatingSummary>> = ApiResult.Success(emptyList())
-        var submitReviewResult: ApiResult<TripReviewResult> = ApiResult.Success(
-            TripReviewResult(
-                id = "rev-1",
-                tripId = "trip-100",
-                rating = 5,
-                companyRating = 5,
-                agentRating = null,
-                recommendation = true,
-                message = "تم حفظ التقييم بنجاح",
-            ),
-        )
         var notificationsResult: ApiResult<List<AppNotification>> = ApiResult.Success(emptyList())
+        var bookingsListResult: ApiResult<List<BookingRecord>> = ApiResult.Success(emptyList())
         val markedNotificationIds = mutableListOf<String>()
 
         override suspend fun setLanguage(language: AppLanguage) { lang.value = language }
@@ -516,6 +552,8 @@ class RihlaViewModelsTest {
         override suspend fun getCurrentUser(): ApiResult<UserProfile> = ApiResult.Error(ApiError.SessionExpired())
         override suspend fun login(identifier: String, password: String): ApiResult<LoginOutcome> = loginResult
         override suspend fun register(fullName: String, phoneCountryCode: String, phone: String, countryId: String, cityId: String, email: String, password: String): ApiResult<LoginOutcome> = loginResult
+        override suspend fun requestRegistrationOtp(fullName: String, phoneCountryCode: String, phone: String, countryId: String, cityId: String, email: String, password: String, channel: String?): ApiResult<OtpChallenge> =
+            ApiResult.Success(OtpChallenge("ch-reg-1", OtpPurpose.REGISTRATION, "+96777***334", channel ?: "whatsapp", 45))
         override suspend fun getOtpChannels(): ApiResult<List<OtpChannel>> = ApiResult.Success(emptyList())
         override suspend fun requestOtp(identifier: String, purpose: OtpPurpose, channel: String?): ApiResult<OtpChallenge> = ApiResult.Error(ApiError.Unknown())
         override suspend fun resendOtp(challengeId: String, channel: String): ApiResult<OtpChallenge> = ApiResult.Error(ApiError.Unknown())
@@ -533,7 +571,7 @@ class RihlaViewModelsTest {
         override suspend fun getSeatMap(tripId: String, segmentId: String?): ApiResult<SeatMap> = seatMapResult
         override suspend fun getPaymentChannels(): ApiResult<List<PaymentChannelOption>> = ApiResult.Success(emptyList())
         override suspend fun createBooking(tripId: String, segmentId: String?, seatIds: List<String>, passengers: List<PassengerForm>, paymentChannelCode: String?, bankAccountId: String?, transferReference: String?): ApiResult<BookingRecord> = createBookingResult
-        override suspend fun getBookings(): ApiResult<List<BookingRecord>> = bookingsResult
+        override suspend fun getBookings(): ApiResult<List<BookingRecord>> = bookingsListResult
         override suspend fun getBookingDetail(bookingId: String): ApiResult<BookingRecord> = ApiResult.Error(ApiError.NotFound())
         override suspend fun cancelBooking(bookingId: String, reason: String?): ApiResult<BookingRecord> = ApiResult.Error(ApiError.Unknown())
         override suspend fun submitPaymentProof(
@@ -552,23 +590,9 @@ class RihlaViewModelsTest {
             markedNotificationIds.add(notificationId)
             return ApiResult.Success(Unit)
         }
-        override suspend fun getCompanyRatings(): ApiResult<List<CompanyRatingSummary>> = companyRatingsResult
-        override suspend fun submitBookingReview(
-            bookingId: String,
-            rating: Int,
-            companyRating: Int?,
-            agentRating: Int?,
-            recommendation: Boolean,
-            comment: String?,
-        ): ApiResult<TripReviewResult> {
-            val res = submitReviewResult
-            if (res is ApiResult.Success && bookingsResult is ApiResult.Success) {
-                val current = (bookingsResult as ApiResult.Success).data
-                bookingsResult = ApiResult.Success(
-                    current.map { if (it.id == bookingId) it.copy(reviewSubmitted = true) else it },
-                )
-            }
-            return res
-        }
+        override suspend fun getCmsPages(): ApiResult<List<com.example.domain.model.CmsPageSummary>> =
+            ApiResult.Success(listOf(com.example.domain.model.CmsPageSummary("terms", "الشروط والأحكام")))
+        override suspend fun sendContactMessage(name: String, email: String, phone: String?, subject: String, message: String): ApiResult<Unit> =
+            ApiResult.Success(Unit)
     }
 }

@@ -314,16 +314,56 @@ class AuthViewModel(
         }
     }
 
-    fun submitRegister(
+    fun submitRegisterWithOtp(
         isArabic: Boolean,
-        onAuthenticated: (UserProfile?) -> Unit,
+        channel: String? = null,
         onOtpRequired: (OtpChallenge) -> Unit,
     ) {
         val state = _registerState.value
         if (state.isSubmitting) return
         val draft = state.draft
-        val errors = mutableMapOf<String, String>()
+        val errors = validateRegisterDraft(draft, isArabic)
+        if (errors.isNotEmpty()) {
+            _registerState.update { it.copy(fieldErrors = errors) }
+            return
+        }
 
+        viewModelScope.launch {
+            _registerState.update { it.copy(isSubmitting = true, bannerError = null) }
+            when (
+                val res = repository.requestRegistrationOtp(
+                    fullName = draft.fullName,
+                    phoneCountryCode = draft.phoneCountryCode,
+                    phone = draft.phone,
+                    countryId = draft.countryId,
+                    cityId = draft.cityId,
+                    email = draft.email,
+                    password = draft.password,
+                    channel = channel,
+                )
+            ) {
+                is ApiResult.Success -> {
+                    _registerState.update { it.copy(isSubmitting = false) }
+                    startOtpChallenge(res.data)
+                    onOtpRequired(res.data)
+                }
+                is ApiResult.Error -> {
+                    val err = res.error
+                    val serverFields = (err as? ApiError.ValidationError)?.fieldErrors.orEmpty()
+                    _registerState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            fieldErrors = serverFields,
+                            bannerError = err.userMessage,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun validateRegisterDraft(draft: RegisterDraft, isArabic: Boolean): Map<String, String> {
+        val errors = mutableMapOf<String, String>()
         if (draft.fullName.trim().length < 3) {
             errors["full_name"] = if (isArabic) "أدخل الاسم الكامل (3 أحرف على الأقل)" else "Enter full name (min 3 chars)"
         }
@@ -341,6 +381,18 @@ class AuthViewModel(
         } else if (draft.password != draft.confirmPassword) {
             errors["confirm_password"] = if (isArabic) "حقلتا الرمز السري غير متطابقتين" else "Passwords do not match"
         }
+        return errors
+    }
+
+    fun submitRegister(
+        isArabic: Boolean,
+        onAuthenticated: (UserProfile?) -> Unit,
+        onOtpRequired: (OtpChallenge) -> Unit,
+    ) {
+        val state = _registerState.value
+        if (state.isSubmitting) return
+        val draft = state.draft
+        val errors = validateRegisterDraft(draft, isArabic)
 
         if (errors.isNotEmpty()) {
             _registerState.update { it.copy(fieldErrors = errors) }
@@ -425,6 +477,7 @@ class AuthViewModel(
     fun startOtpChallenge(challenge: OtpChallenge) {
         _otpState.value = OtpUiState(
             challenge = challenge,
+            channels = challenge.availableChannels,
             selectedChannel = challenge.channel,
             remainingSeconds = challenge.resendAfterSeconds,
         )
@@ -432,7 +485,9 @@ class AuthViewModel(
         viewModelScope.launch {
             when (val channelsRes = repository.getOtpChannels()) {
                 is ApiResult.Success -> {
-                    _otpState.update { it.copy(channels = channelsRes.data) }
+                    if (channelsRes.data.isNotEmpty()) {
+                        _otpState.update { it.copy(channels = channelsRes.data) }
+                    }
                 }
                 is ApiResult.Error -> Unit
             }
@@ -468,13 +523,14 @@ class AuthViewModel(
         viewModelScope.launch {
             _otpState.update { it.copy(isResending = true, bannerError = null) }
             val channel = state.selectedChannel.ifBlank { challenge.channel }
-            when (val res = repository.resendOtp(challenge.challengeId, channel)) {
+            when (val res = repository.resendOtpWithPurpose(challenge.challengeId, channel, challenge.purpose)) {
                 is ApiResult.Success -> {
                     val refreshed = res.data.copy(purpose = challenge.purpose)
                     _otpState.update {
                         it.copy(
                             isResending = false,
                             challenge = refreshed,
+                            channels = refreshed.availableChannels.ifEmpty { it.channels },
                             remainingSeconds = refreshed.resendAfterSeconds,
                         )
                     }
@@ -487,10 +543,29 @@ class AuthViewModel(
         }
     }
 
+    fun requestFieldVerification(
+        field: String,
+        value: String,
+        channel: String? = null,
+        onChallengeReady: (OtpChallenge) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            when (val res = repository.requestFieldVerification(field, value, channel)) {
+                is ApiResult.Success -> {
+                    startOtpChallenge(res.data)
+                    onChallengeReady(res.data)
+                }
+                is ApiResult.Error -> onError(res.error.userMessage)
+            }
+        }
+    }
+
     fun verifyOtp(
         isArabic: Boolean,
         onAuthenticated: (UserProfile?) -> Unit,
         onRecoveryVerified: (String) -> Unit,
+        onFieldVerified: ((UserProfile?) -> Unit)? = null,
     ) {
         val state = _otpState.value
         val challenge = state.challenge ?: return
@@ -523,6 +598,17 @@ class AuthViewModel(
                         OtpPurpose.PASSWORD_RECOVERY -> {
                             _resetState.value = ResetPasswordUiState(challengeId = challenge.challengeId)
                             onRecoveryVerified(challenge.challengeId)
+                        }
+                        OtpPurpose.VERIFICATION -> {
+                            val refreshed = when (val me = repository.getCurrentUser()) {
+                                is ApiResult.Success -> me.data
+                                is ApiResult.Error -> res.data
+                            }
+                            if (onFieldVerified != null) {
+                                onFieldVerified(refreshed)
+                            } else {
+                                onAuthenticated(refreshed)
+                            }
                         }
                     }
                 }
@@ -677,7 +763,7 @@ class AuthViewModel(
             mimeType = mimeType,
             sizeBytes = bytes.size.toLong(),
             allowedMimeTypes = listOf("image/jpeg", "image/png", "image/webp"),
-            maxBytes = 5L * 1024L * 1024L,
+            maxBytes = 2L * 1024L * 1024L,
             isArabic = isArabic,
         )
         if (validationError != null) {

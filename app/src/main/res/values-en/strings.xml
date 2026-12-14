@@ -138,5 +138,7 @@
     <string name="language_setting">App Language</string>
     <string name="language_ar">العربية</string>
     <string name="language_en">English</string>
+    <string name="security_profile_title">Security &amp; Traveler Profile</string>
+    <string name="support_help_title">Help, Policies &amp; Support</string>
     <string name="action_logout">Sign Out</string>
 </resources>

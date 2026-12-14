@@ -1,8 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,9 +18,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -31,6 +37,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -234,6 +244,9 @@ fun RegisterScreen(
     onNavigateToLogin: () -> Unit,
     onBack: () -> Unit,
 ) {
+    var countryMenuExpanded by remember { mutableStateOf(false) }
+    var cityMenuExpanded by remember { mutableStateOf(false) }
+
     LaunchedEffect(Unit) {
         if (state.countries.isEmpty()) {
             authViewModel.loadRegistrationLocations()
@@ -327,6 +340,87 @@ fun RegisterScreen(
                     testTag = "register_email_input",
                 )
 
+                if (state.countries.isNotEmpty() || state.cities.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            OutlinedTextField(
+                                value = state.draft.countryName.ifBlank {
+                                    state.countries.firstOrNull { it.id == state.draft.countryId }?.name.orEmpty()
+                                },
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text(stringResource(R.string.field_country)) },
+                                trailingIcon = { Icon(Icons.Filled.ArrowDropDown, contentDescription = null) },
+                                isError = state.fieldErrors["country"] != null,
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = state.countries.isNotEmpty()) { countryMenuExpanded = true }
+                                    .testTag("register_country_selector"),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .clickable(enabled = state.countries.isNotEmpty()) { countryMenuExpanded = true },
+                            )
+                            DropdownMenu(
+                                expanded = countryMenuExpanded,
+                                onDismissRequest = { countryMenuExpanded = false },
+                            ) {
+                                state.countries.forEach { country ->
+                                    DropdownMenuItem(
+                                        text = { Text("${country.name} (${country.phoneCode})") },
+                                        onClick = {
+                                            authViewModel.selectCountry(country)
+                                            countryMenuExpanded = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        Box(modifier = Modifier.weight(1f)) {
+                            OutlinedTextField(
+                                value = state.draft.cityName.ifBlank {
+                                    state.cities.firstOrNull { it.id == state.draft.cityId }?.name.orEmpty()
+                                },
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text(stringResource(R.string.field_city)) },
+                                trailingIcon = { Icon(Icons.Filled.ArrowDropDown, contentDescription = null) },
+                                isError = state.fieldErrors["city"] != null,
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = state.cities.isNotEmpty()) { cityMenuExpanded = true }
+                                    .testTag("register_city_selector"),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .clickable(enabled = state.cities.isNotEmpty()) { cityMenuExpanded = true },
+                            )
+                            DropdownMenu(
+                                expanded = cityMenuExpanded,
+                                onDismissRequest = { cityMenuExpanded = false },
+                            ) {
+                                state.cities.forEach { city ->
+                                    DropdownMenuItem(
+                                        text = { Text(city.name) },
+                                        onClick = {
+                                            authViewModel.selectCity(city)
+                                            cityMenuExpanded = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 PasswordOutlinedTextField(
                     value = state.draft.password,
                     onValueChange = { v -> authViewModel.updateRegisterDraft { it.copy(password = v) } },
@@ -364,6 +458,24 @@ fun RegisterScreen(
                     isLoading = state.isSubmitting,
                     testTag = "register_submit_button",
                 )
+
+                OutlinedButton(
+                    onClick = {
+                        authViewModel.submitRegisterWithOtp(
+                            isArabic = isArabic,
+                            channel = null,
+                            onOtpRequired = onOtpRequired,
+                        )
+                    },
+                    enabled = !state.isSubmitting,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("register_with_otp_button"),
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    Text(if (isArabic) "التسجيل مع تأكيد رمز التحقق (OTP)" else "Register with OTP Verification")
+                }
 
                 TextButton(
                     onClick = {
@@ -455,6 +567,7 @@ fun ForgotPasswordScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OtpVerificationScreen(
     state: OtpUiState,
@@ -466,10 +579,12 @@ fun OtpVerificationScreen(
     onBack: () -> Unit,
 ) {
     val challenge = state.challenge
+    val availableChannels = state.channels.ifEmpty { challenge?.availableChannels.orEmpty() }
     val purposeLabel = when (challenge?.purpose) {
         OtpPurpose.LOGIN -> if (isArabic) "تأكيد تسجيل الدخول" else "Sign-in Verification"
         OtpPurpose.REGISTRATION -> if (isArabic) "تفعيل الحساب الجديد" else "Account Activation"
         OtpPurpose.PASSWORD_RECOVERY -> if (isArabic) "تأكيد استعادة كلمة المرور" else "Recovery Verification"
+        OtpPurpose.VERIFICATION -> if (isArabic) "توثيق البريد أو الهاتف" else "Contact Verification"
         null -> stringResource(R.string.otp_title)
     }
 
@@ -511,15 +626,26 @@ fun OtpVerificationScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
 
-                if (state.channels.size > 1) {
+                if (!challenge?.expiresAt.isNullOrBlank()) {
+                    Text(
+                        text = if (isArabic) "ينتهي الرمز في: ${challenge?.expiresAt}" else "Expires at: ${challenge?.expiresAt}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                if (availableChannels.size > 1) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = if (isArabic) "تغيير القناة" else "Change Channel",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            state.channels.forEach { ch ->
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            availableChannels.forEach { ch ->
                                 FilterChip(
                                     selected = state.selectedChannel == ch.id,
                                     onClick = { onSelectChannel(ch.id) },

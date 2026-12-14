@@ -102,14 +102,15 @@ class RihlaAuthCsrfInterceptor(
             csrfToken = csrf,
         )
         val response = chain.proceed(built)
-        captureCsrfHeader(response)
+        captureCsrfFromResponse(response)
 
         val route = requestUrl.queryParameter("route").orEmpty()
         if (response.code == 403 && route != "health") {
             val bodySnippet = runCatching { response.peekBody(4096).string() }.getOrDefault("")
             if (bodySnippet.contains("CSRF_VALIDATION_FAILED", ignoreCase = true)) {
                 val refreshedCsrf = refreshCsrfFromHealth(chain, bearerToken)
-                if (!refreshedCsrf.isNullOrBlank()) {
+                // NEVER automatically retry high-risk payment or booking creation mutations.
+                if (!refreshedCsrf.isNullOrBlank() && isSafeForCsrfRetry(original.method, route)) {
                     response.close()
                     val retried = buildRequestWithHeaders(
                         original = original,
@@ -118,7 +119,7 @@ class RihlaAuthCsrfInterceptor(
                         csrfToken = refreshedCsrf,
                     )
                     val retryResponse = chain.proceed(retried)
-                    captureCsrfHeader(retryResponse)
+                    captureCsrfFromResponse(retryResponse)
                     return retryResponse
                 }
             }
@@ -151,10 +152,18 @@ class RihlaAuthCsrfInterceptor(
         return builder.build()
     }
 
-    private fun captureCsrfHeader(response: Response) {
-        val newCsrf = response.header("X-CSRF-Token") ?: response.header("x-csrf-token")
-        if (!newCsrf.isNullOrBlank()) {
-            runBlocking { sessionStorage.saveCsrfToken(newCsrf) }
+    private fun captureCsrfFromResponse(response: Response) {
+        val headerCsrf = response.header("X-CSRF-Token") ?: response.header("x-csrf-token")
+        if (!headerCsrf.isNullOrBlank()) {
+            runBlocking { sessionStorage.saveCsrfToken(headerCsrf) }
+            return
+        }
+        if (response.isSuccessful) {
+            val snippet = runCatching { response.peekBody(8192).string() }.getOrNull().orEmpty()
+            val bodyCsrf = CSRF_BODY_REGEX.find(snippet)?.groupValues?.getOrNull(1)
+            if (!bodyCsrf.isNullOrBlank()) {
+                runBlocking { sessionStorage.saveCsrfToken(bodyCsrf) }
+            }
         }
     }
 
@@ -176,7 +185,7 @@ class RihlaAuthCsrfInterceptor(
             val healthResp = chain.proceed(reqBuilder.build())
             healthResp.use { resp ->
                 val headerToken = resp.header("X-CSRF-Token") ?: resp.header("x-csrf-token")
-                val bodyToken = Regex(""""csrf_token"\s*:\s*"([^"]+)"""")
+                val bodyToken = CSRF_BODY_REGEX
                     .find(resp.body?.string().orEmpty())
                     ?.groupValues
                     ?.getOrNull(1)
@@ -190,6 +199,16 @@ class RihlaAuthCsrfInterceptor(
     }
 
     companion object {
+        private val CSRF_BODY_REGEX = Regex(""""csrf_token"\s*:\s*"([^"]+)"""")
+
+        fun isSafeForCsrfRetry(method: String, route: String): Boolean {
+            if (method.uppercase() == "GET" || method.uppercase() == "HEAD") return true
+            val normalizedRoute = route.trim().trimStart('/').lowercase()
+            if (normalizedRoute == "bookings") return false
+            if (normalizedRoute.contains("/payments/")) return false
+            return true
+        }
+
         fun rewriteToIndexRoute(originalUrl: HttpUrl, normalizedBaseUrl: String): HttpUrl {
             val full = originalUrl.toString()
             val relativeAndQuery = full.removePrefix(normalizedBaseUrl)

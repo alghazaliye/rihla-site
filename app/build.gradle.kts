@@ -60,7 +60,7 @@ android {
           ?: (project.findProperty("RIHLA_API_BASE_URL") as String?)
           ?: System.getenv("RIHLA_API_BASE_URL_DEBUG")
           ?: System.getenv("RIHLA_API_BASE_URL")
-          ?: "http://100.88.166.4:8081/rihla-site/api/v1/index.php"
+          ?: "http://100.88.166.4:8081/rihla-site/api/v1/"
       buildConfigField("String", "API_BASE_URL", "\"$debugBaseUrl\"")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.

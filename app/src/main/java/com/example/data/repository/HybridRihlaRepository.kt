@@ -7,21 +7,31 @@ import com.example.data.local.LocalRihlaDataSource
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.AppNotification
 import com.example.domain.model.BookingRecord
+import com.example.domain.model.BookingRequestRecord
 import com.example.domain.model.CityOption
-import com.example.domain.model.CompanyRatingSummary
+import com.example.domain.model.CmsPageDetail
+import com.example.domain.model.CmsPageSummary
+import com.example.domain.model.ContactChannelOption
 import com.example.domain.model.CountryOption
+import com.example.domain.model.CurrencyOption
+import com.example.domain.model.CustomerSavedProfile
+import com.example.domain.model.FeePolicy
+import com.example.domain.model.HostedPaymentAttempt
 import com.example.domain.model.OtpChallenge
 import com.example.domain.model.OtpChannel
 import com.example.domain.model.OtpPurpose
 import com.example.domain.model.PassengerForm
 import com.example.domain.model.PaymentChannelOption
+import com.example.domain.model.RouteSummary
 import com.example.domain.model.SeatMap
+import com.example.domain.model.StationOption
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.TicketRecord
 import com.example.domain.model.TripDetail
-import com.example.domain.model.TripReviewResult
 import com.example.domain.model.TripSummary
+import com.example.domain.model.UserActivityItem
 import com.example.domain.model.UserProfile
+import com.example.domain.model.UserSessionItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,11 +44,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Coordinates between the live Rihla PHP API ([RihlaRepositoryImpl]) and the local seeded
- * catalog/session store ([LocalRihlaDataSource]).
+ * catalog/session store ([LocalRihlaDataSource]) when offline/unreachable.
  *
- * When the configured backend URL is unreachable (for example, a private LAN/Tailscale IP or an
- * offline emulator), a fast initial health probe switches the repository into local preview mode
- * so every user flow stays fast and functional without blocking on 20-second socket timeouts.
+ * CRITICAL SAFETY: Non-idempotent mutations (`createBooking`, `createHostedPayment`) NEVER
+ * silently fall back to local simulation when a live remote attempt fails with Timeout/NetworkUnavailable.
  */
 class HybridRihlaRepository(
     private val remote: RihlaRepository,
@@ -106,6 +115,14 @@ class HybridRihlaRepository(
         }
     }
 
+    private suspend inline fun <T> executeRemoteOnly(
+        crossinline remoteCall: suspend () -> ApiResult<T>,
+        crossinline unavailableWhenDemo: suspend () -> ApiResult<T>,
+    ): ApiResult<T> {
+        resolveBackendReachability()
+        return if (_isLocalDemoMode.value) unavailableWhenDemo() else remoteCall()
+    }
+
     private fun ApiError.isConnectivityFailure(): Boolean =
         this is ApiError.NetworkUnavailable ||
             this is ApiError.Timeout ||
@@ -119,6 +136,15 @@ class HybridRihlaRepository(
             remoteCall = { remote.login(identifier, password) },
             localCall = { local.login(identifier, password) },
         )
+
+    override suspend fun loginWithOtpMode(
+        identifier: String,
+        password: String,
+        otpMode: String?,
+    ): ApiResult<LoginOutcome> = execute(
+        remoteCall = { remote.loginWithOtpMode(identifier, password, otpMode) },
+        localCall = { local.login(identifier, password) },
+    )
 
     override suspend fun register(
         fullName: String,
@@ -137,8 +163,27 @@ class HybridRihlaRepository(
         },
     )
 
+    override suspend fun requestRegistrationOtp(
+        fullName: String,
+        phoneCountryCode: String,
+        phone: String,
+        countryId: String,
+        cityId: String,
+        email: String,
+        password: String,
+        channel: String?,
+    ): ApiResult<OtpChallenge> = execute(
+        remoteCall = {
+            remote.requestRegistrationOtp(fullName, phoneCountryCode, phone, countryId, cityId, email, password, channel)
+        },
+        localCall = { local.requestOtp(email, OtpPurpose.REGISTRATION, channel) },
+    )
+
     override suspend fun getOtpChannels(): ApiResult<List<OtpChannel>> =
         execute(remoteCall = { remote.getOtpChannels() }, localCall = { local.getOtpChannels() })
+
+    override suspend fun getOtpChannelsFor(email: String?, phone: String?): ApiResult<List<OtpChannel>> =
+        execute(remoteCall = { remote.getOtpChannelsFor(email, phone) }, localCall = { local.getOtpChannels() })
 
     override suspend fun requestOtp(
         identifier: String,
@@ -153,6 +198,23 @@ class HybridRihlaRepository(
         execute(
             remoteCall = { remote.resendOtp(challengeId, channel) },
             localCall = { local.resendOtp(challengeId, channel) },
+        )
+
+    override suspend fun resendOtpWithPurpose(
+        challengeId: String,
+        channel: String,
+        purpose: OtpPurpose,
+    ): ApiResult<OtpChallenge> = execute(
+        remoteCall = { remote.resendOtpWithPurpose(challengeId, channel, purpose) },
+        localCall = { local.resendOtp(challengeId, channel).let { res ->
+            if (res is ApiResult.Success) ApiResult.Success(res.data.copy(purpose = purpose)) else res
+        } },
+    )
+
+    override suspend fun getOtpStatus(challengeId: String): ApiResult<OtpChallenge> =
+        executeRemoteOnly(
+            remoteCall = { remote.getOtpStatus(challengeId) },
+            unavailableWhenDemo = { ApiResult.Error(ApiError.UnsupportedEndpoint("غير متاح في الوضع المحلي.")) },
         )
 
     override suspend fun verifyOtp(
@@ -176,6 +238,12 @@ class HybridRihlaRepository(
             localCall = { local.resetPassword(challengeId, newPassword) },
         )
 
+    override suspend fun refreshToken(): ApiResult<Boolean> =
+        executeRemoteOnly(
+            remoteCall = { remote.refreshToken() },
+            unavailableWhenDemo = { ApiResult.Success(true) },
+        )
+
     override suspend fun updateProfile(
         fullName: String,
         email: String,
@@ -196,6 +264,51 @@ class HybridRihlaRepository(
         localCall = { local.updateProfileImageLocally() },
     )
 
+    override suspend fun requestFieldVerification(
+        field: String,
+        value: String,
+        channel: String?,
+    ): ApiResult<OtpChallenge> = execute(
+        remoteCall = { remote.requestFieldVerification(field, value, channel) },
+        localCall = { local.requestOtp(value, OtpPurpose.VERIFICATION, channel) },
+    )
+
+    override suspend fun getCustomerProfile(): ApiResult<CustomerSavedProfile> =
+        executeRemoteOnly(
+            remoteCall = { remote.getCustomerProfile() },
+            unavailableWhenDemo = { ApiResult.Success(CustomerSavedProfile()) },
+        )
+
+    override suspend fun updateCustomerProfile(profile: CustomerSavedProfile): ApiResult<CustomerSavedProfile> =
+        executeRemoteOnly(
+            remoteCall = { remote.updateCustomerProfile(profile) },
+            unavailableWhenDemo = { ApiResult.Success(profile) },
+        )
+
+    override suspend fun getSessions(): ApiResult<List<UserSessionItem>> =
+        executeRemoteOnly(
+            remoteCall = { remote.getSessions() },
+            unavailableWhenDemo = { ApiResult.Success(emptyList()) },
+        )
+
+    override suspend fun revokeSession(sessionId: String): ApiResult<Unit> =
+        executeRemoteOnly(
+            remoteCall = { remote.revokeSession(sessionId) },
+            unavailableWhenDemo = { ApiResult.Success(Unit) },
+        )
+
+    override suspend fun revokeOtherSessions(): ApiResult<Unit> =
+        executeRemoteOnly(
+            remoteCall = { remote.revokeOtherSessions() },
+            unavailableWhenDemo = { ApiResult.Success(Unit) },
+        )
+
+    override suspend fun getActivity(): ApiResult<List<UserActivityItem>> =
+        executeRemoteOnly(
+            remoteCall = { remote.getActivity() },
+            unavailableWhenDemo = { ApiResult.Success(emptyList()) },
+        )
+
     override suspend fun logout() {
         local.logout()
         if (!_isLocalDemoMode.value) {
@@ -209,6 +322,30 @@ class HybridRihlaRepository(
     override suspend fun getCities(countryId: String?): ApiResult<List<CityOption>> =
         execute(remoteCall = { remote.getCities(countryId) }, localCall = { local.getCities(countryId) })
 
+    override suspend fun getCurrencies(): ApiResult<List<CurrencyOption>> =
+        executeRemoteOnly(
+            remoteCall = { remote.getCurrencies() },
+            unavailableWhenDemo = { ApiResult.Success(emptyList()) },
+        )
+
+    override suspend fun getStations(cityId: String?): ApiResult<List<StationOption>> =
+        executeRemoteOnly(
+            remoteCall = { remote.getStations(cityId) },
+            unavailableWhenDemo = { ApiResult.Success(emptyList()) },
+        )
+
+    override suspend fun getRoutes(): ApiResult<List<RouteSummary>> =
+        executeRemoteOnly(
+            remoteCall = { remote.getRoutes() },
+            unavailableWhenDemo = { ApiResult.Success(emptyList()) },
+        )
+
+    override suspend fun getRouteDetail(routeId: String): ApiResult<RouteSummary> =
+        executeRemoteOnly(
+            remoteCall = { remote.getRouteDetail(routeId) },
+            unavailableWhenDemo = { ApiResult.Error(ApiError.UnsupportedEndpoint("غير متاح في الوضع المحلي.")) },
+        )
+
     override suspend fun getUpcomingTrips(limit: Int): ApiResult<List<TripSummary>> =
         execute(remoteCall = { remote.getUpcomingTrips(limit) }, localCall = { local.getUpcomingTrips(limit) })
 
@@ -217,8 +354,16 @@ class HybridRihlaRepository(
         destinationCityId: String,
         date: String,
         passengers: Int,
+    ): ApiResult<List<TripSummary>> = searchTrips(originCityId, destinationCityId, date, passengers, null)
+
+    override suspend fun searchTrips(
+        originCityId: String,
+        destinationCityId: String,
+        date: String,
+        passengers: Int,
+        busType: String?,
     ): ApiResult<List<TripSummary>> = execute(
-        remoteCall = { remote.searchTrips(originCityId, destinationCityId, date, passengers) },
+        remoteCall = { remote.searchTrips(originCityId, destinationCityId, date, passengers, busType) },
         localCall = { local.searchTrips(originCityId, destinationCityId, date, passengers) },
     )
 
@@ -239,14 +384,14 @@ class HybridRihlaRepository(
         paymentChannelCode: String?,
         bankAccountId: String?,
         transferReference: String?,
-    ): ApiResult<BookingRecord> = execute(
-        remoteCall = {
-            remote.createBooking(tripId, segmentId, seatIds, passengers, paymentChannelCode, bankAccountId, transferReference)
-        },
-        localCall = {
-            local.createBooking(tripId, segmentId, seatIds, passengers, paymentChannelCode, bankAccountId, transferReference)
-        },
-    )
+    ): ApiResult<BookingRecord> {
+        resolveBackendReachability()
+        if (_isLocalDemoMode.value) {
+            return local.createBooking(tripId, segmentId, seatIds, passengers, paymentChannelCode, bankAccountId, transferReference)
+        }
+        // Never silently swallow a live-mode timeout/network failure into local simulation!
+        return remote.createBooking(tripId, segmentId, seatIds, passengers, paymentChannelCode, bankAccountId, transferReference)
+    }
 
     override suspend fun getBookings(): ApiResult<List<BookingRecord>> =
         execute(remoteCall = { remote.getBookings() }, localCall = { local.getBookings() })
@@ -259,6 +404,15 @@ class HybridRihlaRepository(
             remoteCall = { remote.cancelBooking(bookingId, reason) },
             localCall = { local.cancelBooking(bookingId, reason) },
         )
+
+    override suspend fun submitBookingReview(
+        bookingId: String,
+        rating: Int,
+        comment: String?,
+    ): ApiResult<Unit> = executeRemoteOnly(
+        remoteCall = { remote.submitBookingReview(bookingId, rating, comment) },
+        unavailableWhenDemo = { ApiResult.Success(Unit) },
+    )
 
     override suspend fun submitPaymentProof(
         bookingId: String,
@@ -285,11 +439,63 @@ class HybridRihlaRepository(
         },
     )
 
+    override suspend fun createHostedPayment(bookingId: String): ApiResult<HostedPaymentAttempt> =
+        executeRemoteOnly(
+            remoteCall = { remote.createHostedPayment(bookingId) },
+            unavailableWhenDemo = { ApiResult.Error(ApiError.UnsupportedEndpoint("الدفع الإلكتروني يتطلب الاتصال بالخادم.")) },
+        )
+
+    override suspend fun getPaymentAttempt(attemptId: String): ApiResult<HostedPaymentAttempt> =
+        executeRemoteOnly(
+            remoteCall = { remote.getPaymentAttempt(attemptId) },
+            unavailableWhenDemo = { ApiResult.Error(ApiError.UnsupportedEndpoint("الدفع الإلكتروني يتطلب الاتصال بالخادم.")) },
+        )
+
+    override suspend fun getPaymentReturn(key: String): ApiResult<HostedPaymentAttempt> =
+        executeRemoteOnly(
+            remoteCall = { remote.getPaymentReturn(key) },
+            unavailableWhenDemo = { ApiResult.Error(ApiError.UnsupportedEndpoint("الدفع الإلكتروني يتطلب الاتصال بالخادم.")) },
+        )
+
+    override suspend fun getFeePolicy(): ApiResult<FeePolicy> =
+        executeRemoteOnly(
+            remoteCall = { remote.getFeePolicy() },
+            unavailableWhenDemo = { ApiResult.Success(FeePolicy()) },
+        )
+
+    override suspend fun createBookingRequest(
+        bookingId: String,
+        requestType: String,
+        reason: String,
+        newTripId: String?,
+    ): ApiResult<BookingRequestRecord> = executeRemoteOnly(
+        remoteCall = { remote.createBookingRequest(bookingId, requestType, reason, newTripId) },
+        unavailableWhenDemo = { ApiResult.Error(ApiError.UnsupportedEndpoint("يتطلب الاتصال بالخادم.")) },
+    )
+
+    override suspend fun getBookingRequests(): ApiResult<List<BookingRequestRecord>> =
+        executeRemoteOnly(
+            remoteCall = { remote.getBookingRequests() },
+            unavailableWhenDemo = { ApiResult.Success(emptyList()) },
+        )
+
     override suspend fun getTickets(): ApiResult<List<TicketRecord>> =
         execute(remoteCall = { remote.getTickets() }, localCall = { local.getTickets() })
 
+    override suspend fun getTicketsFiltered(bookingId: String?, status: String?): ApiResult<List<TicketRecord>> =
+        execute(
+            remoteCall = { remote.getTicketsFiltered(bookingId, status) },
+            localCall = { local.getTickets() },
+        )
+
     override suspend fun getTicketDetail(ticketId: String): ApiResult<TicketRecord> =
         execute(remoteCall = { remote.getTicketDetail(ticketId) }, localCall = { local.getTicketDetail(ticketId) })
+
+    override suspend fun verifyTicketQr(qrToken: String): ApiResult<TicketRecord> =
+        executeRemoteOnly(
+            remoteCall = { remote.verifyTicketQr(qrToken) },
+            unavailableWhenDemo = { ApiResult.Error(ApiError.UnsupportedEndpoint("التحقق المباشر يتطلب الاتصال بالخادم.")) },
+        )
 
     override suspend fun getNotifications(): ApiResult<List<AppNotification>> =
         execute(remoteCall = { remote.getNotifications() }, localCall = { local.getNotifications() })
@@ -300,25 +506,32 @@ class HybridRihlaRepository(
             localCall = { local.markNotificationRead(notificationId) },
         )
 
-    override suspend fun getCompanyRatings(): ApiResult<List<CompanyRatingSummary>> =
-        execute(
-            remoteCall = { remote.getCompanyRatings() },
-            localCall = { local.getCompanyRatings() },
+    override suspend fun getCmsPages(): ApiResult<List<CmsPageSummary>> =
+        executeRemoteOnly(
+            remoteCall = { remote.getCmsPages() },
+            unavailableWhenDemo = { ApiResult.Success(emptyList()) },
         )
 
-    override suspend fun submitBookingReview(
-        bookingId: String,
-        rating: Int,
-        companyRating: Int?,
-        agentRating: Int?,
-        recommendation: Boolean,
-        comment: String?,
-    ): ApiResult<TripReviewResult> = execute(
-        remoteCall = {
-            remote.submitBookingReview(bookingId, rating, companyRating, agentRating, recommendation, comment)
-        },
-        localCall = {
-            local.submitBookingReview(bookingId, rating, companyRating, agentRating, recommendation, comment)
-        },
+    override suspend fun getCmsPage(slug: String): ApiResult<CmsPageDetail> =
+        executeRemoteOnly(
+            remoteCall = { remote.getCmsPage(slug) },
+            unavailableWhenDemo = { ApiResult.Error(ApiError.UnsupportedEndpoint("يتطلب الاتصال بالخادم.")) },
+        )
+
+    override suspend fun getContactChannels(): ApiResult<List<ContactChannelOption>> =
+        executeRemoteOnly(
+            remoteCall = { remote.getContactChannels() },
+            unavailableWhenDemo = { ApiResult.Success(emptyList()) },
+        )
+
+    override suspend fun sendContactMessage(
+        name: String,
+        email: String,
+        phone: String?,
+        subject: String,
+        message: String,
+    ): ApiResult<Unit> = executeRemoteOnly(
+        remoteCall = { remote.sendContactMessage(name, email, phone, subject, message) },
+        unavailableWhenDemo = { ApiResult.Error(ApiError.UnsupportedEndpoint("يتطلب الاتصال بالخادم.")) },
     )
 }

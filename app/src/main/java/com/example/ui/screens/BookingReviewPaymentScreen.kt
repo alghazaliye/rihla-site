@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import com.example.core.validation.SeatLayoutCalculator
 
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -95,6 +96,9 @@ fun BookingReviewPaymentScreen(
     onGoToMyBookings: () -> Unit,
     onOpenPaymentProofScreen: (String) -> Unit,
     onBack: () -> Unit,
+    onVerifyTimeoutBooking: () -> Unit = {},
+    onStartHostedPayment: (String) -> Unit = {},
+    onRefreshPaymentAttempt: (String, String) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -166,7 +170,7 @@ fun BookingReviewPaymentScreen(
                                 onSubmitBooking(bytes, mime)
                             },
                             isLoading = state.isSubmittingBooking,
-                            enabled = !state.isSubmittingBooking && state.tripDetail != null,
+                            enabled = !state.isSubmittingBooking && !state.bookingTimeoutUnconfirmed && state.tripDetail != null,
                             modifier = Modifier.weight(0.62f),
                             testTag = "submit_booking_button",
                         )
@@ -237,6 +241,24 @@ fun BookingReviewPaymentScreen(
                                 )
                             }
                             if (!isConfirmed) {
+                                val supportsGateway = state.selectedPaymentChannel?.code.equals("gateway", ignoreCase = true) ||
+                                    state.paymentChannels.any { it.code.equals("gateway", ignoreCase = true) }
+                                if (supportsGateway) {
+                                    HostedPaymentSection(
+                                        bookingId = createdBooking.id,
+                                        state = state,
+                                        isArabic = isArabic,
+                                        onStartHostedPayment = { onStartHostedPayment(createdBooking.id) },
+                                        onOpenCheckoutUrl = { url ->
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                            }
+                                        },
+                                        onRefreshAttempt = { attemptId ->
+                                            onRefreshPaymentAttempt(attemptId, createdBooking.id)
+                                        },
+                                    )
+                                }
                                 OutlinedButton(
                                     onClick = { onOpenPaymentProofScreen(createdBooking.id) },
                                     modifier = Modifier
@@ -269,10 +291,53 @@ fun BookingReviewPaymentScreen(
 
                     InlineErrorBanner(message = state.bookingSubmitError)
 
+                    if (state.bookingTimeoutUnconfirmed) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.medium,
+                            colors = CardDefaults.cardColors(containerColor = semantic.warningContainer),
+                            border = BorderStroke(1.dp, semantic.warning.copy(alpha = 0.45f)),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = if (isArabic) {
+                                        "تحقق من الحجوزات قبل المحاولة مجددًا لمنع التكرار"
+                                    } else {
+                                        "Verify Existing Bookings Before Retrying"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                RihlaPrimaryButton(
+                                    text = if (isArabic) "التحقق من حالة الحجز على الخادم" else "Check Server Bookings",
+                                    onClick = onVerifyTimeoutBooking,
+                                    isLoading = state.isCheckingPendingBooking,
+                                    testTag = "verify_timeout_booking_button",
+                                )
+                            }
+                        }
+                    }
+
                     state.tripDetail?.summary?.let { summary ->
                         val unitPrice = state.selectedSegment?.priceAmount ?: summary.priceAmount
                         val currency = state.selectedSegment?.currencyCode ?: summary.currencyCode
-                        val totalAmount = state.selectedSeats.sumOf { it.priceAmount ?: unitPrice }
+                        val subtotalAmount = state.selectedSeats.sumOf { it.priceAmount ?: unitPrice }
+                        val taxSettings = state.selectedPaymentChannel?.taxSettings
+                        val taxEnabled = taxSettings?.enabled == true && taxSettings.rate > 0.0
+                        val isInclusive = taxSettings?.invoiceMode.equals("inclusive", ignoreCase = true)
+                        val taxAmount = if (taxEnabled) {
+                            if (isInclusive) {
+                                subtotalAmount - (subtotalAmount / (1.0 + taxSettings!!.rate / 100.0))
+                            } else {
+                                subtotalAmount * (taxSettings!!.rate / 100.0)
+                            }
+                        } else {
+                            0.0
+                        }
+                        val totalAmount = if (taxEnabled && !isInclusive) subtotalAmount + taxAmount else subtotalAmount
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.large,
@@ -294,13 +359,13 @@ fun BookingReviewPaymentScreen(
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    text = "${state.searchQuery.travelDate} • ${com.example.ui.components.TripCardFormatters.formatTime12h(summary.departureTime, isArabic)} - ${com.example.ui.components.TripCardFormatters.formatTime12h(summary.arrivalTime, isArabic)}",
+                                    text = "${state.searchQuery.travelDate} • ${summary.departureTime} - ${summary.arrivalTime}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 state.selectedSegment?.let { seg ->
                                     Text(
-                                        text = "${seg.fromStation} ← ${seg.toStation} (${com.example.ui.components.TripCardFormatters.formatTime12h(seg.departureTime, isArabic)})",
+                                        text = "${seg.fromStation} ← ${seg.toStation} (${seg.departureTime})",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -314,8 +379,42 @@ fun BookingReviewPaymentScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
                                 )
-                                if (totalAmount > 0.0) {
+                                if (subtotalAmount > 0.0) {
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    if (taxEnabled) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                text = if (isArabic) "المجموع الفرعي" else "Subtotal",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                            Text(
+                                                text = String.format(java.util.Locale.US, "%.2f %s", subtotalAmount, currency),
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            val label = taxSettings?.labelAr?.takeIf { it.isNotBlank() }
+                                                ?: if (isArabic) "الضريبة" else "Tax"
+                                            Text(
+                                                text = "$label (${taxSettings?.rate}%)" + if (isInclusive) {
+                                                    if (isArabic) " (شاملة)" else " (incl.)"
+                                                } else "",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                            Text(
+                                                text = String.format(java.util.Locale.US, "%.2f %s", taxAmount, currency),
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                        }
+                                    }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -327,7 +426,7 @@ fun BookingReviewPaymentScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                         Text(
-                                            text = com.example.ui.components.TripCardFormatters.formatPrice(totalAmount, currency),
+                                            text = String.format(java.util.Locale.US, "%.2f %s", totalAmount, currency),
                                             style = MaterialTheme.typography.titleLarge,
                                             color = MaterialTheme.colorScheme.secondary,
                                             fontWeight = FontWeight.Bold,
@@ -408,6 +507,8 @@ fun PaymentProofScreen(
     onClearReceipt: () -> Unit,
     onSubmitPaymentProof: (ByteArray?, String?) -> Unit,
     onBack: () -> Unit,
+    onStartHostedPayment: (String) -> Unit = {},
+    onRefreshPaymentAttempt: (String, String) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -535,6 +636,95 @@ fun PaymentProofScreen(
                     },
                     onClearImage = onClearReceipt,
                 )
+
+                val supportsGateway = state.selectedPaymentChannel?.code.equals("gateway", ignoreCase = true) ||
+                    state.paymentChannels.any { it.code.equals("gateway", ignoreCase = true) }
+                if (supportsGateway) {
+                    HostedPaymentSection(
+                        bookingId = bookingId,
+                        state = state,
+                        isArabic = isArabic,
+                        onStartHostedPayment = { onStartHostedPayment(bookingId) },
+                        onOpenCheckoutUrl = { url ->
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }
+                        },
+                        onRefreshAttempt = { attemptId ->
+                            onRefreshPaymentAttempt(attemptId, bookingId)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HostedPaymentSection(
+    bookingId: String,
+    state: BookingFlowUiState,
+    isArabic: Boolean,
+    onStartHostedPayment: () -> Unit,
+    onOpenCheckoutUrl: (String) -> Unit,
+    onRefreshAttempt: (String) -> Unit,
+) {
+    val semantic = LocalRihlaSemanticColors.current
+    val attempt = state.hostedPaymentAttempt
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = if (isArabic) "الدفع الإلكتروني المباشر" else "Online Hosted Checkout",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            InlineErrorBanner(message = state.hostedPaymentError)
+            if (attempt == null) {
+                RihlaPrimaryButton(
+                    text = if (isArabic) "الدفع الإلكتروني الآن" else "Pay Online Now",
+                    onClick = onStartHostedPayment,
+                    isLoading = state.isCreatingHostedPayment,
+                    testTag = "start_hosted_payment_button",
+                )
+            } else {
+                val statusLabel = when {
+                    attempt.isPaid -> if (isArabic) "تم تأكيد الدفع بنجاح" else "Payment Paid & Confirmed"
+                    attempt.isTerminalFailure -> if (isArabic) "فشلت أو انتهت محاولة الدفع (${attempt.state})" else "Payment ${attempt.state}"
+                    else -> if (isArabic) "بانتظار إتمام الدفع (${attempt.state})" else "Awaiting Payment (${attempt.state})"
+                }
+                Text(
+                    text = statusLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (attempt.isPaid) semantic.success else MaterialTheme.colorScheme.onSurface,
+                )
+                if (!attempt.checkoutUrl.isNullOrBlank() && !attempt.isPaid && !attempt.isTerminalFailure) {
+                    OutlinedButton(
+                        onClick = { onOpenCheckoutUrl(attempt.checkoutUrl) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("open_checkout_url_button"),
+                    ) {
+                        Text(if (isArabic) "فتح صفحة الدفع في المتصفح" else "Open Payment Page")
+                    }
+                }
+                if (!attempt.isPaid) {
+                    RihlaPrimaryButton(
+                        text = if (isArabic) "التحقق من حالة الدفع" else "Verify Payment Status",
+                        onClick = { onRefreshAttempt(attempt.id) },
+                        isLoading = state.isPollingPayment,
+                        testTag = "refresh_hosted_payment_button",
+                    )
+                }
             }
         }
     }
@@ -620,6 +810,30 @@ private fun PaymentProofSectionCard(
                     }
 
                     val selectedChannel = state.selectedPaymentChannel
+                    if (selectedChannel != null && selectedChannel.gatewayProviders.isNotEmpty()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = if (isArabic) "مزوّدو البوابة الإلكترونية المتاحون:" else "Available Gateway Providers:",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                selectedChannel.gatewayProviders.forEach { gp ->
+                                    Text(
+                                        text = "• ${gp.displayName}" + if (gp.description.isNotBlank()) " (${gp.description})" else "",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                            }
+                        }
+                    }
                     if (selectedChannel != null && selectedChannel.bankAccounts.isNotEmpty()) {
                         Text(
                             text = if (isArabic) "اختيار الحساب البنكي للتحويل" else "Select Bank Account",

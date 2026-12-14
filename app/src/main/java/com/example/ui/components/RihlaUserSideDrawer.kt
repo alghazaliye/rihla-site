@@ -33,12 +33,14 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.DirectionsBus
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.SupportAgent
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -92,7 +94,6 @@ fun RihlaUserSideDrawerSheet(
     onNavigateHome: () -> Unit,
     onNavigateBookings: () -> Unit,
     onNavigateNotifications: () -> Unit,
-    onNavigateRatings: () -> Unit = {},
     onNavigateAccount: () -> Unit,
     onOpenEditProfile: () -> Unit,
     onOpenLogin: () -> Unit,
@@ -100,6 +101,8 @@ fun RihlaUserSideDrawerSheet(
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
     onLogout: () -> Unit,
+    onNavigateSecurity: () -> Unit = {},
+    onNavigateSupport: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val semantic = LocalRihlaSemanticColors.current
@@ -226,17 +229,6 @@ fun RihlaUserSideDrawerSheet(
                     testTag = "drawer_nav_notifications",
                 )
                 DrawerNavItem(
-                    label = stringResource(R.string.ratings_title),
-                    selected = currentRoute?.startsWith("ratings") == true,
-                    icon = Icons.Outlined.StarOutline,
-                    selectedIcon = Icons.Filled.Star,
-                    onClick = {
-                        onCloseDrawer()
-                        onNavigateRatings()
-                    },
-                    testTag = "drawer_nav_ratings",
-                )
-                DrawerNavItem(
                     label = stringResource(R.string.nav_account),
                     selected = currentRoute == "account",
                     icon = Icons.Outlined.Person,
@@ -246,6 +238,30 @@ fun RihlaUserSideDrawerSheet(
                         onNavigateAccount()
                     },
                     testTag = "drawer_nav_account",
+                )
+                if (sessionState is SessionState.Authenticated) {
+                    DrawerNavItem(
+                        label = stringResource(R.string.security_profile_title),
+                        selected = currentRoute == "customer_security",
+                        icon = Icons.Outlined.Security,
+                        selectedIcon = Icons.Filled.Security,
+                        onClick = {
+                            onCloseDrawer()
+                            onNavigateSecurity()
+                        },
+                        testTag = "drawer_nav_security",
+                    )
+                }
+                DrawerNavItem(
+                    label = stringResource(R.string.support_help_title),
+                    selected = currentRoute == "support_help",
+                    icon = Icons.Outlined.SupportAgent,
+                    selectedIcon = Icons.Filled.SupportAgent,
+                    onClick = {
+                        onCloseDrawer()
+                        onNavigateSupport()
+                    },
+                    testTag = "drawer_nav_support",
                 )
             }
 

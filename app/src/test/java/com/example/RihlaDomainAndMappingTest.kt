@@ -680,68 +680,62 @@ class RihlaDomainAndMappingTest {
     }
 
     @Test
-    fun `canonical 32-seat coach layout matches 2 plus 1 design with door gap and 4-seat back row`() {
-        val seats32 = (1..32).map { n ->
-            BusSeatDto(id = "$n", seatCode = "$n", seatRow = 1, columnCode = "A", seatIsAvailable = 1, isBooked = 0)
-        }
-        val rows32 = SeatLayoutCalculator.buildCoachRows(SeatMapDto(tripId = "t-32", seats = seats32).toDomain())
-        assertEquals(11, rows32.size)
+    fun `trip stop computes scheduled time from offset minutes and payment options parse tax settings`() {
+        val stop = com.example.data.remote.dto.TripStopDto(
+            id = "st-2",
+            cityName = "تعز",
+            stationName = "محطة تعز",
+            stationAddress = "شارع التحرير",
+            stopOrder = 2,
+            arrivalOffsetMinutes = 150,
+            departureOffsetMinutes = 165,
+        ).toDomain(tripDepartureAt = "2026-12-20 08:00:00")
 
-        // Row 1: [1, 2, Aisle, 3]
-        assertEquals(4, rows32[0].size)
-        assertEquals("1", (rows32[0][0] as CoachSlot.Seat).seat.seatNumber)
-        assertEquals("2", (rows32[0][1] as CoachSlot.Seat).seat.seatNumber)
-        assertTrue(rows32[0][2] is CoachSlot.Aisle)
-        assertEquals("3", (rows32[0][3] as CoachSlot.Seat).seat.seatNumber)
+        assertEquals("2026-12-20 10:30", stop.scheduledTime)
+        assertEquals("شارع التحرير", stop.stationAddress)
+        assertEquals(150, stop.arrivalOffsetMinutes)
 
-        // Row 2: [6, 5, Aisle, 4]
-        assertEquals("6", (rows32[1][0] as CoachSlot.Seat).seat.seatNumber)
-        assertEquals("5", (rows32[1][1] as CoachSlot.Seat).seat.seatNumber)
-        assertEquals("4", (rows32[1][3] as CoachSlot.Seat).seat.seatNumber)
-
-        // Row 4 & 5: Door gap on right side ([11,10,Aisle,Empty] & [13,12,Aisle,Empty])
-        assertEquals("11", (rows32[3][0] as CoachSlot.Seat).seat.seatNumber)
-        assertEquals("10", (rows32[3][1] as CoachSlot.Seat).seat.seatNumber)
-        assertTrue(rows32[3][3] is CoachSlot.Empty)
-        assertEquals("13", (rows32[4][0] as CoachSlot.Seat).seat.seatNumber)
-        assertEquals("12", (rows32[4][1] as CoachSlot.Seat).seat.seatNumber)
-        assertTrue(rows32[4][3] is CoachSlot.Empty)
-
-        // Row 6: [15, 14, Aisle, 25]
-        assertEquals("15", (rows32[5][0] as CoachSlot.Seat).seat.seatNumber)
-        assertEquals("14", (rows32[5][1] as CoachSlot.Seat).seat.seatNumber)
-        assertEquals("25", (rows32[5][3] as CoachSlot.Seat).seat.seatNumber)
-
-        // Row 11: continuous 4-seat back row [32, 31, 30, 29]
-        assertEquals(listOf("32", "31", "30", "29"), rows32[10].map { (it as CoachSlot.Seat).seat.seatNumber })
+        val taxJson = """
+            {
+              "success": true,
+              "data": {
+                "settings": { "allow_bank_transfer": 1, "allow_gateway": 1 },
+                "tax": { "enabled": true, "rate": 15.0, "label_ar": "ضريبة القيمة المضافة", "invoice_mode": "exclusive" },
+                "gateway": {
+                  "providers": [
+                    { "code": "moyasar", "display_name": "Moyasar Cards", "methods": ["mada", "visa"] }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+        val parsed = PaymentOptionsParser.parse(taxJson)
+        val gateway = parsed.first { it.code == "gateway" }
+        val tax = requireNotNull(gateway.taxSettings)
+        assertTrue(tax.enabled)
+        assertEquals(15.0, tax.rate, 0.01)
+        assertEquals(1, gateway.gatewayProviders.size)
+        assertEquals("Moyasar Cards", gateway.gatewayProviders.first().displayName)
     }
 
     @Test
-    fun `arabic bus type labels normalize tourist variants and booking statuses support completed and expired`() {
-        assertEquals("سياحي", TripCardFormatters.busTypeLabel("tourist", isArabic = true))
-        assertEquals("سياحي", TripCardFormatters.busTypeLabel("tourist_bus", isArabic = true))
-        assertEquals("سياحي", TripCardFormatters.busTypeLabel("touristic", isArabic = true))
-        assertEquals("سياحي", TripCardFormatters.busTypeLabel("coach", isArabic = true))
-        assertEquals("سياحي", TripCardFormatters.busTypeLabel("سياحة", isArabic = true))
-        assertEquals("سياحي", TripCardFormatters.busTypeLabel("حافلة سياحية", isArabic = true))
-        assertEquals("Tourist", TripCardFormatters.busTypeLabel("سياحي", isArabic = false))
+    fun `qr code generator builds valid ISO 18004 matrix with finder patterns for server tokens`() {
+        val shortToken = "RHL-TKT-2026-99881"
+        val m1 = com.example.ui.components.QrCodeGenerator.encodeToMatrix(shortToken)
+        assertNotNull(m1)
+        assertEquals(25, m1!!.size) // Version 2 covers 18 bytes in Byte mode at ECC L
+        // Top-left 7x7 finder corners must be dark
+        assertTrue(m1[0][0])
+        assertTrue(m1[0][6])
+        assertTrue(m1[6][0])
+        assertTrue(m1[3][3])
+        assertFalse(m1[1][1])
 
-        val touristTrip = TripSummaryDto(
-            id = "t-tour",
-            companyName = "شركة المتصدار",
-            originName = "صنعاء",
-            destinationName = "جدة",
-            departureAt = "2026-12-20 08:00:00",
-            amount = 50000.0,
-            currencySymbol = "ر.ي",
-            busType = "tourist_bus",
-            availableSeats = 32,
-        ).toDomain()
-        assertEquals("سياحي", TripCardFormatters.busTypeLabel(touristTrip.busClassLabel, isArabic = true))
-
-        assertEquals(BookingStatus.COMPLETED, BookingStatus.fromApi("completed"))
-        assertEquals(BookingStatus.EXPIRED, BookingStatus.fromApi("expired"))
-        assertEquals(true, com.example.data.remote.dto.parseFlexibleBool(1))
-        assertEquals(false, com.example.data.remote.dto.parseFlexibleBool("0"))
+        // Larger token (~70 chars) uses higher version cleanly
+        val longToken = "https://rihla.test/tickets/verify/a9f3e7b1c2d4e6f80123456789abcdef"
+        val m2 = com.example.ui.components.QrCodeGenerator.encodeToMatrix(longToken)
+        assertNotNull(m2)
+        assertTrue(m2!!.size >= 33)
+        assertNull(com.example.ui.components.QrCodeGenerator.encodeToMatrix("   "))
     }
 }

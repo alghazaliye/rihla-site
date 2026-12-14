@@ -152,18 +152,13 @@ fun BusSeatMapView(
 ) {
     val semantic = LocalRihlaSemanticColors.current
     val coachRows = remember(seatMap) { SeatLayoutCalculator.buildCoachRows(seatMap) }
-    val maxRowCols = remember(coachRows) { coachRows.maxOfOrNull { it.size } ?: 5 }
-    val isNarrowCoach = maxRowCols <= 4
 
     Box(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            modifier = Modifier.widthIn(
-                min = if (isNarrowCoach) 240.dp else 276.dp,
-                max = if (isNarrowCoach) 248.dp else 294.dp,
-            ),
+            modifier = Modifier.widthIn(min = 276.dp, max = 294.dp),
             shape = RoundedCornerShape(32.dp),
             color = semantic.seatBusChassis,
             border = BorderStroke(1.2.dp, semantic.seatBusBorder),
@@ -191,8 +186,8 @@ fun BusSeatMapView(
                         )
                     }
 
-                    // Dynamic coach rows: 2+2 or 2+1 rows keep aligned left/right columns with aisle;
-                    // back row distributes evenly across the bus width.
+                    // Dynamic coach rows: 2+2 rows keep tight left/right pairs with wide center aisle;
+                    // 5-seat back row distributes evenly so middle seat 50 centers in the aisle.
                     coachRows.forEach { rowSlots ->
                         val aisleIndex = rowSlots.indexOf(CoachSlot.Aisle)
                         if (aisleIndex >= 0) {
@@ -204,7 +199,7 @@ fun BusSeatMapView(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(if (isNarrowCoach) 9.dp else 0.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(0.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     leftSlots.forEach { slot ->
@@ -218,7 +213,7 @@ fun BusSeatMapView(
                                 }
                                 Spacer(modifier = Modifier.weight(1f))
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(if (isNarrowCoach) 9.dp else 0.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(0.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     rightSlots.forEach { slot ->

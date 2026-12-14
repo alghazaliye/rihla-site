@@ -104,7 +104,7 @@ fun TripDetailsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
-                                text = TripCardFormatters.formatPrice(activePrice, activeCurrency),
+                                text = "$activePrice $activeCurrency",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.secondary,
                                 fontWeight = FontWeight.Bold,
@@ -259,9 +259,14 @@ fun TripDetailsScreen(
                                             style = MaterialTheme.typography.titleLarge,
                                             fontWeight = FontWeight.Bold,
                                         )
-                                        TripCardFormatters.busTypeLabel(detail.summary.busClassLabel, isArabic)?.let { cls ->
+                                        val subMeta = listOfNotNull(
+                                            TripCardFormatters.busTypeLabel(detail.summary.busClassLabel, isArabic),
+                                            detail.summary.busName?.takeIf { it.isNotBlank() },
+                                            detail.summary.tripNumber?.takeIf { it.isNotBlank() },
+                                        ).joinToString(" • ")
+                                        if (subMeta.isNotBlank()) {
                                             Text(
-                                                text = cls,
+                                                text = subMeta,
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = MaterialTheme.colorScheme.primary,
                                             )
@@ -275,11 +280,7 @@ fun TripDetailsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = TripCardFormatters.formatTime12h(detail.summary.departureTime, isArabic),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Bold,
-                                        )
+                                        Text(detail.summary.departureTime, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                         Text(detail.summary.originCityName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                         Text(detail.summary.originStationName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
@@ -291,11 +292,7 @@ fun TripDetailsScreen(
                                         Text(detail.summary.durationText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                                        Text(
-                                            text = TripCardFormatters.formatTime12h(detail.summary.arrivalTime, isArabic),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Bold,
-                                        )
+                                        Text(detail.summary.arrivalTime, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                         Text(detail.summary.destinationCityName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                         Text(detail.summary.destinationStationName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
@@ -343,6 +340,13 @@ fun TripDetailsScreen(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(stop.cityName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                                 Text(stop.stationName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                if (!stop.stationAddress.isNullOrBlank()) {
+                                                    Text(
+                                                        text = stop.stationAddress,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
                                             }
                                             Text(stop.scheduledTime, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                                         }
@@ -392,13 +396,13 @@ fun TripDetailsScreen(
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text("${seg.fromStation} ← ${seg.toStation}", style = MaterialTheme.typography.titleSmall)
                                                     Text(
-                                                        "${TripCardFormatters.formatTime12h(seg.departureTime, isArabic)} - ${TripCardFormatters.formatTime12h(seg.arrivalTime, isArabic)} • ${seg.availableSeats} ${if (isArabic) "مقعد" else "seats"}",
+                                                        "${seg.departureTime} - ${seg.arrivalTime} • ${seg.availableSeats} ${if (isArabic) "مقعد" else "seats"}",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )
                                                 }
                                                 Text(
-                                                    text = TripCardFormatters.formatPrice(seg.priceAmount, seg.currencyCode),
+                                                    text = "${seg.priceAmount} ${seg.currencyCode}",
                                                     style = MaterialTheme.typography.titleSmall,
                                                     fontWeight = FontWeight.Bold,
                                                     color = MaterialTheme.colorScheme.secondary,

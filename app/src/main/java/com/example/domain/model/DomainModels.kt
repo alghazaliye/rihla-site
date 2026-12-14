@@ -39,17 +39,57 @@ data class UserProfile(
     val cityId: String? = null,
     val cityName: String? = null,
     val profileImageUrl: String? = null,
+    val emailVerified: Boolean = false,
+    val phoneVerified: Boolean = false,
+    val roles: List<String> = emptyList(),
+    val permissions: List<String> = emptyList(),
+    val companyId: String? = null,
+    val agentId: String? = null,
+)
+
+data class CustomerSavedProfile(
+    val fullNameAr: String = "",
+    val fullNameEn: String = "",
+    val gender: PassengerGender? = null,
+    val phoneCountryCode: String = "+967",
+    val phone: String = "",
+    val passportNumber: String = "",
+    val birthDate: String = "",
+    val birthPlace: String = "",
+    val passportIssueDate: String = "",
+    val passportIssuePlace: String = "",
+    val nationality: String = "",
+)
+
+data class UserSessionItem(
+    val id: String,
+    val deviceName: String,
+    val ipAddress: String,
+    val userAgent: String,
+    val lastActiveAt: String,
+    val createdAt: String,
+    val isCurrent: Boolean,
+)
+
+data class UserActivityItem(
+    val id: String,
+    val action: String,
+    val description: String,
+    val ipAddress: String,
+    val createdAt: String,
 )
 
 enum class OtpPurpose(val apiScope: String) {
     LOGIN("login"),
     REGISTRATION("registration"),
     PASSWORD_RECOVERY("password_recovery"),
+    VERIFICATION("verification"),
 }
 
 data class OtpChannel(
     val id: String,
     val label: String,
+    val enabled: Boolean = true,
 )
 
 data class OtpChallenge(
@@ -60,6 +100,8 @@ data class OtpChallenge(
     val resendAfterSeconds: Int,
     val codeMinLength: Int = 4,
     val codeMaxLength: Int = 8,
+    val availableChannels: List<OtpChannel> = emptyList(),
+    val expiresAt: String? = null,
 )
 
 data class CountryOption(
@@ -74,11 +116,40 @@ data class CityOption(
     val countryId: String? = null,
 )
 
+data class CurrencyOption(
+    val id: String,
+    val code: String,
+    val symbol: String,
+    val name: String,
+    val exchangeRate: Double = 1.0,
+)
+
+data class StationOption(
+    val id: String,
+    val name: String,
+    val address: String = "",
+    val cityId: String? = null,
+    val cityName: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+)
+
+data class RouteSummary(
+    val id: String,
+    val name: String,
+    val originCityName: String,
+    val destinationCityName: String,
+    val distanceKm: Double? = null,
+    val estimatedMinutes: Int? = null,
+    val stopsCount: Int = 0,
+)
+
 data class TripSearchQuery(
     val originCity: CityOption? = null,
     val destinationCity: CityOption? = null,
     val travelDate: String = "",
     val passengersCount: Int = 1,
+    val busTypeFilter: String? = null,
 )
 
 enum class TripSortOption {
@@ -110,11 +181,19 @@ data class TripSummary(
     val totalSeats: Int = 0,
     val rating: Double? = null,
     val ratingCount: Int = 0,
-    val recommendationPercent: Int? = null,
-    val companyRating: Double? = null,
-    val companyRatingCount: Int = 0,
     val galleryImages: List<String> = emptyList(),
     val companyId: String? = null,
+    val busName: String? = null,
+    val modelYear: Int? = null,
+    val currencySymbol: String? = null,
+    val rawCurrencyCode: String? = null,
+    val pricePreviousAmount: Double? = null,
+    val priceChangeType: String? = null,
+    val companyRating: Double? = null,
+    val companyRatingCount: Int = 0,
+    val recommendationPercent: Int? = null,
+    val routeName: String? = null,
+    val companyPhone: String? = null,
 )
 
 data class TripStop(
@@ -123,6 +202,11 @@ data class TripStop(
     val stationName: String,
     val scheduledTime: String,
     val orderIndex: Int,
+    val stationAddress: String? = null,
+    val arrivalOffsetMinutes: Int? = null,
+    val departureOffsetMinutes: Int? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
 )
 
 data class TripSegment(
@@ -134,6 +218,11 @@ data class TripSegment(
     val priceAmount: Double,
     val currencyCode: String,
     val availableSeats: Int,
+    val originOrder: Int? = null,
+    val destinationOrder: Int? = null,
+    val originStationAddress: String? = null,
+    val destinationStationAddress: String? = null,
+    val isDirect: Boolean = true,
 )
 
 data class TripDetail(
@@ -240,6 +329,23 @@ data class BankAccountOption(
     val accountHolder: String,
     val accountNumber: String,
     val iban: String? = null,
+    val branchName: String? = null,
+    val notes: String? = null,
+    val currencyCode: String? = null,
+)
+
+data class TaxSettings(
+    val enabled: Boolean = false,
+    val rate: Double = 0.0,
+    val labelAr: String = "",
+    val invoiceMode: String = "exclusive",
+)
+
+data class GatewayProviderOption(
+    val code: String,
+    val displayName: String,
+    val description: String = "",
+    val methods: List<String> = emptyList(),
 )
 
 data class PaymentChannelOption(
@@ -251,7 +357,26 @@ data class PaymentChannelOption(
     val maxReceiptSizeBytes: Long = 5L * 1024L * 1024L,
     val allowedMimeTypes: List<String> = listOf("image/jpeg", "image/png", "image/webp"),
     val bankAccounts: List<BankAccountOption> = emptyList(),
+    val taxSettings: TaxSettings? = null,
+    val gatewayProviders: List<GatewayProviderOption> = emptyList(),
 )
+
+data class HostedPaymentAttempt(
+    val id: String,
+    val bookingId: String = "",
+    val bookingNumber: String = "",
+    val providerCode: String = "",
+    val providerStatus: String = "",
+    val state: String = "created",
+    val checkoutUrl: String? = null,
+    val amount: Double? = null,
+    val currencyCode: String? = null,
+    val expiresAt: String? = null,
+    val createdAt: String? = null,
+) {
+    val isPaid: Boolean get() = state.equals("paid", ignoreCase = true)
+    val isTerminalFailure: Boolean get() = state.lowercase() in setOf("failed", "expired", "refunded", "cancelled")
+}
 
 enum class BookingStatus(val apiValue: String) {
     PENDING("pending"),
@@ -264,12 +389,12 @@ enum class BookingStatus(val apiValue: String) {
 
     companion object {
         fun fromApi(raw: String?): BookingStatus = when (raw?.trim()?.lowercase()) {
-            "pending", "awaiting_payment", "in_review" -> PENDING
+            "pending", "awaiting_payment", "in_review", "reserved" -> PENDING
             "confirmed", "paid", "approved" -> CONFIRMED
-            "completed", "done", "finished" -> COMPLETED
+            "completed", "finished" -> COMPLETED
             "rejected", "declined", "failed" -> REJECTED
             "cancelled", "canceled" -> CANCELLED
-            "expired", "timed_out" -> EXPIRED
+            "expired" -> EXPIRED
             else -> UNKNOWN
         }
     }
@@ -290,31 +415,21 @@ data class BookingRecord(
     val passengerNames: List<String>,
     val serverMessage: String? = null,
     val ticketId: String? = null,
-    val tripId: String? = null,
-    val companyId: String? = null,
-    val agentId: String? = null,
+    val paymentStatus: String? = null,
+    val paymentChannel: String? = null,
+    val paymentBankName: String? = null,
+    val paymentBankAccount: String? = null,
+    val paymentReferenceNumber: String? = null,
+    val paymentReceiptImageUrl: String? = null,
     val reviewSubmitted: Boolean = false,
-)
-
-data class CompanyRatingSummary(
-    val id: String,
-    val name: String,
-    val logoUrl: String? = null,
-    val coverImageUrl: String? = null,
-    val busTypes: List<String> = emptyList(),
-    val rating: Double? = null,
-    val ratingCount: Int = 0,
-    val completedTripsCount: Int = 0,
-)
-
-data class TripReviewResult(
-    val id: String,
-    val tripId: String?,
-    val rating: Int,
-    val companyRating: Int?,
-    val agentRating: Int?,
-    val recommendation: Boolean,
-    val message: String,
+    val heldUntil: String? = null,
+    val subtotalAmount: Double? = null,
+    val taxAmount: Double? = null,
+    val taxRate: Double? = null,
+    val cancellationReason: String? = null,
+    val tickets: List<TicketRecord> = emptyList(),
+    val tripId: String? = null,
+    val segmentId: String? = null,
 )
 
 data class TicketRecord(
@@ -328,6 +443,48 @@ data class TicketRecord(
     val routeSummary: String,
     val departureTime: String,
     val issuedAt: String,
+    val status: String = "active",
+    val amount: Double? = null,
+)
+
+data class FeePolicy(
+    val cancellationFeePercent: Double = 0.0,
+    val cancellationFreeHours: Int = 24,
+    val changeFeePercent: Double = 0.0,
+    val notes: String = "",
+)
+
+data class BookingRequestRecord(
+    val id: String,
+    val bookingId: String,
+    val bookingNumber: String = "",
+    val requestType: String,
+    val status: String,
+    val reason: String = "",
+    val feeAmount: Double? = null,
+    val refundAmount: Double? = null,
+    val createdAt: String = "",
+    val adminNotes: String? = null,
+)
+
+data class CmsPageSummary(
+    val slug: String,
+    val title: String,
+    val excerpt: String = "",
+)
+
+data class CmsPageDetail(
+    val slug: String,
+    val title: String,
+    val content: String,
+    val updatedAt: String = "",
+)
+
+data class ContactChannelOption(
+    val id: String,
+    val type: String,
+    val label: String,
+    val value: String,
 )
 
 data class AppNotification(

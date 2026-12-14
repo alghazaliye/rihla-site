@@ -30,6 +30,7 @@ sealed class ApiError(open val userMessage: String) {
 
     data class Forbidden(
         override val userMessage: String = "ليس لديك صلاحية لتنفيذ هذا الإجراء.",
+        val serverCode: String = "",
     ) : ApiError(userMessage)
 
     data class NotFound(
@@ -39,11 +40,17 @@ sealed class ApiError(open val userMessage: String) {
     data class ValidationError(
         override val userMessage: String,
         val fieldErrors: Map<String, String> = emptyMap(),
+        val serverCode: String = "",
     ) : ApiError(userMessage)
 
     data class SeatConflict(
         val code: String,
         override val userMessage: String,
+    ) : ApiError(userMessage)
+
+    data class Conflict(
+        val code: String = "CONFLICT",
+        override val userMessage: String = "يوجد تعارض مع حالة الطلب الحالية على الخادم.",
     ) : ApiError(userMessage)
 
     data class RateLimited(
@@ -83,6 +90,7 @@ object ApiErrorMapper {
         val parsed = parseSafeMap(rawErrorBody)
         val serverCode = (parsed["code"] as? String)
             ?: (parsed["error_code"] as? String)
+            ?: ((parsed["error"] as? Map<*, *>)?.get("code") as? String)
             ?: ""
         val serverMessage = extractSafeMessage(parsed)
         val fieldErrors = extractFieldErrors(parsed)
@@ -97,18 +105,31 @@ object ApiErrorMapper {
         }
 
         return when (httpCode) {
+            400 -> ApiError.ValidationError(
+                userMessage = serverMessage ?: "الطلب غير صالح. يرجى التحقق والمحاولة مجددًا.",
+                fieldErrors = fieldErrors,
+                serverCode = serverCode.uppercase(),
+            )
             401 -> ApiError.SessionExpired(serverMessage ?: "انتهت صلاحية الجلسة. يرجى تسجيل الدخول للمتابعة.")
             403 -> ApiError.Forbidden(
-                serverMessage ?: if (serverCode.equals("CSRF_VALIDATION_FAILED", ignoreCase = true)) {
-                    "تعذر التحقق من رمز الأمان (CSRF). أعد المحاولة."
-                } else {
-                    "ليس لديك صلاحية لتنفيذ هذا الإجراء."
+                userMessage = serverMessage ?: when {
+                    serverCode.equals("CSRF_VALIDATION_FAILED", ignoreCase = true) ->
+                        "تعذر التحقق من رمز الأمان (CSRF). أعد المحاولة."
+                    serverCode.equals("ACCOUNT_INACTIVE", ignoreCase = true) ->
+                        "هذا الحساب غير نشط حاليًا. يرجى التواصل مع الدعم."
+                    else -> "ليس لديك صلاحية لتنفيذ هذا الإجراء."
                 },
+                serverCode = serverCode.uppercase(),
             )
             404 -> ApiError.NotFound(serverMessage ?: "المسار أو العنصر المطلوب غير موجود.")
+            409 -> ApiError.Conflict(
+                code = serverCode.uppercase().ifBlank { "CONFLICT" },
+                userMessage = serverMessage ?: "يوجد تعارض مع حالة الطلب الحالية على الخادم.",
+            )
             415, 422 -> ApiError.ValidationError(
                 userMessage = serverMessage ?: "يرجى التحقق من الحقول المدخلة.",
                 fieldErrors = fieldErrors,
+                serverCode = serverCode.uppercase(),
             )
             429 -> ApiError.RateLimited(serverMessage ?: "تم تجاوز الحد المسموح من المحاولات. انتظر قليلًا.")
             in 500..599 -> ApiError.ServerError(

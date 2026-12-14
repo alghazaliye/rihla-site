@@ -34,7 +34,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -103,7 +104,8 @@ fun AccountScreen(
     onOpenDrawer: () -> Unit = {},
     onOpenRegister: () -> Unit = {},
     onOpenBookings: () -> Unit = {},
-    onOpenRatings: () -> Unit = {},
+    onOpenSecurity: () -> Unit = {},
+    onOpenSupport: () -> Unit = {},
     unreadNotificationsCount: Int = 0,
 ) {
     val isArabic = language == AppLanguage.ARABIC
@@ -259,10 +261,10 @@ fun AccountScreen(
                             )
                             HorizontalDivider()
                             AccountMenuRow(
-                                icon = Icons.Filled.Star,
-                                title = stringResource(R.string.ratings_title),
-                                onClick = onOpenRatings,
-                                testTag = "account_ratings_row",
+                                icon = Icons.Filled.Security,
+                                title = stringResource(R.string.security_profile_title),
+                                onClick = onOpenSecurity,
+                                testTag = "account_security_row",
                             )
                         }
                     }
@@ -330,19 +332,6 @@ fun AccountScreen(
                             }
                         }
                     }
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    ) {
-                        AccountMenuRow(
-                            icon = Icons.Filled.Star,
-                            title = stringResource(R.string.ratings_title),
-                            onClick = onOpenRatings,
-                            testTag = "guest_account_ratings_row",
-                        )
-                    }
                 }
             }
 
@@ -372,6 +361,21 @@ fun AccountScreen(
                     language = language,
                     onSelectLanguage = onSetLanguage,
                     modifier = Modifier.padding(16.dp),
+                )
+            }
+
+            // Help, CMS Policies & Support
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                AccountMenuRow(
+                    icon = Icons.Filled.SupportAgent,
+                    title = stringResource(R.string.support_help_title),
+                    onClick = onOpenSupport,
+                    testTag = "account_support_row",
                 )
             }
 

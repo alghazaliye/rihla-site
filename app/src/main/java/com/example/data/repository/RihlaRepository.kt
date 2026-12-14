@@ -11,10 +11,16 @@ import com.example.data.remote.RihlaApiService
 import com.example.data.remote.dto.ApiEnvelope
 import com.example.data.remote.dto.AuthResponseDto
 import com.example.data.remote.dto.BankAccountDto
+import com.example.data.remote.dto.BookingRequestEnvelopeDto
+import com.example.data.remote.dto.BookingReviewRequestDto
 import com.example.data.remote.dto.CancelBookingRequestDto
 import com.example.data.remote.dto.CompanyDto
+import com.example.data.remote.dto.ContactMessageRequestDto
 import com.example.data.remote.dto.CreateBookingRequestDto
+import com.example.data.remote.dto.CreateBookingRequestItemDto
+import com.example.data.remote.dto.CustomerProfileUpdateDto
 import com.example.data.remote.dto.EmptyEnvelopeDto
+import com.example.data.remote.dto.LanguageSetRequestDto
 import com.example.data.remote.dto.LoginRequestDto
 import com.example.data.remote.dto.OtpRequestDto
 import com.example.data.remote.dto.OtpResendDto
@@ -22,33 +28,44 @@ import com.example.data.remote.dto.OtpVerifyDto
 import com.example.data.remote.dto.PassengerRequestDto
 import com.example.data.remote.dto.PaymentChannelDto
 import com.example.data.remote.dto.RegisterRequestDto
+import com.example.data.remote.dto.RegistrationOtpRequestDto
 import com.example.data.remote.dto.ResetPasswordRequestDto
-import com.example.data.remote.dto.SubmitReviewRequestDto
 import com.example.data.remote.dto.TokenExchangeRequestDto
 import com.example.data.remote.dto.UpdateProfileRequestDto
-import com.example.data.remote.dto.parseFlexibleBool
+import com.example.data.remote.dto.VerificationRequestDto
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.AppNotification
 import com.example.domain.model.BankAccountOption
 import com.example.domain.model.BookingRecord
+import com.example.domain.model.BookingRequestRecord
 import com.example.domain.model.CityOption
-import com.example.domain.model.CompanyRatingSummary
+import com.example.domain.model.CmsPageDetail
+import com.example.domain.model.CmsPageSummary
+import com.example.domain.model.ContactChannelOption
 import com.example.domain.model.CountryOption
+import com.example.domain.model.CurrencyOption
+import com.example.domain.model.CustomerSavedProfile
+import com.example.domain.model.FeePolicy
+import com.example.domain.model.GatewayProviderOption
+import com.example.domain.model.HostedPaymentAttempt
 import com.example.domain.model.OtpChallenge
 import com.example.domain.model.OtpChannel
 import com.example.domain.model.OtpPurpose
 import com.example.domain.model.PassengerForm
 import com.example.domain.model.PaymentChannelOption
+import com.example.domain.model.RouteSummary
 import com.example.domain.model.SeatMap
+import com.example.domain.model.StationOption
+import com.example.domain.model.TaxSettings
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.TicketRecord
 import com.example.domain.model.TripDetail
-import com.example.domain.model.TripReviewResult
 import com.example.domain.model.TripSummary
+import com.example.domain.model.UserActivityItem
 import com.example.domain.model.UserProfile
+import com.example.domain.model.UserSessionItem
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.flow.Flow
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
@@ -68,6 +85,9 @@ interface RihlaRepository {
     suspend fun checkHealth(): ApiResult<Boolean>
     suspend fun getCurrentUser(): ApiResult<UserProfile>
     suspend fun login(identifier: String, password: String): ApiResult<LoginOutcome>
+    suspend fun loginWithOtpMode(identifier: String, password: String, otpMode: String?): ApiResult<LoginOutcome> =
+        login(identifier, password)
+
     suspend fun register(
         fullName: String,
         phoneCountryCode: String,
@@ -78,16 +98,39 @@ interface RihlaRepository {
         password: String,
     ): ApiResult<LoginOutcome>
 
+    suspend fun requestRegistrationOtp(
+        fullName: String,
+        phoneCountryCode: String,
+        phone: String,
+        countryId: String,
+        cityId: String,
+        email: String,
+        password: String,
+        channel: String? = null,
+    ): ApiResult<OtpChallenge> = ApiResult.Error(ApiError.UnsupportedEndpoint("غير مدعوم في هذا الوضع."))
+
     suspend fun getOtpChannels(): ApiResult<List<OtpChannel>>
+    suspend fun getOtpChannelsFor(email: String? = null, phone: String? = null): ApiResult<List<OtpChannel>> =
+        getOtpChannels()
+
     suspend fun requestOtp(identifier: String, purpose: OtpPurpose, channel: String?): ApiResult<OtpChallenge>
     suspend fun resendOtp(challengeId: String, channel: String): ApiResult<OtpChallenge>
+    suspend fun resendOtpWithPurpose(challengeId: String, channel: String, purpose: OtpPurpose): ApiResult<OtpChallenge> =
+        resendOtp(challengeId, channel)
+
+    suspend fun getOtpStatus(challengeId: String): ApiResult<OtpChallenge> =
+        ApiResult.Error(ApiError.UnsupportedEndpoint("غير مدعوم في هذا الوضع."))
+
     suspend fun verifyOtp(
         challengeId: String,
         code: String,
         purpose: OtpPurpose = OtpPurpose.LOGIN,
     ): ApiResult<UserProfile?>
+
     suspend fun requestPasswordRecovery(identifier: String): ApiResult<OtpChallenge>
     suspend fun resetPassword(challengeId: String, newPassword: String): ApiResult<Unit>
+
+    suspend fun refreshToken(): ApiResult<Boolean> = ApiResult.Success(false)
 
     suspend fun updateProfile(
         fullName: String,
@@ -98,10 +141,29 @@ interface RihlaRepository {
     ): ApiResult<UserProfile>
 
     suspend fun uploadProfileImage(bytes: ByteArray, fileName: String, mimeType: String): ApiResult<UserProfile>
+    suspend fun requestFieldVerification(field: String, value: String, channel: String? = null): ApiResult<OtpChallenge> =
+        ApiResult.Error(ApiError.UnsupportedEndpoint("غير مدعوم في هذا الوضع."))
+
+    suspend fun getCustomerProfile(): ApiResult<CustomerSavedProfile> =
+        ApiResult.Error(ApiError.UnsupportedEndpoint("غير مدعوم في هذا الوضع."))
+
+    suspend fun updateCustomerProfile(profile: CustomerSavedProfile): ApiResult<CustomerSavedProfile> =
+        ApiResult.Error(ApiError.UnsupportedEndpoint("غير مدعوم في هذا الوضع."))
+
+    suspend fun getSessions(): ApiResult<List<UserSessionItem>> = ApiResult.Success(emptyList())
+    suspend fun revokeSession(sessionId: String): ApiResult<Unit> = ApiResult.Success(Unit)
+    suspend fun revokeOtherSessions(): ApiResult<Unit> = ApiResult.Success(Unit)
+    suspend fun getActivity(): ApiResult<List<UserActivityItem>> = ApiResult.Success(emptyList())
     suspend fun logout()
 
     suspend fun getCountries(): ApiResult<List<CountryOption>>
     suspend fun getCities(countryId: String? = null): ApiResult<List<CityOption>>
+    suspend fun getCurrencies(): ApiResult<List<CurrencyOption>> = ApiResult.Success(emptyList())
+    suspend fun getStations(cityId: String? = null): ApiResult<List<StationOption>> = ApiResult.Success(emptyList())
+    suspend fun getRoutes(): ApiResult<List<RouteSummary>> = ApiResult.Success(emptyList())
+    suspend fun getRouteDetail(routeId: String): ApiResult<RouteSummary> =
+        ApiResult.Error(ApiError.UnsupportedEndpoint("غير مدعوم"))
+
     suspend fun getUpcomingTrips(limit: Int = 20): ApiResult<List<TripSummary>>
     suspend fun searchTrips(
         originCityId: String,
@@ -109,6 +171,14 @@ interface RihlaRepository {
         date: String,
         passengers: Int,
     ): ApiResult<List<TripSummary>>
+
+    suspend fun searchTrips(
+        originCityId: String,
+        destinationCityId: String,
+        date: String,
+        passengers: Int,
+        busType: String? = null,
+    ): ApiResult<List<TripSummary>> = searchTrips(originCityId, destinationCityId, date, passengers)
 
     suspend fun getTripDetail(tripId: String): ApiResult<TripDetail>
     suspend fun getSeatMap(tripId: String, segmentId: String?): ApiResult<SeatMap>
@@ -126,6 +196,9 @@ interface RihlaRepository {
     suspend fun getBookings(): ApiResult<List<BookingRecord>>
     suspend fun getBookingDetail(bookingId: String): ApiResult<BookingRecord>
     suspend fun cancelBooking(bookingId: String, reason: String? = null): ApiResult<BookingRecord>
+    suspend fun submitBookingReview(bookingId: String, rating: Int, comment: String?): ApiResult<Unit> =
+        ApiResult.Error(ApiError.UnsupportedEndpoint("غير مدعوم في هذا الوضع."))
+
     suspend fun submitPaymentProof(
         bookingId: String,
         paymentChannelCode: String?,
@@ -135,19 +208,52 @@ interface RihlaRepository {
         receiptFileName: String?,
         receiptMimeType: String?,
     ): ApiResult<BookingRecord>
+
+    suspend fun createHostedPayment(bookingId: String): ApiResult<HostedPaymentAttempt> =
+        ApiResult.Error(ApiError.UnsupportedEndpoint("الدفع الإلكتروني غير متاح في الوضع المحلي."))
+
+    suspend fun getPaymentAttempt(attemptId: String): ApiResult<HostedPaymentAttempt> =
+        ApiResult.Error(ApiError.UnsupportedEndpoint("الدفع الإلكتروني غير متاح في الوضع المحلي."))
+
+    suspend fun getPaymentReturn(key: String): ApiResult<HostedPaymentAttempt> =
+        ApiResult.Error(ApiError.UnsupportedEndpoint("الدفع الإلكتروني غير متاح في الوضع المحلي."))
+
+    suspend fun getFeePolicy(): ApiResult<FeePolicy> =
+        ApiResult.Error(ApiError.UnsupportedEndpoint("غير متاح في الوضع المحلي."))
+
+    suspend fun createBookingRequest(
+        bookingId: String,
+        requestType: String,
+        reason: String,
+        newTripId: String? = null,
+    ): ApiResult<BookingRequestRecord> =
+        ApiResult.Error(ApiError.UnsupportedEndpoint("غير متاح في الوضع المحلي."))
+
+    suspend fun getBookingRequests(): ApiResult<List<BookingRequestRecord>> = ApiResult.Success(emptyList())
+
     suspend fun getTickets(): ApiResult<List<TicketRecord>>
+    suspend fun getTicketsFiltered(bookingId: String? = null, status: String? = null): ApiResult<List<TicketRecord>> =
+        getTickets()
+
     suspend fun getTicketDetail(ticketId: String): ApiResult<TicketRecord>
+    suspend fun verifyTicketQr(qrToken: String): ApiResult<TicketRecord> =
+        ApiResult.Error(ApiError.UnsupportedEndpoint("غير متاح في الوضع المحلي."))
+
     suspend fun getNotifications(): ApiResult<List<AppNotification>>
     suspend fun markNotificationRead(notificationId: String): ApiResult<Unit>
-    suspend fun getCompanyRatings(): ApiResult<List<CompanyRatingSummary>>
-    suspend fun submitBookingReview(
-        bookingId: String,
-        rating: Int,
-        companyRating: Int? = null,
-        agentRating: Int? = null,
-        recommendation: Boolean = true,
-        comment: String? = null,
-    ): ApiResult<TripReviewResult>
+
+    suspend fun getCmsPages(): ApiResult<List<CmsPageSummary>> = ApiResult.Success(emptyList())
+    suspend fun getCmsPage(slug: String): ApiResult<CmsPageDetail> =
+        ApiResult.Error(ApiError.UnsupportedEndpoint("غير متاح في الوضع المحلي."))
+
+    suspend fun getContactChannels(): ApiResult<List<ContactChannelOption>> = ApiResult.Success(emptyList())
+    suspend fun sendContactMessage(
+        name: String,
+        email: String,
+        phone: String?,
+        subject: String,
+        message: String,
+    ): ApiResult<Unit> = ApiResult.Error(ApiError.UnsupportedEndpoint("غير متاح في الوضع المحلي."))
 }
 
 class RihlaRepositoryImpl(
@@ -164,6 +270,9 @@ class RihlaRepositoryImpl(
 
     override suspend fun setLanguage(language: AppLanguage) {
         sessionStorage.setLanguage(language)
+        if (isConfiguredProvider()) {
+            runCatching { api.setServerLanguage(LanguageSetRequestDto(language.code)) }
+        }
     }
 
     override val themeModeFlow: Flow<ThemeMode> = sessionStorage.themeModeFlow
@@ -185,12 +294,19 @@ class RihlaRepositoryImpl(
         (payload.user ?: throw ApiHttpException(ApiError.SessionExpired())).toDomain()
     }
 
-    override suspend fun login(identifier: String, password: String): ApiResult<LoginOutcome> = safeApiCall {
-        val response = api.login(LoginRequestDto(identifier.trim(), password))
+    override suspend fun login(identifier: String, password: String): ApiResult<LoginOutcome> =
+        loginWithOtpMode(identifier, password, null)
+
+    override suspend fun loginWithOtpMode(
+        identifier: String,
+        password: String,
+        otpMode: String?,
+    ): ApiResult<LoginOutcome> = safeApiCall {
+        val response = api.login(LoginRequestDto(identifier.trim(), password, otpMode))
         val auth = unwrapResponse(response)
         persistAuthTokens(auth.token ?: auth.accessToken, auth.csrfToken)
         val challengeDto = auth.extractChallenge()
-        if ((response.code() == 202 || auth.isOtpRequired()) && challengeDto != null) {
+        if ((response.code() == 202 || auth.otpRequired == true) && challengeDto != null) {
             LoginOutcome.OtpRequired(challengeDto.toDomain(OtpPurpose.LOGIN))
         } else {
             ensureBearerTokenAfterAuth(auth)
@@ -221,7 +337,7 @@ class RihlaRepositoryImpl(
         val auth = unwrapResponse(response)
         persistAuthTokens(auth.token ?: auth.accessToken, auth.csrfToken)
         val challengeDto = auth.extractChallenge()
-        if ((response.code() == 202 || auth.isOtpRequired()) && challengeDto != null) {
+        if ((response.code() == 202 || auth.otpRequired == true) && challengeDto != null) {
             LoginOutcome.OtpRequired(challengeDto.toDomain(OtpPurpose.REGISTRATION))
         } else {
             ensureBearerTokenAfterAuth(auth)
@@ -229,8 +345,47 @@ class RihlaRepositoryImpl(
         }
     }
 
-    override suspend fun getOtpChannels(): ApiResult<List<OtpChannel>> = safeApiCall {
-        unwrapResponse(api.getOtpChannels()).channels.orEmpty().map { it.toDomain() }
+    override suspend fun requestRegistrationOtp(
+        fullName: String,
+        phoneCountryCode: String,
+        phone: String,
+        countryId: String,
+        cityId: String,
+        email: String,
+        password: String,
+        channel: String?,
+    ): ApiResult<OtpChallenge> = safeApiCall {
+        val dto = unwrapResponse(
+            api.requestRegistrationOtp(
+                RegistrationOtpRequestDto(
+                    fullName = fullName.trim(),
+                    email = email.trim(),
+                    phoneCountryCode = phoneCountryCode.trim(),
+                    phone = phone.trim(),
+                    password = password,
+                    countryId = countryId.trim().takeIf { it.isNotEmpty() },
+                    cityId = cityId.trim().takeIf { it.isNotEmpty() },
+                    channel = channel,
+                ),
+            ),
+        )
+        dto.toDomain(OtpPurpose.REGISTRATION)
+    }
+
+    override suspend fun getOtpChannels(): ApiResult<List<OtpChannel>> = getOtpChannelsFor(null, null)
+
+    override suspend fun getOtpChannelsFor(email: String?, phone: String?): ApiResult<List<OtpChannel>> = safeApiCall {
+        val payload = unwrapResponse(
+            api.getOtpChannels(
+                email = email?.trim()?.takeIf { it.isNotEmpty() },
+                phone = phone?.trim()?.takeIf { it.isNotEmpty() },
+            ),
+        )
+        val settings = payload.settings
+        payload.channels.orEmpty().map { dto ->
+            val domain = dto.toDomain()
+            if (settings != null && domain.id.isNotBlank()) domain else domain
+        }
     }
 
     override suspend fun requestOtp(
@@ -241,15 +396,37 @@ class RihlaRepositoryImpl(
         val req = OtpRequestDto(identifier = identifier.trim(), channel = channel)
         val dto = when (purpose) {
             OtpPurpose.LOGIN -> unwrapResponse(api.requestLoginOtp(req))
-            OtpPurpose.REGISTRATION -> unwrapResponse(api.requestRegistrationOtp(req))
+            OtpPurpose.REGISTRATION -> throw ApiHttpException(
+                ApiError.ValidationError("يتطلب التسجيل بالتحقق إرسال كامل بيانات الحساب."),
+            )
             OtpPurpose.PASSWORD_RECOVERY -> unwrapResponse(api.requestPasswordResetOtp(req))
+            OtpPurpose.VERIFICATION -> unwrapResponse(
+                api.requestVerification(VerificationRequestDto(field = "phone", value = identifier.trim(), channel = channel)),
+            )
         }
         dto.toDomain(purpose)
     }
 
-    override suspend fun resendOtp(challengeId: String, channel: String): ApiResult<OtpChallenge> = safeApiCall {
-        unwrapResponse(api.resendOtp(OtpResendDto(challengeId = challengeId, channel = channel)))
-            .toDomain(OtpPurpose.LOGIN)
+    override suspend fun resendOtp(challengeId: String, channel: String): ApiResult<OtpChallenge> =
+        resendOtpWithPurpose(challengeId, channel, OtpPurpose.LOGIN)
+
+    override suspend fun resendOtpWithPurpose(
+        challengeId: String,
+        channel: String,
+        purpose: OtpPurpose,
+    ): ApiResult<OtpChallenge> = safeApiCall {
+        unwrapResponse(
+            api.resendOtp(
+                OtpResendDto(
+                    challengeId = challengeId,
+                    channel = channel.takeIf { it.isNotBlank() },
+                ),
+            ),
+        ).toDomain(purpose)
+    }
+
+    override suspend fun getOtpStatus(challengeId: String): ApiResult<OtpChallenge> = safeApiCall {
+        unwrapResponse(api.getOtpStatus(challengeId)).toDomain(OtpPurpose.LOGIN)
     }
 
     override suspend fun verifyOtp(
@@ -259,7 +436,7 @@ class RihlaRepositoryImpl(
     ): ApiResult<UserProfile?> = safeApiCall {
         val auth = unwrapResponse(api.verifyOtp(OtpVerifyDto(challengeId = challengeId, code = code.trim())))
         persistAuthTokens(auth.token ?: auth.accessToken, auth.csrfToken)
-        if (purpose != OtpPurpose.PASSWORD_RECOVERY) {
+        if (purpose != OtpPurpose.PASSWORD_RECOVERY && purpose != OtpPurpose.VERIFICATION) {
             ensureBearerTokenAfterAuth(auth)
         }
         auth.user?.toDomain()
@@ -279,6 +456,12 @@ class RihlaRepositoryImpl(
                 ),
             ),
         )
+    }
+
+    override suspend fun refreshToken(): ApiResult<Boolean> = safeApiCall {
+        val auth = unwrapResponse(api.refreshToken())
+        persistAuthTokens(auth.token ?: auth.accessToken, auth.csrfToken)
+        true
     }
 
     override suspend fun updateProfile(
@@ -316,6 +499,60 @@ class RihlaRepositoryImpl(
         (payload.user ?: throw ApiHttpException(ApiError.ServerError(500, "تم رفع الصورة لكن بيانات المستخدم ناقصة."))).toDomain()
     }
 
+    override suspend fun requestFieldVerification(
+        field: String,
+        value: String,
+        channel: String?,
+    ): ApiResult<OtpChallenge> = safeApiCall {
+        unwrapResponse(
+            api.requestVerification(VerificationRequestDto(field = field, value = value.trim(), channel = channel)),
+        ).toDomain(OtpPurpose.VERIFICATION)
+    }
+
+    override suspend fun getCustomerProfile(): ApiResult<CustomerSavedProfile> = safeApiCall {
+        val env = unwrapResponse(api.getCustomerProfile())
+        val dto = env.customerProfile ?: env.profile
+        dto?.toDomain() ?: CustomerSavedProfile()
+    }
+
+    override suspend fun updateCustomerProfile(profile: CustomerSavedProfile): ApiResult<CustomerSavedProfile> = safeApiCall {
+        val env = unwrapResponse(
+            api.updateCustomerProfile(
+                CustomerProfileUpdateDto(
+                    fullNameAr = profile.fullNameAr.trim(),
+                    fullNameEn = profile.fullNameEn.trim().takeIf { it.isNotEmpty() },
+                    gender = profile.gender?.apiValue,
+                    phoneCountryCode = profile.phoneCountryCode.trim(),
+                    phone = profile.phone.trim(),
+                    passportNumber = profile.passportNumber.trim().takeIf { it.isNotEmpty() },
+                    birthDate = profile.birthDate.trim().takeIf { it.isNotEmpty() },
+                    birthPlace = profile.birthPlace.trim().takeIf { it.isNotEmpty() },
+                    passportIssueDate = profile.passportIssueDate.trim().takeIf { it.isNotEmpty() },
+                    passportIssuePlace = profile.passportIssuePlace.trim().takeIf { it.isNotEmpty() },
+                    nationality = profile.nationality.trim().takeIf { it.isNotEmpty() },
+                ),
+            ),
+        )
+        (env.customerProfile ?: env.profile)?.toDomain() ?: profile
+    }
+
+    override suspend fun getSessions(): ApiResult<List<UserSessionItem>> = safeApiCall {
+        val payload = unwrapResponse(api.getSessions())
+        (payload.items ?: payload.sessions).orEmpty().map { it.toDomain() }
+    }
+
+    override suspend fun revokeSession(sessionId: String): ApiResult<Unit> = safeApiCall {
+        unwrapUnitResponse(api.revokeSession(sessionId))
+    }
+
+    override suspend fun revokeOtherSessions(): ApiResult<Unit> = safeApiCall {
+        unwrapUnitResponse(api.revokeOtherSessions())
+    }
+
+    override suspend fun getActivity(): ApiResult<List<UserActivityItem>> = safeApiCall {
+        unwrapResponse(api.getActivity()).items.orEmpty().map { it.toDomain() }
+    }
+
     override suspend fun logout() {
         if (isConfiguredProvider()) {
             runCatching { api.logout() }
@@ -329,8 +566,9 @@ class RihlaRepositoryImpl(
     }
 
     override suspend fun getCities(countryId: String?): ApiResult<List<CityOption>> = safeApiCall {
-        if (!countryId.isNullOrBlank()) {
-            unwrapResponse(api.getCities(countryId)).items.orEmpty().map { it.toDomain() }
+        val items = unwrapResponse(api.getCities(countryId?.takeIf { it.isNotBlank() })).items.orEmpty()
+        if (items.isNotEmpty() || !countryId.isNullOrBlank()) {
+            items.map { it.toDomain() }
         } else {
             val countries = unwrapResponse(api.getCountries()).items.orEmpty()
             val allCities = mutableListOf<CityOption>()
@@ -345,6 +583,23 @@ class RihlaRepositoryImpl(
         }
     }
 
+    override suspend fun getCurrencies(): ApiResult<List<CurrencyOption>> = safeApiCall {
+        unwrapResponse(api.getCurrencies()).items.orEmpty().map { it.toDomain() }
+    }
+
+    override suspend fun getStations(cityId: String?): ApiResult<List<StationOption>> = safeApiCall {
+        unwrapResponse(api.getStations(cityId?.takeIf { it.isNotBlank() })).items.orEmpty().map { it.toDomain() }
+    }
+
+    override suspend fun getRoutes(): ApiResult<List<RouteSummary>> = safeApiCall {
+        unwrapResponse(api.getRoutes()).items.orEmpty().map { it.toDomain() }
+    }
+
+    override suspend fun getRouteDetail(routeId: String): ApiResult<RouteSummary> = safeApiCall {
+        val env = unwrapResponse(api.getRouteDetail(routeId))
+        (env.route ?: env.item ?: throw ApiHttpException(ApiError.NotFound("المسار غير موجود."))).toDomain()
+    }
+
     override suspend fun getUpcomingTrips(limit: Int): ApiResult<List<TripSummary>> = safeApiCall {
         val trips = unwrapResponse(api.getUpcomingTrips(limit)).items.orEmpty().map { it.toDomain() }
         enrichTripsWithCompanyMedia(trips)
@@ -355,15 +610,27 @@ class RihlaRepositoryImpl(
         destinationCityId: String,
         date: String,
         passengers: Int,
+    ): ApiResult<List<TripSummary>> = searchTrips(originCityId, destinationCityId, date, passengers, null)
+
+    override suspend fun searchTrips(
+        originCityId: String,
+        destinationCityId: String,
+        date: String,
+        passengers: Int,
+        busType: String?,
     ): ApiResult<List<TripSummary>> = safeApiCall {
         val trips = unwrapResponse(
             api.searchTrips(
                 originCityId = originCityId,
                 destinationCityId = destinationCityId,
                 date = date,
-                passengers = passengers,
+                busType = busType?.takeIf { it.isNotBlank() },
             ),
-        ).items.orEmpty().map { it.toDomain() }
+        ).items.orEmpty()
+            .map { it.toDomain() }
+            .let { list ->
+                if (passengers > 1) list.filter { it.availableSeats >= passengers } else list
+            }
         enrichTripsWithCompanyMedia(trips)
     }
 
@@ -440,6 +707,22 @@ class RihlaRepositoryImpl(
         (envelope.booking ?: throw ApiHttpException(ApiError.ServerError(500, "تعذر قراءة حالة الإلغاء."))).toDomain()
     }
 
+    override suspend fun submitBookingReview(
+        bookingId: String,
+        rating: Int,
+        comment: String?,
+    ): ApiResult<Unit> = safeApiCall {
+        unwrapUnitResponse(
+            api.submitBookingReview(
+                bookingId = bookingId,
+                body = BookingReviewRequestDto(
+                    rating = rating.coerceIn(1, 5),
+                    comment = comment?.trim()?.takeIf { it.isNotEmpty() },
+                ),
+            ),
+        )
+    }
+
     override suspend fun submitPaymentProof(
         bookingId: String,
         paymentChannelCode: String?,
@@ -482,13 +765,74 @@ class RihlaRepositoryImpl(
         }
     }
 
-    override suspend fun getTickets(): ApiResult<List<TicketRecord>> = safeApiCall {
-        unwrapResponse(api.getTickets()).items.orEmpty().map { it.toDomain() }
+    override suspend fun createHostedPayment(bookingId: String): ApiResult<HostedPaymentAttempt> = safeApiCall {
+        val env = unwrapResponse(api.createHostedPayment(bookingId))
+        val dto = env.attempt ?: env.payment
+            ?: throw ApiHttpException(ApiError.ServerError(500, "لم يتم إرجاع بيانات محاولة الدفع من الخادم."))
+        dto.toDomain()
+    }
+
+    override suspend fun getPaymentAttempt(attemptId: String): ApiResult<HostedPaymentAttempt> = safeApiCall {
+        val env = unwrapResponse(api.getPaymentAttempt(attemptId))
+        val dto = env.attempt ?: env.payment
+            ?: throw ApiHttpException(ApiError.NotFound("محاولة الدفع غير موجودة."))
+        dto.toDomain()
+    }
+
+    override suspend fun getPaymentReturn(key: String): ApiResult<HostedPaymentAttempt> = safeApiCall {
+        val env = unwrapResponse(api.getPaymentReturn(key))
+        val dto = env.attempt ?: env.payment
+            ?: throw ApiHttpException(ApiError.NotFound("تعذر العثور على نتيجة الدفع."))
+        dto.toDomain()
+    }
+
+    override suspend fun getFeePolicy(): ApiResult<FeePolicy> = safeApiCall {
+        unwrapResponse(api.getFeePolicy()).toDomain()
+    }
+
+    override suspend fun createBookingRequest(
+        bookingId: String,
+        requestType: String,
+        reason: String,
+        newTripId: String?,
+    ): ApiResult<BookingRequestRecord> = safeApiCall {
+        val env: BookingRequestEnvelopeDto = unwrapResponse(
+            api.createBookingRequest(
+                CreateBookingRequestItemDto(
+                    bookingId = bookingId,
+                    requestType = requestType,
+                    reason = reason.trim(),
+                    newTripId = newTripId?.takeIf { it.isNotBlank() },
+                ),
+            ),
+        )
+        (env.request ?: env.item ?: throw ApiHttpException(ApiError.ServerError(500, "بيانات الطلب غير مكتملة."))).toDomain()
+    }
+
+    override suspend fun getBookingRequests(): ApiResult<List<BookingRequestRecord>> = safeApiCall {
+        unwrapResponse(api.getBookingRequests()).items.orEmpty().map { it.toDomain() }
+    }
+
+    override suspend fun getTickets(): ApiResult<List<TicketRecord>> = getTicketsFiltered(null, null)
+
+    override suspend fun getTicketsFiltered(bookingId: String?, status: String?): ApiResult<List<TicketRecord>> = safeApiCall {
+        val payload = unwrapResponse(
+            api.getTickets(
+                bookingId = bookingId?.takeIf { it.isNotBlank() },
+                status = status?.takeIf { it.isNotBlank() },
+            ),
+        )
+        (payload.items ?: payload.tickets).orEmpty().map { it.toDomain() }
     }
 
     override suspend fun getTicketDetail(ticketId: String): ApiResult<TicketRecord> = safeApiCall {
         val envelope = unwrapResponse(api.getTicketDetail(ticketId))
         (envelope.ticket ?: throw ApiHttpException(ApiError.NotFound("التذكرة غير موجودة."))).toDomain()
+    }
+
+    override suspend fun verifyTicketQr(qrToken: String): ApiResult<TicketRecord> = safeApiCall {
+        val envelope = unwrapResponse(api.verifyTicketQr(qrToken))
+        (envelope.ticket ?: throw ApiHttpException(ApiError.NotFound("التذكرة غير صالحة أو غير موجودة."))).toDomain()
     }
 
     override suspend fun getNotifications(): ApiResult<List<AppNotification>> = safeApiCall {
@@ -500,55 +844,45 @@ class RihlaRepositoryImpl(
         unwrapUnitResponse(api.markNotificationRead(notificationId))
     }
 
-    override suspend fun getCompanyRatings(): ApiResult<List<CompanyRatingSummary>> = safeApiCall {
-        val companies = unwrapResponse(api.getCompanies()).items.orEmpty()
-        if (companies.isNotEmpty()) {
-            cachedCompanies = companies
-        }
-        companies.map { it.toRatingSummary() }
+    override suspend fun getCmsPages(): ApiResult<List<CmsPageSummary>> = safeApiCall {
+        val payload = unwrapResponse(api.getCmsPages())
+        (payload.items ?: payload.pages).orEmpty().map { it.toDomain() }
     }
 
-    override suspend fun submitBookingReview(
-        bookingId: String,
-        rating: Int,
-        companyRating: Int?,
-        agentRating: Int?,
-        recommendation: Boolean,
-        comment: String?,
-    ): ApiResult<TripReviewResult> = safeApiCall {
-        val response = api.submitBookingReview(
-            bookingId = bookingId,
-            body = SubmitReviewRequestDto(
-                rating = rating.coerceIn(1, 5),
-                companyRating = companyRating?.coerceIn(1, 5),
-                agentRating = agentRating?.coerceIn(1, 5),
-                comment = comment?.trim()?.takeIf { it.isNotEmpty() },
-                recommendation = recommendation,
+    override suspend fun getCmsPage(slug: String): ApiResult<CmsPageDetail> = safeApiCall {
+        val env = unwrapResponse(api.getCmsPage(slug))
+        (env.page ?: env.item ?: throw ApiHttpException(ApiError.NotFound("الصفحة غير موجودة."))).toDomain()
+    }
+
+    override suspend fun getContactChannels(): ApiResult<List<ContactChannelOption>> = safeApiCall {
+        val payload = unwrapResponse(api.getContactChannels())
+        (payload.items ?: payload.channels).orEmpty().map { it.toDomain() }
+    }
+
+    override suspend fun sendContactMessage(
+        name: String,
+        email: String,
+        phone: String?,
+        subject: String,
+        message: String,
+    ): ApiResult<Unit> = safeApiCall {
+        unwrapUnitResponse(
+            api.sendContactMessage(
+                ContactMessageRequestDto(
+                    name = name.trim(),
+                    email = email.trim(),
+                    phone = phone?.trim()?.takeIf { it.isNotEmpty() },
+                    subject = subject.trim(),
+                    message = message.trim(),
+                    website = "",
+                ),
             ),
         )
-        val envelope = unwrapResponse(response)
-        val message = envelope.message?.takeIf { it.isNotBlank() }
-            ?: response.body()?.message?.takeIf { it.isNotBlank() }
-            ?: "تم إرسال تقييمك بنجاح."
-        val review = envelope.review
-        if (review != null) {
-            review.toDomain(message)
-        } else {
-            TripReviewResult(
-                id = bookingId,
-                tripId = null,
-                rating = rating.coerceIn(1, 5),
-                companyRating = companyRating?.coerceIn(1, 5),
-                agentRating = agentRating?.coerceIn(1, 5),
-                recommendation = recommendation,
-                message = message,
-            )
-        }
     }
 
     private suspend fun enrichTripsWithCompanyMedia(trips: List<TripSummary>): List<TripSummary> {
         if (trips.isEmpty()) return trips
-        if (trips.none { it.galleryImages.isEmpty() || it.carrierLogoUrl.isNullOrBlank() || it.companyRating == null }) {
+        if (trips.none { it.galleryImages.isEmpty() || it.carrierLogoUrl.isNullOrBlank() }) {
             return trips
         }
         val companies = cachedCompanies ?: runCatching {
@@ -559,7 +893,7 @@ class RihlaRepositoryImpl(
         if (companies.isEmpty()) return trips
 
         return trips.map { trip ->
-            if (trip.galleryImages.isNotEmpty() && !trip.carrierLogoUrl.isNullOrBlank() && trip.companyRating != null) {
+            if (trip.galleryImages.isNotEmpty() && !trip.carrierLogoUrl.isNullOrBlank()) {
                 return@map trip
             }
             val matched = findCompanyForTrip(trip, companies) ?: return@map trip
@@ -572,8 +906,6 @@ class RihlaRepositoryImpl(
             trip.copy(
                 carrierLogoUrl = resolvedLogo,
                 galleryImages = resolvedGallery,
-                companyRating = trip.companyRating ?: matched.resolvedRating(),
-                companyRatingCount = if (trip.companyRatingCount > 0) trip.companyRatingCount else matched.resolvedRatingCount(),
             )
         }
     }
@@ -651,7 +983,7 @@ class RihlaRepositoryImpl(
             throw ApiHttpException(ApiErrorMapper.fromHttp(response.code(), rawError))
         }
         val body = response.body()
-        if (body != null && parseFlexibleBool(body.success) == false) {
+        if (body != null && body.success == false) {
             throw ApiHttpException(
                 ApiError.ServerError(
                     httpCode = response.code(),
@@ -689,6 +1021,23 @@ object PaymentOptionsParser {
             ?: (data["bank_accounts"] as? List<*>)
             ?: emptyList<Any>()
         val topLevelBanks = rawBanks.mapNotNull { parseBankItem(it) }
+        val taxSettings = parseTaxSettings(data["tax"] as? Map<*, *>)
+
+        val gateway = data["gateway"] as? Map<*, *>
+        val providers = (gateway?.get("providers") as? List<*>)?.filterIsInstance<Map<*, *>>().orEmpty()
+        val parsedProviders = providers.map { p ->
+            GatewayProviderOption(
+                code = (p["code"] as? String).orEmpty(),
+                displayName = (p["display_name_ar"] as? String)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: (p["display_name"] as? String)?.takeIf { it.isNotBlank() }
+                    ?: (p["display_name_en"] as? String)?.takeIf { it.isNotBlank() }
+                    ?: (p["name"] as? String)?.takeIf { it.isNotBlank() }
+                    ?: (p["code"] as? String).orEmpty(),
+                description = (p["description"] as? String).orEmpty(),
+                methods = (p["methods"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty(),
+            )
+        }
 
         val rawChannels = (data["channels"] as? List<*>)
             ?: (data["methods"] as? List<*>)
@@ -699,19 +1048,21 @@ object PaymentOptionsParser {
         if (!rawChannels.isNullOrEmpty()) {
             return rawChannels.mapNotNull { item ->
                 val parsed = parseChannelItem(item) ?: return@mapNotNull null
-                if (parsed.bankAccounts.isEmpty() && topLevelBanks.isNotEmpty() &&
-                    (parsed.requiresReceiptUpload || parsed.code.contains("bank", ignoreCase = true))
-                ) {
-                    parsed.copy(bankAccounts = topLevelBanks)
-                } else {
-                    parsed
-                }
+                parsed.copy(
+                    bankAccounts = if (parsed.bankAccounts.isEmpty() && topLevelBanks.isNotEmpty() &&
+                        (parsed.requiresReceiptUpload || parsed.code.contains("bank", ignoreCase = true))
+                    ) {
+                        topLevelBanks
+                    } else {
+                        parsed.bankAccounts
+                    },
+                    taxSettings = taxSettings,
+                    gatewayProviders = if (parsed.code.contains("gateway", ignoreCase = true)) parsedProviders else emptyList(),
+                )
             }
         }
 
         val settings = data["settings"] as? Map<*, *>
-        val gateway = data["gateway"] as? Map<*, *>
-        val providers = (gateway?.get("providers") as? List<*>)?.filterIsInstance<Map<*, *>>().orEmpty()
         val result = mutableListOf<PaymentChannelOption>()
 
         val allowBank = settings == null || isEnabledFlag(settings["allow_bank_transfer"])
@@ -724,6 +1075,7 @@ object PaymentOptionsParser {
                     requiresTransferReference = true,
                     requiresReceiptUpload = true,
                     bankAccounts = topLevelBanks,
+                    taxSettings = taxSettings,
                 ),
             )
         }
@@ -736,15 +1088,14 @@ object PaymentOptionsParser {
                     name = "الدفع في مكتب الشركة",
                     requiresTransferReference = false,
                     requiresReceiptUpload = false,
+                    taxSettings = taxSettings,
                 ),
             )
         }
 
-        if (providers.isNotEmpty()) {
-            val firstProvider = providers.first()
-            val label = (firstProvider["display_name_ar"] as? String)
-                ?.takeIf { it.isNotBlank() }
-                ?: "الدفع الإلكتروني"
+        if (parsedProviders.isNotEmpty()) {
+            val firstProvider = parsedProviders.first()
+            val label = firstProvider.displayName.ifBlank { "الدفع الإلكتروني" }
             result.add(
                 PaymentChannelOption(
                     id = "gateway",
@@ -752,6 +1103,8 @@ object PaymentOptionsParser {
                     name = label,
                     requiresTransferReference = false,
                     requiresReceiptUpload = false,
+                    taxSettings = taxSettings,
+                    gatewayProviders = parsedProviders,
                 ),
             )
         }
@@ -764,6 +1117,7 @@ object PaymentOptionsParser {
                     name = "عبر الوكيل",
                     requiresTransferReference = false,
                     requiresReceiptUpload = false,
+                    taxSettings = taxSettings,
                 ),
             )
         }
@@ -777,10 +1131,27 @@ object PaymentOptionsParser {
                     requiresTransferReference = true,
                     requiresReceiptUpload = true,
                     bankAccounts = topLevelBanks,
+                    taxSettings = taxSettings,
                 ),
             )
         }
         return result
+    }
+
+    private fun parseTaxSettings(raw: Map<*, *>?): TaxSettings? {
+        if (raw == null) return null
+        val enabled = isEnabledFlag(raw["enabled"])
+        val rate = (raw["rate"] as? Number)?.toDouble()
+            ?: (raw["rate"] as? String)?.toDoubleOrNull()
+            ?: 0.0
+        val labelAr = (raw["label_ar"] as? String).orEmpty()
+        val invoiceMode = (raw["invoice_mode"] as? String)?.ifBlank { "exclusive" } ?: "exclusive"
+        return TaxSettings(
+            enabled = enabled,
+            rate = rate,
+            labelAr = labelAr,
+            invoiceMode = invoiceMode,
+        )
     }
 
     private fun isEnabledFlag(raw: Any?): Boolean = when (raw) {

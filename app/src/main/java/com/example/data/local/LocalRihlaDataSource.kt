@@ -9,7 +9,6 @@ import com.example.domain.model.BookingRecord
 import com.example.domain.model.BookingStatus
 import com.example.domain.model.BusSeat
 import com.example.domain.model.CityOption
-import com.example.domain.model.CompanyRatingSummary
 import com.example.domain.model.CountryOption
 import com.example.domain.model.OtpChallenge
 import com.example.domain.model.OtpChannel
@@ -23,7 +22,6 @@ import com.example.domain.model.SeatStatus
 import com.example.domain.model.SeatType
 import com.example.domain.model.TicketRecord
 import com.example.domain.model.TripDetail
-import com.example.domain.model.TripReviewResult
 import com.example.domain.model.TripSegment
 import com.example.domain.model.TripStop
 import com.example.domain.model.TripSummary
@@ -170,30 +168,10 @@ class LocalRihlaDataSource {
             ).toMutableList()
         }
 
-        val yesterday = dateOffset(-2)
         val tomorrow = dateOffset(1)
         val plusThreeDays = dateOffset(3)
         val issuedToday = "${dateOffset(0)} 09:15"
 
-        val completedBooking = BookingRecord(
-            id = "b-100",
-            bookingNumber = "RHL-2026-100",
-            status = BookingStatus.COMPLETED,
-            statusLabel = "مكتمل",
-            routeSummary = "صنعاء ← جدة",
-            travelDate = yesterday,
-            departureTime = "22:14",
-            carrierName = "شركة المتصدار",
-            totalAmount = 50000.0,
-            currencyCode = "ر.ي",
-            seatNumbers = listOf("10"),
-            passengerNames = listOf("عمر الغزالي"),
-            serverMessage = "اكتملت الرحلة بنجاح. يمكنك الآن تقييم تجربتك مع الشركة.",
-            ticketId = "tk-100",
-            tripId = "27",
-            companyId = "1",
-            reviewSubmitted = false,
-        )
         val confirmedBooking = BookingRecord(
             id = "b-101",
             bookingNumber = "RHL-2026-101",
@@ -209,8 +187,6 @@ class LocalRihlaDataSource {
             passengerNames = listOf("عمر الغزالي"),
             serverMessage = "تم تأكيد الحجز وإصدار التذكرة الإلكترونية.",
             ticketId = "tk-101",
-            tripId = "27",
-            companyId = "1",
         )
         val pendingBooking = BookingRecord(
             id = "b-102",
@@ -227,25 +203,9 @@ class LocalRihlaDataSource {
             passengerNames = listOf("عمر الغزالي"),
             serverMessage = "بانتظار رفع أو تأكيد إيصال التحويل البنكي.",
             ticketId = null,
-            tripId = "34",
-            companyId = "3",
         )
-        bookings.add(completedBooking)
         bookings.add(confirmedBooking)
         bookings.add(pendingBooking)
-
-        tickets["tk-100"] = TicketRecord(
-            id = "tk-100",
-            ticketNumber = "TKT-2026-100",
-            bookingId = "b-100",
-            qrPayload = "RIHLA|TKT-2026-100|RHL-2026-100|SEAT-10|VERIFIED",
-            qrImageUrl = null,
-            passengerName = "عمر الغزالي",
-            seatNumber = "10",
-            routeSummary = "صنعاء ← جدة",
-            departureTime = "22:14",
-            issuedAt = yesterday,
-        )
 
         tickets["tk-101"] = TicketRecord(
             id = "tk-101",
@@ -427,7 +387,7 @@ class LocalRihlaDataSource {
             return ApiResult.Error(ApiError.ValidationError("رمز التحقق غير صحيح (استخدم 123456 في وضع المعاينة)."))
         }
         val user = users.firstOrNull { it.profile.id == session.userId }?.profile ?: users.first().profile
-        if (purpose != OtpPurpose.PASSWORD_RECOVERY) {
+        if (purpose != OtpPurpose.PASSWORD_RECOVERY && purpose != OtpPurpose.VERIFICATION) {
             activeUserId = user.id
         }
         ApiResult.Success(user)
@@ -783,66 +743,6 @@ class LocalRihlaDataSource {
             }
         }
         ApiResult.Success(Unit)
-    }
-
-    fun getCompanyRatings(): ApiResult<List<CompanyRatingSummary>> = synchronized(lock) {
-        val grouped = seedTrips.map { it.summary }.groupBy { it.carrierName }
-        val summaries = grouped.entries.mapIndexed { idx, (carrierName, trips) ->
-            val ratedTrips = trips.filter { (it.rating ?: 0.0) > 0.0 }
-            val avg = if (ratedTrips.isNotEmpty()) {
-                ratedTrips.mapNotNull { it.rating }.average()
-            } else {
-                null
-            }
-            val totalVotes = trips.sumOf { it.ratingCount }
-            CompanyRatingSummary(
-                id = trips.firstNotNullOfOrNull { it.companyId } ?: (idx + 1).toString(),
-                name = carrierName,
-                logoUrl = trips.firstNotNullOfOrNull { it.carrierLogoUrl },
-                coverImageUrl = trips.firstOrNull()?.galleryImages?.firstOrNull(),
-                busTypes = trips.mapNotNull { it.busClassLabel }.distinct(),
-                rating = avg,
-                ratingCount = totalVotes,
-                completedTripsCount = trips.size * 12,
-            )
-        }
-        ApiResult.Success(summaries)
-    }
-
-    fun submitBookingReview(
-        bookingId: String,
-        rating: Int,
-        companyRating: Int?,
-        agentRating: Int?,
-        recommendation: Boolean,
-        comment: String?,
-    ): ApiResult<TripReviewResult> = synchronized(lock) {
-        if (activeUserId == null) return ApiResult.Error(ApiError.SessionExpired())
-        val idx = bookings.indexOfFirst { it.id == bookingId }
-        if (idx < 0) return ApiResult.Error(ApiError.NotFound("الحجز غير موجود."))
-        val existing = bookings[idx]
-        if (existing.status != BookingStatus.COMPLETED) {
-            return ApiResult.Error(ApiError.ValidationError("يمكن تقييم الحجز بعد إكمال الرحلة فقط."))
-        }
-        if (existing.reviewSubmitted) {
-            return ApiResult.Error(ApiError.ValidationError("تم تقييم هذا الحجز مسبقًا."))
-        }
-        val cleanRating = rating.coerceIn(1, 5)
-        bookings[idx] = existing.copy(
-            reviewSubmitted = true,
-            serverMessage = "شكرًا لك! تم حفظ تقييمك (${cleanRating}/5).",
-        )
-        ApiResult.Success(
-            TripReviewResult(
-                id = "rev-${existing.id}",
-                tripId = existing.tripId,
-                rating = cleanRating,
-                companyRating = companyRating?.coerceIn(1, 5),
-                agentRating = agentRating?.coerceIn(1, 5),
-                recommendation = recommendation,
-                message = "شكرًا لمشاركتك تقييم الرحلة!",
-            ),
-        )
     }
 
     private fun syncTripAvailability(summary: TripSummary): TripSummary {

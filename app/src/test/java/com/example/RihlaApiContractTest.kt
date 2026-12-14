@@ -477,70 +477,159 @@ class RihlaApiContractTest {
     }
 
     @Test
-    fun `getCompanyRatings and submitBookingReview hit real endpoints cleanly`() = runTest {
+    fun `requestRegistrationOtp handles 202 challenge with available_channels and verifyOtp keeps user verified`() = runTest {
         val (repo, calls) = buildWireRepo { call ->
-            200 to when (call.route) {
-                "companies" -> """
+            when (call.route) {
+                "auth/otp/registration/request" -> 202 to """
                     {
-                      "success": 1,
+                      "success": true,
                       "data": {
-                        "items": [
-                          {
-                            "id": 7,
-                            "trade_name": "شركة الأمانة",
-                            "bus_types": ["tourist", "vip"],
-                            "rating": 4.9,
-                            "rating_count": 18,
-                            "completed_trips_count": 12
-                          }
-                        ]
+                        "challenge_id": "ch-reg-9",
+                        "purpose": "registration",
+                        "channel": "whatsapp",
+                        "masked_destination": "+96777***567",
+                        "resend_after_seconds": 45,
+                        "available_channels": [
+                          {"id": "whatsapp", "label_ar": "واتساب", "enabled": true},
+                          {"id": "email", "label_ar": "البريد الإلكتروني", "enabled": true}
+                        ],
+                        "expires_at": "2026-12-14 23:59:00"
                       }
                     }
                 """.trimIndent()
-                "bookings/b-10/review" -> """
+                "auth/otp/verify" -> 200 to """
                     {
-                      "success": 1,
-                      "message": "تم حفظ تقييمك بنجاح",
+                      "success": true,
                       "data": {
-                        "review": {
-                          "id": 51,
-                          "trip_id": 27,
-                          "rating": 5,
-                          "company_rating": 5,
-                          "agent_rating": 4,
-                          "recommendation": 1
-                        }
+                        "csrf_token": "csrf-post-otp",
+                        "user": { "id": "u-9", "full_name": "ماجد", "email": "majid@rihla.test" }
                       }
                     }
                 """.trimIndent()
-                else -> """{"success":1,"data":{}}"""
+                "auth/token" -> 200 to """{"success":true,"data":{"token":"tok-9"}}"""
+                else -> 200 to """{"success":true,"data":{}}"""
             }
         }
 
-        val companiesRes = repo.getCompanyRatings()
-        assertTrue(companiesRes is ApiResult.Success)
-        val companies = (companiesRes as ApiResult.Success).data
-        assertEquals(1, companies.size)
-        assertEquals("7", companies[0].id)
-        assertEquals(4.9, companies[0].rating!!, 0.01)
-        assertEquals(18, companies[0].ratingCount)
-
-        val reviewRes = repo.submitBookingReview(
-            bookingId = "b-10",
-            rating = 5,
-            companyRating = 5,
-            agentRating = 4,
-            recommendation = true,
-            comment = "خدمة ممتازة",
+        val challengeRes = repo.requestRegistrationOtp(
+            fullName = "ماجد",
+            phoneCountryCode = "+967",
+            phone = "771234567",
+            countryId = "1",
+            cityId = "10",
+            email = "majid@rihla.test",
+            password = "Password123",
+            channel = "whatsapp",
         )
-        assertTrue(reviewRes is ApiResult.Success)
-        val review = (reviewRes as ApiResult.Success).data
-        assertEquals("51", review.id)
-        assertEquals("27", review.tripId)
-        assertEquals(5, review.rating)
-        assertEquals(true, review.recommendation)
-        assertEquals("bookings/b-10/review", calls.last().route)
-        assertEquals("POST", calls.last().method)
-        assertTrue(calls.last().bodyText.contains(""""company_rating":5"""))
+        assertTrue(challengeRes is ApiResult.Success)
+        val challenge = (challengeRes as ApiResult.Success).data
+        assertEquals("ch-reg-9", challenge.challengeId)
+        assertEquals(listOf("whatsapp", "email"), challenge.availableChannels.map { it.id })
+        assertEquals("2026-12-14 23:59:00", challenge.expiresAt)
+
+        val regCall = calls.first { it.route == "auth/otp/registration/request" }
+        assertTrue(regCall.bodyText.contains(""""country_id":"1""""))
+        assertTrue(regCall.bodyText.contains(""""city_id":"10""""))
+
+        val verifyRes = repo.verifyOtp("ch-reg-9", "123456", com.example.domain.model.OtpPurpose.REGISTRATION)
+        assertTrue(verifyRes is ApiResult.Success)
+        assertEquals("u-9", (verifyRes as ApiResult.Success).data?.id)
+    }
+
+    @Test
+    fun `csrf mismatch NEVER retries POST bookings or hosted payments`() = runTest {
+        val (repo, calls) = buildWireRepo { call ->
+            when (call.route) {
+                "bookings" -> 403 to """{"success":false,"error_code":"CSRF_VALIDATION_FAILED","message":"CSRF invalid"}"""
+                "bookings/b-5/payments/hosted" -> 403 to """{"success":false,"error_code":"CSRF_VALIDATION_FAILED","message":"CSRF invalid"}"""
+                "health" -> 200 to """{"success":true,"data":{"csrf_token":"fresh"}}"""
+                else -> 200 to """{"success":true,"data":{}}"""
+            }
+        }
+
+        val bookingRes = repo.createBooking(
+            tripId = "27",
+            segmentId = "9",
+            seatIds = listOf("1"),
+            passengers = listOf(
+                com.example.domain.model.PassengerForm(
+                    seatId = "1",
+                    seatNumber = "1",
+                    fullNameAr = "أحمد",
+                    gender = com.example.domain.model.PassengerGender.MALE,
+                    phone = "771234567",
+                    passportNumber = "P123",
+                    birthDate = "1995-01-01",
+                    birthPlace = "صنعاء",
+                    passportIssueDate = "2022-01-01",
+                    passportIssuePlace = "صنعاء",
+                ),
+            ),
+            paymentChannelCode = "bank_transfer",
+            bankAccountId = null,
+            transferReference = null,
+        )
+        assertTrue(bookingRes is ApiResult.Error)
+        assertEquals(1, calls.count { it.route == "bookings" })
+        assertEquals(listOf("bookings", "health"), calls.map { it.route })
+
+        calls.clear()
+        val hostedRes = repo.createHostedPayment("b-5")
+        assertTrue(hostedRes is ApiResult.Error)
+        assertEquals(1, calls.count { it.route == "bookings/b-5/payments/hosted" })
+        assertEquals(listOf("bookings/b-5/payments/hosted", "health"), calls.map { it.route })
+    }
+
+    @Test
+    fun `hosted payment, booking review, fee policy, booking requests, QR verify, sessions, and CMS and support work end-to-end`() = runTest {
+        val (repo, calls) = buildWireRepo { call ->
+            200 to when (call.route) {
+                "bookings/b-10/payments/hosted" -> """{"success":true,"data":{"attempt":{"id":"att-1","booking_id":10,"provider_code":"moyasar","state":"redirected","checkout_url":"https://pay.rihla.test/att-1","amount":50000,"currency_code":"YER"}}}"""
+                "payments/attempts/att-1" -> """{"success":true,"data":{"attempt":{"id":"att-1","booking_id":10,"state":"paid","provider_status":"paid"}}}"""
+                "bookings/b-10/review" -> """{"success":true,"message":"تم التقييم"}"""
+                "fee-policy" -> """{"success":true,"data":{"cancellation_fee_percent":10,"cancellation_free_hours":24,"change_fee_percent":5,"notes":"سياسة مرنة"}}"""
+                "booking-requests" -> if (call.method == "POST") {
+                    """{"success":true,"data":{"item":{"id":77,"booking_id":10,"request_type":"modification","status":"pending","reason":"تغيير الموعد"}}}"""
+                } else {
+                    """{"success":true,"data":{"items":[{"id":77,"booking_id":10,"request_type":"modification","status":"pending","reason":"تغيير الموعد"}]}}"""
+                }
+                "tickets/verify/QR-TOKEN-77" -> """{"success":true,"data":{"ticket":{"id":99,"ticket_number":"TKT-77","booking_id":10,"qr_token":"QR-TOKEN-77","status":"active"}}}"""
+                "auth/me/customer-profile" -> """{"success":true,"data":{"profile":{"full_name_ar":"سارة","passport_number":"P9988"}}}"""
+                "auth/me/sessions" -> """{"success":true,"data":{"items":[{"id":"s1","device_name":"Pixel 8","ip_address":"10.0.0.1","is_current":true}]}}"""
+                "cms/pages" -> """{"success":true,"data":{"items":[{"slug":"terms","title":"الشروط والأحكام","excerpt":"ملخص الشروط"}]}}"""
+                "cms/pages/terms" -> """{"success":true,"data":{"item":{"slug":"terms","title":"الشروط والأحكام","content":"<p>نص الشروط</p>"}}}"""
+                "contact-channels" -> """{"success":true,"data":{"items":[{"id":1,"type":"phone","label":"الدعم","value":"+967770000000"}]}}"""
+                "contact-messages" -> """{"success":true,"message":"تم الإرسال"}"""
+                else -> """{"success":true,"data":{}}"""
+            }
+        }
+
+        val hosted = (repo.createHostedPayment("b-10") as ApiResult.Success).data
+        assertEquals("att-1", hosted.id)
+        assertEquals("https://pay.rihla.test/att-1", hosted.checkoutUrl)
+
+        val polled = (repo.getPaymentAttempt("att-1") as ApiResult.Success).data
+        assertTrue(polled.isPaid)
+
+        assertTrue(repo.submitBookingReview("b-10", 5, "ممتازة") is ApiResult.Success)
+        val fee = (repo.getFeePolicy() as ApiResult.Success).data
+        assertEquals(10.0, fee.cancellationFeePercent, 0.01)
+        assertEquals(24, fee.cancellationFreeHours)
+
+        val createdReq = (repo.createBookingRequest("b-10", "modification", "تغيير الموعد") as ApiResult.Success).data
+        assertEquals("modification", createdReq.requestType)
+        assertEquals(1, (repo.getBookingRequests() as ApiResult.Success).data.size)
+
+        val qrTicket = (repo.verifyTicketQr("QR-TOKEN-77") as ApiResult.Success).data
+        assertEquals("TKT-77", qrTicket.ticketNumber)
+
+        val savedProfile = (repo.getCustomerProfile() as ApiResult.Success).data
+        assertEquals("سارة", savedProfile.fullNameAr)
+        assertEquals(1, (repo.getSessions() as ApiResult.Success).data.size)
+        assertEquals("terms", (repo.getCmsPages() as ApiResult.Success).data.single().slug)
+        assertEquals("الشروط والأحكام", (repo.getCmsPage("terms") as ApiResult.Success).data.title)
+        assertEquals("+967770000000", (repo.getContactChannels() as ApiResult.Success).data.single().value)
+        assertTrue(repo.sendContactMessage("سارة", "sara@rihla.test", null, "استفسار", "مرحبا بكم") is ApiResult.Success)
+        assertTrue(calls.any { it.route == "contact-messages" && it.method == "POST" })
     }
 }

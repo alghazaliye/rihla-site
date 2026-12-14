@@ -1,5 +1,7 @@
 package com.example.ui.navigation
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material.icons.Icons
@@ -24,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -45,6 +48,7 @@ import com.example.ui.screens.AccountScreen
 import com.example.ui.screens.BookingDetailScreen
 import com.example.ui.screens.BookingReviewPaymentScreen
 import com.example.ui.screens.BookingsScreen
+import com.example.ui.screens.CustomerSecurityScreen
 import com.example.ui.screens.EditProfileScreen
 import com.example.ui.screens.ForgotPasswordScreen
 import com.example.ui.screens.HomeSearchScreen
@@ -53,17 +57,17 @@ import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.OtpVerificationScreen
 import com.example.ui.screens.PassengersScreen
 import com.example.ui.screens.PaymentProofScreen
-import com.example.ui.screens.RatingsReviewsScreen
 import com.example.ui.screens.RegisterScreen
 import com.example.ui.screens.ResetPasswordScreen
 import com.example.ui.screens.SeatSelectionScreen
 import com.example.ui.screens.SplashScreen
+import com.example.ui.screens.SupportHelpScreen
 import com.example.ui.screens.TripDetailsScreen
 import com.example.ui.screens.TripResultsScreen
 import com.example.ui.theme.LocalRihlaSemanticColors
+import com.example.ui.viewmodel.AccountSupportViewModel
 import com.example.ui.viewmodel.AuthViewModel
 import com.example.ui.viewmodel.BookingFlowViewModel
-import com.example.ui.viewmodel.BookingsPartition
 import com.example.ui.viewmodel.BookingsTicketsViewModel
 import com.example.ui.viewmodel.RihlaAppViewModel
 import com.example.ui.viewmodel.SessionState
@@ -89,14 +93,13 @@ object RihlaRoute {
 
     const val ACCOUNT = "account"
     const val EDIT_PROFILE = "edit_profile"
+    const val CUSTOMER_SECURITY = "customer_security"
+    const val SUPPORT_HELP = "support_help"
     const val NOTIFICATIONS = "notifications"
-    const val RATINGS = "ratings?companyId={companyId}"
 
     fun tripDetails(tripId: String): String = "trip_details/$tripId"
     fun bookingDetail(bookingId: String): String = "booking_detail/$bookingId"
     fun paymentProof(bookingId: String): String = "payment_proof/$bookingId"
-    fun ratings(companyId: String? = null): String =
-        if (companyId.isNullOrBlank()) "ratings" else "ratings?companyId=$companyId"
 }
 
 @Composable
@@ -105,9 +108,11 @@ fun RihlaRootNav(
     appViewModel: RihlaAppViewModel,
 ) {
     val navController = rememberNavController()
+    val context = LocalContext.current
     val authViewModel: AuthViewModel = viewModel(factory = AuthViewModel.Factory(container.repository))
     val bookingViewModel: BookingFlowViewModel = viewModel(factory = BookingFlowViewModel.Factory(container.repository))
     val bookingsTicketsViewModel: BookingsTicketsViewModel = viewModel(factory = BookingsTicketsViewModel.Factory(container.repository))
+    val accountSupportViewModel: AccountSupportViewModel = viewModel(factory = AccountSupportViewModel.Factory(container.repository))
 
     val language by appViewModel.language.collectAsStateWithLifecycle()
     val themeMode by appViewModel.themeMode.collectAsStateWithLifecycle()
@@ -125,7 +130,8 @@ fun RihlaRootNav(
     val bookingFlowState by bookingViewModel.uiState.collectAsStateWithLifecycle()
     val bookingsState by bookingsTicketsViewModel.bookingsState.collectAsStateWithLifecycle()
     val notificationsState by bookingsTicketsViewModel.notificationsState.collectAsStateWithLifecycle()
-    val ratingsState by bookingsTicketsViewModel.ratingsState.collectAsStateWithLifecycle()
+    val securityState by accountSupportViewModel.securityState.collectAsStateWithLifecycle()
+    val supportState by accountSupportViewModel.supportState.collectAsStateWithLifecycle()
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
@@ -191,7 +197,6 @@ fun RihlaRootNav(
                 onNavigateHome = { navigatePrimaryTab(RihlaRoute.HOME_SEARCH) },
                 onNavigateBookings = { navigatePrimaryTab(RihlaRoute.BOOKINGS) },
                 onNavigateNotifications = { navController.navigate(RihlaRoute.NOTIFICATIONS) },
-                onNavigateRatings = { navController.navigate(RihlaRoute.ratings()) },
                 onNavigateAccount = { navigatePrimaryTab(RihlaRoute.ACCOUNT) },
                 onOpenEditProfile = { navController.navigate(RihlaRoute.EDIT_PROFILE) },
                 onOpenLogin = { navController.navigate(RihlaRoute.LOGIN) },
@@ -199,6 +204,8 @@ fun RihlaRootNav(
                 onSetThemeMode = appViewModel::setThemeMode,
                 onSetLanguage = appViewModel::setLanguage,
                 onLogout = appViewModel::logout,
+                onNavigateSecurity = { navController.navigate(RihlaRoute.CUSTOMER_SECURITY) },
+                onNavigateSupport = { navController.navigate(RihlaRoute.SUPPORT_HELP) },
             )
         },
     ) {
@@ -354,6 +361,14 @@ fun RihlaRootNav(
                             isArabic = isArabic,
                             onAuthenticated = handleAuthSuccess,
                             onRecoveryVerified = { navController.navigate(RihlaRoute.RESET_PASSWORD) },
+                            onFieldVerified = { updatedUser ->
+                                if (updatedUser != null) {
+                                    appViewModel.onAuthenticated(updatedUser)
+                                } else {
+                                    appViewModel.bootstrapSession()
+                                }
+                                navController.popBackStack()
+                            },
                         )
                     },
                     onResend = authViewModel::resendOtp,
@@ -379,7 +394,12 @@ fun RihlaRootNav(
             }
 
             composable(RihlaRoute.HOME_SEARCH) {
-                val upcomingBookings = BookingsPartition.partition(bookingsState.bookings).upcoming
+                val upcomingBookings = bookingsState.bookings.filter {
+                    it.status != BookingStatus.CANCELLED &&
+                        it.status != BookingStatus.REJECTED &&
+                        it.status != BookingStatus.COMPLETED &&
+                        it.status != BookingStatus.EXPIRED
+                }
                 HomeSearchScreen(
                     bookingState = bookingFlowState,
                     sessionState = sessionState,
@@ -396,8 +416,8 @@ fun RihlaRootNav(
                         navController.navigate(RihlaRoute.bookingDetail(id))
                     },
                     onSelectUpcomingTrip = { trip ->
-                        bookingViewModel.openTripForSeatSelection(trip)
-                        navController.navigate(RihlaRoute.SEAT_SELECTION)
+                        bookingViewModel.loadTripDetail(trip.id, preloadedSummary = trip)
+                        navController.navigate(RihlaRoute.tripDetails(trip.id))
                     },
                     onSelectOrigin = bookingViewModel::selectOriginCity,
                     onSelectDestination = bookingViewModel::selectDestinationCity,
@@ -413,7 +433,6 @@ fun RihlaRootNav(
                     onOpenNotifications = { navController.navigate(RihlaRoute.NOTIFICATIONS) },
                     onOpenLogin = { navController.navigate(RihlaRoute.LOGIN) },
                     onOpenDrawer = { drawerScope.launch { drawerState.open() } },
-                    onOpenRatings = { companyId -> navController.navigate(RihlaRoute.ratings(companyId)) },
                     unreadNotificationsCount = unreadNotificationsCount,
                 )
             }
@@ -426,10 +445,9 @@ fun RihlaRootNav(
                     onEditSearch = { navController.popBackStack() },
                     onUpdateSortFilter = bookingViewModel::updateSortAndFilter,
                     onSelectTrip = { trip ->
-                        bookingViewModel.openTripForSeatSelection(trip)
-                        navController.navigate(RihlaRoute.SEAT_SELECTION)
+                        bookingViewModel.loadTripDetail(trip.id, preloadedSummary = trip)
+                        navController.navigate(RihlaRoute.tripDetails(trip.id))
                     },
-                    onOpenRatings = { companyId -> navController.navigate(RihlaRoute.ratings(companyId)) },
                     onBack = { navController.popBackStack() },
                 )
             }
@@ -563,6 +581,31 @@ fun RihlaRootNav(
                         navController.navigate(RihlaRoute.paymentProof(bookingId))
                     },
                     onBack = { navController.popBackStack() },
+                    onVerifyTimeoutBooking = {
+                        bookingViewModel.verifyBookingAfterTimeout(
+                            isArabic = isArabic,
+                            onSessionExpired = handleSessionExpired,
+                        )
+                    },
+                    onStartHostedPayment = { bId ->
+                        bookingViewModel.startHostedPayment(
+                            bookingId = bId,
+                            onCheckoutUrlReady = { url ->
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }
+                            },
+                            onSessionExpired = handleSessionExpired,
+                        )
+                    },
+                    onRefreshPaymentAttempt = { attemptId, bId ->
+                        bookingViewModel.refreshHostedPaymentAttempt(
+                            attemptId = attemptId,
+                            bookingId = bId,
+                            isArabic = isArabic,
+                            onSessionExpired = handleSessionExpired,
+                        )
+                    },
                 )
             }
 
@@ -593,6 +636,25 @@ fun RihlaRootNav(
                         )
                     },
                     onBack = { navController.popBackStack() },
+                    onStartHostedPayment = { bId ->
+                        bookingViewModel.startHostedPayment(
+                            bookingId = bId,
+                            onCheckoutUrlReady = { url ->
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }
+                            },
+                            onSessionExpired = handleSessionExpired,
+                        )
+                    },
+                    onRefreshPaymentAttempt = { attemptId, bId ->
+                        bookingViewModel.refreshHostedPaymentAttempt(
+                            attemptId = attemptId,
+                            bookingId = bId,
+                            isArabic = isArabic,
+                            onSessionExpired = handleSessionExpired,
+                        )
+                    },
                 )
             }
 
@@ -615,7 +677,6 @@ fun RihlaRootNav(
                         }
                     },
                     onOpenDrawer = { drawerScope.launch { drawerState.open() } },
-                    onOpenRatings = { companyId -> navController.navigate(RihlaRoute.ratings(companyId)) },
                 )
             }
 
@@ -636,7 +697,15 @@ fun RihlaRootNav(
                     onCancelBooking = { id, reason ->
                         bookingsTicketsViewModel.cancelBooking(id, reason, handleSessionExpired)
                     },
-                    onOpenRatings = { companyId -> navController.navigate(RihlaRoute.ratings(companyId)) },
+                    onSubmitReview = { id, rating, comment ->
+                        bookingsTicketsViewModel.submitReview(id, rating, comment, isArabic, handleSessionExpired)
+                    },
+                    onSubmitBookingRequest = { id, reqType, reason ->
+                        bookingsTicketsViewModel.submitBookingRequest(id, reqType, reason, isArabic, handleSessionExpired)
+                    },
+                    onVerifyTicketQr = { qrToken ->
+                        bookingsTicketsViewModel.verifyTicketByQr(qrToken)
+                    },
                     onBack = { navController.popBackStack() },
                 )
             }
@@ -657,8 +726,60 @@ fun RihlaRootNav(
                     onOpenDrawer = { drawerScope.launch { drawerState.open() } },
                     onOpenRegister = { navController.navigate(RihlaRoute.REGISTER) },
                     onOpenBookings = { navigatePrimaryTab(RihlaRoute.BOOKINGS) },
-                    onOpenRatings = { navController.navigate(RihlaRoute.ratings()) },
+                    onOpenSecurity = { navController.navigate(RihlaRoute.CUSTOMER_SECURITY) },
+                    onOpenSupport = { navController.navigate(RihlaRoute.SUPPORT_HELP) },
                     unreadNotificationsCount = unreadNotificationsCount,
+                )
+            }
+
+            composable(RihlaRoute.CUSTOMER_SECURITY) {
+                CustomerSecurityScreen(
+                    securityState = securityState,
+                    currentUser = (sessionState as? SessionState.Authenticated)?.user,
+                    isArabic = isArabic,
+                    onLoadAll = { accountSupportViewModel.loadSecurityOverview(handleSessionExpired) },
+                    onUpdateCustomerProfile = accountSupportViewModel::updateCustomerProfileDraft,
+                    onSaveCustomerProfile = {
+                        accountSupportViewModel.saveCustomerProfile(isArabic, handleSessionExpired)
+                    },
+                    onRevokeSession = { sessionId ->
+                        accountSupportViewModel.revokeSession(sessionId, isArabic, handleSessionExpired)
+                    },
+                    onRevokeOtherSessions = {
+                        accountSupportViewModel.revokeOtherSessions(isArabic, handleSessionExpired)
+                    },
+                    onRequestFieldVerification = { field, value ->
+                        authViewModel.requestFieldVerification(
+                            field = field,
+                            value = value,
+                            channel = if (field == "email") "email" else null,
+                            onChallengeReady = { navController.navigate(RihlaRoute.OTP_VERIFICATION) },
+                            onError = {},
+                        )
+                    },
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable(RihlaRoute.SUPPORT_HELP) {
+                SupportHelpScreen(
+                    supportState = supportState,
+                    currentUser = (sessionState as? SessionState.Authenticated)?.user,
+                    isArabic = isArabic,
+                    onLoadSupport = accountSupportViewModel::loadSupportOverview,
+                    onOpenCmsPage = accountSupportViewModel::openCmsPage,
+                    onCloseCmsPage = accountSupportViewModel::closeCmsPage,
+                    onSendMessage = { name, email, phone, subject, message ->
+                        accountSupportViewModel.sendContactMessage(
+                            name = name,
+                            email = email,
+                            phone = phone,
+                            subject = subject,
+                            message = message,
+                            isArabic = isArabic,
+                        )
+                    },
+                    onBack = { navController.popBackStack() },
                 )
             }
 
@@ -695,51 +816,6 @@ fun RihlaRootNav(
                     onMarkAllRead = { bookingsTicketsViewModel.markAllNotificationsRead(handleSessionExpired) },
                     onOpenLogin = { navController.navigate(RihlaRoute.LOGIN) },
                     onOpenBookingDetail = { id -> navController.navigate(RihlaRoute.bookingDetail(id)) },
-                )
-            }
-
-            composable(
-                route = RihlaRoute.RATINGS,
-                arguments = listOf(
-                    navArgument("companyId") {
-                        type = NavType.StringType
-                        nullable = true
-                        defaultValue = null
-                    },
-                ),
-            ) { backStack ->
-                val companyId = backStack.arguments?.getString("companyId")
-                RatingsReviewsScreen(
-                    state = ratingsState,
-                    bookings = bookingsState.bookings,
-                    sessionState = sessionState,
-                    isArabic = isArabic,
-                    preselectedCompanyId = companyId,
-                    onLoad = {
-                        bookingsTicketsViewModel.loadRatingsData(
-                            isAuthenticated = sessionState is SessionState.Authenticated,
-                            onSessionExpired = handleSessionExpired,
-                        )
-                    },
-                    onSubmitReview = { bookingId, rating, compRating, agentRating, recommendation, comment, onSubmitted ->
-                        bookingsTicketsViewModel.submitBookingReview(
-                            bookingId = bookingId,
-                            rating = rating,
-                            companyRating = compRating,
-                            agentRating = agentRating,
-                            recommendation = recommendation,
-                            comment = comment,
-                            onSessionExpired = handleSessionExpired,
-                            onSubmitted = onSubmitted,
-                        )
-                    },
-                    onClearFeedback = bookingsTicketsViewModel::clearReviewMessages,
-                    onOpenLogin = { navController.navigate(RihlaRoute.LOGIN) },
-                    onOpenTrip = { trip ->
-                        bookingViewModel.openTripForSeatSelection(trip)
-                        navController.navigate(RihlaRoute.SEAT_SELECTION)
-                    },
-                    onBack = { navController.popBackStack() },
                 )
             }
         }

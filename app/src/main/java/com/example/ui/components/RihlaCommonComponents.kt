@@ -579,7 +579,6 @@ fun BookingStatusChip(
     status: BookingStatus,
     label: String,
     modifier: Modifier = Modifier,
-    isArabic: Boolean = true,
 ) {
     val semantic = LocalRihlaSemanticColors.current
     val (bg, fg) = when (status) {
@@ -588,37 +587,13 @@ fun BookingStatusChip(
         BookingStatus.REJECTED, BookingStatus.CANCELLED, BookingStatus.EXPIRED -> semantic.errorContainer to semantic.error
         BookingStatus.UNKNOWN -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val localizedFallback = when (status) {
-        BookingStatus.CONFIRMED -> if (isArabic) "مؤكد" else "Confirmed"
-        BookingStatus.COMPLETED -> if (isArabic) "مكتمل" else "Completed"
-        BookingStatus.PENDING -> if (isArabic) "بانتظار التأكيد" else "Pending"
-        BookingStatus.REJECTED -> if (isArabic) "مرفوض" else "Rejected"
-        BookingStatus.CANCELLED -> if (isArabic) "ملغي" else "Cancelled"
-        BookingStatus.EXPIRED -> if (isArabic) "منتهي الصلاحية" else "Expired"
-        BookingStatus.UNKNOWN -> if (isArabic) "غير محدد" else "Unknown"
-    }
-    val trimmed = label.trim()
-    val rawEnglishTokens = setOf(
-        "pending", "awaiting_payment", "in_review",
-        "confirmed", "paid", "approved",
-        "completed", "done", "finished",
-        "rejected", "declined", "failed",
-        "cancelled", "canceled",
-        "expired", "timed_out",
-        "unknown",
-    )
-    val displayText = if (trimmed.isEmpty() || (isArabic && trimmed.lowercase() in rawEnglishTokens)) {
-        localizedFallback
-    } else {
-        trimmed
-    }
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(50),
         color = bg,
     ) {
         Text(
-            text = displayText,
+            text = label.ifBlank { status.apiValue },
             style = MaterialTheme.typography.labelMedium,
             color = fg,
             fontWeight = FontWeight.Bold,

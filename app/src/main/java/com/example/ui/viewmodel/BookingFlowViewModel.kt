@@ -12,6 +12,7 @@ import com.example.domain.model.BankAccountOption
 import com.example.domain.model.BookingRecord
 import com.example.domain.model.BusSeat
 import com.example.domain.model.CityOption
+import com.example.domain.model.HostedPaymentAttempt
 import com.example.domain.model.PassengerFieldErrors
 import com.example.domain.model.PassengerForm
 import com.example.domain.model.PaymentChannelOption
@@ -76,8 +77,15 @@ data class BookingFlowUiState(
 
     val isSubmittingBooking: Boolean = false,
     val bookingSubmissionAttempted: Boolean = false,
+    val bookingTimeoutUnconfirmed: Boolean = false,
+    val isCheckingPendingBooking: Boolean = false,
     val bookingSubmitError: String? = null,
     val createdBooking: BookingRecord? = null,
+
+    val hostedPaymentAttempt: HostedPaymentAttempt? = null,
+    val isCreatingHostedPayment: Boolean = false,
+    val isPollingPayment: Boolean = false,
+    val hostedPaymentError: String? = null,
 ) {
     val availableCarriers: List<String>
         get() = rawResults.map { it.carrierName }.filter { it.isNotBlank() }.distinct()
@@ -281,7 +289,10 @@ class BookingFlowViewModel(
                 passengerErrors = emptyMap(),
                 seatConflictMessage = null,
                 bookingSubmitError = null,
+                bookingTimeoutUnconfirmed = false,
                 createdBooking = null,
+                hostedPaymentAttempt = null,
+                hostedPaymentError = null,
             )
         }
         val initialSegId = trip.defaultSegmentId
@@ -316,30 +327,52 @@ class BookingFlowViewModel(
         }
     }
 
-    fun loadTripDetail(tripId: String) {
+    fun loadTripDetail(tripId: String, preloadedSummary: TripSummary? = null) {
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
-                    isLoadingTripDetail = true,
+                    isLoadingTripDetail = preloadedSummary == null,
                     tripDetailError = null,
-                    tripDetail = null,
+                    tripDetail = preloadedSummary?.let { summary ->
+                        TripDetail(
+                            summary = summary,
+                            stops = emptyList(),
+                            segments = emptyList(),
+                            amenities = emptyList(),
+                            policies = emptyList(),
+                        )
+                    },
                     selectedSegment = null,
+                    seatMap = null,
+                    selectedSeats = emptyList(),
+                    passengers = emptyList(),
+                    passengerErrors = emptyMap(),
+                    bookingSubmitError = null,
+                    bookingTimeoutUnconfirmed = false,
+                    createdBooking = null,
+                    hostedPaymentAttempt = null,
+                    hostedPaymentError = null,
                 )
             }
             when (val res = repository.getTripDetail(tripId)) {
                 is ApiResult.Success -> {
                     val detail = res.data
+                    val resolvedSegment = detail.segments.firstOrNull { it.id == detail.summary.defaultSegmentId }
+                        ?: if (detail.segments.size == 1) detail.segments.first() else null
                     _uiState.update {
                         it.copy(
                             isLoadingTripDetail = false,
                             tripDetail = detail,
-                            selectedSegment = if (detail.segments.size == 1) detail.segments.first() else null,
+                            selectedSegment = resolvedSegment,
                         )
                     }
                 }
                 is ApiResult.Error -> {
                     _uiState.update {
-                        it.copy(isLoadingTripDetail = false, tripDetailError = res.error.userMessage)
+                        it.copy(
+                            isLoadingTripDetail = false,
+                            tripDetailError = if (it.tripDetail == null) res.error.userMessage else null,
+                        )
                     }
                 }
             }
@@ -453,6 +486,27 @@ class BookingFlowViewModel(
                 phoneCountryCode = if (user.phoneCountryCode.isNotBlank()) user.phoneCountryCode else form.phoneCountryCode,
                 phone = if (form.phone.isBlank()) user.phone else form.phone,
             )
+        }
+        viewModelScope.launch {
+            when (val res = repository.getCustomerProfile()) {
+                is ApiResult.Success -> {
+                    val saved = res.data
+                    updatePassenger(0) { form ->
+                        form.copy(
+                            fullNameAr = form.fullNameAr.ifBlank { saved.fullNameAr.ifBlank { user.fullName } },
+                            gender = form.gender ?: saved.gender,
+                            phoneCountryCode = form.phoneCountryCode.ifBlank { saved.phoneCountryCode },
+                            phone = form.phone.ifBlank { saved.phone },
+                            passportNumber = form.passportNumber.ifBlank { saved.passportNumber },
+                            birthDate = form.birthDate.ifBlank { saved.birthDate },
+                            birthPlace = form.birthPlace.ifBlank { saved.birthPlace },
+                            passportIssueDate = form.passportIssueDate.ifBlank { saved.passportIssueDate },
+                            passportIssuePlace = form.passportIssuePlace.ifBlank { saved.passportIssuePlace },
+                        )
+                    }
+                }
+                is ApiResult.Error -> Unit
+            }
         }
     }
 
@@ -614,7 +668,7 @@ class BookingFlowViewModel(
         onSuccess: () -> Unit = {},
     ) {
         val state = _uiState.value
-        if (state.isSubmittingBooking || state.createdBooking != null) return
+        if (state.isSubmittingBooking || state.createdBooking != null || state.bookingTimeoutUnconfirmed) return
 
         val tripId = state.tripDetail?.summary?.id ?: return
         val segmentId = state.selectedSegment?.id ?: state.tripDetail?.summary?.defaultSegmentId
@@ -758,11 +812,157 @@ class BookingFlowViewModel(
                             loadSeatMap(tripId, segmentId, clearConflictMessage = false)
                             onSeatConflict()
                         }
+                        is ApiError.Timeout, is ApiError.NetworkUnavailable -> {
+                            _uiState.update {
+                                it.copy(
+                                    isSubmittingBooking = false,
+                                    bookingTimeoutUnconfirmed = true,
+                                    bookingSubmitError = if (isArabic) {
+                                        "انتهت مهلة الاتصال قبل وصول رد الخادم. لتفادي تكرار الحجز، تحقق أولًا من قائمة حجوزاتك على الخادم."
+                                    } else {
+                                        "Connection timed out before confirmation. Check server bookings first to avoid duplicate bookings."
+                                    },
+                                )
+                            }
+                        }
                         else -> {
                             _uiState.update {
                                 it.copy(isSubmittingBooking = false, bookingSubmitError = err.userMessage)
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    fun verifyBookingAfterTimeout(
+        isArabic: Boolean,
+        onSessionExpired: (String) -> Unit,
+        onFoundExistingBooking: (BookingRecord) -> Unit = {},
+    ) {
+        val state = _uiState.value
+        if (state.isCheckingPendingBooking) return
+        val tripId = state.tripDetail?.summary?.id
+        val selectedSeatNumbers = state.selectedSeats.map { it.seatNumber.trim() }.filter { it.isNotEmpty() }.toSet()
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCheckingPendingBooking = true, bookingSubmitError = null) }
+            when (val res = repository.getBookings()) {
+                is ApiResult.Success -> {
+                    val matched = res.data.firstOrNull { b ->
+                        val sameTrip = tripId != null && b.tripId == tripId
+                        val sameSeats = selectedSeatNumbers.isNotEmpty() && b.seatNumbers.any { it.trim() in selectedSeatNumbers }
+                        sameTrip && (sameSeats || selectedSeatNumbers.isEmpty())
+                    }
+                    if (matched != null) {
+                        _uiState.update {
+                            it.copy(
+                                isCheckingPendingBooking = false,
+                                bookingTimeoutUnconfirmed = false,
+                                createdBooking = matched,
+                                bookingSubmitError = null,
+                            )
+                        }
+                        onFoundExistingBooking(matched)
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isCheckingPendingBooking = false,
+                                bookingTimeoutUnconfirmed = false,
+                                bookingSubmitError = if (isArabic) {
+                                    "تم التحقق من الخادم ولم يُعثر على حجز منشأ؛ يمكنك إعادة الإرسال الآن بأمان."
+                                } else {
+                                    "Checked server: no booking was created. You may safely retry submitting now."
+                                },
+                            )
+                        }
+                    }
+                }
+                is ApiResult.Error -> {
+                    if (res.error is ApiError.SessionExpired) {
+                        _uiState.update { it.copy(isCheckingPendingBooking = false) }
+                        onSessionExpired(res.error.userMessage)
+                    } else {
+                        _uiState.update {
+                            it.copy(isCheckingPendingBooking = false, bookingSubmitError = res.error.userMessage)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun startHostedPayment(
+        bookingId: String,
+        onCheckoutUrlReady: (String) -> Unit,
+        onSessionExpired: (String) -> Unit,
+    ) {
+        if (_uiState.value.isCreatingHostedPayment) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCreatingHostedPayment = true, hostedPaymentError = null) }
+            when (val res = repository.createHostedPayment(bookingId)) {
+                is ApiResult.Success -> {
+                    val attempt = res.data
+                    _uiState.update { it.copy(isCreatingHostedPayment = false, hostedPaymentAttempt = attempt) }
+                    attempt.checkoutUrl?.takeIf { it.isNotBlank() }?.let(onCheckoutUrlReady)
+                }
+                is ApiResult.Error -> {
+                    if (res.error is ApiError.SessionExpired) {
+                        _uiState.update { it.copy(isCreatingHostedPayment = false) }
+                        onSessionExpired(res.error.userMessage)
+                    } else {
+                        _uiState.update {
+                            it.copy(isCreatingHostedPayment = false, hostedPaymentError = res.error.userMessage)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun refreshHostedPaymentAttempt(
+        attemptId: String,
+        bookingId: String,
+        isArabic: Boolean,
+        onSessionExpired: (String) -> Unit,
+        onPaid: (BookingRecord) -> Unit = {},
+    ) {
+        if (_uiState.value.isPollingPayment) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isPollingPayment = true, hostedPaymentError = null) }
+            when (val res = repository.getPaymentAttempt(attemptId)) {
+                is ApiResult.Success -> {
+                    val attempt = res.data
+                    if (attempt.isPaid) {
+                        val synced = repository.getBookingDetail(bookingId)
+                        val updatedBooking = (synced as? ApiResult.Success)?.data
+                        _uiState.update {
+                            it.copy(
+                                isPollingPayment = false,
+                                hostedPaymentAttempt = attempt,
+                                createdBooking = updatedBooking ?: it.createdBooking,
+                            )
+                        }
+                        if (updatedBooking != null) onPaid(updatedBooking)
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isPollingPayment = false,
+                                hostedPaymentAttempt = attempt,
+                                hostedPaymentError = if (attempt.isTerminalFailure) {
+                                    if (isArabic) "تعذر إتمام الدفع (${attempt.state}). يمكنك المحاولة مجددًا." else "Payment ${attempt.state}. Please try again."
+                                } else null,
+                            )
+                        }
+                    }
+                }
+                is ApiResult.Error -> {
+                    if (res.error is ApiError.SessionExpired) {
+                        _uiState.update { it.copy(isPollingPayment = false) }
+                        onSessionExpired(res.error.userMessage)
+                    } else {
+                        _uiState.update { it.copy(isPollingPayment = false, hostedPaymentError = res.error.userMessage) }
                     }
                 }
             }
@@ -784,8 +984,14 @@ class BookingFlowViewModel(
                 receiptError = null,
                 isSubmittingBooking = false,
                 bookingSubmissionAttempted = false,
+                bookingTimeoutUnconfirmed = false,
+                isCheckingPendingBooking = false,
                 bookingSubmitError = null,
                 createdBooking = null,
+                hostedPaymentAttempt = null,
+                isCreatingHostedPayment = false,
+                isPollingPayment = false,
+                hostedPaymentError = null,
             )
         }
     }
