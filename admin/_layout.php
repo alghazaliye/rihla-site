@@ -27,18 +27,23 @@ function adminPages(): array
         'bookings' => ['title' => 'الحجوزات', 'page' => 'bookings', 'permissions' => ['view_all_bookings', 'view_company_bookings'], 'any' => true],
         'tickets' => ['title' => 'التذاكر', 'page' => 'tickets', 'permissions' => ['view_all_bookings', 'view_company_bookings'], 'any' => true],
         'customers' => ['title' => 'العملاء', 'page' => 'customers', 'permissions' => ['manage_users'], 'any' => false],
+        'security' => ['title' => 'الجلسات والنشاط الأمني', 'page' => 'security', 'permissions' => ['manage_users'], 'any' => false],
         'agents' => ['title' => 'الوكلاء', 'page' => 'agents', 'permissions' => ['manage_agents'], 'any' => false],
         'agent_balances' => ['title' => 'أرصدة الوكلاء', 'page' => 'wallet', 'permissions' => ['manage_payments'], 'any' => false],
         'agent_finance' => ['title' => 'إعدادات الوكلاء المالية', 'page' => 'agent_finance', 'permissions' => ['manage_agents'], 'any' => false],
         'agent_credit' => ['title' => 'شحن رصيد الوكيل', 'page' => 'agent_credit', 'permissions' => ['manage_agents'], 'any' => false],
         'agent_transactions' => ['title' => 'كشف حساب الوكيل', 'page' => 'agent_transactions', 'permissions' => ['manage_agents'], 'any' => false],
+        'agent_requests' => ['title' => 'طلبات الوكلاء', 'page' => 'agent_requests', 'permissions' => ['manage_agent_requests', 'approve_agent_requests', 'manage_platform_requests', 'view_request_status'], 'any' => true],
         'financial' => ['title' => 'المالية والحسابات', 'page' => 'transactions', 'permissions' => ['manage_payments'], 'any' => false],
         'company_finance' => ['title' => 'كشف حساب الشركة', 'page' => 'company_finance', 'permissions' => ['manage_payments', 'view_financial_reports'], 'any' => true],
+        'company_finance_ops' => ['title' => 'السندات والمصروفات', 'page' => 'company_finance_ops', 'permissions' => ['manage_company_finance', 'view_company_finance', 'manage_payments'], 'any' => true],
+        'company_staff' => ['title' => 'موظفو الشركة', 'page' => 'company_staff', 'permissions' => ['manage_company_staff', 'manage_users'], 'any' => true],
+        'audit' => ['title' => 'سجل التدقيق', 'page' => 'audit_log', 'permissions' => ['view_company_audit', 'manage_users'], 'any' => true],
         'payments' => ['title' => 'المدفوعات', 'page' => 'payments', 'permissions' => ['manage_payments'], 'any' => false],
         'payment_settings' => ['title' => 'إعدادات الدفع', 'page' => 'payment_settings', 'permissions' => ['manage_settings'], 'any' => false],
         'reports' => ['title' => 'التقارير', 'page' => 'reports', 'permissions' => ['view_reports'], 'any' => false],
         'users' => ['title' => 'المستخدمون', 'page' => 'manage', 'permissions' => ['manage_users'], 'any' => false],
-        'permissions' => ['title' => 'الصلاحيات', 'page' => 'permissions', 'permissions' => ['manage_users'], 'any' => false],
+        'permissions' => ['title' => 'الصلاحيات', 'page' => 'permissions', 'permissions' => ['manage_roles_permissions'], 'any' => false],
         'settings' => ['title' => 'الإعدادات', 'page' => 'settings', 'permissions' => ['manage_settings'], 'any' => false],
         'otp_settings' => ['title' => 'إعدادات OTP', 'page' => 'otp_settings', 'permissions' => ['manage_settings'], 'any' => false],
         'languages' => ['title' => 'إدارة اللغات', 'page' => 'languages', 'permissions' => ['languages.view'], 'any' => false],
@@ -62,53 +67,46 @@ function adminForbidden(array $user, string $title): never
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>403 | غير مصرح</title>
-        <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;900&display=swap" rel="stylesheet">
+        <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Tajawal:wght@400;700;900&display=swap" rel="stylesheet">
+        <link rel="stylesheet" href="../assets/css/apple-liquid-glass.css?v=20261212-01">
+        <script src="../assets/js/apple-ui.js?v=20261212-01"></script>
         <style>
             body {
                 margin: 0;
                 min-height: 100vh;
                 display: grid;
                 place-items: center;
-                background: #f1f5f9;
-                color: #0f172a;
-                font-family: Tajawal, sans-serif
+                padding: 20px;
             }
 
             .card {
                 max-width: 460px;
-                margin: 20px;
-                padding: 42px 34px;
-                border-radius: 22px;
-                background: #fff;
+                padding: 44px 34px;
+                border-radius: 28px;
+                background: var(--apple-glass-strong);
+                -webkit-backdrop-filter: var(--apple-blur-heavy);
+                backdrop-filter: var(--apple-blur-heavy);
+                border: 1px solid var(--apple-border-strong);
                 text-align: center;
-                box-shadow: 0 20px 45px #0f172a18
+                box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-lg);
             }
 
             .code {
-                color: #1e3a8a;
+                color: var(--apple-blue);
                 font-size: 4rem;
-                font-weight: 900
+                font-weight: 800;
+                line-height: 1.1;
             }
 
             .card h1 {
-                margin: 0 0 10px;
-                font-size: 1.35rem
+                margin: 10px 0;
+                font-size: 1.35rem;
+                color: var(--apple-text);
             }
 
             .card p {
-                color: #64748b;
-                line-height: 1.9
-            }
-
-            .card a {
-                display: inline-block;
-                margin-top: 14px;
-                padding: 12px 18px;
-                border-radius: 11px;
-                background: #1e3a8a;
-                color: #fff;
-                text-decoration: none;
-                font-weight: 900
+                color: var(--apple-text-muted);
+                line-height: 1.85;
             }
         </style>
     </head>
@@ -117,7 +115,7 @@ function adminForbidden(array $user, string $title): never
         <section class="card">
             <div class="code">403</div>
             <h1>ليس لديك صلاحية للوصول إلى <?= Security::escape($title) ?></h1>
-            <p>يتم التحقق من الصلاحية في الخادم لحماية بيانات المنصة. يمكنك العودة إلى لوحة التحكم المتاحة لحسابك.</p><a href="admin.php">العودة إلى لوحة التحكم</a>
+            <p>يتم التحقق من الصلاحية في الخادم لحماية بيانات المنصة. يمكنك العودة إلى لوحة التحكم المتاحة لحسابك.</p><a class="btn btn-primary" href="admin.php">العودة إلى لوحة التحكم</a>
         </section>
     </body>
 
@@ -143,7 +141,7 @@ function adminForbidden(array $user, string $title): never
             if (array_intersect($roles, ['super_admin', 'company_admin', 'booking_officer', 'accountant', 'support']) === []) {
                 adminForbidden($user, $page['title']);
             }
-            if (in_array($key, ['users', 'permissions'], true) && !in_array('super_admin', $roles, true)) {
+            if (in_array($key, ['users', 'permissions'], true) && !in_array('super_admin', $roles, true) && !in_array('company_admin', $roles, true)) {
                 adminForbidden($user, $page['title']);
             }
             if (!in_array('super_admin', $roles, true) && $page['permissions'] !== []) {
@@ -183,23 +181,55 @@ function adminForbidden(array $user, string $title): never
         <title><?= Security::escape($adminPageTitle) ?> | <?= Security::escape($platformTitle) ?></title><?= $iconHref !== '' ? '<link rel="icon" type="image/png" href="' . $iconHref . '">' : '' ?>
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-        <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+        <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
         <link rel="stylesheet" href="<?= Security::escape($bootstrapCss) ?>">
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
         <link rel="stylesheet" href="assets.php?asset=main-routes-css&v=20260825-13">
-        <link rel="stylesheet" href="../assets/css/app.css?v=20261208-05">
-        <link rel="stylesheet" href="../assets/css/admin-seats.css?v=20261208-01">
-        <link rel="stylesheet" href="../assets/css/admin-modal-theme.css?v=20261203-03">
-        <link rel="stylesheet" href="../assets/css/design-system.css?v=20261203-03"><?= $page['page'] === 'translations' ? '<link rel="stylesheet" href="../assets/css/admin-translations.css?v=20261129-02">' : '' ?>
+        <link rel="stylesheet" href="../assets/css/app.css?v=20261214-04">
+        <link rel="stylesheet" href="../assets/css/admin-seats.css?v=20261213-02">
+        <link rel="stylesheet" href="../assets/css/admin-modal-theme.css?v=20261209-01">
+        <link rel="stylesheet" href="../assets/css/design-system.css?v=20261209-01"><?= $page['page'] === 'translations' ? '<link rel="stylesheet" href="../assets/css/admin-translations.css?v=20261129-02">' : '' ?>
+        <link rel="stylesheet" href="../assets/css/apple-liquid-glass.css?v=20261212-01">
+        <script src="../assets/js/apple-ui.js?v=20261212-01"></script>
     </head>
 
     <body class="dashboard-page" data-api-base="../api/v1" data-language-code="<?= Security::escape($languageCode) ?>" data-language-direction="<?= Security::escape($languageDirection) ?>">
         <main id="app" data-role="admin" data-admin-page="<?= Security::escape($page['page']) ?>"></main>
+        <script>
+        (function () {
+            var app = document.getElementById('app');
+            function showDiagnostic(message) {
+                if (!app || app.children.length) return;
+                var safe = String(message || 'خطأ غير معروف').replace(/[&<>'"]/g, function (character) {
+                    return ({'&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#39;', '"':'&quot;'}[character]);
+                });
+                app.innerHTML = '<section class="card login-gate rihla-runtime-error" role="alert"><div class="brand"><span class="brand-mark">⚠️</span><span>منصة رِحلة</span></div><h1 style="margin:24px 0 9px">تعذر تشغيل لوحة الإدارة</h1><p class="muted">تم التقاط خطأ في المتصفح بدل عرض صفحة فارغة.</p><pre dir="ltr" style="white-space:pre-wrap;text-align:left;max-width:760px;margin:16px auto;padding:12px;border-radius:12px;background:rgba(127,127,127,.12);font:12px/1.6 ui-monospace,monospace">' + safe + '</pre><button class="btn btn-primary" type="button" onclick="location.reload()">إعادة المحاولة</button></section>';
+                console.error('[Rihla admin bootstrap]', message);
+            }
+            window.addEventListener('error', function (event) { showDiagnostic(event.error || event.message); });
+            window.addEventListener('unhandledrejection', function (event) { showDiagnostic(event.reason && (event.reason.stack || event.reason.message) || event.reason); });
+            window.setTimeout(function () { if (app && !app.children.length) showDiagnostic('انتهت مهلة تشغيل لوحة الإدارة. تحقق من تحميل app.js و auth/me.'); }, 15000);
+        }());
+        </script>
         <script src="../assets/js/qrcode.min.js?v=1" defer></script>
         <script src="../assets/js/qrcode-compat.js?v=1" defer></script>
         <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
-        <script src="../assets/js/i18n.js?v=20260909-01" defer></script><?= $page['page'] === 'translations' ? '<script src="../assets/js/admin-translations.js?v=20261129-02" defer></script>' : '' ?><script src="../assets/js/app.js?v=20261208-02" defer></script><?= $page['page'] === 'otp_settings' ? '<script src="../assets/js/admin-otp-settings.js?v=20261208-05" defer></script>' : '' ?><?= $loadSubroutesModule ? '<script src="assets.php?asset=subroutes-js&v=20260825-10" defer></script>' : '' ?><script src="assets.php?asset=stations-js&v=20260827-03" defer></script>
+<script src="../assets/js/i18n.js?v=20261212-01" defer></script><?= $page['page'] === 'translations' ? '<script src="../assets/js/admin-translations.js?v=20261129-02" defer></script>' : '' ?><script src="../assets/js/app.js?v=20261214-15" defer></script><?= $page['page'] === 'otp_settings' ? '<script src="../assets/js/admin-otp-settings.js?v=20261208-05" defer></script>' : '' ?><?= $loadSubroutesModule ? '<script src="assets.php?asset=subroutes-js&v=20260825-10" defer></script>' : '' ?><script src="assets.php?asset=stations-js&v=20260827-03" defer></script>
         <script src="assets.php?asset=main-routes-js&v=20260825-16" defer></script>
+        <?php if ($page['page'] === 'system_setup'): ?>
+        <script>
+        (function () {
+            function addSecuritySetupCard() {
+                const grid = document.querySelector('.system-setup-page-grid');
+                if (!grid || grid.querySelector('[data-security-setup-card]')) return Boolean(grid);
+                grid.insertAdjacentHTML('beforeend', '<section class="panel system-setup-page-card" data-security-setup-card><div class="panel-body"><div class="template-activity-row"><span class="template-activity-dot"><i class="bi bi-shield-lock-fill" aria-hidden="true"></i></span><div><b>الجلسات والنشاط الأمني</b><small>مراجعة جلسات العملاء وسجل النشاط الأمني.</small></div></div><a class="btn btn-primary" href="security.php">فتح القسم</a></div></section>');
+                return true;
+            }
+            const timer = window.setInterval(function () { if (addSecuritySetupCard()) window.clearInterval(timer); }, 100);
+            window.setTimeout(function () { window.clearInterval(timer); }, 10000);
+        }());
+        </script>
+        <?php endif; ?>
     </body>
 
     </html><?php

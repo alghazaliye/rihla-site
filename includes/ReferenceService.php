@@ -18,42 +18,23 @@ final class ReferenceService
 
     private function ensureCityTranslationColumn(): void
     {
-        $pdo = $this->database->pdo();
-        if ($pdo->query("SHOW COLUMNS FROM cities LIKE 'translations_json'")->fetchColumn() === false) {
-            $pdo->exec('ALTER TABLE cities ADD COLUMN translations_json JSON NULL AFTER name_ar');
-        }
+        $this->database->ensureColumn('cities', 'translations_json', 'ALTER TABLE cities ADD COLUMN translations_json JSON NULL AFTER name_ar');
     }
 
     private function ensureBrokerColumns(): void
     {
-        $pdo = $this->database->pdo();
-        if ($pdo->query("SHOW COLUMNS FROM buses LIKE 'is_virtual'")->fetchColumn() === false) {
-            $pdo->exec('ALTER TABLE buses ADD COLUMN is_virtual TINYINT(1) NOT NULL DEFAULT 0 AFTER status');
-        }
-        if ($pdo->query("SHOW COLUMNS FROM trips LIKE 'trip_type'")->fetchColumn() === false) {
-            $pdo->exec("ALTER TABLE trips ADD COLUMN trip_type VARCHAR(30) NOT NULL DEFAULT 'local' AFTER trip_number");
-        }
-        if ($pdo->query("SHOW COLUMNS FROM trips LIKE 'bus_type'")->fetchColumn() === false) {
-            $pdo->exec("ALTER TABLE trips ADD COLUMN bus_type VARCHAR(100) NULL AFTER trip_type");
-        }
-        if ($pdo->query("SHOW COLUMNS FROM trips LIKE 'seat_count'")->fetchColumn() === false) {
-            $pdo->exec("ALTER TABLE trips ADD COLUMN seat_count SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER bus_type");
-        }
+        $this->database->ensureColumn('buses', 'is_virtual', 'ALTER TABLE buses ADD COLUMN is_virtual TINYINT(1) NOT NULL DEFAULT 0 AFTER status');
+        $this->database->ensureColumn('trips', 'trip_type', "ALTER TABLE trips ADD COLUMN trip_type VARCHAR(30) NOT NULL DEFAULT 'local' AFTER trip_number");
+        $this->database->ensureColumn('trips', 'bus_type', "ALTER TABLE trips ADD COLUMN bus_type VARCHAR(100) NULL AFTER trip_type");
+        $this->database->ensureColumn('trips', 'seat_count', "ALTER TABLE trips ADD COLUMN seat_count SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER bus_type");
     }
 
     private function ensureBusFeatureColumns(): void
     {
-        $pdo = $this->database->pdo();
-        if ($pdo->query("SHOW COLUMNS FROM buses LIKE 'is_air_conditioned'")->fetchColumn() === false) {
-            $pdo->exec("ALTER TABLE buses ADD COLUMN is_air_conditioned TINYINT(1) NOT NULL DEFAULT 0 AFTER bus_type");
-        }
-        if ($pdo->query("SHOW COLUMNS FROM buses LIKE 'has_usb_charging'")->fetchColumn() === false) {
-            $pdo->exec("ALTER TABLE buses ADD COLUMN has_usb_charging TINYINT(1) NOT NULL DEFAULT 0 AFTER is_air_conditioned");
-        }
+        $this->database->ensureColumn('buses', 'is_air_conditioned', "ALTER TABLE buses ADD COLUMN is_air_conditioned TINYINT(1) NOT NULL DEFAULT 0 AFTER bus_type");
+        $this->database->ensureColumn('buses', 'has_usb_charging', "ALTER TABLE buses ADD COLUMN has_usb_charging TINYINT(1) NOT NULL DEFAULT 0 AFTER is_air_conditioned");
         foreach (['has_wifi' => 'has_usb_charging', 'has_toilet' => 'has_wifi', 'has_entertainment' => 'has_toilet', 'has_power_outlet' => 'has_entertainment', 'has_seat_belts' => 'has_power_outlet'] as $column => $after) {
-            if ($pdo->query("SHOW COLUMNS FROM buses LIKE '{$column}'")->fetchColumn() === false) {
-                $pdo->exec("ALTER TABLE buses ADD COLUMN {$column} TINYINT(1) NOT NULL DEFAULT 0 AFTER {$after}");
-            }
+            $this->database->ensureColumn('buses', $column, "ALTER TABLE buses ADD COLUMN {$column} TINYINT(1) NOT NULL DEFAULT 0 AFTER {$after}");
         }
     }
 
@@ -131,9 +112,10 @@ final class ReferenceService
     }
 
     /** @return list<array<string, mixed>> */
-    public function searchTrips(int $originCityId, int $destinationCityId, string $date, string $busType = ''): array
+    public function searchTrips(int $originCityId, int $destinationCityId, string $date, string $busType = '', ?int $companyId = null): array
     {
         $this->bookingService->expirePendingBookings();
+        $companyFilter = $companyId === null ? '' : ' AND t.company_id = :company_scope';
         $statement = $this->database->pdo()->prepare(
             "SELECT t.id, t.trip_number, t.bus_id, t.trip_type, t.seat_count, t.departure_at, t.arrival_at, t.status, r.route_type, r.journey_type, co.id AS company_id, co.trade_name AS company_name, co.latitude AS company_latitude, co.longitude AS company_longitude, co.logo_path, co.cover_image_path,
                     CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE COALESCE(b.name_ar, 'الباص غير مربوط') END AS bus_name, COALESCE(NULLIF(t.bus_type, ''), NULLIF(CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.bus_type END, ''), 'normal') AS bus_type, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.model_year END AS model_year, COALESCE(NULLIF(t.seat_count, 0), CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.seat_count END, 0) AS total_seats, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.interior_image_path END AS interior_image_path, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.exterior_image_path END AS exterior_image_path, COALESCE(b.is_virtual, 0) AS is_virtual,
@@ -164,10 +146,14 @@ final class ReferenceService
              INNER JOIN trip_segment_prices tsp ON tsp.trip_id = t.id AND tsp.route_segment_id = rs.id
              INNER JOIN currencies cu ON cu.id = tsp.currency_id
              WHERE t.status = 'open' AND t.departure_at > CURRENT_TIMESTAMP AND DATE(t.departure_at) = :travel_date AND os.city_id = :origin_city_id AND ds.city_id = :destination_city_id
-               AND (:bus_type_filter = '' OR COALESCE(NULLIF(t.bus_type, ''), NULLIF(CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.bus_type END, ''), 'normal') = :bus_type_value)
+               AND (:bus_type_filter = '' OR COALESCE(NULLIF(t.bus_type, ''), NULLIF(CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.bus_type END, ''), 'normal') = :bus_type_value){$companyFilter}
              ORDER BY t.departure_at ASC, tsp.amount ASC"
         );
-        $statement->execute(['travel_date' => $date, 'origin_city_id' => $originCityId, 'destination_city_id' => $destinationCityId, 'bus_type_filter' => $busType, 'bus_type_value' => $busType]);
+        $params = ['travel_date' => $date, 'origin_city_id' => $originCityId, 'destination_city_id' => $destinationCityId, 'bus_type_filter' => $busType, 'bus_type_value' => $busType];
+        if ($companyId !== null) {
+            $params['company_scope'] = $companyId;
+        }
+        $statement->execute($params);
         $items = $statement->fetchAll();
         foreach ($items as &$item) {
             $this->addBusFeatures($item);
@@ -184,10 +170,12 @@ final class ReferenceService
     }
 
     /** @return list<array<string, mixed>> */
-    public function upcomingTrips(int $limit = 20): array
+    public function upcomingTrips(int $limit = 20, ?int $companyId = null): array
     {
         $this->bookingService->expirePendingBookings();
         $limit = max(1, min(50, $limit));
+        $companyFilter = $companyId === null ? '' : ' AND t.company_id = :company_scope';
+        $params = $companyId === null ? [] : ['company_scope' => $companyId];
         $items = $this->all(
             "SELECT t.id, t.trip_number, t.bus_id, t.trip_type, t.seat_count, t.departure_at, t.arrival_at, t.status, r.route_type, r.journey_type, co.id AS company_id, co.trade_name AS company_name, co.logo_path, co.cover_image_path,
                     CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE COALESCE(b.name_ar, 'الباص غير مربوط') END AS bus_name, COALESCE(NULLIF(t.bus_type, ''), NULLIF(CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.bus_type END, ''), 'normal') AS bus_type, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.model_year END AS model_year, COALESCE(NULLIF(t.seat_count, 0), CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.seat_count END, 0) AS total_seats, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.interior_image_path END AS interior_image_path, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.exterior_image_path END AS exterior_image_path, COALESCE(b.is_virtual, 0) AS is_virtual,
@@ -217,8 +205,9 @@ final class ReferenceService
              INNER JOIN cities dc ON dc.id = ds.city_id
              INNER JOIN trip_segment_prices tsp ON tsp.trip_id = t.id AND tsp.route_segment_id = rs.id
              INNER JOIN currencies cu ON cu.id = tsp.currency_id
-             WHERE t.status = 'open' AND t.departure_at > CURRENT_TIMESTAMP
-             ORDER BY t.departure_at ASC, tsp.amount ASC LIMIT {$limit}"
+             WHERE t.status = 'open' AND t.departure_at > CURRENT_TIMESTAMP{$companyFilter}
+             ORDER BY t.departure_at ASC, tsp.amount ASC LIMIT {$limit}",
+            $params
         );
         foreach ($items as &$item) {
             $this->addBusFeatures($item);
@@ -235,15 +224,20 @@ final class ReferenceService
     }
 
     /** @return array<string, mixed> */
-    public function trip(int $tripId): array
+    public function trip(int $tripId, ?int $companyId = null): array
     {
         $this->bookingService->expirePendingBookings();
+        $companyFilter = $companyId === null ? '' : ' AND t.company_id = :company_scope';
         $statement = $this->database->pdo()->prepare(
             'SELECT t.*, co.trade_name AS company_name, co.phone AS company_phone, co.latitude AS company_latitude, co.longitude AS company_longitude, co.logo_path, co.cover_image_path, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.name_ar END AS bus_name, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.bus_number END AS bus_number, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.plate_number END AS plate_number, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.interior_image_path END AS interior_image_path, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.exterior_image_path END AS exterior_image_path, COALESCE(b.is_virtual, 0) AS is_virtual, r.name_ar AS route_name
              FROM trips t INNER JOIN companies co ON co.id = t.company_id LEFT JOIN buses b ON b.id = t.bus_id INNER JOIN routes r ON r.id = t.route_id
-             WHERE t.id = :id AND t.status = \'open\' AND t.departure_at > CURRENT_TIMESTAMP LIMIT 1'
+             WHERE t.id = :id AND t.status = \'open\' AND t.departure_at > CURRENT_TIMESTAMP' . $companyFilter . ' LIMIT 1'
         );
-        $statement->execute(['id' => $tripId]);
+        $params = ['id' => $tripId];
+        if ($companyId !== null) {
+            $params['company_scope'] = $companyId;
+        }
+        $statement->execute($params);
         $trip = $statement->fetch();
         if (!is_array($trip)) {
             Response::error('الرحلة المطلوبة غير موجودة.', 'NOT_FOUND', 404);
@@ -267,8 +261,16 @@ final class ReferenceService
     }
 
     /** @return list<array<string, mixed>> */
-    public function seats(int $tripId, int $segmentId): array
+    public function seats(int $tripId, int $segmentId, ?int $companyId = null): array
     {
+        if ($companyId !== null) {
+            $owner = $this->database->pdo()->prepare('SELECT company_id FROM trips WHERE id = :id LIMIT 1');
+            $owner->execute(['id' => $tripId]);
+            $ownerId = $owner->fetchColumn();
+            if ($ownerId === false || (int) $ownerId !== $companyId) {
+                Response::error('الرحلة المطلوبة لا تنتمي إلى شركتك.', 'FORBIDDEN', 403);
+            }
+        }
         $this->bookingService->expirePendingBookings();
         return $this->bookingService->seatsForSegment($tripId, $segmentId);
     }

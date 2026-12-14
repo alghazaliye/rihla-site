@@ -10,6 +10,7 @@ use RuntimeException;
 
 final class OtpService
 {
+    private AuditLogger $audit;
     private const CHANNELS = ['whatsapp', 'sms', 'email'];
     private const PROVIDER_TYPES = ['email', 'sms', 'whatsapp'];
     private const PURPOSES = ['registration', 'login', 'phone_change', 'email_change', 'password_reset', 'test'];
@@ -22,6 +23,7 @@ final class OtpService
 
     public function __construct(private Database $database)
     {
+        $this->audit = new AuditLogger($database);
         $this->ensureSchema();
     }
 
@@ -230,11 +232,15 @@ final class OtpService
             $tx->prepare("UPDATE otp_challenges SET status = 'verified', used_at = NOW(), verified_at = NOW() WHERE challenge_id = :id AND status = 'sent'")->execute(['id' => $challengeId]);
         });
         $purpose = (string) $row['purpose'];
+        $this->audit->log($row['user_id'] !== null ? (int) $row['user_id'] : null, null, 'otp_verified', 'otp_challenge', (int) $row['id'], null, ['purpose' => $purpose, 'channel' => (string) $row['channel']]);
         if ($purpose === 'registration') {
             if (!$auth) $auth = new Auth($this->database);
             $payload = $this->one($pdo, 'SELECT full_name, email, phone, password_hash, country_id, city_id FROM otp_registration_payloads WHERE challenge_id = :id LIMIT 1', ['id' => $challengeId]);
             if (!$payload) Response::error('انتهت بيانات التسجيل، ابدأ التسجيل من جديد.', 'OTP_REGISTRATION_EXPIRED', 422);
             $user = $auth->registerCustomerAfterOtp($payload);
+            $verifiedColumn = (string) $row['channel'] === 'email' ? 'email_verified_at' : 'phone_verified_at';
+            $pdo->prepare("UPDATE users SET {$verifiedColumn} = NOW() WHERE id = :id")->execute(['id' => (int) $user['id']]);
+            $user = $auth->currentUser() ?? $user;
             $pdo->prepare('DELETE FROM otp_registration_payloads WHERE challenge_id = :id')->execute(['id' => $challengeId]);
             return ['user' => $user, 'purpose' => $purpose];
         }
@@ -242,6 +248,14 @@ final class OtpService
             if (!$auth) $auth = new Auth($this->database);
             $user = $auth->loginAfterOtp((int) $row['user_id']);
             return ['user' => $user, 'purpose' => $purpose];
+        }
+        if (in_array($purpose, ['email_change', 'phone_change'], true)) {
+            $column = $purpose === 'email_change' ? 'email_verified_at' : 'phone_verified_at';
+            $valueColumn = $purpose === 'email_change' ? 'email' : 'phone';
+            $update = $pdo->prepare("UPDATE users SET {$column} = NOW() WHERE id = :id AND {$valueColumn} = :value AND status = 'active'");
+            $update->execute(['id' => (int) $row['user_id'], 'value' => (string) $row['destination']]);
+            if ($update->rowCount() !== 1) Response::error('تعذر تثبيت بيانات التحقق. أعد حفظ البيانات ثم اطلب رمزًا جديدًا.', 'VERIFICATION_STALE', 409);
+            return ['purpose' => $purpose, 'verified' => true, 'field' => $valueColumn];
         }
         return ['purpose' => $purpose, 'verified' => true];
     }
@@ -267,6 +281,7 @@ final class OtpService
         }
         $expiresAt = date('Y-m-d H:i:s', time() + ((int) $settings['ttl_minutes'] * 60));
         $pdo->prepare('UPDATE otp_challenges SET code_hash = :hash, expires_at = :expires_at, last_sent_at = NOW(), send_count = send_count + 1, attempts = 0, failure_reason = NULL WHERE challenge_id = :id')->execute(['hash' => hash('sha256', $code), 'expires_at' => $expiresAt, 'id' => $challengeId]);
+        $this->audit->log($row['user_id'] !== null ? (int) $row['user_id'] : null, null, 'otp_resent', 'otp_challenge', (int) $row['id'], null, ['purpose' => (string) $row['purpose'], 'channel' => (string) $row['channel']]);
         return ['challenge_id' => $challengeId, 'channel' => (string) $row['channel'], 'expires_at' => $expiresAt, 'resend_after_seconds' => (int) $settings['resend_after_seconds']];
     }
 
@@ -304,18 +319,73 @@ final class OtpService
         $identifier = trim((string) ($input['identifier'] ?? $input['email'] ?? $input['phone'] ?? ''));
         if ($identifier === '') Response::error('أدخل البريد الإلكتروني أو رقم الهاتف.', 'VALIDATION_ERROR', 422);
         $phone = $this->normalizePhone($identifier);
-        $statement = $this->database->pdo()->prepare('SELECT id, email, phone, status FROM users WHERE email = :email OR username = :username OR phone = :phone OR phone = :raw_phone LIMIT 1');
+        $isEmail = filter_var($identifier, FILTER_VALIDATE_EMAIL) !== false;
+        $statement = $this->database->pdo()->prepare("SELECT u.id, u.email, u.phone, u.status,
+                    EXISTS (SELECT 1 FROM customers c WHERE c.user_id = u.id) AS has_customer,
+                    EXISTS (SELECT 1 FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id AND r.code = 'customer') AS has_customer_role
+                FROM users u
+                WHERE u.email = :email OR u.username = :username OR u.phone = :phone OR u.phone = :raw_phone
+                LIMIT 1");
         $statement->execute(['email' => $identifier, 'username' => $identifier, 'phone' => $phone ?? $identifier, 'raw_phone' => $identifier]);
         $user = $statement->fetch();
-        if (!is_array($user) || (string) ($user['status'] ?? '') !== 'active') {
-            // منع كشف وجود الحساب: نُعيد استجابة محايدة متطابقة الشكل دون إرسال أي رمز.
-            return ['challenge_id' => null, 'channel' => null, 'destination' => null, 'expires_at' => null, 'resend_after_seconds' => (int) ($this->loadSettings()['resend_after_seconds'] ?? 60), 'available_channels' => [], 'account_found' => false];
-        }
+        if (!is_array($user)) Response::error('البريد الإلكتروني أو رقم الهاتف غير مسجل في قاعدة البيانات.', 'ACCOUNT_NOT_FOUND', 404);
+        if ((int) ($user['has_customer'] ?? 0) !== 1 || (int) ($user['has_customer_role'] ?? 0) !== 1) Response::error('هذا الحساب ليس حساب عميل.', 'CUSTOMER_ACCOUNT_REQUIRED', 403);
+        if ((string) ($user['status'] ?? '') !== 'active') Response::error('حساب العميل غير مفعل حاليًا. تواصل مع إدارة المنصة.', 'ACCOUNT_INACTIVE', 403);
         $email = filter_var((string) ($user['email'] ?? ''), FILTER_VALIDATE_EMAIL) ? (string) $user['email'] : null;
         $userPhone = $this->normalizePhone((string) ($user['phone'] ?? ''));
-        $channel = $this->selectRequestedChannel($input['channel'] ?? null, $email ?? '', $userPhone);
+        $settings = $this->loadSettings();
+        $channel = null;
+        if ($isEmail) {
+            if ($email === null || strcasecmp($email, $identifier) !== 0) Response::error('البريد الإلكتروني غير مرتبط بهذا الحساب.', 'ACCOUNT_IDENTIFIER_MISMATCH', 422);
+            if ((int) $settings['enabled'] !== 1 || (int) $settings['email_enabled'] !== 1 || !$this->channelConfigured('email', $this->providerForChannel('email'))) Response::error('إرسال رمز البريد الإلكتروني غير مفعل حاليًا.', 'OTP_EMAIL_NOT_CONFIGURED', 503);
+            $channel = 'email';
+        } else {
+            if ($userPhone === null) Response::error('رقم الهاتف المسجل غير صالح للتحقق.', 'PHONE_NOT_CONFIGURED', 422);
+            if ((int) $settings['enabled'] !== 1) Response::error('خدمة التحقق غير مفعلة حاليًا.', 'OTP_DISABLED', 503);
+            if ((int) $settings['whatsapp_enabled'] === 1 && $this->channelConfigured('whatsapp', $this->providerForChannel('whatsapp'))) $channel = 'whatsapp';
+            elseif ((int) $settings['sms_enabled'] === 1 && $this->channelConfigured('sms', $this->providerForChannel('sms'))) $channel = 'sms';
+            else Response::error('التحقق عبر واتساب والرسائل النصية غير مفعل حاليًا أو ما زال قيد التطوير.', 'OTP_PHONE_CHANNEL_UNAVAILABLE', 503);
+        }
         $destination = $channel === 'email' ? (string) $email : (string) $userPhone;
         return $this->createChallenge('password_reset', $channel, $destination, ['user_id' => (int) $user['id'], 'email' => $email, 'phone' => $userPhone]) + ['account_found' => true];
+    }
+
+    /** @return array<string,mixed> */
+    public function startProfileVerification(array $input, array $actor): array
+    {
+        $field = (string) ($input['field'] ?? '');
+        $value = trim((string) ($input['value'] ?? ''));
+        $userId = (int) ($actor['id'] ?? 0);
+        if ($userId < 1 || !in_array($field, ['email', 'phone'], true)) Response::error('بيانات التحقق غير صالحة.', 'VALIDATION_ERROR', 422);
+        $pdo = $this->database->pdo();
+        $user = $pdo->prepare('SELECT id, email, phone, status FROM users WHERE id = :id LIMIT 1');
+        $user->execute(['id' => $userId]);
+        $row = $user->fetch();
+        if (!is_array($row) || (string) ($row['status'] ?? '') !== 'active') Response::error('الحساب غير مفعل حاليًا.', 'ACCOUNT_INACTIVE', 403);
+        if ($field === 'email') {
+            $value = filter_var($value, FILTER_VALIDATE_EMAIL) ?: '';
+            if ($value === '') Response::error('أدخل بريدًا إلكترونيًا صحيحًا.', 'VALIDATION_ERROR', 422);
+            $duplicate = $pdo->prepare('SELECT id FROM users WHERE email = :value AND id <> :id LIMIT 1');
+            $duplicate->execute(['value' => $value, 'id' => $userId]);
+            if ($duplicate->fetch()) Response::error('البريد الإلكتروني مرتبط بحساب آخر.', 'DUPLICATE_EMAIL', 409);
+            $settings = $this->loadSettings();
+            if ((int) $settings['enabled'] !== 1 || (int) $settings['email_enabled'] !== 1 || !$this->channelConfigured('email', $this->providerForChannel('email'))) Response::error('إرسال رمز البريد الإلكتروني غير مفعل حاليًا.', 'OTP_EMAIL_NOT_CONFIGURED', 503);
+            $purpose = 'email_change';
+            $channel = 'email';
+        } else {
+            $value = $this->normalizePhone($value) ?? '';
+            if ($value === '') Response::error('أدخل رقم هاتف صحيحًا.', 'VALIDATION_ERROR', 422);
+            $duplicate = $pdo->prepare('SELECT id FROM users WHERE phone = :value AND id <> :id LIMIT 1');
+            $duplicate->execute(['value' => $value, 'id' => $userId]);
+            if ($duplicate->fetch()) Response::error('رقم الهاتف مرتبط بحساب آخر.', 'DUPLICATE_PHONE', 409);
+            $settings = $this->loadSettings();
+            if ((int) $settings['enabled'] !== 1) Response::error('خدمة التحقق غير مفعلة حاليًا.', 'OTP_DISABLED', 503);
+            if ((int) $settings['whatsapp_enabled'] === 1 && $this->channelConfigured('whatsapp', $this->providerForChannel('whatsapp'))) $channel = 'whatsapp';
+            elseif ((int) $settings['sms_enabled'] === 1 && $this->channelConfigured('sms', $this->providerForChannel('sms'))) $channel = 'sms';
+            else Response::error('التحقق عبر واتساب والرسائل النصية غير مفعل حاليًا أو ما زال قيد التطوير.', 'OTP_PHONE_CHANNEL_UNAVAILABLE', 503);
+            $purpose = 'phone_change';
+        }
+        return $this->createChallenge($purpose, $channel, $value, ['user_id' => $userId, 'email' => $field === 'email' ? $value : (string) ($row['email'] ?? ''), 'phone' => $field === 'phone' ? $value : (string) ($row['phone'] ?? '')]);
     }
 
     /** @param array<string,mixed> $input @return array<string,bool> */
@@ -379,6 +449,7 @@ final class OtpService
         }
         $userId = isset($payload['user_id']) ? (int) $payload['user_id'] : null;
         $this->insertChallenge($challengeId, $userId, $purpose, $channel, $destination, $code, $expiresAt, 'sent', null);
+        $this->audit->log($userId, null, 'otp_requested', 'otp_challenge', null, null, ['purpose' => $purpose, 'channel' => $channel]);
         if ($purpose === 'registration') {
             $this->database->pdo()->prepare('INSERT INTO otp_registration_payloads (challenge_id, full_name, email, phone, password_hash, country_id, city_id) VALUES (:id, :full_name, :email, :phone, :password_hash, :country_id, :city_id)')->execute([
                 'id' => $challengeId,

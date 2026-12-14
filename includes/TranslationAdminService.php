@@ -237,8 +237,7 @@ final class TranslationAdminService
 
     private function assertSchema(): void
     {
-        $statement = $this->database->pdo()->query("SHOW TABLES LIKE 'languages'");
-        if ($statement->fetchColumn() === false) {
+        if (!$this->database->hasTable('languages')) {
             throw new \RuntimeException('نظام اللغات غير مهيأ بعد. نفّذ migration اللغات والترجمة محليًا أولًا.');
         }
     }

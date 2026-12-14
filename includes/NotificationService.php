@@ -28,7 +28,7 @@ final class NotificationService
         ]);
     }
 
-    public function sendToBookingManagers(int $companyId, string $title, string $body, ?int $referenceId = null, ?int $excludeUserId = null): void
+    public function sendToBookingManagers(int $companyId, string $title, string $body, ?int $referenceId = null, ?int $excludeUserId = null, string $type = 'new_booking', string $referenceType = 'booking'): void
     {
         $statement = $this->database->pdo()->prepare(
             "SELECT DISTINCT ur.user_id
@@ -43,7 +43,7 @@ final class NotificationService
         foreach ($statement->fetchAll() as $row) {
             $userId = (int) ($row['user_id'] ?? 0);
             if ($userId > 0 && ($excludeUserId === null || $userId !== $excludeUserId)) {
-                $this->send($userId, $companyId, 'new_booking', $title, $body, 'booking', $referenceId);
+                $this->send($userId, $companyId, $type, $title, $body, $referenceType, $referenceId);
             }
         }
     }

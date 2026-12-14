@@ -46,10 +46,12 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
   <?= $seoTags ?>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="<?= Security::escape($bootstrapCss) ?>">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="assets/css/app.css?v=20261208-05">
+  <link rel="stylesheet" href="assets/css/app.css?v=20261211-02">
+  <link rel="stylesheet" href="assets/css/apple-liquid-glass.css?v=20261212-01">
+  <script src="assets/js/apple-ui.js?v=20261212-01"></script>
   <style>
     :root {
       --login-ink: #102b43;
@@ -355,6 +357,60 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       color: #0f7a55
     }
 
+    .login-otp-note {
+      margin: -3px 0 2px;
+      padding: 11px 13px;
+      border: 1px solid #cfe2f1;
+      border-radius: 11px;
+      background: #f2f8fc;
+      color: #41657d;
+      font-size: .78rem;
+      font-weight: 800;
+      line-height: 1.7;
+      text-align: center
+    }
+
+    .login-otp-resend {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      min-height: 46px;
+      margin-top: -3px;
+      border: 1px solid #b9d5e8;
+      border-radius: 12px;
+      background: #eef7fc;
+      color: #17618f;
+      font: 900 .82rem Tajawal, sans-serif;
+      cursor: pointer;
+      transition: background .2s ease, border-color .2s ease, color .2s ease, transform .2s ease
+    }
+
+    .login-otp-resend:before {
+      content: '↻';
+      font-size: 1.15rem;
+      line-height: 1
+    }
+
+    .login-otp-resend.is-waiting {
+      border-color: #d7e2e9;
+      background: #f7fafc;
+      color: #718595;
+      cursor: pointer
+    }
+
+    .login-otp-resend:hover:not(.is-waiting) {
+      transform: translateY(-1px);
+      border-color: #1e88c9;
+      background: #e1f2fb;
+      color: #125b88
+    }
+
+    .login-message-warning {
+      color: #a86c17
+    }
+
     .login-password-wrap {
       position: relative;
       display: block
@@ -553,6 +609,32 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       color: #7dd3fc
     }
 
+    .login-dark .login-form-links a {
+      color: #7dd3fc
+    }
+
+    .login-dark .login-otp-note {
+      border-color: #29445f;
+      background: #0d1c2e;
+      color: #b6d0df
+    }
+
+    .login-dark .login-otp-resend {
+      border-color: #3b6078;
+      background: #142f45;
+      color: #8ed4f5
+    }
+
+    .login-dark .login-otp-resend.is-waiting {
+      border-color: #29445f;
+      background: #102333;
+      color: #8296ab
+    }
+
+    .login-dark .login-message-warning {
+      color: #f0c674
+    }
+
     .login-dark .login-theme-toggle {
       border-color: #3a5873;
       background: #18324b;
@@ -598,24 +680,29 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       <div class="login-hint">ليس لديك حساب؟ <a href="customer.php">إنشاء حساب عميل</a> · <a href="customer.php">البحث عن رحلة</a></div>
     </section>
   </main>
-  <script src="assets/js/i18n.js?v=20260901-13" defer></script>
+  <script src="assets/js/i18n.js?v=20261212-01" defer></script>
   <script>
     const loginThemeToggle = document.getElementById('login-theme-toggle');
-    const applyLoginTheme = (theme) => {
-      const dark = theme === 'dark';
-      document.body.classList.toggle('login-dark', dark);
-      if (loginThemeToggle) {
-        loginThemeToggle.querySelector('.login-theme-label').textContent = dark ? 'نهاري' : 'ليلي';
-        loginThemeToggle.querySelector('.login-theme-icon').textContent = dark ? '☀' : '◐';
-        loginThemeToggle.setAttribute('aria-label', dark ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي');
-      }
-    };
-    applyLoginTheme(localStorage.getItem('rihla-theme') || 'light');
-    loginThemeToggle?.addEventListener('click', () => {
-      const next = document.body.classList.contains('login-dark') ? 'light' : 'dark';
-      localStorage.setItem('rihla-theme', next);
-      applyLoginTheme(next);
-    });
+    if (window.RihlaAppleTheme) {
+      window.RihlaAppleTheme.sync();
+      loginThemeToggle?.addEventListener('click', () => window.RihlaAppleTheme.toggle());
+    } else {
+      const applyLoginTheme = (theme) => {
+        const dark = theme === 'dark';
+        document.body.classList.toggle('login-dark', dark);
+        if (loginThemeToggle) {
+          loginThemeToggle.querySelector('.login-theme-label').textContent = dark ? 'نهاري' : 'ليلي';
+          loginThemeToggle.querySelector('.login-theme-icon').textContent = dark ? '☀' : '◐';
+          loginThemeToggle.setAttribute('aria-label', dark ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي');
+        }
+      };
+      applyLoginTheme(localStorage.getItem('rihla-theme') || 'light');
+      loginThemeToggle?.addEventListener('click', () => {
+        const next = document.body.classList.contains('login-dark') ? 'light' : 'dark';
+        localStorage.setItem('rihla-theme', next);
+        applyLoginTheme(next);
+      });
+    }
     const form = document.getElementById('login-form'),
       message = document.getElementById('login-message'),
       csrf = document.querySelector('meta[name="csrf-token"]').content;
@@ -678,7 +765,7 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       const content = form.parentElement;
       const expires = Date.parse(String(challenge.expires_at || '').replace(' ', 'T')) || Date.now() + 300000;
       let resendAt = Date.now() + Number(challenge.resend_after_seconds || 60);
-      content.innerHTML = `<form id="login-otp-form" class="login-form"><label>رمز التحقق<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9]{4,8}" placeholder="أدخل الرمز المكون من 6 أرقام" required></label><div class="login-otp-note" id="login-otp-note"></div>${(challenge.available_channels||[]).length>1?'<label>قناة الإرسال<select id="login-otp-channel">'+(challenge.available_channels||[]).map(item=>'<option value="'+item.channel+'">'+item.label+'</option>').join('')+'</select></label>':''}<button class="login-submit" type="submit">تحقق</button><button class="login-otp-resend" id="login-otp-resend" type="button" disabled>إعادة إرسال الرمز</button><p class="login-message" id="login-otp-message" aria-live="polite"></p></form>`;
+      content.innerHTML = `<form id="login-otp-form" class="login-form"><label>رمز التحقق<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9]{4,8}" placeholder="أدخل الرمز المكون من 6 أرقام" required></label><div class="login-otp-note" id="login-otp-note"></div>${(challenge.available_channels||[]).length>1?'<label>قناة الإرسال<select id="login-otp-channel">'+(challenge.available_channels||[]).map(item=>'<option value="'+item.channel+'">'+item.label+'</option>').join('')+'</select></label>':''}<button class="login-submit" type="submit">تحقق</button><button class="login-otp-resend is-waiting" id="login-otp-resend" type="button" aria-disabled="true">إعادة الإرسال بعد 60 ثانية</button><p class="login-message" id="login-otp-message" aria-live="polite"></p></form>`;
       const otpForm = document.getElementById('login-otp-form'),
         note = document.getElementById('login-otp-note'),
         otpMessage = document.getElementById('login-otp-message'),
@@ -688,13 +775,20 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
         const left = Math.max(0, Math.ceil((expires - Date.now()) / 1000));
         note.textContent = left ? `تنتهي صلاحية الرمز خلال ${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}` : 'انتهت صلاحية رمز التحقق، اطلب رمزًا جديدًا.';
       }, 1000);
-      let resendTimer = setInterval(() => {
+      let resendTimer = null;
+      const updateResend = () => {
         const left = Math.max(0, Math.ceil((resendAt - Date.now()) / 1000));
-        resend.disabled = left > 0;
-        resend.textContent = left ? `إعادة الإرسال بعد ${left} ثانية` : 'إعادة إرسال الرمز';
-        if (left < 1) {
-          clearInterval(resendTimer);
-        }
+        const waiting = left > 0;
+        resend.setAttribute('aria-disabled', String(waiting));
+        resend.classList.toggle('is-waiting', waiting);
+        resend.textContent = waiting ? `إعادة الإرسال بعد ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'إعادة إرسال الرمز الآن';
+        resend.title = waiting ? 'لم تنتهِ مدة الرمز السابقة بعد' : 'إرسال رمز تحقق جديد';
+        if (!waiting && resendTimer) { clearInterval(resendTimer); resendTimer = null; }
+      };
+      updateResend();
+      resendTimer = setInterval(() => {
+        const left = Math.max(0, Math.ceil((resendAt - Date.now()) / 1000));
+        updateResend();
       }, 1000);
       channelSelect?.addEventListener('change', async () => {
         channelSelect.disabled = true;
@@ -715,7 +809,15 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
         }
       });
       resend.addEventListener('click', async () => {
-        if (resend.disabled) return;
+        const left = Math.max(0, Math.ceil((resendAt - Date.now()) / 1000));
+        if (left > 0) {
+          otpMessage.className = 'login-message login-message-warning';
+          otpMessage.textContent = `مدة الرمز السابقة لم تنتهِ بعد. انتظر ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} قبل طلب رمز جديد.`;
+          return;
+        }
+        resend.classList.add('is-waiting');
+        resend.setAttribute('aria-disabled', 'true');
+        resend.textContent = 'جارٍ إرسال رمز جديد…';
         try {
           const next = await apiCall('auth/otp/resend', {
             method: 'POST',
@@ -724,13 +826,13 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
             })
           });
           resendAt = Date.now() + Number(next.data.resend_after_seconds || 60);
-          resendTimer = setInterval(() => {
-            const left = Math.max(0, Math.ceil((resendAt - Date.now()) / 1000));
-            resend.disabled = left > 0;
-            resend.textContent = left ? `إعادة الإرسال بعد ${left} ثانية` : 'إعادة إرسال الرمز';
-          }, 1000);
+          if (resendTimer) clearInterval(resendTimer);
+          updateResend();
+          resendTimer = setInterval(updateResend, 1000);
+          otpMessage.className = 'login-message login-message-success';
           otpMessage.textContent = 'تمت إعادة إرسال رمز التحقق.';
         } catch (error) {
+          updateResend();
           otpMessage.textContent = error.message;
         }
       });

@@ -1,0 +1,2719 @@
+/* ==========================================================================
+   Rihla Apple Liquid Glass Design System (iOS 26 / macOS Tahoe / visionOS)
+   Complete visual architecture for Public, Auth, Customer, Agent & Admin UI
+   ========================================================================== */
+
+:root,
+html[data-theme="light"],
+body {
+  color-scheme: light;
+  --apple-font: -apple-system, BlinkMacSystemFont, "SF Pro Arabic", "SF Arabic", "IBM Plex Sans Arabic", "Segoe UI", system-ui, sans-serif;
+  --apple-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Apple Semantic Palette - Light */
+  --apple-blue: #007aff;
+  --apple-blue-hover: #0062cc;
+  --apple-blue-deep: #0040dd;
+  --apple-indigo: #5856d6;
+  --apple-teal: #30b0c7;
+  --apple-green: #248a3d;
+  --apple-green-vivid: #34c759;
+  --apple-orange: #c96a00;
+  --apple-orange-vivid: #ff9f0a;
+  --apple-red: #d70015;
+  --apple-red-vivid: #ff3b30;
+
+  /* Surface & Glass Tokens - Light */
+  --apple-bg: #eef2f8;
+  --apple-bg-elevated: rgba(255, 255, 255, 0.72);
+  --apple-glass-bg: rgba(255, 255, 255, 0.66);
+  --apple-glass-strong: rgba(255, 255, 255, 0.84);
+  --apple-glass-subtle: rgba(255, 255, 255, 0.48);
+  --apple-glass-input: rgba(255, 255, 255, 0.76);
+  --apple-glass-hover: rgba(255, 255, 255, 0.90);
+  --apple-sidebar-bg: rgba(246, 249, 255, 0.74);
+
+  /* Text Tokens - Light */
+  --apple-text: #1d1d1f;
+  --apple-text-secondary: #515154;
+  --apple-text-muted: #6e6e73;
+  --apple-text-tertiary: #86868b;
+
+  /* Borders & Specular Highlights - Light */
+  --apple-border: rgba(15, 23, 42, 0.08);
+  --apple-border-strong: rgba(15, 23, 42, 0.14);
+  --apple-glass-rim: rgba(255, 255, 255, 0.88);
+  --apple-glass-rim-bottom: rgba(255, 255, 255, 0.35);
+
+  /* Shadows & Depth - Light */
+  --apple-shadow-xs: 0 2px 8px rgba(15, 23, 42, 0.04);
+  --apple-shadow-sm: 0 8px 24px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --apple-shadow-md: 0 18px 42px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --apple-shadow-lg: 0 28px 70px rgba(15, 23, 42, 0.16), 0 4px 16px rgba(15, 23, 42, 0.06);
+  --apple-shadow-blue: 0 10px 26px rgba(0, 122, 255, 0.28);
+
+  /* Radii & Blur */
+  --apple-blur: blur(26px) saturate(185%);
+  --apple-blur-heavy: blur(40px) saturate(200%);
+  --apple-radius-sm: 12px;
+  --apple-radius-md: 18px;
+  --apple-radius-lg: 24px;
+  --apple-radius-xl: 30px;
+  --apple-focus-ring: 0 0 0 4px rgba(0, 122, 255, 0.22);
+  --apple-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Legacy Variable Bridges */
+  --primary: var(--apple-blue);
+  --primary-light: #3898ff;
+  --primary-dark: var(--apple-blue-deep);
+  --bg-main: var(--apple-bg);
+  --bg-card: var(--apple-glass-bg);
+  --text-main: var(--apple-text);
+  --text-muted: var(--apple-text-muted);
+  --border: var(--apple-border);
+  --border-color: var(--apple-border);
+  --primary-rgb: 0, 122, 255;
+  --ds-font: var(--apple-font);
+  --ds-bg: var(--apple-bg);
+  --ds-surface: var(--apple-glass-bg);
+  --ds-surface-soft: var(--apple-glass-subtle);
+  --ds-text: var(--apple-text);
+  --ds-muted: var(--apple-text-muted);
+  --ds-line: var(--apple-border);
+  --ds-primary: var(--apple-blue);
+  --ds-primary-hover: var(--apple-blue-hover);
+  --ds-focus: rgba(0, 122, 255, 0.24);
+  --ds-shadow: var(--apple-shadow-sm);
+  --ds-admin-bg: var(--apple-bg);
+  --ds-admin-surface: var(--apple-glass-bg);
+  --ds-admin-soft: var(--apple-glass-subtle);
+  --ds-admin-text: var(--apple-text);
+  --ds-admin-muted: var(--apple-text-muted);
+  --ds-admin-line: var(--apple-border);
+  --ds-admin-primary: var(--apple-blue);
+  --dash-bg: var(--apple-bg);
+  --dash-card: var(--apple-glass-bg);
+  --dash-ink: var(--apple-text);
+  --dash-muted: var(--apple-text-muted);
+  --dash-border: var(--apple-border);
+  --dash-primary: var(--apple-blue);
+  --dash-blue: #3898ff;
+  --dash-accent: var(--apple-orange-vivid);
+  --ui-surface: var(--apple-glass-strong);
+  --ui-solid: var(--apple-glass-input);
+  --ui-text: var(--apple-text);
+  --ui-muted: var(--apple-text-muted);
+  --ui-line: var(--apple-border);
+  --ui-blue: var(--apple-blue);
+  --pub-primary: var(--apple-blue);
+  --pub-primary-light: #3898ff;
+  --pub-primary-dark: var(--apple-blue-deep);
+  --pub-soft: rgba(0, 122, 255, 0.10);
+  --pub-n50: var(--apple-bg);
+  --pub-n100: rgba(15, 23, 42, 0.06);
+  --pub-n200: var(--apple-border);
+  --pub-n300: var(--apple-border-strong);
+  --pub-n400: var(--apple-text-tertiary);
+  --pub-n500: var(--apple-text-muted);
+  --pub-n600: var(--apple-text-secondary);
+  --pub-n800: var(--apple-text);
+  --pub-n900: var(--apple-text);
+}
+
+/* Dark Mode Palette */
+html[data-theme="dark"],
+body[data-theme="dark"],
+body.public-dark,
+body.login-dark,
+body.rp-dark,
+.dashboard-shell.template-dashboard[data-theme="dark"] {
+  color-scheme: dark;
+  --apple-blue: #0a84ff;
+  --apple-blue-hover: #409cff;
+  --apple-blue-deep: #0055d4;
+  --apple-indigo: #5e5ce6;
+  --apple-teal: #64d2ff;
+  --apple-green: #30d158;
+  --apple-green-vivid: #30d158;
+  --apple-orange: #ff9f0a;
+  --apple-orange-vivid: #ff9f0a;
+  --apple-red: #ff453a;
+  --apple-red-vivid: #ff453a;
+
+  --apple-bg: #070b12;
+  --apple-bg-elevated: rgba(24, 30, 42, 0.74);
+  --apple-glass-bg: rgba(22, 28, 39, 0.66);
+  --apple-glass-strong: rgba(28, 35, 48, 0.84);
+  --apple-glass-subtle: rgba(255, 255, 255, 0.05);
+  --apple-glass-input: rgba(14, 19, 28, 0.72);
+  --apple-glass-hover: rgba(38, 48, 66, 0.78);
+  --apple-sidebar-bg: rgba(16, 21, 30, 0.76);
+
+  --apple-text: #f5f5f7;
+  --apple-text-secondary: #d1d1d6;
+  --apple-text-muted: #a1a1a6;
+  --apple-text-tertiary: #6e6e73;
+
+  --apple-border: rgba(255, 255, 255, 0.10);
+  --apple-border-strong: rgba(255, 255, 255, 0.18);
+  --apple-glass-rim: rgba(255, 255, 255, 0.16);
+  --apple-glass-rim-bottom: rgba(255, 255, 255, 0.04);
+
+  --apple-shadow-xs: 0 2px 10px rgba(0, 0, 0, 0.25);
+  --apple-shadow-sm: 0 12px 30px rgba(0, 0, 0, 0.36), 0 1px 2px rgba(0, 0, 0, 0.24);
+  --apple-shadow-md: 0 22px 54px rgba(0, 0, 0, 0.48), 0 2px 10px rgba(0, 0, 0, 0.28);
+  --apple-shadow-lg: 0 32px 84px rgba(0, 0, 0, 0.65);
+  --apple-shadow-blue: 0 10px 28px rgba(10, 132, 255, 0.34);
+  --apple-focus-ring: 0 0 0 4px rgba(10, 132, 255, 0.28);
+
+  --pub-soft: rgba(10, 132, 255, 0.16);
+  --pub-n100: rgba(255, 255, 255, 0.07);
+}
+
+/* ==========================================================================
+   Global Base & Ambient Spatial Wallpaper
+   ========================================================================== */
+html {
+  scroll-behavior: smooth;
+  font-family: var(--apple-font);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  font-family: var(--apple-font) !important;
+  color: var(--apple-text);
+  background-color: var(--apple-bg) !important;
+  background-image:
+    radial-gradient(ellipse 65% 50% at 12% 0%, rgba(0, 122, 255, 0.14), transparent 70%),
+    radial-gradient(ellipse 55% 45% at 88% 8%, rgba(48, 176, 199, 0.13), transparent 68%),
+    radial-gradient(ellipse 50% 45% at 50% 95%, rgba(88, 86, 214, 0.09), transparent 72%) !important;
+  background-attachment: fixed !important;
+  transition: background-color 0.35s var(--apple-ease), color 0.25s var(--apple-ease);
+  overflow-x: hidden;
+}
+
+html[data-theme="dark"] body,
+body[data-theme="dark"],
+body.public-dark,
+body.login-dark,
+body.rp-dark {
+  background-color: #070b12 !important;
+  background-image:
+    radial-gradient(ellipse 65% 55% at 14% 2%, rgba(10, 132, 255, 0.18), transparent 68%),
+    radial-gradient(ellipse 50% 45% at 86% 12%, rgba(94, 92, 230, 0.14), transparent 66%),
+    radial-gradient(ellipse 55% 50% at 52% 96%, rgba(48, 209, 88, 0.08), transparent 70%) !important;
+}
+
+body .rihla-public {
+  background: transparent !important;
+  color: var(--apple-text) !important;
+  font-family: var(--apple-font) !important;
+}
+
+/* Crisp SVG Icons (Lucide / SF Symbol look) */
+.apple-icon {
+  width: 1.15em;
+  height: 1.15em;
+  display: inline-block;
+  vertical-align: -0.18em;
+  flex-shrink: 0;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+i.bi.has-apple-icon {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+i.bi.has-apple-icon::before {
+  content: none !important;
+  display: none !important;
+}
+
+/* ==========================================================================
+   Reusable Liquid Glass Material Utility
+   ========================================================================== */
+.apple-glass {
+  background: var(--apple-glass-bg) !important;
+  -webkit-backdrop-filter: var(--apple-blur) !important;
+  backdrop-filter: var(--apple-blur) !important;
+  border: 1px solid var(--apple-border) !important;
+  box-shadow:
+    inset 0 1px 0 var(--apple-glass-rim),
+    inset 0 -1px 0 var(--apple-glass-rim-bottom),
+    var(--apple-shadow-sm) !important;
+}
+
+/* Subtle Card Entrance Animation */
+@keyframes appleFadeRise {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.apple-reveal {
+  animation: appleFadeRise 0.42s var(--apple-ease) both;
+}
+
+/* ==========================================================================
+   Apple Typography & Headings
+   ========================================================================== */
+h1, h2, h3, h4, strong, b {
+  font-family: var(--apple-font);
+  letter-spacing: -0.015em;
+}
+
+.rihla-public .results-title,
+.rihla-public .inner-head h1,
+.rihla-public .cms-section-title,
+.template-dashboard .dash-title h2 {
+  color: var(--apple-text) !important;
+  font-weight: 800 !important;
+}
+
+.rihla-public .results-title::before,
+.rihla-public .cms-section-title::before {
+  width: 5px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--apple-blue), var(--apple-teal)) !important;
+}
+
+.rihla-public .head-line {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--apple-blue), var(--apple-teal)) !important;
+}
+
+/* ==========================================================================
+   Apple Buttons & Interactive Controls
+   ========================================================================== */
+.btn,
+.rihla-public .search-btn,
+.rihla-public .approved-book,
+.rihla-public .public-outline,
+.rihla-public .cms-btn,
+.rihla-public .public-empty-action,
+.login-submit,
+.rp-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 20px;
+  border-radius: 999px !important;
+  font-family: var(--apple-font) !important;
+  font-weight: 700 !important;
+  font-size: 0.9rem;
+  line-height: 1.25;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: transform 0.18s var(--apple-ease), box-shadow 0.22s var(--apple-ease), background-color 0.2s ease, border-color 0.2s ease, opacity 0.2s ease !important;
+  text-decoration: none;
+}
+
+.btn-sm,
+.rihla-public .btn-sm {
+  min-height: 36px !important;
+  padding: 6px 14px !important;
+  font-size: 0.8rem !important;
+  border-radius: 999px !important;
+}
+
+.btn:active,
+.rihla-public .search-btn:active,
+.rihla-public .approved-book:active,
+.rihla-public .public-outline:active,
+.login-submit:active,
+.rp-submit:active {
+  transform: scale(0.965) !important;
+}
+
+.btn-primary,
+.rihla-public .search-btn,
+.rihla-public .approved-book,
+.rihla-public .cms-btn-primary,
+.login-submit,
+.rp-submit {
+  background: linear-gradient(180deg, #1b8bff 0%, var(--apple-blue) 52%, #0066d6 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    var(--apple-shadow-blue) !important;
+}
+
+.btn-primary:hover:not(:disabled),
+.rihla-public .search-btn:hover:not(:disabled),
+.rihla-public .approved-book:hover:not(:disabled),
+.rihla-public .cms-btn-primary:hover:not(:disabled),
+.login-submit:hover:not(:disabled),
+.rp-submit:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+  filter: brightness(1.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 14px 30px rgba(0, 122, 255, 0.36) !important;
+}
+
+.btn-accent {
+  background: linear-gradient(180deg, #34c759 0%, #248a3d 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 10px 24px rgba(36, 138, 61, 0.26) !important;
+}
+
+.btn-accent:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+  filter: brightness(1.05);
+}
+
+.btn-outline,
+.rihla-public .public-outline,
+.rihla-public .cms-btn-outline,
+.rihla-public .public-empty-action,
+.route-action-btn {
+  background: var(--apple-glass-strong) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  backdrop-filter: blur(16px) !important;
+  color: var(--apple-text) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-xs) !important;
+}
+
+.btn-outline:hover:not(:disabled),
+.rihla-public .public-outline:hover:not(:disabled),
+.rihla-public .cms-btn-outline:hover:not(:disabled),
+.rihla-public .public-empty-action:hover:not(:disabled),
+.route-action-btn:hover {
+  background: var(--apple-glass-hover) !important;
+  border-color: var(--apple-blue) !important;
+  color: var(--apple-blue) !important;
+  transform: translateY(-1px);
+}
+
+.btn-danger,
+.btn-danger-outline {
+  border-radius: 999px !important;
+}
+
+.btn-danger {
+  background: linear-gradient(180deg, #ff5449 0%, var(--apple-red-vivid) 100%) !important;
+  color: #fff !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  box-shadow: 0 8px 20px rgba(255, 59, 48, 0.26) !important;
+}
+
+.btn-danger-outline {
+  background: rgba(255, 59, 48, 0.08) !important;
+  color: var(--apple-red) !important;
+  border: 1px solid rgba(255, 59, 48, 0.28) !important;
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+  background: rgba(255, 59, 48, 0.16) !important;
+  border-color: var(--apple-red-vivid) !important;
+}
+
+.btn-whatsapp {
+  background: rgba(37, 211, 102, 0.14) !important;
+  color: #16803c !important;
+  border: 1px solid rgba(37, 211, 102, 0.34) !important;
+  border-radius: 999px !important;
+}
+
+html[data-theme="dark"] .btn-whatsapp {
+  color: #6ee7a0 !important;
+}
+
+.btn:disabled,
+button:disabled {
+  opacity: 0.5 !important;
+  cursor: not-allowed !important;
+  transform: none !important;
+}
+
+/* ==========================================================================
+   Apple Inputs, Selects & Form Controls
+   ========================================================================== */
+input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]),
+select,
+textarea,
+.field input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]),
+.field select,
+.field textarea,
+.rihla-public .search-input,
+.rihla-public .public-contact-form .field input,
+.rihla-public .public-contact-form .field textarea,
+.template-dashboard .field input,
+.template-dashboard .field select,
+.template-dashboard .field textarea {
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: 14px !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  background: var(--apple-glass-input) !important;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  color: var(--apple-text) !important;
+  font-family: var(--apple-font) !important;
+  font-size: 0.92rem;
+  font-weight: 500;
+  outline: none;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+  transition: border-color 0.18s ease, box-shadow 0.2s ease, background-color 0.2s ease !important;
+}
+
+textarea,
+.field textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]):focus,
+select:focus,
+textarea:focus,
+.rihla-public .search-input:focus,
+.template-dashboard .field input:focus,
+.template-dashboard .field select:focus,
+.template-dashboard .field textarea:focus {
+  border-color: var(--apple-blue) !important;
+  background: var(--apple-glass-strong) !important;
+  box-shadow: var(--apple-focus-ring) !important;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--apple-text-tertiary) !important;
+}
+
+.field label,
+label {
+  color: var(--apple-text-secondary);
+  font-weight: 700;
+  font-size: 0.84rem;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--apple-blue);
+}
+
+/* ==========================================================================
+   Public Navigation Bar (Floating macOS/iOS Liquid Glass)
+   ========================================================================== */
+.rihla-public .site-header {
+  position: sticky;
+  top: 12px;
+  z-index: 60;
+  width: min(1240px, calc(100% - 24px));
+  margin: 12px auto 0;
+  border-radius: 22px !important;
+  background: var(--apple-glass-strong) !important;
+  -webkit-backdrop-filter: var(--apple-blur-heavy) !important;
+  backdrop-filter: var(--apple-blur-heavy) !important;
+  border: 1px solid var(--apple-border) !important;
+  box-shadow:
+    inset 0 1px 0 var(--apple-glass-rim),
+    0 12px 36px rgba(15, 23, 42, 0.08) !important;
+}
+
+html[data-theme="dark"] .rihla-public .site-header,
+body.public-dark .rihla-public .site-header {
+  box-shadow:
+    inset 0 1px 0 var(--apple-glass-rim),
+    0 14px 40px rgba(0, 0, 0, 0.45) !important;
+}
+
+.rihla-public .nav-container {
+  max-width: none;
+  padding: 10px 16px !important;
+  gap: 12px;
+}
+
+.rihla-public .brand {
+  color: var(--apple-text) !important;
+  font-weight: 800;
+  gap: 11px;
+}
+
+.rihla-public .brand-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px !important;
+  background: linear-gradient(145deg, #1b8bff, var(--apple-blue-deep)) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 8px 18px rgba(0, 122, 255, 0.25) !important;
+  color: #fff;
+}
+
+.rihla-public .brand-text {
+  color: var(--apple-text) !important;
+}
+
+.rihla-public .nav-links {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(120, 120, 128, 0.08);
+  border: 1px solid var(--apple-border);
+}
+
+.rihla-public .nav-link {
+  padding: 8px 15px !important;
+  border-radius: 999px !important;
+  color: var(--apple-text-secondary) !important;
+  font-size: 0.88rem !important;
+  font-weight: 700 !important;
+  transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.16s ease !important;
+}
+
+.rihla-public .nav-link:hover {
+  color: var(--apple-text) !important;
+  background: rgba(120, 120, 128, 0.10) !important;
+  transform: none !important;
+}
+
+.rihla-public .nav-link.active {
+  background: var(--apple-glass-strong) !important;
+  color: var(--apple-blue) !important;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08), inset 0 1px 0 var(--apple-glass-rim) !important;
+}
+
+.rihla-public .public-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rihla-public .public-theme-toggle,
+.rihla-public .nav-account,
+.rihla-public .nav-notification,
+.rihla-public .nav-toggle {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 40px;
+  height: 40px !important;
+  min-height: 40px !important;
+  padding: 0 10px !important;
+  border-radius: 999px !important;
+  background: var(--apple-glass-subtle) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  color: var(--apple-text) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-xs) !important;
+  transition: transform 0.16s var(--apple-ease), background-color 0.2s ease, border-color 0.2s ease !important;
+}
+
+.rihla-public .public-theme-toggle {
+  width: auto !important;
+  padding: 0 12px !important;
+}
+
+.rihla-public .public-theme-toggle .theme-toggle-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+@media (min-width: 992px) {
+  .rihla-public .nav-toggle {
+    display: none !important;
+  }
+}
+
+.rihla-public .public-theme-toggle:hover,
+.rihla-public .nav-account:hover,
+.rihla-public .nav-notification:hover,
+.rihla-public .nav-toggle:hover {
+  background: var(--apple-glass-hover) !important;
+  border-color: var(--apple-blue) !important;
+  color: var(--apple-blue) !important;
+  transform: translateY(-1px);
+}
+
+.rihla-public .rihla-language-switcher {
+  width: auto !important;
+  min-width: 0 !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  padding: 4px 10px !important;
+  border-radius: 999px !important;
+  background: var(--apple-glass-subtle) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  color: var(--apple-text) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-xs) !important;
+}
+
+.rihla-public .rihla-language-switcher select {
+  width: auto !important;
+  min-width: 58px !important;
+  height: 28px !important;
+  min-height: 28px !important;
+  padding: 0 4px !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 0.8rem !important;
+  font-weight: 700 !important;
+}
+
+.rihla-public .rihla-language-icon {
+  background: transparent !important;
+  color: var(--apple-blue) !important;
+  border-radius: 999px !important;
+  width: 22px !important;
+  height: 22px !important;
+  font-size: 0.95rem !important;
+  line-height: 1 !important;
+  letter-spacing: 0 !important;
+}
+
+/* Mobile Drawer (iOS Glass Sheet) */
+.rihla-public .public-mobile-drawer-backdrop {
+  background: rgba(0, 0, 0, 0.36) !important;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+.rihla-public .public-mobile-drawer {
+  top: 10px !important;
+  right: 10px !important;
+  bottom: 10px !important;
+  height: calc(100dvh - 20px) !important;
+  border-radius: 26px !important;
+  background: var(--apple-glass-strong) !important;
+  -webkit-backdrop-filter: var(--apple-blur-heavy) !important;
+  backdrop-filter: var(--apple-blur-heavy) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  box-shadow: var(--apple-shadow-lg) !important;
+  color: var(--apple-text) !important;
+}
+
+.rihla-public .public-mobile-drawer-head {
+  background: linear-gradient(135deg, rgba(0, 122, 255, 0.18), rgba(48, 176, 199, 0.12)) !important;
+  border-bottom: 1px solid var(--apple-border) !important;
+  color: var(--apple-text) !important;
+}
+
+.rihla-public .public-mobile-user span {
+  color: var(--apple-text-muted) !important;
+}
+
+.rihla-public .public-mobile-close {
+  background: var(--apple-glass-bg) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  color: var(--apple-text) !important;
+  border-radius: 999px !important;
+}
+
+.rihla-public .public-mobile-link {
+  border-radius: 14px !important;
+  color: var(--apple-text) !important;
+  font-weight: 700 !important;
+}
+
+.rihla-public .public-mobile-link i {
+  color: var(--apple-blue) !important;
+}
+
+.rihla-public .public-mobile-link:hover,
+.rihla-public .public-mobile-link.active {
+  background: rgba(0, 122, 255, 0.12) !important;
+  color: var(--apple-blue) !important;
+}
+
+.rihla-public .public-mobile-account {
+  border-top-color: var(--apple-border) !important;
+}
+
+.rihla-public .public-mobile-account-button {
+  border-radius: 16px !important;
+  background: var(--apple-glass-bg) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  color: var(--apple-text) !important;
+}
+
+/* ==========================================================================
+   Hero Section & Floating Liquid Glass Search Dock
+   ========================================================================== */
+.rihla-public .hero {
+  position: relative;
+  width: min(1240px, calc(100% - 24px));
+  margin: 18px auto 0;
+  padding: 58px 28px 104px !important;
+  border-radius: 32px !important;
+  background:
+    radial-gradient(circle at 18% 18%, rgba(90, 200, 250, 0.36), transparent 44%),
+    radial-gradient(circle at 82% 76%, rgba(88, 86, 214, 0.32), transparent 48%),
+    linear-gradient(135deg, #0b2247 0%, #0055c4 52%, #198cff 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    0 24px 60px rgba(0, 64, 160, 0.22);
+  overflow: hidden;
+}
+
+html[data-theme="dark"] .rihla-public .hero,
+body.public-dark .rihla-public .hero {
+  background:
+    radial-gradient(circle at 18% 18%, rgba(10, 132, 255, 0.36), transparent 46%),
+    radial-gradient(circle at 82% 80%, rgba(94, 92, 230, 0.32), transparent 48%),
+    linear-gradient(135deg, #091326 0%, #0d2b5c 54%, #0f4694 100%) !important;
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 28px 70px rgba(0, 0, 0, 0.48);
+}
+
+.rihla-public .hero-badge {
+  background: rgba(255, 255, 255, 0.16) !important;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  border-radius: 999px !important;
+  padding: 7px 16px !important;
+  font-weight: 700;
+}
+
+.rihla-public .hero-title {
+  font-size: clamp(2rem, 4.6vw, 3.15rem) !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.025em !important;
+  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.16);
+}
+
+.rihla-public .hero-subtitle {
+  color: rgba(255, 255, 255, 0.88) !important;
+  font-size: 1.06rem !important;
+}
+
+.rihla-public .search-wrapper {
+  max-width: 1160px;
+  margin: -68px auto 0 !important;
+  padding: 0 20px;
+}
+
+.rihla-public .search-card {
+  padding: 22px !important;
+  border-radius: 28px !important;
+  background: var(--apple-glass-strong) !important;
+  -webkit-backdrop-filter: var(--apple-blur-heavy) !important;
+  backdrop-filter: var(--apple-blur-heavy) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  box-shadow:
+    inset 0 1px 0 var(--apple-glass-rim),
+    0 24px 64px rgba(15, 23, 42, 0.14) !important;
+}
+
+.rihla-public .search-field label {
+  color: var(--apple-text-secondary) !important;
+  font-weight: 700 !important;
+}
+
+.rihla-public .search-field label i {
+  color: var(--apple-blue) !important;
+}
+
+.rihla-public .swap-btn {
+  width: 44px !important;
+  height: 44px !important;
+  border-radius: 999px !important;
+  background: var(--apple-glass-bg) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  color: var(--apple-blue) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-xs) !important;
+}
+
+.rihla-public .swap-btn:hover {
+  background: var(--apple-blue) !important;
+  color: #fff !important;
+  transform: rotate(180deg) scale(1.06);
+}
+
+/* Quick Date Apple Widgets */
+.public-quick-dates {
+  width: min(1120px, calc(100% - 40px)) !important;
+  margin: 18px auto 0 !important;
+  padding: 14px 20px !important;
+  border-radius: 22px !important;
+  background: var(--apple-glass-bg) !important;
+  -webkit-backdrop-filter: var(--apple-blur) !important;
+  backdrop-filter: var(--apple-blur) !important;
+  border: 1px solid var(--apple-border) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-xs) !important;
+}
+
+.public-quick-dates-title {
+  color: var(--apple-text) !important;
+  font-weight: 700 !important;
+}
+
+.public-quick-dates-title i {
+  color: var(--apple-blue) !important;
+}
+
+.rihla-public .public-quick-date {
+  border-radius: 16px !important;
+  background: var(--apple-glass-strong) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  color: var(--apple-text) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim) !important;
+}
+
+.rihla-public .public-quick-date > span,
+.rihla-public .public-quick-date > small {
+  color: var(--apple-text-muted) !important;
+}
+
+.rihla-public .public-quick-date > strong {
+  color: var(--apple-blue) !important;
+}
+
+.rihla-public .public-quick-date:hover,
+.rihla-public .public-quick-date.active {
+  border-color: var(--apple-blue) !important;
+  background: rgba(0, 122, 255, 0.14) !important;
+  box-shadow: 0 8px 22px rgba(0, 122, 255, 0.16) !important;
+  outline: none !important;
+}
+
+/* Available Companies Chip Strip */
+.rihla-public .available-companies-inner {
+  border-radius: 22px !important;
+  background: var(--apple-glass-bg) !important;
+  -webkit-backdrop-filter: var(--apple-blur) !important;
+  backdrop-filter: var(--apple-blur) !important;
+  border: 1px solid var(--apple-border) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-sm) !important;
+}
+
+.rihla-public .available-companies-kicker {
+  color: var(--apple-text-muted) !important;
+}
+
+.rihla-public .available-companies-inner strong {
+  color: var(--apple-text) !important;
+}
+
+.rihla-public .available-company-chip {
+  border-radius: 999px !important;
+  background: var(--apple-glass-strong) !important;
+  border: 1px solid var(--apple-border) !important;
+  color: var(--apple-text) !important;
+}
+
+/* ==========================================================================
+   Trip Cards, Public Info Cards, CMS & Empty States (Liquid Glass)
+   ========================================================================== */
+.rihla-public .approved-trip-card,
+.rihla-public .public-info-card,
+.rihla-public .public-copy,
+.rihla-public .public-managed-copy,
+.rihla-public .public-contact,
+.rihla-public .public-contact-form-wrap,
+.rihla-public .public-empty,
+.rihla-public .cms-block,
+.rihla-public .cms-service-card,
+.rihla-public .cms-faq-item,
+.rihla-public .developer-callout,
+.rihla-public .developer-card,
+.rihla-public .developer-section,
+.rihla-public .developer-flow,
+.rihla-public .bookings-list-panel,
+.rihla-public .customer-profile-card {
+  border-radius: var(--apple-radius-lg) !important;
+  background: var(--apple-glass-bg) !important;
+  -webkit-backdrop-filter: var(--apple-blur) !important;
+  backdrop-filter: var(--apple-blur) !important;
+  border: 1px solid var(--apple-border) !important;
+  box-shadow:
+    inset 0 1px 0 var(--apple-glass-rim),
+    inset 0 -1px 0 var(--apple-glass-rim-bottom),
+    var(--apple-shadow-sm) !important;
+  color: var(--apple-text) !important;
+  transition: transform 0.28s var(--apple-ease), box-shadow 0.28s var(--apple-ease), border-color 0.25s ease !important;
+}
+
+.rihla-public .approved-trip-card:hover,
+.rihla-public .public-info-card:hover,
+.rihla-public .public-contact:hover,
+.rihla-public .cms-service-card:hover {
+  transform: translateY(-4px) !important;
+  border-color: var(--apple-border-strong) !important;
+  box-shadow:
+    inset 0 1px 0 var(--apple-glass-rim),
+    var(--apple-shadow-md) !important;
+}
+
+.rihla-public .approved-trip-header {
+  background: transparent !important;
+  border: 0 !important;
+}
+
+.rihla-public .approved-journey-badge,
+.rihla-public .approved-rating-badge {
+  border-radius: 999px !important;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+.rihla-public .approved-trip-date {
+  border-radius: 12px !important;
+  background: var(--apple-glass-subtle) !important;
+  border: 1px solid var(--apple-border) !important;
+  color: var(--apple-text-secondary) !important;
+}
+
+.rihla-public .approved-trip-date i {
+  color: var(--apple-blue) !important;
+}
+
+.rihla-public .approved-company-logo {
+  border-radius: 16px !important;
+  background: linear-gradient(145deg, #1b8bff, var(--apple-blue-deep)) !important;
+}
+
+.rihla-public .approved-company-logo.is-round {
+  border-radius: 50% !important;
+  border-color: var(--apple-glass-rim) !important;
+}
+
+.rihla-public .approved-city,
+.rihla-public .approved-company-name,
+.rihla-public .approved-time-value,
+.rihla-public .approved-price {
+  color: var(--apple-text) !important;
+}
+
+.rihla-public .approved-time-value.departure,
+.rihla-public .approved-price,
+.rihla-public .approved-duration-value {
+  color: var(--apple-blue) !important;
+}
+
+.rihla-public .approved-route-bus {
+  background: linear-gradient(145deg, #1b8bff, var(--apple-blue)) !important;
+  box-shadow: var(--apple-shadow-blue) !important;
+}
+
+.rihla-public .approved-card-footer {
+  border-color: var(--apple-border) !important;
+}
+
+.rihla-public .approved-view {
+  color: var(--apple-blue) !important;
+  text-decoration: none !important;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(0, 122, 255, 0.08);
+  margin-top: 6px;
+}
+
+.rihla-public .approved-view:hover {
+  background: rgba(0, 122, 255, 0.15);
+}
+
+.rihla-public .approved-progress {
+  background: rgba(120, 120, 128, 0.14) !important;
+  height: 6px !important;
+  border-radius: 999px !important;
+}
+
+/* Public Footer (Frosted Translucent Dark/Light Glass) */
+.rihla-public .site-footer {
+  margin-top: 56px;
+  padding: 52px 24px 0 !important;
+  background: var(--apple-glass-strong) !important;
+  -webkit-backdrop-filter: var(--apple-blur-heavy) !important;
+  backdrop-filter: var(--apple-blur-heavy) !important;
+  border-top: 1px solid var(--apple-border) !important;
+  color: var(--apple-text-secondary) !important;
+}
+
+.rihla-public .footer-brand {
+  color: var(--apple-text) !important;
+}
+
+.rihla-public .footer-desc,
+.rihla-public .footer-col a,
+.rihla-public .footer-col button,
+.rihla-public .footer-bottom {
+  color: var(--apple-text-muted) !important;
+}
+
+.rihla-public .footer-col h4 {
+  color: var(--apple-text) !important;
+  font-weight: 800;
+}
+
+.rihla-public .footer-col a:hover,
+.rihla-public .footer-col button:hover {
+  color: var(--apple-blue) !important;
+}
+
+.rihla-public .footer-bottom {
+  border-top: 1px solid var(--apple-border) !important;
+}
+
+/* ==========================================================================
+   Booking Flow: Seat Selection, Passenger Form, Payment, Apple Wallet Ticket
+   ========================================================================== */
+.booking-main,
+.booking-sidebar,
+.passenger-main,
+.seat-summary-card,
+.passenger-bus-card {
+  border-radius: var(--apple-radius-lg) !important;
+  background: var(--apple-glass-bg) !important;
+  -webkit-backdrop-filter: var(--apple-blur) !important;
+  backdrop-filter: var(--apple-blur) !important;
+  border: 1px solid var(--apple-border) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-sm) !important;
+  color: var(--apple-text) !important;
+}
+
+.seat-trip-banner,
+.seat-map-card,
+.summary-route-card,
+.seat-availability-strip > div,
+.passenger-main .passenger-form,
+.passenger-summary-strip,
+.booking-login-note,
+.payment-method-card,
+.bank-payment-fields,
+.bank-account-preview,
+.payment-summary {
+  border-radius: var(--apple-radius-md) !important;
+  background: var(--apple-glass-subtle) !important;
+  border: 1px solid var(--apple-border) !important;
+  color: var(--apple-text) !important;
+}
+
+.payment-method-card.selected {
+  border-color: var(--apple-blue) !important;
+  background: rgba(0, 122, 255, 0.11) !important;
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.16) !important;
+}
+
+.payment-method-icon {
+  border-radius: 14px !important;
+  background: rgba(0, 122, 255, 0.14) !important;
+  color: var(--apple-blue) !important;
+}
+
+/* Apple Wallet Boarding Pass Ticket */
+.modern-ticket {
+  border-radius: 28px !important;
+  background: var(--apple-glass-strong) !important;
+  -webkit-backdrop-filter: var(--apple-blur-heavy) !important;
+  backdrop-filter: var(--apple-blur-heavy) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-lg) !important;
+  overflow: hidden;
+}
+
+.modern-ticket-head {
+  background: linear-gradient(135deg, #0b2247 0%, #0055c4 52%, #198cff 100%) !important;
+  color: #fff !important;
+}
+
+.ticket-time-strip > div,
+.ticket-facts > div,
+.ticket-passenger-row,
+.ticket-payment-note,
+.ticket-actions {
+  background: var(--apple-glass-subtle) !important;
+  border-color: var(--apple-border) !important;
+  border-radius: 16px;
+}
+
+/* ==========================================================================
+   Account Drawer, Modals, Dialogs & Dynamic Island Toasts
+   ========================================================================== */
+.account-drawer-backdrop,
+body.dashboard-page .modal-backdrop,
+html .modal-backdrop,
+.auth-backdrop {
+  background: rgba(8, 12, 20, 0.42) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(150%) !important;
+  backdrop-filter: blur(14px) saturate(150%) !important;
+}
+
+.account-drawer {
+  top: 12px !important;
+  right: 12px !important;
+  bottom: 12px !important;
+  height: calc(100dvh - 24px) !important;
+  border-radius: 28px !important;
+  background: var(--apple-glass-strong) !important;
+  -webkit-backdrop-filter: var(--apple-blur-heavy) !important;
+  backdrop-filter: var(--apple-blur-heavy) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-lg) !important;
+  color: var(--apple-text) !important;
+}
+
+.drawer-head {
+  border-bottom-color: var(--apple-border) !important;
+}
+
+.drawer-head b,
+.drawer-welcome h2,
+.drawer-user b {
+  color: var(--apple-text) !important;
+}
+
+.drawer-head span,
+.drawer-welcome p,
+.drawer-user span,
+.drawer-note {
+  color: var(--apple-text-muted) !important;
+}
+
+.drawer-close {
+  border-radius: 999px !important;
+  background: var(--apple-glass-subtle) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  color: var(--apple-text) !important;
+}
+
+.drawer-user {
+  border-radius: 20px !important;
+  background: rgba(0, 122, 255, 0.10) !important;
+  border: 1px solid rgba(0, 122, 255, 0.22) !important;
+}
+
+.drawer-actions button {
+  border-radius: 16px !important;
+  background: var(--apple-glass-bg) !important;
+  border: 1px solid var(--apple-border) !important;
+  color: var(--apple-text) !important;
+  font-weight: 700 !important;
+}
+
+.drawer-actions button:hover {
+  background: var(--apple-glass-hover) !important;
+  border-color: var(--apple-blue) !important;
+  color: var(--apple-blue) !important;
+}
+
+.drawer-actions .drawer-primary {
+  background: linear-gradient(180deg, #1b8bff, var(--apple-blue)) !important;
+  color: #fff !important;
+  border-color: transparent !important;
+}
+
+.drawer-actions .drawer-danger {
+  background: rgba(255, 59, 48, 0.10) !important;
+  border-color: rgba(255, 59, 48, 0.24) !important;
+  color: var(--apple-red) !important;
+}
+
+@keyframes appleModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+body.dashboard-page .modal,
+html .modal,
+.modal-shell,
+.auth-backdrop .auth-modal {
+  border-radius: 28px !important;
+  background: var(--apple-glass-strong) !important;
+  -webkit-backdrop-filter: var(--apple-blur-heavy) !important;
+  backdrop-filter: var(--apple-blur-heavy) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  box-shadow:
+    inset 0 1px 0 var(--apple-glass-rim),
+    var(--apple-shadow-lg) !important;
+  color: var(--apple-text) !important;
+  animation: appleModalIn 0.28s var(--apple-ease) both;
+}
+
+.modal h1, .modal h2, .modal h3, .modal label, .modal strong, .modal b,
+.modal-shell h1, .modal-shell h2, .modal-shell h3, .modal-shell label, .modal-shell strong, .modal-shell b {
+  color: var(--apple-text) !important;
+}
+
+.modal p, .modal .muted, .modal small,
+.modal-shell p, .modal-shell .muted, .modal-shell small {
+  color: var(--apple-text-muted) !important;
+}
+
+.modal .close,
+.modal-close {
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 999px !important;
+  background: var(--apple-glass-subtle) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  color: var(--apple-text-secondary) !important;
+  display: inline-grid !important;
+  place-items: center !important;
+  transition: transform 0.18s ease, background-color 0.18s ease !important;
+}
+
+.modal .close:hover,
+.modal-close:hover {
+  background: var(--apple-glass-hover) !important;
+  color: var(--apple-text) !important;
+  transform: scale(1.06);
+}
+
+/* Auth Modal (Apple Sign-In Sheet) */
+.auth-backdrop .auth-modal::before,
+.modal.auth-modal::before {
+  display: none !important;
+}
+
+.auth-backdrop .auth-visual,
+.modal.auth-modal .auth-visual {
+  background:
+    radial-gradient(circle at 20% 15%, rgba(90, 200, 250, 0.34), transparent 46%),
+    linear-gradient(145deg, #0b2247 0%, #0055c4 52%, #198cff 100%) !important;
+}
+
+.auth-backdrop .auth-content,
+.modal.auth-modal .auth-content {
+  background: transparent !important;
+  color: var(--apple-text) !important;
+}
+
+.auth-backdrop .auth-eyebrow {
+  display: inline-flex;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(0, 122, 255, 0.12) !important;
+  color: var(--apple-blue) !important;
+}
+
+.auth-backdrop .auth-description {
+  border-color: var(--apple-border) !important;
+}
+
+.auth-backdrop .auth-password-toggle {
+  background: rgba(0, 122, 255, 0.10) !important;
+  color: var(--apple-blue) !important;
+  border-radius: 999px !important;
+}
+
+/* Toasts (Dynamic Island Notification Pill) */
+.toast-wrap,
+.otp-toast-host {
+  z-index: 120000 !important;
+}
+
+.toast,
+.otp-toast {
+  border-radius: 20px !important;
+  background: var(--apple-glass-strong) !important;
+  -webkit-backdrop-filter: var(--apple-blur-heavy) !important;
+  backdrop-filter: var(--apple-blur-heavy) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  border-right: 4px solid var(--apple-blue) !important;
+  color: var(--apple-text) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-md) !important;
+}
+
+.toast.success,
+.otp-toast-success {
+  border-right-color: var(--apple-green-vivid) !important;
+}
+
+.toast.error,
+.otp-toast-error {
+  border-right-color: var(--apple-red-vivid) !important;
+}
+
+/* ==========================================================================
+   Admin & Agent Dashboard Shell (macOS Vibrancy Sidebar + Floating Topbar)
+   ========================================================================== */
+/* Keep the ambient liquid-glass wallpaper on the admin shell in BOTH themes.
+   Previously `body.dashboard-page { background: transparent !important }` had a
+   higher specificity (0,0,2) than the base `body { background-color: var(--apple-bg) !important }`
+   (0,0,1), so light mode lost its background and rendered as transparent/blank while
+   dark mode still worked because `html[data-theme="dark"] body` (0,1,2) overrode it. */
+.dashboard-shell.template-dashboard {
+  background: transparent !important;
+  color: var(--apple-text) !important;
+  font-family: var(--apple-font) !important;
+}
+
+body.dashboard-page {
+  color: var(--apple-text) !important;
+  font-family: var(--apple-font) !important;
+}
+
+.template-dashboard .template-main,
+.template-dashboard .dash-page,
+.template-dashboard #dash-page {
+  background: transparent !important;
+  color: var(--apple-text) !important;
+}
+
+/* macOS Floating Vibrancy Sidebar */
+.template-dashboard .template-sidebar {
+  position: fixed !important;
+  top: 14px !important;
+  right: 14px !important;
+  bottom: 14px !important;
+  width: 266px !important;
+  border-radius: 26px !important;
+  background: var(--apple-sidebar-bg) !important;
+  -webkit-backdrop-filter: var(--apple-blur-heavy) !important;
+  backdrop-filter: var(--apple-blur-heavy) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  box-shadow:
+    inset 0 1px 0 var(--apple-glass-rim),
+    var(--apple-shadow-md) !important;
+  color: var(--apple-text) !important;
+  z-index: 100 !important;
+  overflow-y: auto !important;
+}
+
+.template-dashboard .template-sidebar::before {
+  display: none !important;
+}
+
+.template-dashboard .template-brand {
+  height: auto !important;
+  min-height: 76px;
+  padding: 18px !important;
+  background: transparent !important;
+  color: var(--apple-text) !important;
+  border-bottom: 1px solid var(--apple-border);
+}
+
+.template-dashboard .template-logo {
+  width: 42px !important;
+  height: 42px !important;
+  border-radius: 14px !important;
+  background: linear-gradient(145deg, #1b8bff, var(--apple-blue-deep)) !important;
+  color: #ffffff !important;
+  box-shadow: var(--apple-shadow-blue) !important;
+}
+
+.template-dashboard .template-brand-text {
+  color: var(--apple-text) !important;
+  font-weight: 800 !important;
+}
+
+.template-dashboard .template-sidebar-search {
+  padding: 12px 14px 4px;
+  position: relative;
+}
+
+.template-dashboard .template-sidebar-search label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: rgba(120, 120, 128, 0.10);
+  border: 1px solid var(--apple-border);
+  color: var(--apple-text-muted);
+}
+
+.template-dashboard .template-sidebar-search input {
+  width: 100%;
+  min-height: 36px !important;
+  height: 36px !important;
+  padding: 4px 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 0.84rem !important;
+}
+
+.template-dashboard .sidebar-nav-results {
+  position: absolute;
+  inset-inline: 14px;
+  top: calc(100% + 4px);
+  z-index: 10;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--apple-glass-strong);
+  -webkit-backdrop-filter: var(--apple-blur-heavy);
+  backdrop-filter: var(--apple-blur-heavy);
+  border: 1px solid var(--apple-border-strong);
+  box-shadow: var(--apple-shadow-md);
+}
+
+.template-dashboard .sidebar-search-result {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--apple-text);
+  font-weight: 600;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+.template-dashboard .sidebar-search-result:hover {
+  background: rgba(0, 122, 255, 0.12);
+  color: var(--apple-blue);
+}
+
+.template-dashboard .template-section-label {
+  padding: 16px 18px 6px !important;
+  color: var(--apple-text-tertiary) !important;
+  font-size: 0.7rem !important;
+  font-weight: 800 !important;
+}
+
+.template-dashboard .template-nav-btn {
+  margin: 2px 10px !important;
+  width: calc(100% - 20px) !important;
+  padding: 10px 13px !important;
+  border-radius: 13px !important;
+  border: 0 !important;
+  color: var(--apple-text-secondary) !important;
+  font-family: var(--apple-font) !important;
+  font-weight: 600 !important;
+  font-size: 0.88rem !important;
+  transition: background-color 0.16s ease, color 0.16s ease, transform 0.14s ease !important;
+}
+
+.template-dashboard .template-nav-btn:hover {
+  background: rgba(120, 120, 128, 0.11) !important;
+  color: var(--apple-text) !important;
+}
+
+.template-dashboard .template-nav-btn.active {
+  background: linear-gradient(180deg, #1b8bff, var(--apple-blue)) !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 16px rgba(0, 122, 255, 0.28) !important;
+}
+
+.template-dashboard .template-nav-btn.active .template-nav-icon {
+  color: #ffffff !important;
+}
+
+.template-dashboard .template-main {
+  width: calc(100% - 294px) !important;
+  margin-right: 294px !important;
+}
+
+.template-dashboard .template-sidebar.is-collapsed ~ .template-main {
+  width: calc(100% - 104px) !important;
+  margin-right: 104px !important;
+}
+
+/* Floating Liquid Glass Topbar */
+.template-dashboard .template-topbar {
+  height: 70px !important;
+  margin: 14px 16px 0 !important;
+  padding: 0 20px !important;
+  border-radius: 22px !important;
+  background: var(--apple-glass-strong) !important;
+  -webkit-backdrop-filter: var(--apple-blur-heavy) !important;
+  backdrop-filter: var(--apple-blur-heavy) !important;
+  border: 1px solid var(--apple-border) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-sm) !important;
+}
+
+.template-dashboard .template-topbar h1 {
+  color: var(--apple-text) !important;
+  font-weight: 800 !important;
+}
+
+.template-dashboard .template-breadcrumb {
+  color: var(--apple-text-muted) !important;
+}
+
+.template-dashboard .template-icon-btn {
+  width: 40px !important;
+  height: 40px !important;
+  border-radius: 999px !important;
+  background: var(--apple-glass-subtle) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  color: var(--apple-text) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim) !important;
+}
+
+.template-dashboard .template-icon-btn:hover {
+  background: var(--apple-blue) !important;
+  border-color: var(--apple-blue) !important;
+  color: #ffffff !important;
+}
+
+.template-dashboard .template-search input {
+  height: 40px !important;
+  min-height: 40px !important;
+  border-radius: 999px !important;
+  padding-inline: 36px 14px !important;
+  background: var(--apple-glass-subtle) !important;
+  border: 1px solid var(--apple-border) !important;
+}
+
+.template-dashboard .template-user {
+  padding: 4px 6px 4px 12px !important;
+  border-radius: 999px !important;
+  background: var(--apple-glass-subtle) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  color: var(--apple-text) !important;
+}
+
+.template-dashboard .template-user-avatar {
+  background: linear-gradient(145deg, #1b8bff, var(--apple-blue-deep)) !important;
+}
+
+/* ==========================================================================
+   Dashboard Cards, Panels, Tables & Status Badges (Liquid Glass)
+   ========================================================================== */
+.template-dashboard :is(.panel, .stat-card, .small-box, .info-box, .dashboard-smart-card,
+  .dashboard-trip-card, .dashboard-agent-highlight, .insight-card, .settings-section-card,
+  .settings-navigation, .permission-group-card, .permission-item-card, .finance-account-card,
+  .system-setup-page-card, .dashboard-extra-info-box, .security-overview-cards article,
+  .contact-settings-overview article, .translation-summary-card, .otp-provider-card,
+  .otp-provider-summary, .payment-setting-card, .login-gate) {
+  border-radius: var(--apple-radius-lg) !important;
+  background: var(--apple-glass-bg) !important;
+  -webkit-backdrop-filter: var(--apple-blur) !important;
+  backdrop-filter: var(--apple-blur) !important;
+  border: 1px solid var(--apple-border) !important;
+  box-shadow:
+    inset 0 1px 0 var(--apple-glass-rim),
+    inset 0 -1px 0 var(--apple-glass-rim-bottom),
+    var(--apple-shadow-sm) !important;
+  color: var(--apple-text) !important;
+}
+
+.template-dashboard .stat-card:hover,
+.template-dashboard .dashboard-smart-card:hover,
+.template-dashboard .settings-section-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--apple-border-strong) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-md) !important;
+}
+
+.template-dashboard .panel-head,
+.template-dashboard .permission-group-card-head {
+  background: var(--apple-glass-subtle) !important;
+  border-bottom: 1px solid var(--apple-border) !important;
+}
+
+.template-dashboard .panel-head h3,
+.template-dashboard .stat-value,
+.template-dashboard .dashboard-smart-card .stat-value,
+.template-dashboard .dashboard-trip-card strong {
+  color: var(--apple-text) !important;
+}
+
+.template-dashboard .stat-icon,
+.template-dashboard .small-box-badge,
+.template-dashboard .template-activity-dot {
+  border-radius: 14px !important;
+  background: linear-gradient(145deg, #1b8bff, var(--apple-blue)) !important;
+  color: #ffffff !important;
+  box-shadow: 0 8px 18px rgba(0, 122, 255, 0.24) !important;
+}
+
+/* Apple Tables */
+.data-table {
+  width: 100%;
+  border-collapse: separate !important;
+  border-spacing: 0 !important;
+}
+
+.data-table th {
+  padding: 13px 14px !important;
+  background: rgba(120, 120, 128, 0.08) !important;
+  color: var(--apple-text-muted) !important;
+  font-size: 0.78rem !important;
+  font-weight: 800 !important;
+  border-bottom: 1px solid var(--apple-border) !important;
+}
+
+.data-table th:first-child {
+  border-radius: 0 12px 12px 0;
+}
+
+.data-table th:last-child {
+  border-radius: 12px 0 0 12px;
+}
+
+.data-table td {
+  padding: 14px !important;
+  border-bottom: 1px solid var(--apple-border) !important;
+  color: var(--apple-text) !important;
+  transition: background-color 0.16s ease;
+}
+
+.data-table tbody tr:hover td {
+  background: rgba(0, 122, 255, 0.06) !important;
+}
+
+.data-table tbody tr:last-child td {
+  border-bottom: 0 !important;
+}
+
+/* Apple Semantic Status Badges */
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px !important;
+  border-radius: 999px !important;
+  font-size: 0.74rem !important;
+  font-weight: 700 !important;
+  border: 1px solid transparent;
+}
+
+.status.confirmed,
+.status.active {
+  background: rgba(52, 199, 89, 0.15) !important;
+  color: var(--apple-green) !important;
+  border-color: rgba(52, 199, 89, 0.28) !important;
+}
+
+.status.pending {
+  background: rgba(255, 159, 10, 0.16) !important;
+  color: var(--apple-orange) !important;
+  border-color: rgba(255, 159, 10, 0.30) !important;
+}
+
+.status.rejected,
+.status.cancelled,
+.status.expired,
+.status.inactive,
+.status.suspended {
+  background: rgba(255, 59, 48, 0.14) !important;
+  color: var(--apple-red) !important;
+  border-color: rgba(255, 59, 48, 0.26) !important;
+}
+
+/* ==========================================================================
+   Specialized Admin Sub-Modules (Translations, Settings, Routes, Seats, OTP)
+   ========================================================================== */
+.settings-section-card.active {
+  background: rgba(0, 122, 255, 0.14) !important;
+  border-color: var(--apple-blue) !important;
+}
+
+.settings-section-card.active b {
+  color: var(--apple-blue) !important;
+}
+
+.translation-center,
+.translation-work-panel,
+.translation-toolbar,
+.translation-card,
+.translation-source-panel,
+.translation-editor-panel {
+  background: transparent !important;
+  color: var(--apple-text) !important;
+  border-color: var(--apple-border) !important;
+}
+
+.translation-toolbar,
+.translation-card-head {
+  background: var(--apple-glass-subtle) !important;
+}
+
+.translation-filter-buttons {
+  background: rgba(120, 120, 128, 0.10) !important;
+  border-color: var(--apple-border) !important;
+  border-radius: 999px !important;
+}
+
+.translation-filter-buttons button.is-active {
+  background: var(--apple-glass-strong) !important;
+  color: var(--apple-blue) !important;
+  border-radius: 999px !important;
+}
+
+.translation-card-key code {
+  color: var(--apple-blue) !important;
+}
+
+.translation-source-text {
+  color: var(--apple-text-secondary) !important;
+}
+
+.main-route-filters label,
+.main-route-chips,
+.main-route-check-item,
+.main-route-subroute-toolbar,
+.route-more > div,
+.station-map-search-row label,
+.station-map-result,
+.security-filters,
+.contact-settings-filters,
+.permissions-tab {
+  background: var(--apple-glass-subtle) !important;
+  border-color: var(--apple-border-strong) !important;
+  color: var(--apple-text) !important;
+  border-radius: 14px !important;
+}
+
+.permissions-tab.active,
+.contact-message-tab.active {
+  background: var(--apple-blue) !important;
+  color: #ffffff !important;
+  border-color: transparent !important;
+}
+
+.main-route-chip {
+  background: rgba(0, 122, 255, 0.14) !important;
+  color: var(--apple-blue) !important;
+  border-radius: 999px !important;
+}
+
+.seat-bus-shell,
+.bus-shell {
+  border-radius: 44px 44px 20px 20px !important;
+  background: var(--apple-glass-strong) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-md) !important;
+}
+
+/* ==========================================================================
+   Apple Theme Segmented Pill (Auto / Light / Dark)
+   ========================================================================== */
+.apple-theme-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(120, 120, 128, 0.12);
+  border: 1px solid var(--apple-border);
+}
+
+.apple-theme-segmented button {
+  border: 0;
+  background: transparent;
+  color: var(--apple-text-secondary);
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-family: var(--apple-font);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.apple-theme-segmented button.is-active {
+  background: var(--apple-glass-strong);
+  color: var(--apple-blue);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.10);
+}
+
+/* ==========================================================================
+   Responsive Adjustments (Mobile iOS Feel)
+   ========================================================================== */
+@media (max-width: 991px) {
+  .rihla-public .site-header {
+    width: calc(100% - 16px);
+    top: 8px;
+    margin-top: 8px;
+    border-radius: 18px !important;
+  }
+
+  .rihla-public .nav-links {
+    display: none !important;
+  }
+
+  .rihla-public .hero {
+    width: calc(100% - 16px);
+    border-radius: 26px !important;
+    padding: 44px 18px 86px !important;
+  }
+}
+
+@media (max-width: 800px) {
+  .template-dashboard .template-sidebar {
+    top: 10px !important;
+    right: 10px !important;
+    bottom: 10px !important;
+    width: min(82vw, 300px) !important;
+    border-radius: 24px !important;
+  }
+
+  .template-dashboard .template-main,
+  .template-dashboard .template-sidebar.is-collapsed ~ .template-main {
+    width: 100% !important;
+    margin-right: 0 !important;
+  }
+
+  .template-dashboard .template-topbar {
+    margin: 10px 10px 0 !important;
+    border-radius: 18px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Theme Row inside Account Drawer & Mobile Drawer */
+.drawer-theme-row,
+.public-mobile-theme-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-top: 14px;
+  border-radius: 16px;
+  background: var(--apple-glass-subtle);
+  border: 1px solid var(--apple-border);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--apple-text-secondary);
+}
+
+.public-mobile-theme-row {
+  margin: 0 10px 8px;
+  width: calc(100% - 20px);
+}
+
+/* Boot Shell Liquid Glass */
+.boot-shell {
+  max-width: 1100px;
+  margin: 32px auto;
+  padding: 28px;
+  border-radius: 28px;
+  background: var(--apple-glass-bg);
+  -webkit-backdrop-filter: var(--apple-blur);
+  backdrop-filter: var(--apple-blur);
+  border: 1px solid var(--apple-border);
+  box-shadow: var(--apple-shadow-sm);
+}
+
+/* Login & Reset Password Apple Liquid Glass Cards */
+body.login-page .login-card,
+body.reset-page .rp-card {
+  border-radius: 30px !important;
+  background: var(--apple-glass-strong) !important;
+  -webkit-backdrop-filter: var(--apple-blur-heavy) !important;
+  backdrop-filter: var(--apple-blur-heavy) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  box-shadow:
+    inset 0 1px 0 var(--apple-glass-rim),
+    var(--apple-shadow-lg) !important;
+  color: var(--apple-text) !important;
+}
+
+body.login-page .login-content,
+body.reset-page .rp-card {
+  background: transparent !important;
+}
+
+body.login-page .login-visual {
+  background:
+    radial-gradient(circle at 18% 18%, rgba(90, 200, 250, 0.34), transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(88, 86, 214, 0.28), transparent 48%),
+    linear-gradient(145deg, #0b2247 0%, #0055c4 52%, #198cff 100%) !important;
+}
+
+body.login-page .login-brand b,
+body.login-page .login-content h1,
+body.reset-page .rp-brand b,
+body.reset-page .rp-title {
+  color: var(--apple-text) !important;
+}
+
+body.login-page .login-brand small,
+body.login-page .login-description,
+body.login-page .login-hint,
+body.reset-page .rp-brand small,
+body.reset-page .rp-desc,
+body.reset-page .rp-hint,
+body.reset-page .rp-note {
+  color: var(--apple-text-muted) !important;
+}
+
+body.login-page .login-eyebrow,
+body.reset-page .rp-eyebrow {
+  background: rgba(0, 122, 255, 0.12) !important;
+  color: var(--apple-blue) !important;
+}
+
+body.login-page .login-theme-toggle,
+body.reset-page .rp-theme {
+  background: var(--apple-glass-subtle) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  color: var(--apple-text) !important;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+body.login-page .login-hint a,
+body.login-page .login-form-links a,
+body.reset-page .rp-hint a,
+body.reset-page .rp-linkish {
+  color: var(--apple-blue) !important;
+}
+/* ==========================================================================
+   Final cross-page Apple surface normalization
+   Keeps legacy page templates visually aligned without changing their logic.
+   ========================================================================== */
+:root {
+  --apple-control-height: 48px;
+}
+
+body.login-page,
+body.reset-page {
+  min-height: 100vh !important;
+  background: var(--apple-bg) !important;
+  color: var(--apple-text) !important;
+  font-family: var(--apple-font) !important;
+}
+
+body.login-page .login-card,
+body.reset-page .rp-card {
+  border: 1px solid var(--apple-border-strong) !important;
+  border-radius: var(--apple-radius-xl) !important;
+  background: var(--apple-glass-bg) !important;
+  -webkit-backdrop-filter: var(--apple-blur-heavy) !important;
+  backdrop-filter: var(--apple-blur-heavy) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-lg) !important;
+}
+
+body.login-page .login-content,
+body.reset-page .rp-card {
+  color: var(--apple-text) !important;
+}
+
+body.login-page .login-content {
+  background: var(--apple-glass-strong) !important;
+}
+
+body.login-page .login-visual {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--apple-blue-deep) 78%, #071523), var(--apple-blue) 58%, var(--apple-teal)) !important;
+}
+
+body.login-page .login-brand b,
+body.login-page .login-content h1,
+body.reset-page .rp-title,
+body.reset-page .rp-brand b {
+  color: var(--apple-text) !important;
+}
+
+body.login-page .login-brand small,
+body.login-page .login-description,
+body.login-page .login-hint,
+body.reset-page .rp-brand small,
+body.reset-page .rp-desc,
+body.reset-page .rp-note {
+  color: var(--apple-text-muted) !important;
+}
+
+body.login-page .login-form label,
+body.reset-page .rp-form label {
+  color: var(--apple-text-secondary) !important;
+}
+
+body.login-page .login-form input,
+body.reset-page .rp-form input[type="text"],
+body.reset-page .rp-form input[type="email"],
+body.reset-page .rp-form input[type="tel"],
+body.reset-page .rp-form input[type="password"],
+body.reset-page .rp-form input[type="number"],
+body.login-page .login-otp-resend,
+body.reset-page .rp-channel,
+body.reset-page .rp-account-status {
+  min-height: var(--apple-control-height);
+  border: 1px solid var(--apple-border-strong) !important;
+  border-radius: var(--apple-radius-md) !important;
+  background: var(--apple-glass-input) !important;
+  color: var(--apple-text) !important;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+body.login-page .login-form input:focus,
+body.reset-page .rp-form input:focus {
+  border-color: var(--apple-blue) !important;
+  box-shadow: var(--apple-focus-ring) !important;
+  background: var(--apple-glass-hover) !important;
+}
+
+body.login-page .login-submit,
+body.reset-page .rp-submit {
+  min-height: 52px;
+  border-radius: 999px !important;
+  background: linear-gradient(180deg, #1b8bff, var(--apple-blue) 52%, #0066d6) !important;
+  box-shadow: var(--apple-shadow-blue) !important;
+  font-family: var(--apple-font) !important;
+}
+
+body.login-page .login-theme-toggle,
+body.reset-page .rp-theme {
+  border: 1px solid var(--apple-border-strong) !important;
+  border-radius: 999px !important;
+  background: var(--apple-glass-subtle) !important;
+  color: var(--apple-text) !important;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+.rihla-public .site-header,
+.rihla-public .search-card,
+.rihla-public .feature-item,
+.rihla-public .approved-trip-card,
+.rihla-public .public-quick-dates,
+.rihla-public .cms-service-card,
+.rihla-public .cms-faq-item,
+.rihla-public .public-empty,
+.rihla-public .panel,
+.rihla-public .card {
+  border: 1px solid var(--apple-border) !important;
+  background: var(--apple-glass-bg) !important;
+  -webkit-backdrop-filter: var(--apple-blur) !important;
+  backdrop-filter: var(--apple-blur) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-sm) !important;
+}
+
+.rihla-public .search-card,
+.rihla-public .approved-trip-card,
+.rihla-public .cms-service-card {
+  border-radius: var(--apple-radius-lg) !important;
+}
+
+.rihla-public .feature-item,
+.rihla-public .public-quick-dates,
+.rihla-public .public-empty,
+.rihla-public .cms-faq-item {
+  border-radius: var(--apple-radius-md) !important;
+}
+
+.rihla-public .search-input,
+.rihla-public select,
+.rihla-public textarea,
+.rihla-public input:not([type="checkbox"]):not([type="radio"]),
+.template-dashboard input,
+.template-dashboard select,
+.template-dashboard textarea {
+  border-color: var(--apple-border-strong) !important;
+  border-radius: var(--apple-radius-md) !important;
+  background: var(--apple-glass-input) !important;
+  color: var(--apple-text) !important;
+}
+
+.rihla-public .search-input:focus,
+.rihla-public select:focus,
+.rihla-public textarea:focus,
+.rihla-public input:focus,
+.template-dashboard input:focus,
+.template-dashboard select:focus,
+.template-dashboard textarea:focus {
+  border-color: var(--apple-blue) !important;
+  box-shadow: var(--apple-focus-ring) !important;
+}
+
+.rihla-public .data-table th,
+.template-dashboard .data-table th {
+  background: var(--apple-glass-subtle) !important;
+  color: var(--apple-text-secondary) !important;
+}
+
+.rihla-public .data-table td,
+.template-dashboard .data-table td {
+  border-color: var(--apple-border) !important;
+  color: var(--apple-text) !important;
+}
+
+.rihla-public .btn,
+.rihla-public .search-btn,
+.rihla-public .approved-book,
+.rihla-public .public-outline,
+.rihla-public .cms-btn,
+.template-dashboard .btn {
+  border-radius: 999px !important;
+}
+
+@media (max-width: 700px) {
+  body.login-page .login-card {
+    width: min(100% - 18px, 560px) !important;
+    grid-template-columns: 1fr !important;
+  }
+  body.login-page .login-visual {
+    min-height: 230px !important;
+    padding: 30px 24px !important;
+  }
+  body.login-page .login-content {
+    padding: 30px 22px !important;
+  }
+  body.reset-page .rp-card {
+    padding: 28px 20px !important;
+    border-radius: var(--apple-radius-lg) !important;
+  }
+}
+
+/* ==========================================================================
+   High-Specificity Neutralization of Legacy Opaque Dark/Light Overrides
+   Ensures Dashboard Smart Cards, Modals, Account Drawers, Trips, Payments,
+   and Public Empty/Developer Surfaces remain 100% Liquid Glass.
+   ========================================================================== */
+
+/* Header Account & Notification Pills with Label */
+.rihla-public .nav-account {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  width: auto !important;
+  min-width: 40px !important;
+  height: 40px !important;
+  padding: 0 14px !important;
+  border-radius: 999px !important;
+  background: var(--apple-glass-subtle) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  color: var(--apple-text) !important;
+  font-family: var(--apple-font) !important;
+  font-size: 0.82rem !important;
+  font-weight: 700 !important;
+  white-space: nowrap !important;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  transition: transform 0.2s var(--apple-ease), background-color 0.2s ease, border-color 0.2s ease !important;
+}
+
+.rihla-public .nav-account:hover {
+  background: var(--apple-glass-hover) !important;
+  border-color: var(--apple-blue) !important;
+  transform: translateY(-1px);
+}
+
+.rihla-public .nav-account-label {
+  line-height: 1;
+}
+
+@media (max-width: 560px) {
+  .rihla-public .nav-account {
+    padding: 0 10px !important;
+  }
+  .rihla-public .nav-account-label {
+    display: none !important;
+  }
+}
+
+.rihla-public .nav-notification,
+.rihla-public .public-theme-toggle,
+.public-dark .rihla-public .public-theme-toggle {
+  width: 40px !important;
+  min-width: 40px !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  border-radius: 999px !important;
+  background: var(--apple-glass-subtle) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  color: var(--apple-text) !important;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+.public-dark .rihla-public .public-theme-toggle {
+  color: var(--apple-orange-vivid) !important;
+}
+
+/* Dashboard Smart KPI Cards (Light & Dark Liquid Glass with Subtle Apple Tint) */
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--apple-border-strong) !important;
+  border-radius: var(--apple-radius-lg) !important;
+  background: var(--apple-glass-bg) !important;
+  -webkit-backdrop-filter: var(--apple-blur) !important;
+  backdrop-filter: var(--apple-blur) !important;
+  color: var(--apple-text) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-sm) !important;
+  transition: transform 0.25s var(--apple-ease), box-shadow 0.25s var(--apple-ease) !important;
+}
+
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card:hover,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card:hover {
+  transform: translateY(-3px);
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-md) !important;
+}
+
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card.bg-info,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card.bg-info {
+  background: linear-gradient(145deg, rgba(48, 176, 199, 0.16), var(--apple-glass-bg)) !important;
+}
+
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card.bg-success,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card.bg-success {
+  background: linear-gradient(145deg, rgba(52, 199, 89, 0.16), var(--apple-glass-bg)) !important;
+}
+
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card.bg-primary,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card.bg-primary {
+  background: linear-gradient(145deg, rgba(0, 122, 255, 0.18), var(--apple-glass-bg)) !important;
+}
+
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card.bg-warning,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card.bg-warning {
+  background: linear-gradient(145deg, rgba(255, 159, 10, 0.18), var(--apple-glass-bg)) !important;
+  color: var(--apple-text) !important;
+}
+
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card.bg-danger,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card.bg-danger {
+  background: linear-gradient(145deg, rgba(255, 59, 48, 0.16), var(--apple-glass-bg)) !important;
+}
+
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card.bg-teal,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card.bg-teal {
+  background: linear-gradient(145deg, rgba(48, 176, 199, 0.20), var(--apple-glass-bg)) !important;
+}
+
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card.bg-indigo,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card.bg-indigo {
+  background: linear-gradient(145deg, rgba(88, 86, 214, 0.18), var(--apple-glass-bg)) !important;
+}
+
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card h3.stat-value,
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card .stat-period-row b,
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card .stat-period-compare strong,
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card .stat-details b,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card h3.stat-value,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card .stat-period-row b,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card .stat-period-compare strong,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card .stat-details b {
+  color: var(--apple-text) !important;
+}
+
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card .stat-label,
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card .stat-period-row,
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card .stat-period-compare span,
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card .stat-period-compare small,
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card .stat-details,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card .stat-label,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card .stat-period-row,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card .stat-period-compare span,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card .stat-period-compare small,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card .stat-details {
+  color: var(--apple-text-secondary) !important;
+}
+
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card .stat-period-compare,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card .stat-period-compare {
+  background: var(--apple-glass-subtle) !important;
+  border-color: var(--apple-border) !important;
+  border-radius: 14px !important;
+}
+
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card .small-box-badge,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card .small-box-badge {
+  background: var(--apple-glass-strong) !important;
+  color: var(--apple-blue) !important;
+  border: 1px solid var(--apple-border) !important;
+  border-radius: 999px !important;
+}
+
+.template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card > .icon,
+.template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card > .icon {
+  color: var(--apple-blue) !important;
+  opacity: 0.16 !important;
+}
+
+/* Account Drawer Liquid Glass (Light & Dark matching specificity) */
+body.public-dark .account-drawer-backdrop,
+.account-drawer-layer.is-dark .account-drawer-backdrop {
+  background: rgba(5, 10, 20, 0.56) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+  backdrop-filter: blur(10px) !important;
+}
+
+body.public-dark .account-drawer,
+.account-drawer-layer.is-dark .account-drawer,
+.account-drawer {
+  background: var(--apple-glass-strong) !important;
+  -webkit-backdrop-filter: var(--apple-blur-heavy) !important;
+  backdrop-filter: var(--apple-blur-heavy) !important;
+  color: var(--apple-text) !important;
+  border-inline-start: 1px solid var(--apple-border-strong) !important;
+  box-shadow: inset 1px 0 0 var(--apple-glass-rim), var(--apple-shadow-lg) !important;
+}
+
+body.public-dark .drawer-head,
+.account-drawer-layer.is-dark .drawer-head {
+  border-bottom-color: var(--apple-border) !important;
+}
+
+body.public-dark .drawer-head b,
+body.public-dark .drawer-welcome h2,
+body.public-dark .drawer-user b,
+.account-drawer-layer.is-dark .drawer-head b,
+.account-drawer-layer.is-dark .drawer-welcome h2,
+.account-drawer-layer.is-dark .drawer-user b {
+  color: var(--apple-text) !important;
+}
+
+body.public-dark .drawer-head span,
+body.public-dark .drawer-welcome p,
+body.public-dark .drawer-user span,
+body.public-dark .drawer-note,
+.account-drawer-layer.is-dark .drawer-head span,
+.account-drawer-layer.is-dark .drawer-welcome p,
+.account-drawer-layer.is-dark .drawer-user span,
+.account-drawer-layer.is-dark .drawer-note {
+  color: var(--apple-text-muted) !important;
+}
+
+body.public-dark .drawer-user,
+.account-drawer-layer.is-dark .drawer-user {
+  background: var(--apple-glass-subtle) !important;
+  border-color: var(--apple-border-strong) !important;
+  border-radius: var(--apple-radius-md) !important;
+}
+
+body.public-dark .drawer-close,
+body.public-dark .drawer-actions button,
+.account-drawer-layer.is-dark .drawer-close,
+.account-drawer-layer.is-dark .drawer-actions button {
+  background: var(--apple-glass-subtle) !important;
+  border-color: var(--apple-border-strong) !important;
+  color: var(--apple-text) !important;
+  border-radius: 16px !important;
+}
+
+body.public-dark .drawer-actions button:hover,
+.account-drawer-layer.is-dark .drawer-actions button:hover {
+  background: var(--apple-glass-hover) !important;
+  border-color: var(--apple-blue) !important;
+}
+
+body.public-dark .drawer-actions .drawer-primary,
+.account-drawer-layer.is-dark .drawer-actions .drawer-primary {
+  background: linear-gradient(180deg, #1b8bff, var(--apple-blue)) !important;
+  border-color: transparent !important;
+  color: #ffffff !important;
+  box-shadow: var(--apple-shadow-blue) !important;
+}
+
+body.public-dark .drawer-actions .drawer-danger,
+.account-drawer-layer.is-dark .drawer-actions .drawer-danger {
+  background: rgba(255, 69, 58, 0.14) !important;
+  border-color: rgba(255, 69, 58, 0.34) !important;
+  color: #ff6961 !important;
+}
+
+/* Dashboard Modals, Modal Layer & Toasts (Override app.css dark hex) */
+body.dashboard-page[data-theme="dark"] .modal-shell,
+body.dashboard-page .modal-shell,
+body.dashboard-page[data-theme="dark"] .modal-layer .modal-card,
+body.dashboard-page[data-theme="dark"] .modal-layer .modal-content,
+body.dashboard-page[data-theme="dark"] .modal-layer .modal-dialog,
+body.dashboard-page[data-theme="dark"] .user-role-modal,
+body.dashboard-page[data-theme="dark"] .admin-user-create-dialog,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-layer .modal-card,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-layer .modal-content,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-layer .modal-dialog {
+  background: var(--apple-glass-strong) !important;
+  -webkit-backdrop-filter: var(--apple-blur-heavy) !important;
+  backdrop-filter: var(--apple-blur-heavy) !important;
+  color: var(--apple-text) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  border-radius: var(--apple-radius-xl) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-lg) !important;
+}
+
+body.dashboard-page[data-theme="dark"] .modal-shell :is(h1, h2, h3, label, strong),
+body.dashboard-page[data-theme="dark"] .modal-layer h3,
+body.dashboard-page[data-theme="dark"] .modal-layer label,
+body.dashboard-page[data-theme="dark"] .modal-layer b,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-layer h3,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-layer label,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-layer b {
+  color: var(--apple-text) !important;
+}
+
+body.dashboard-page[data-theme="dark"] .modal-shell :is(p, .muted, small),
+body.dashboard-page[data-theme="dark"] .modal-layer p,
+body.dashboard-page[data-theme="dark"] .modal-layer .muted,
+body.dashboard-page[data-theme="dark"] .modal-layer .form-note,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-layer p,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-layer .muted,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-layer .form-note {
+  color: var(--apple-text-muted) !important;
+}
+
+body.dashboard-page[data-theme="dark"] .modal-shell :is(input, select, textarea),
+body.dashboard-page[data-theme="dark"] .modal-layer input,
+body.dashboard-page[data-theme="dark"] .modal-layer select,
+body.dashboard-page[data-theme="dark"] .modal-layer textarea,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-layer input,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-layer select,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-layer textarea {
+  background: var(--apple-glass-input) !important;
+  color: var(--apple-text) !important;
+  border-color: var(--apple-border-strong) !important;
+  border-radius: var(--apple-radius-md) !important;
+}
+
+body.dashboard-page[data-theme="dark"] .modal-shell :is(.form-section, .trip-segments-preview, .trip-segment-card, .trip-price-group, .weekday-menu-panel) {
+  background: var(--apple-glass-subtle) !important;
+  border-color: var(--apple-border) !important;
+  color: var(--apple-text) !important;
+  border-radius: var(--apple-radius-md) !important;
+}
+
+body.dashboard-page[data-theme="dark"] .modal-shell .trip-segments-preview :is(th, td),
+body.dashboard-page[data-theme="dark"] .modal-shell .trip-segment-card :is(span, b) {
+  color: var(--apple-text) !important;
+}
+
+body.dashboard-page[data-theme="dark"] .modal-shell > .modal-close,
+body.dashboard-page[data-theme="dark"] .modal-layer .btn-outline,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-layer .btn-outline {
+  background: var(--apple-glass-subtle) !important;
+  color: var(--apple-text) !important;
+  border-color: var(--apple-border-strong) !important;
+}
+
+body.dashboard-page[data-theme="dark"] .toast,
+body.dashboard-page .toast {
+  background: var(--apple-glass-strong) !important;
+  -webkit-backdrop-filter: var(--apple-blur) !important;
+  backdrop-filter: var(--apple-blur) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  border-radius: var(--apple-radius-md) !important;
+  color: var(--apple-text) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-md) !important;
+}
+
+body.dashboard-page[data-theme="dark"] .toast-body > span {
+  color: var(--apple-text-secondary) !important;
+}
+
+/* Trips Management Table, Payment Settings, Finance & Security Subpages */
+.template-dashboard[data-theme="dark"] #app[data-admin-page="trips"] .trip-management-board,
+.template-dashboard[data-theme="dark"] #app[data-admin-page="trips"] .trips-management-table td,
+.template-dashboard[data-theme="dark"] #app[data-admin-page="trips"] .table-scroll {
+  background: transparent !important;
+  color: var(--apple-text) !important;
+  border-color: var(--apple-border) !important;
+}
+
+.template-dashboard[data-theme="dark"] #app[data-admin-page="trips"] .trip-management-board {
+  background: var(--apple-glass-bg) !important;
+}
+
+.template-dashboard[data-theme="dark"] #app[data-admin-page="trips"] .trip-management-board > .panel-head,
+.template-dashboard[data-theme="dark"] #app[data-admin-page="trips"] .trips-management-table th {
+  background: var(--apple-glass-subtle) !important;
+  color: var(--apple-text-secondary) !important;
+}
+
+.template-dashboard[data-theme="dark"] #app[data-admin-page="trips"] .trip-price-tools {
+  background: var(--apple-glass-subtle) !important;
+  border-color: var(--apple-border-strong) !important;
+  border-radius: var(--apple-radius-md) !important;
+}
+
+.template-dashboard[data-theme="dark"] #app[data-admin-page="trips"] .trips-management-table tbody tr:hover td {
+  background: var(--apple-glass-subtle) !important;
+}
+
+.template-dashboard .payment-setting-card,
+.template-dashboard[data-theme="dark"] .payment-setting-card {
+  background: var(--apple-glass-subtle) !important;
+  border: 1px solid var(--apple-border) !important;
+  border-radius: var(--apple-radius-md) !important;
+  color: var(--apple-text) !important;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+.template-dashboard .payment-setting-card:hover,
+.template-dashboard .payment-setting-card.is-selected,
+.template-dashboard[data-theme="dark"] .payment-setting-card:hover,
+.template-dashboard[data-theme="dark"] .payment-setting-card.is-selected {
+  background: rgba(0, 122, 255, 0.14) !important;
+  border-color: var(--apple-blue) !important;
+  box-shadow: 0 8px 20px rgba(0, 122, 255, 0.14) !important;
+}
+
+.template-dashboard .payment-setting-icon,
+.template-dashboard[data-theme="dark"] .payment-setting-icon {
+  background: rgba(0, 122, 255, 0.14) !important;
+  color: var(--apple-blue) !important;
+  border-radius: 12px !important;
+}
+
+.finance-account-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.finance-account-card,
+.template-dashboard .security-overview-cards article,
+.template-dashboard[data-theme="dark"] .security-filters {
+  background: var(--apple-glass-bg) !important;
+  -webkit-backdrop-filter: var(--apple-blur) !important;
+  backdrop-filter: var(--apple-blur) !important;
+  border: 1px solid var(--apple-border) !important;
+  border-radius: var(--apple-radius-lg) !important;
+  color: var(--apple-text) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-xs) !important;
+}
+
+.finance-account-card {
+  display: grid;
+  gap: 6px;
+  padding: 18px 20px;
+}
+
+.finance-account-card span,
+.finance-account-card small {
+  color: var(--apple-text-muted);
+}
+
+.finance-account-card strong {
+  font-size: 1.45rem;
+  color: var(--apple-text);
+}
+
+.settings-section-card {
+  border-radius: var(--apple-radius-md) !important;
+  background: var(--apple-glass-bg) !important;
+  -webkit-backdrop-filter: var(--apple-blur) !important;
+  backdrop-filter: var(--apple-blur) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-xs) !important;
+}
+
+.settings-section-card.active {
+  background: rgba(0, 122, 255, 0.14) !important;
+  border-color: var(--apple-blue) !important;
+  box-shadow: 0 10px 24px rgba(0, 122, 255, 0.16) !important;
+}
+
+.dash-title .country-search {
+  border-radius: 999px !important;
+  background: var(--apple-glass-input) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  color: var(--apple-text) !important;
+}
+
+/* Public Quick Dates, Empty States & Developer Center (Light & Dark Parity) */
+.rihla-public .public-quick-date {
+  background: var(--apple-glass-subtle) !important;
+  border: 1px solid var(--apple-border) !important;
+  border-radius: var(--apple-radius-md) !important;
+  color: var(--apple-text) !important;
+}
+
+.rihla-public .public-quick-date.active,
+.rihla-public .public-quick-date:hover {
+  background: rgba(0, 122, 255, 0.14) !important;
+  border-color: var(--apple-blue) !important;
+  color: var(--apple-blue) !important;
+}
+
+.public-dark .rihla-public .public-empty,
+.rihla-public .public-empty {
+  background: var(--apple-glass-bg) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  border-inline-start: 4px solid var(--apple-blue) !important;
+  border-radius: var(--apple-radius-lg) !important;
+}
+
+.public-dark .rihla-public .public-empty > i,
+.rihla-public .public-empty > i {
+  background: rgba(0, 122, 255, 0.14) !important;
+  border-color: rgba(0, 122, 255, 0.25) !important;
+  color: var(--apple-blue) !important;
+  border-radius: var(--apple-radius-md) !important;
+}
+
+.public-dark .rihla-public .public-empty-action,
+.rihla-public .public-empty-action {
+  background: var(--apple-glass-subtle) !important;
+  border-color: var(--apple-border-strong) !important;
+  color: var(--apple-blue) !important;
+  border-radius: 999px !important;
+}
+
+.rihla-public .developer-callout,
+.rihla-public .developer-section,
+.public-dark .rihla-public .developer-callout,
+.public-dark .rihla-public .developer-section {
+  background: var(--apple-glass-bg) !important;
+  -webkit-backdrop-filter: var(--apple-blur) !important;
+  backdrop-filter: var(--apple-blur) !important;
+  border: 1px solid var(--apple-border) !important;
+  border-radius: var(--apple-radius-lg) !important;
+  color: var(--apple-text) !important;
+}
+
+/* Dashboard Login Gate & Error Card */
+body.dashboard-page .login-gate {
+  max-width: 480px;
+  margin: min(14vh, 110px) auto 40px;
+  padding: 38px 30px;
+  text-align: center;
+  border-radius: var(--apple-radius-xl) !important;
+  background: var(--apple-glass-strong) !important;
+  -webkit-backdrop-filter: var(--apple-blur-heavy) !important;
+  backdrop-filter: var(--apple-blur-heavy) !important;
+  border: 1px solid var(--apple-border-strong) !important;
+  box-shadow: inset 0 1px 0 var(--apple-glass-rim), var(--apple-shadow-lg) !important;
+  color: var(--apple-text) !important;
+}
+
+body.dashboard-page .login-gate .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 800;
+  color: var(--apple-text);
+}
+
+body.dashboard-page .login-gate .brand-mark {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #1b8bff, var(--apple-blue-deep));
+  color: #ffffff;
+}
+
+body.dashboard-page .login-gate h1 {
+  color: var(--apple-text) !important;
+  font-size: 1.45rem;
+  font-weight: 800;
+}
+
+body.dashboard-page .login-gate p,
+body.dashboard-page .login-gate .muted {
+  color: var(--apple-text-muted) !important;
+}

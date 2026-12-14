@@ -16,7 +16,7 @@ final class PaymentService
     public function __construct(private Database $database, array $appConfig = [])
     {
         $this->appConfig = $appConfig;
-        $this->invoices = new InvoiceService();
+        $this->invoices = new InvoiceService($database);
     }
 
     /** @return array<string,mixed> */

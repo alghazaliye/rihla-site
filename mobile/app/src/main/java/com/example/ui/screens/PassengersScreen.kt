@@ -1,0 +1,517 @@
+package com.example.ui.screens
+
+import com.example.core.validation.SeatLayoutCalculator
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.domain.model.PassengerFieldErrors
+import com.example.domain.model.PassengerForm
+import com.example.domain.model.PassengerGender
+import com.example.domain.model.UserProfile
+import com.example.ui.components.LtrOutlinedTextField
+import com.example.ui.components.RihlaPrimaryButton
+import com.example.ui.components.RihlaTopAppBar
+import com.example.ui.viewmodel.BookingFlowUiState
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private enum class DateTargetField { BIRTH_DATE, PASSPORT_ISSUE_DATE }
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun PassengersScreen(
+    state: BookingFlowUiState,
+    currentUser: UserProfile?,
+    isArabic: Boolean,
+    onUpdatePassenger: (Int, (PassengerForm) -> PassengerForm) -> Unit,
+    onPrefillFromAccount: () -> Unit,
+    onReviewBooking: () -> Unit,
+    onBack: () -> Unit,
+) {
+    var dateDialogTarget by remember { mutableStateOf<Pair<Int, DateTargetField>?>(null) }
+    var activePassengerIndex by remember(state.passengers.size) { mutableIntStateOf(0) }
+
+    // If validation fails on another passenger tab, jump automatically to the first passenger with errors
+    LaunchedEffect(state.passengerErrors) {
+        val firstInvalid = state.passengerErrors.entries.firstOrNull { it.value.hasErrors }?.key
+        if (firstInvalid != null && firstInvalid in state.passengers.indices) {
+            activePassengerIndex = firstInvalid
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            RihlaTopAppBar(
+                title = stringResource(R.string.passengers_title),
+                onBack = onBack,
+            )
+        },
+        bottomBar = {
+            Surface(
+                tonalElevation = 4.dp,
+                shadowElevation = 6.dp,
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .weight(0.38f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("passengers_previous_button"),
+                    ) {
+                        Text(if (isArabic) "السابق" else "Previous")
+                    }
+                    RihlaPrimaryButton(
+                        text = if (isArabic) "متابعة" else "Continue",
+                        onClick = onReviewBooking,
+                        enabled = state.passengers.isNotEmpty(),
+                        modifier = Modifier.weight(0.62f),
+                        testTag = "passengers_review_button",
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .imePadding(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = if (isArabic) "الخطوة 2 من 3 • بيانات المسافرين حسب المقاعد المختارة" else "Step 2 of 3 • Passenger Details",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    LinearProgressIndicator(
+                        progress = { 0.66f },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                if (currentUser != null && state.passengers.isNotEmpty() && activePassengerIndex == 0) {
+                    OutlinedButton(
+                        onClick = onPrefillFromAccount,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("prefill_account_button"),
+                    ) {
+                        Icon(Icons.Filled.PersonAdd, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(text = stringResource(R.string.prefill_from_account))
+                    }
+                }
+
+                // Multi-passenger selector tabs when more than 1 passenger
+                if (state.passengers.size > 1) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        state.passengers.forEachIndexed { index, form ->
+                            val isSelected = activePassengerIndex == index
+                            val hasError = state.passengerErrors[index]?.hasErrors == true
+                            Surface(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { activePassengerIndex = index }
+                                    .testTag("passenger_tab_$index"),
+                                shape = RoundedCornerShape(14.dp),
+                                color = when {
+                                    isSelected -> MaterialTheme.colorScheme.primary
+                                    hasError -> MaterialTheme.colorScheme.errorContainer
+                                    else -> MaterialTheme.colorScheme.surface
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    when {
+                                        isSelected -> MaterialTheme.colorScheme.primary
+                                        hasError -> MaterialTheme.colorScheme.error
+                                        else -> MaterialTheme.colorScheme.outlineVariant
+                                    },
+                                ),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = if (isArabic) {
+                                            "مسافر ${index + 1} (${SeatLayoutCalculator.toArabicNumerals(form.seatNumber)})"
+                                        } else {
+                                            "Passenger ${index + 1} (${form.seatNumber})"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = when {
+                                            isSelected -> MaterialTheme.colorScheme.onPrimary
+                                            hasError -> MaterialTheme.colorScheme.onErrorContainer
+                                            else -> MaterialTheme.colorScheme.onSurface
+                                        },
+                                    )
+                                    if (hasError) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.error,
+                                                ),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val safeIndex = activePassengerIndex.coerceIn(0, (state.passengers.size - 1).coerceAtLeast(0))
+                state.passengers.getOrNull(safeIndex)?.let { form ->
+                    PassengerFormCard(
+                        index = safeIndex,
+                        form = form,
+                        errors = state.passengerErrors[safeIndex] ?: PassengerFieldErrors(),
+                        isArabic = isArabic,
+                        onUpdate = { transform -> onUpdatePassenger(safeIndex, transform) },
+                        onPickBirthDate = { dateDialogTarget = safeIndex to DateTargetField.BIRTH_DATE },
+                        onPickPassportIssueDate = { dateDialogTarget = safeIndex to DateTargetField.PASSPORT_ISSUE_DATE },
+                    )
+                }
+
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+
+    if (dateDialogTarget != null) {
+        val (idx, target) = dateDialogTarget!!
+        val pickerState = rememberDatePickerState()
+        DatePickerDialog(
+            onDismissRequest = { dateDialogTarget = null },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { millis ->
+                            val formatted = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+                            onUpdatePassenger(idx) { f ->
+                                when (target) {
+                                    DateTargetField.BIRTH_DATE -> f.copy(birthDate = formatted)
+                                    DateTargetField.PASSPORT_ISSUE_DATE -> f.copy(passportIssueDate = formatted)
+                                }
+                            }
+                        }
+                        dateDialogTarget = null
+                    },
+                ) {
+                    Text(stringResource(R.string.confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { dateDialogTarget = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+}
+
+@Composable
+private fun PassengerFormCard(
+    index: Int,
+    form: PassengerForm,
+    errors: PassengerFieldErrors,
+    isArabic: Boolean,
+    onUpdate: ((PassengerForm) -> PassengerForm) -> Unit,
+    onPickBirthDate: () -> Unit,
+    onPickPassportIssueDate: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (isArabic) "المسافر ${index + 1}" else "Passenger ${index + 1}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Text(
+                        text = if (isArabic) {
+                            "مقعد ${SeatLayoutCalculator.toArabicNumerals(form.seatNumber)}"
+                        } else {
+                            "Seat ${form.seatNumber}"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            // Group 1: Identity & Contact
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Filled.Person, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(
+                    text = if (isArabic) "البيانات الشخصية والتواصل" else "Personal & Contact",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            OutlinedTextField(
+                value = form.fullNameAr,
+                onValueChange = { v -> onUpdate { it.copy(fullNameAr = v) } },
+                label = { Text(if (isArabic) "الاسم الكامل بالعربية *" else "Full Name (Arabic) *") },
+                isError = errors.fullNameAr != null,
+                supportingText = errors.fullNameAr?.let { e -> { Text(e) } },
+                singleLine = true,
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("passenger_${index}_fullname"),
+            )
+
+            // Gender selection
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = if (isArabic) "الجنس *" else "Gender *",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FilterChip(
+                        selected = form.gender == PassengerGender.MALE,
+                        onClick = { onUpdate { it.copy(gender = PassengerGender.MALE) } },
+                        label = { Text(if (isArabic) "ذكر" else "Male") },
+                        modifier = Modifier.testTag("passenger_${index}_gender_male"),
+                    )
+                    FilterChip(
+                        selected = form.gender == PassengerGender.FEMALE,
+                        onClick = { onUpdate { it.copy(gender = PassengerGender.FEMALE) } },
+                        label = { Text(if (isArabic) "أنثى" else "Female") },
+                        modifier = Modifier.testTag("passenger_${index}_gender_female"),
+                    )
+                }
+                if (errors.gender != null) {
+                    Text(
+                        text = errors.gender,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                LtrOutlinedTextField(
+                    value = form.phoneCountryCode,
+                    onValueChange = { v -> onUpdate { it.copy(phoneCountryCode = v) } },
+                    label = if (isArabic) "رمز الدولة *" else "Code *",
+                    isError = errors.phoneCountryCode != null,
+                    supportingText = errors.phoneCountryCode,
+                    keyboardType = KeyboardType.Phone,
+                    modifier = Modifier.weight(0.32f),
+                    testTag = "passenger_${index}_phone_code",
+                )
+                LtrOutlinedTextField(
+                    value = form.phone,
+                    onValueChange = { v -> onUpdate { it.copy(phone = v) } },
+                    label = if (isArabic) "رقم الهاتف *" else "Phone *",
+                    isError = errors.phone != null,
+                    supportingText = errors.phone,
+                    keyboardType = KeyboardType.Phone,
+                    modifier = Modifier.weight(0.68f),
+                    testTag = "passenger_${index}_phone",
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Group 2: Travel Document & Birth Details
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Filled.Badge, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(
+                    text = if (isArabic) "بيانات الميلاد ووثيقة السفر" else "Birth & Passport Details",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            LtrOutlinedTextField(
+                value = form.birthDate,
+                onValueChange = { v -> onUpdate { it.copy(birthDate = v) } },
+                label = if (isArabic) "تاريخ الميلاد (YYYY-MM-DD) *" else "Birth Date (YYYY-MM-DD) *",
+                isError = errors.birthDate != null,
+                supportingText = errors.birthDate,
+                trailingIcon = {
+                    Icon(
+                        Icons.Filled.CalendarMonth,
+                        contentDescription = if (isArabic) "اختر التاريخ" else "Pick date",
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable(onClick = onPickBirthDate),
+                    )
+                },
+                testTag = "passenger_${index}_birth_date",
+            )
+
+            OutlinedTextField(
+                value = form.birthPlace,
+                onValueChange = { v -> onUpdate { it.copy(birthPlace = v) } },
+                label = { Text(if (isArabic) "مكان الميلاد *" else "Birth Place *") },
+                isError = errors.birthPlace != null,
+                supportingText = errors.birthPlace?.let { e -> { Text(e) } },
+                singleLine = true,
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("passenger_${index}_birth_place"),
+            )
+
+            LtrOutlinedTextField(
+                value = form.passportNumber,
+                onValueChange = { v -> onUpdate { it.copy(passportNumber = v) } },
+                label = if (isArabic) "رقم الجواز *" else "Passport Number *",
+                isError = errors.passportNumber != null,
+                supportingText = errors.passportNumber,
+                testTag = "passenger_${index}_passport",
+            )
+
+            LtrOutlinedTextField(
+                value = form.passportIssueDate,
+                onValueChange = { v -> onUpdate { it.copy(passportIssueDate = v) } },
+                label = if (isArabic) "تاريخ إصدار الجواز (YYYY-MM-DD) *" else "Passport Issue Date (YYYY-MM-DD) *",
+                isError = errors.passportIssueDate != null,
+                supportingText = errors.passportIssueDate,
+                trailingIcon = {
+                    Icon(
+                        Icons.Filled.CalendarMonth,
+                        contentDescription = if (isArabic) "اختر التاريخ" else "Pick date",
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable(onClick = onPickPassportIssueDate),
+                    )
+                },
+                testTag = "passenger_${index}_passport_issue_date",
+            )
+
+            OutlinedTextField(
+                value = form.passportIssuePlace,
+                onValueChange = { v -> onUpdate { it.copy(passportIssuePlace = v) } },
+                label = { Text(if (isArabic) "مكان إصدار الجواز *" else "Passport Issue Place *") },
+                isError = errors.passportIssuePlace != null,
+                supportingText = errors.passportIssuePlace?.let { e -> { Text(e) } },
+                singleLine = true,
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("passenger_${index}_passport_issue_place"),
+            )
+        }
+    }
+}

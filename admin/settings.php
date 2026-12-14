@@ -30,12 +30,14 @@ $style = '<style id="settings-order-style">
     align-items: flex-start;
     justify-content: center;
     flex: 0 0 auto;
-    min-width: 160px;
+    min-width: 164px;
     padding: 15px 20px;
-    border-radius: 12px;
-    background: var(--bg-card);
-    border: 1px solid var(--border-color);
-    transition: all 0.2s ease;
+    border-radius: 18px;
+    background: var(--apple-glass-bg, var(--bg-card));
+    -webkit-backdrop-filter: var(--apple-blur, blur(22px));
+    backdrop-filter: var(--apple-blur, blur(22px));
+    border: 1px solid var(--apple-border-strong, var(--border-color));
+    transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
     text-decoration: none;
     color: inherit;
   }
@@ -58,9 +60,9 @@ $style = '<style id="settings-order-style">
     box-shadow: 0 4px 12px rgba(0,0,0,0.05);
   }
   .settings-section-card.active {
-    background: var(--primary-light);
-    border-color: var(--primary);
-    box-shadow: 0 4px 12px rgba(var(--primary-rgb), 0.1);
+    background: rgba(0, 122, 255, 0.14);
+    border-color: var(--apple-blue, var(--primary));
+    box-shadow: 0 8px 22px rgba(0, 122, 255, 0.16);
   }
   .settings-section-card.active b {
     color: var(--primary);

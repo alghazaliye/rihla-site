@@ -1,0 +1,799 @@
+package com.example.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.core.network.ApiError
+import com.example.core.network.ApiResult
+import com.example.core.validation.SeatLayoutCalculator
+import com.example.core.validation.Validators
+import com.example.data.repository.RihlaRepository
+import com.example.domain.model.BankAccountOption
+import com.example.domain.model.BookingRecord
+import com.example.domain.model.BusSeat
+import com.example.domain.model.CityOption
+import com.example.domain.model.PassengerFieldErrors
+import com.example.domain.model.PassengerForm
+import com.example.domain.model.PaymentChannelOption
+import com.example.domain.model.SeatMap
+import com.example.domain.model.TripDetail
+import com.example.domain.model.TripSearchQuery
+import com.example.domain.model.TripSegment
+import com.example.domain.model.TripSortOption
+import com.example.domain.model.TripSummary
+import com.example.domain.model.UserProfile
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class BookingFlowUiState(
+    val cities: List<CityOption> = emptyList(),
+    val isLoadingCities: Boolean = false,
+    val citiesError: String? = null,
+    val upcomingTrips: List<TripSummary> = emptyList(),
+    val isLoadingUpcomingTrips: Boolean = false,
+    val searchQuery: TripSearchQuery = TripSearchQuery(
+        travelDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()),
+        passengersCount = 1,
+    ),
+    val searchValidationError: String? = null,
+
+    val rawResults: List<TripSummary> = emptyList(),
+    val filteredResults: List<TripSummary> = emptyList(),
+    val sortOption: TripSortOption = TripSortOption.DEPARTURE_TIME_ASC,
+    val selectedCarrierFilter: String? = null,
+    val isSearchingTrips: Boolean = false,
+    val searchResultsError: String? = null,
+
+    val tripDetail: TripDetail? = null,
+    val isLoadingTripDetail: Boolean = false,
+    val tripDetailError: String? = null,
+    val selectedSegment: TripSegment? = null,
+
+    val seatMap: SeatMap? = null,
+    val selectedSeats: List<BusSeat> = emptyList(),
+    val isLoadingSeats: Boolean = false,
+    val seatsError: String? = null,
+    val seatConflictMessage: String? = null,
+
+    val passengers: List<PassengerForm> = emptyList(),
+    val passengerErrors: Map<Int, PassengerFieldErrors> = emptyMap(),
+
+    val paymentChannels: List<PaymentChannelOption> = emptyList(),
+    val isLoadingPaymentChannels: Boolean = false,
+    val paymentChannelsError: String? = null,
+    val selectedPaymentChannel: PaymentChannelOption? = null,
+    val selectedBankAccount: BankAccountOption? = null,
+    val transferReference: String = "",
+    val receiptUriString: String? = null,
+    val receiptFileName: String? = null,
+    val receiptError: String? = null,
+
+    val isSubmittingBooking: Boolean = false,
+    val bookingSubmissionAttempted: Boolean = false,
+    val bookingSubmitError: String? = null,
+    val createdBooking: BookingRecord? = null,
+) {
+    val availableCarriers: List<String>
+        get() = rawResults.map { it.carrierName }.filter { it.isNotBlank() }.distinct()
+}
+
+class BookingFlowViewModel(
+    private val repository: RihlaRepository,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(BookingFlowUiState())
+    val uiState: StateFlow<BookingFlowUiState> = _uiState.asStateFlow()
+
+    init {
+        loadCities()
+        loadUpcomingTrips()
+    }
+
+    fun loadCities() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingCities = true, citiesError = null) }
+            when (val res = repository.getCities()) {
+                is ApiResult.Success -> _uiState.update { it.copy(cities = res.data, isLoadingCities = false) }
+                is ApiResult.Error -> _uiState.update { it.copy(isLoadingCities = false, citiesError = res.error.userMessage) }
+            }
+        }
+    }
+
+    fun loadUpcomingTrips(limit: Int = 20) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingUpcomingTrips = true) }
+            when (val res = repository.getUpcomingTrips(limit)) {
+                is ApiResult.Success -> _uiState.update {
+                    it.copy(upcomingTrips = res.data, isLoadingUpcomingTrips = false)
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isLoadingUpcomingTrips = false)
+                }
+            }
+        }
+    }
+
+    fun selectOriginCity(city: CityOption) {
+        _uiState.update {
+            it.copy(
+                searchQuery = it.searchQuery.copy(originCity = city),
+                searchValidationError = null,
+            )
+        }
+    }
+
+    fun selectDestinationCity(city: CityOption) {
+        _uiState.update {
+            it.copy(
+                searchQuery = it.searchQuery.copy(destinationCity = city),
+                searchValidationError = null,
+            )
+        }
+    }
+
+    fun swapCities() {
+        _uiState.update { state ->
+            val current = state.searchQuery
+            state.copy(
+                searchQuery = current.copy(
+                    originCity = current.destinationCity,
+                    destinationCity = current.originCity,
+                ),
+                searchValidationError = null,
+            )
+        }
+    }
+
+    fun selectTravelDate(dateFormatted: String) {
+        _uiState.update {
+            it.copy(
+                searchQuery = it.searchQuery.copy(travelDate = dateFormatted),
+                searchValidationError = null,
+            )
+        }
+    }
+
+    fun setPassengersCount(count: Int) {
+        val clamped = count.coerceIn(1, 10)
+        _uiState.update {
+            it.copy(searchQuery = it.searchQuery.copy(passengersCount = clamped))
+        }
+    }
+
+    fun searchTrips(isArabic: Boolean, onNavigateToResults: () -> Unit) {
+        val query = _uiState.value.searchQuery
+        val validationError = Validators.validateSearchRoute(
+            originCityId = query.originCity?.id,
+            destinationCityId = query.destinationCity?.id,
+            date = query.travelDate,
+            isArabic = isArabic,
+        )
+        if (validationError != null) {
+            _uiState.update { it.copy(searchValidationError = validationError) }
+            return
+        }
+        onNavigateToResults()
+        executeSearch()
+    }
+
+    fun executeSearch() {
+        val query = _uiState.value.searchQuery
+        val originId = query.originCity?.id ?: return
+        val destId = query.destinationCity?.id ?: return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isSearchingTrips = true,
+                    searchResultsError = null,
+                    rawResults = emptyList(),
+                    filteredResults = emptyList(),
+                )
+            }
+            when (
+                val res = repository.searchTrips(
+                    originCityId = originId,
+                    destinationCityId = destId,
+                    date = query.travelDate,
+                    passengers = query.passengersCount,
+                )
+            ) {
+                is ApiResult.Success -> {
+                    _uiState.update { state ->
+                        val updated = applySortAndFilter(res.data, state.sortOption, state.selectedCarrierFilter)
+                        state.copy(
+                            isSearchingTrips = false,
+                            rawResults = res.data,
+                            filteredResults = updated,
+                        )
+                    }
+                }
+                is ApiResult.Error -> {
+                    _uiState.update {
+                        it.copy(isSearchingTrips = false, searchResultsError = res.error.userMessage)
+                    }
+                }
+            }
+        }
+    }
+
+    fun updateSortAndFilter(sortOption: TripSortOption, carrierFilter: String?) {
+        _uiState.update { state ->
+            state.copy(
+                sortOption = sortOption,
+                selectedCarrierFilter = carrierFilter,
+                filteredResults = applySortAndFilter(state.rawResults, sortOption, carrierFilter),
+            )
+        }
+    }
+
+    private fun applySortAndFilter(
+        trips: List<TripSummary>,
+        sortOption: TripSortOption,
+        carrierFilter: String?,
+    ): List<TripSummary> {
+        val filtered = if (carrierFilter.isNullOrBlank()) {
+            trips
+        } else {
+            trips.filter { it.carrierName == carrierFilter }
+        }
+        return when (sortOption) {
+            TripSortOption.DEPARTURE_TIME_ASC -> filtered.sortedBy { it.departureTime }
+            TripSortOption.PRICE_ASC -> filtered.sortedBy { it.priceAmount }
+            TripSortOption.PRICE_DESC -> filtered.sortedByDescending { it.priceAmount }
+            TripSortOption.AVAILABLE_SEATS_DESC -> filtered.sortedByDescending { it.availableSeats }
+        }
+    }
+
+    fun openTripForSeatSelection(trip: TripSummary) {
+        _uiState.update {
+            it.copy(
+                tripDetail = TripDetail(
+                    summary = trip,
+                    stops = emptyList(),
+                    segments = emptyList(),
+                    amenities = emptyList(),
+                    policies = emptyList(),
+                ),
+                selectedSegment = trip.defaultSegmentId?.let { segId ->
+                    TripSegment(
+                        id = segId,
+                        fromStation = trip.originStationName,
+                        toStation = trip.destinationStationName,
+                        departureTime = trip.departureTime,
+                        arrivalTime = trip.arrivalTime,
+                        priceAmount = trip.priceAmount,
+                        currencyCode = trip.currencyCode,
+                        availableSeats = trip.availableSeats,
+                    )
+                },
+                seatMap = null,
+                isLoadingSeats = true,
+                seatsError = null,
+                selectedSeats = emptyList(),
+                passengers = emptyList(),
+                passengerErrors = emptyMap(),
+                seatConflictMessage = null,
+                bookingSubmitError = null,
+                createdBooking = null,
+            )
+        }
+        val initialSegId = trip.defaultSegmentId
+        if (!initialSegId.isNullOrBlank()) {
+            loadSeatMap(trip.id, initialSegId)
+        }
+        viewModelScope.launch {
+            when (val res = repository.getTripDetail(trip.id)) {
+                is ApiResult.Success -> {
+                    val detail = res.data
+                    val resolvedSegment = _uiState.value.selectedSegment
+                        ?: detail.segments.firstOrNull { it.id == detail.summary.defaultSegmentId }
+                        ?: detail.segments.firstOrNull()
+                    _uiState.update { state ->
+                        state.copy(
+                            isLoadingTripDetail = false,
+                            tripDetail = detail,
+                            selectedSegment = state.selectedSegment ?: resolvedSegment,
+                        )
+                    }
+                    if (initialSegId.isNullOrBlank()) {
+                        val fallbackSegId = detail.summary.defaultSegmentId ?: resolvedSegment?.id
+                        loadSeatMap(trip.id, fallbackSegId)
+                    }
+                }
+                is ApiResult.Error -> {
+                    if (initialSegId.isNullOrBlank()) {
+                        loadSeatMap(trip.id, null)
+                    }
+                }
+            }
+        }
+    }
+
+    fun loadTripDetail(tripId: String) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoadingTripDetail = true,
+                    tripDetailError = null,
+                    tripDetail = null,
+                    selectedSegment = null,
+                )
+            }
+            when (val res = repository.getTripDetail(tripId)) {
+                is ApiResult.Success -> {
+                    val detail = res.data
+                    _uiState.update {
+                        it.copy(
+                            isLoadingTripDetail = false,
+                            tripDetail = detail,
+                            selectedSegment = if (detail.segments.size == 1) detail.segments.first() else null,
+                        )
+                    }
+                }
+                is ApiResult.Error -> {
+                    _uiState.update {
+                        it.copy(isLoadingTripDetail = false, tripDetailError = res.error.userMessage)
+                    }
+                }
+            }
+        }
+    }
+
+    fun selectSegment(segment: TripSegment) {
+        val tripId = _uiState.value.tripDetail?.summary?.id
+        _uiState.update { it.copy(selectedSegment = segment, selectedSeats = emptyList(), passengers = emptyList()) }
+        if (!tripId.isNullOrBlank()) {
+            loadSeatMap(tripId, segment.id)
+        }
+    }
+
+    fun loadSeatMap(tripId: String, segmentId: String?, clearConflictMessage: Boolean = true) {
+        val resolvedSegmentId = segmentId
+            ?: _uiState.value.selectedSegment?.id
+            ?: _uiState.value.tripDetail?.summary?.defaultSegmentId
+        if (_uiState.value.paymentChannels.isEmpty() && !_uiState.value.isLoadingPaymentChannels) {
+            loadPaymentChannels()
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoadingSeats = true,
+                    seatsError = null,
+                    seatConflictMessage = if (clearConflictMessage) null else it.seatConflictMessage,
+                )
+            }
+            when (val res = repository.getSeatMap(tripId, resolvedSegmentId)) {
+                is ApiResult.Success -> {
+                    val freshMap = res.data
+                    // Retain only selected seats that remain AVAILABLE in the refreshed server map
+                    val validSelected = _uiState.value.selectedSeats.filter { prev ->
+                        freshMap.seats.any { it.id == prev.id && SeatLayoutCalculator.isSelectable(it) }
+                    }
+                    _uiState.update { state ->
+                        val syncedForms = buildSyncedPassengerForms(validSelected, state.passengers)
+                        state.copy(
+                            isLoadingSeats = false,
+                            seatMap = freshMap,
+                            selectedSeats = validSelected,
+                            passengers = syncedForms,
+                        )
+                    }
+                }
+                is ApiResult.Error -> {
+                    _uiState.update {
+                        it.copy(isLoadingSeats = false, seatsError = res.error.userMessage)
+                    }
+                }
+            }
+        }
+    }
+
+    fun toggleSeat(seat: BusSeat) {
+        _uiState.update { state ->
+            val max = state.searchQuery.passengersCount.coerceAtLeast(8).coerceAtMost(8)
+            val updated = SeatLayoutCalculator.toggleSelection(state.selectedSeats, seat, max)
+            val syncedForms = buildSyncedPassengerForms(updated, state.passengers)
+            state.copy(
+                selectedSeats = updated,
+                passengers = syncedForms,
+                passengerErrors = emptyMap(),
+                seatConflictMessage = null,
+                bookingSubmitError = null,
+            )
+        }
+    }
+
+    private fun buildSyncedPassengerForms(
+        seats: List<BusSeat>,
+        existing: List<PassengerForm>,
+    ): List<PassengerForm> {
+        val existingBySeatId = existing.associateBy { it.seatId }
+        return seats.map { seat ->
+            existingBySeatId[seat.id] ?: PassengerForm(
+                seatId = seat.id,
+                seatNumber = seat.seatNumber,
+                phoneCountryCode = "+967",
+            )
+        }
+    }
+
+    fun preparePassengerForms() {
+        _uiState.update { state ->
+            state.copy(
+                passengers = buildSyncedPassengerForms(state.selectedSeats, state.passengers),
+                passengerErrors = emptyMap(),
+            )
+        }
+    }
+
+    fun updatePassenger(index: Int, transform: (PassengerForm) -> PassengerForm) {
+        _uiState.update { state ->
+            val mutable = state.passengers.toMutableList()
+            if (index !in mutable.indices) return@update state
+            mutable[index] = transform(mutable[index])
+            state.copy(
+                passengers = mutable,
+                passengerErrors = state.passengerErrors - index,
+            )
+        }
+    }
+
+    fun prefillFirstPassengerFromAccount(user: UserProfile?) {
+        if (user == null) return
+        updatePassenger(0) { form ->
+            form.copy(
+                fullNameAr = if (form.fullNameAr.isBlank()) user.fullName else form.fullNameAr,
+                phoneCountryCode = if (user.phoneCountryCode.isNotBlank()) user.phoneCountryCode else form.phoneCountryCode,
+                phone = if (form.phone.isBlank()) user.phone else form.phone,
+            )
+        }
+    }
+
+    fun validatePassengersOnly(isArabic: Boolean): Boolean {
+        val state = _uiState.value
+        val forms = if (state.passengers.isEmpty() && state.selectedSeats.isNotEmpty()) {
+            buildSyncedPassengerForms(state.selectedSeats, state.passengers)
+        } else {
+            state.passengers
+        }
+        val errors = mutableMapOf<Int, PassengerFieldErrors>()
+        forms.forEachIndexed { idx, form ->
+            val err = Validators.validatePassengerForm(form, isArabic)
+            if (err.hasErrors) errors[idx] = err
+        }
+        if (errors.isNotEmpty()) {
+            _uiState.update { it.copy(passengers = forms, passengerErrors = errors) }
+            return false
+        }
+        _uiState.update { it.copy(passengers = forms, passengerErrors = emptyMap()) }
+        return true
+    }
+
+    fun validatePassengersAndProceed(isArabic: Boolean, onValid: () -> Unit) {
+        if (!validatePassengersOnly(isArabic)) return
+        loadPaymentChannels()
+        onValid()
+    }
+
+    fun loadPaymentChannels() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingPaymentChannels = true, paymentChannelsError = null) }
+            when (val res = repository.getPaymentChannels()) {
+                is ApiResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingPaymentChannels = false,
+                            paymentChannels = res.data,
+                            selectedPaymentChannel = res.data.firstOrNull(),
+                            selectedBankAccount = res.data.firstOrNull()?.bankAccounts?.firstOrNull(),
+                        )
+                    }
+                }
+                is ApiResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingPaymentChannels = false,
+                            paymentChannelsError = res.error.userMessage,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun selectPaymentChannel(channel: PaymentChannelOption) {
+        _uiState.update {
+            it.copy(
+                selectedPaymentChannel = channel,
+                selectedBankAccount = channel.bankAccounts.firstOrNull(),
+                receiptError = null,
+            )
+        }
+    }
+
+    fun selectBankAccount(account: BankAccountOption) {
+        _uiState.update { it.copy(selectedBankAccount = account) }
+    }
+
+    fun updateTransferReference(reference: String) {
+        _uiState.update { it.copy(transferReference = reference, bookingSubmitError = null) }
+    }
+
+    fun setReceiptAttachment(
+        uriString: String?,
+        fileName: String?,
+        mimeType: String?,
+        sizeBytes: Long,
+        isArabic: Boolean,
+    ) {
+        if (uriString.isNullOrBlank()) return
+        val channel = _uiState.value.selectedPaymentChannel
+        val allowed = channel?.allowedMimeTypes ?: listOf("image/jpeg", "image/png", "image/webp")
+        val maxBytes = channel?.maxReceiptSizeBytes ?: (5L * 1024L * 1024L)
+        val err = Validators.validateReceiptAttachment(mimeType, sizeBytes, allowed, maxBytes, isArabic)
+        if (err != null) {
+            _uiState.update { it.copy(receiptError = err) }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                receiptUriString = uriString,
+                receiptFileName = fileName ?: "receipt.jpg",
+                receiptError = null,
+            )
+        }
+    }
+
+    fun clearReceiptAttachment() {
+        _uiState.update {
+            it.copy(
+                receiptUriString = null,
+                receiptFileName = null,
+                receiptError = null,
+            )
+        }
+    }
+
+    fun submitStandalonePaymentProof(
+        bookingId: String,
+        isArabic: Boolean,
+        receiptBytes: ByteArray?,
+        receiptMimeType: String?,
+        onSessionExpired: (String) -> Unit,
+    ) {
+        val state = _uiState.value
+        if (state.isSubmittingBooking) return
+        val channel = state.selectedPaymentChannel
+        if (channel?.requiresTransferReference == true && state.transferReference.trim().isEmpty()) {
+            _uiState.update {
+                it.copy(bookingSubmitError = if (isArabic) "أدخل رقم العملية" else "Enter transaction reference")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmittingBooking = true, bookingSubmitError = null) }
+            when (
+                val res = repository.submitPaymentProof(
+                    bookingId = bookingId,
+                    paymentChannelCode = channel?.code,
+                    bankAccountId = state.selectedBankAccount?.id,
+                    transferReference = state.transferReference,
+                    receiptBytes = receiptBytes,
+                    receiptFileName = state.receiptFileName,
+                    receiptMimeType = receiptMimeType,
+                )
+            ) {
+                is ApiResult.Success -> {
+                    _uiState.update { it.copy(isSubmittingBooking = false, createdBooking = res.data) }
+                }
+                is ApiResult.Error -> {
+                    if (res.error is ApiError.SessionExpired) {
+                        _uiState.update { it.copy(isSubmittingBooking = false) }
+                        onSessionExpired(res.error.userMessage)
+                    } else {
+                        _uiState.update { it.copy(isSubmittingBooking = false, bookingSubmitError = res.error.userMessage) }
+                    }
+                }
+            }
+        }
+    }
+
+    fun submitBooking(
+        isArabic: Boolean,
+        receiptBytes: ByteArray? = null,
+        receiptMimeType: String? = null,
+        onSessionExpired: (String) -> Unit,
+        onSeatConflict: () -> Unit,
+        onSuccess: () -> Unit = {},
+    ) {
+        val state = _uiState.value
+        if (state.isSubmittingBooking || state.createdBooking != null) return
+
+        val tripId = state.tripDetail?.summary?.id ?: return
+        val segmentId = state.selectedSegment?.id ?: state.tripDetail?.summary?.defaultSegmentId
+        val channel = state.selectedPaymentChannel
+
+        if (channel != null) {
+            if (channel.requiresTransferReference && state.transferReference.trim().isEmpty()) {
+                _uiState.update {
+                    it.copy(
+                        bookingSubmitError = if (isArabic) "أدخل رقم مرجع التحويل البنكي" else "Enter bank transfer reference",
+                    )
+                }
+                return
+            }
+            if (channel.requiresReceiptUpload && state.receiptUriString == null && receiptBytes == null) {
+                _uiState.update {
+                    it.copy(
+                        bookingSubmitError = if (isArabic) "يرجى إرفاق صورة إشعار التحويل" else "Please attach transfer receipt image",
+                    )
+                }
+                return
+            }
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isSubmittingBooking = true,
+                    bookingSubmissionAttempted = true,
+                    bookingSubmitError = null,
+                )
+            }
+
+            // Re-verify seat availability from server before creating booking
+            if (state.selectedSeats.isNotEmpty()) {
+                when (val seatCheck = repository.getSeatMap(tripId, segmentId)) {
+                    is ApiResult.Success -> {
+                        val unavailable = state.selectedSeats.any { chosen ->
+                            val fresh = seatCheck.data.seats.firstOrNull { it.id == chosen.id }
+                            fresh == null || !SeatLayoutCalculator.isSelectable(fresh)
+                        }
+                        if (unavailable) {
+                            _uiState.update {
+                                it.copy(
+                                    isSubmittingBooking = false,
+                                    seatMap = seatCheck.data,
+                                    seatConflictMessage = if (isArabic) {
+                                        "تم حجز أحد المقاعد المختارة من مسافر آخر. تم تحديث خريطة المقاعد."
+                                    } else {
+                                        "One of your selected seats was taken. Seat map refreshed."
+                                    },
+                                )
+                            }
+                            onSeatConflict()
+                            return@launch
+                        }
+                    }
+                    is ApiResult.Error -> {
+                        if (seatCheck.error is ApiError.SessionExpired) {
+                            _uiState.update { it.copy(isSubmittingBooking = false) }
+                            onSessionExpired(seatCheck.error.userMessage)
+                            return@launch
+                        }
+                        _uiState.update {
+                            it.copy(isSubmittingBooking = false, bookingSubmitError = seatCheck.error.userMessage)
+                        }
+                        return@launch
+                    }
+                }
+            }
+
+            when (
+                val res = repository.createBooking(
+                    tripId = tripId,
+                    segmentId = segmentId,
+                    seatIds = state.selectedSeats.map { it.seatNumber.ifBlank { it.id } },
+                    passengers = state.passengers,
+                    paymentChannelCode = channel?.code,
+                    bankAccountId = state.selectedBankAccount?.id,
+                    transferReference = state.transferReference,
+                )
+            ) {
+                is ApiResult.Success -> {
+                    val created = res.data
+                    if (receiptBytes != null && receiptBytes.isNotEmpty()) {
+                        when (
+                            val receiptRes = repository.submitPaymentProof(
+                                bookingId = created.id,
+                                paymentChannelCode = channel?.code,
+                                bankAccountId = state.selectedBankAccount?.id,
+                                transferReference = state.transferReference,
+                                receiptBytes = receiptBytes,
+                                receiptFileName = state.receiptFileName,
+                                receiptMimeType = receiptMimeType,
+                            )
+                        ) {
+                            is ApiResult.Success -> {
+                                _uiState.update {
+                                    it.copy(
+                                        isSubmittingBooking = false,
+                                        createdBooking = receiptRes.data,
+                                        bookingSubmitError = null,
+                                    )
+                                }
+                                onSuccess()
+                            }
+                            is ApiResult.Error -> {
+                                _uiState.update {
+                                    it.copy(
+                                        isSubmittingBooking = false,
+                                        createdBooking = created,
+                                        bookingSubmitError = receiptRes.error.userMessage,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isSubmittingBooking = false,
+                                createdBooking = created,
+                                bookingSubmitError = null,
+                            )
+                        }
+                        onSuccess()
+                    }
+                }
+                is ApiResult.Error -> {
+                    when (val err = res.error) {
+                        is ApiError.SessionExpired -> {
+                            _uiState.update { it.copy(isSubmittingBooking = false) }
+                            onSessionExpired(err.userMessage)
+                        }
+                        is ApiError.SeatConflict -> {
+                            _uiState.update {
+                                it.copy(
+                                    isSubmittingBooking = false,
+                                    seatConflictMessage = err.userMessage,
+                                )
+                            }
+                            loadSeatMap(tripId, segmentId, clearConflictMessage = false)
+                            onSeatConflict()
+                        }
+                        else -> {
+                            _uiState.update {
+                                it.copy(isSubmittingBooking = false, bookingSubmitError = err.userMessage)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun resetBookingSession() {
+        _uiState.update {
+            it.copy(
+                tripDetail = null,
+                selectedSegment = null,
+                seatMap = null,
+                selectedSeats = emptyList(),
+                passengers = emptyList(),
+                passengerErrors = emptyMap(),
+                transferReference = "",
+                receiptUriString = null,
+                receiptFileName = null,
+                receiptError = null,
+                isSubmittingBooking = false,
+                bookingSubmissionAttempted = false,
+                bookingSubmitError = null,
+                createdBooking = null,
+            )
+        }
+    }
+
+    class Factory(private val repository: RihlaRepository) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return BookingFlowViewModel(repository) as T
+        }
+    }
+}

@@ -7,9 +7,33 @@ require_once __DIR__ . '/../../includes/bootstrap.php';
 // منع إظهار الأخطاء كـ HTML لضمان صحة استجابة JSON
 ini_set('display_errors', '0');
 error_reporting(E_ALL);
-set_exception_handler(function ($e) {
+set_exception_handler(function (\Throwable $e) use ($appConfig) {
     error_log(sprintf('Rihla API exception: %s in %s:%d', $e->getMessage(), $e->getFile(), $e->getLine()));
-    App\Includes\Response::error('حدث خطأ غير متوقع في الخادم.', 'INTERNAL_SERVER_ERROR', 500);
+    $isLocal = (string) ($appConfig['environment'] ?? '') === 'local';
+    // أخطاء قاعدة البيانات: ترجَمها إلى رسائل واضحة قابلة للتنفيذ بدل الرسالة العامة.
+    if ($e instanceof \PDOException) {
+        $sqlState = (string) $e->getCode();
+        $raw = $e->getMessage();
+        if (str_starts_with($sqlState, '23')) {
+            if (stripos($raw, 'Duplicate entry') !== false) {
+                Response::error('البيانات مُسجّلة مسبقًا (قيمة مكرّرة). تحقّق من الحقول الفريدة مثل الرمز أو الكود ثم أعد المحاولة.', 'DUPLICATE_ENTRY', 409, ['hint' => 'استخدم رمزًا مختلفًا أو عدّل السجل القائم بدل إضافة سجل مكرر.']);
+            }
+            if (stripos($raw, 'foreign key') !== false) {
+                Response::error('لا يمكن إتمام العملية لوجود سجلات مرتبطة بهذا العنصر.', 'DEPENDENCY_EXISTS', 409, ['hint' => 'أزل الارتباطات أو أوقف العنصر بدلًا من حذفه.']);
+            }
+            Response::error('البيانات المدخلة تتعارض مع قيود قاعدة البيانات.', 'DATA_INTEGRITY_VIOLATION', 409, ['hint' => 'راجع الحقول المطلوبة والقيم الفريدة ثم أعد المحاولة.']);
+        }
+        Response::error('تعذّر تنفيذ العملية على قاعدة البيانات.', 'DATABASE_ERROR', 500, ['hint' => 'تحقّق من اتصال قاعدة البيانات أو بنية الجداول، وإذا تكرّر الخطأ راجع سجل الخادم.']);
+    }
+    if ($e instanceof \JsonException) {
+        Response::error('تعذّر تحليل بيانات الطلب. تأكّد من إرسال JSON صالح.', 'INVALID_JSON', 400, ['hint' => 'أعد تحميل الصفحة ثم كرّر العملية.']);
+    }
+    Response::error(
+        $isLocal ? ('خطأ غير متوقع: ' . $e->getMessage()) : 'حدث خطأ غير متوقع في الخادم.',
+        'INTERNAL_SERVER_ERROR',
+        500,
+        $isLocal ? ['hint' => 'راجع سجل الخادم لمعرفة السبب التفصيلي.', 'exception' => get_class($e)] : ['hint' => 'أعد المحاولة، وإذا تكرّر الخطأ أبلغ الدعم الفني.']
+    );
 });
 
 use App\Includes\Response;
@@ -17,6 +41,8 @@ use App\Includes\Security;
 use App\Includes\Auth;
 use App\Includes\BookingService;
 use App\Includes\ReferenceService;
+use App\Includes\TenantScope;
+use App\Includes\BookingRequestService;
 use App\Includes\AgentService;
 use App\Includes\DashboardService;
 use App\Includes\AdminService;
@@ -37,6 +63,7 @@ use App\Includes\CmsMediaService;
 use App\Includes\CmsMenuService;
 use App\Includes\ContactBranchService;
 use App\Includes\CmsSettingsService;
+use App\Includes\CompanyGovernanceService;
 
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: SAMEORIGIN');
@@ -49,8 +76,21 @@ if ($route === '' && $method === 'GET') {
     $route = 'health';
 }
 $auth = new Auth($database);
+
+// This endpoint is used by every shell (public and admin). Return it before
+// constructing the optional admin/CMS/payment services, some of which perform
+// legacy schema checks and can otherwise delay the first paint.
+if ($route === 'auth/me' && $method === 'GET') {
+    $user = $auth->currentUser();
+    if ($user === null) {
+        Response::error('يجب تسجيل الدخول أولًا.', 'AUTH_REQUIRED', 401);
+    }
+    Response::success('تم جلب بيانات الحساب.', ['user' => $user, 'csrf_token' => Security::csrfToken()]);
+}
+
 $bookingService = new BookingService($database, (int) ($appConfig['booking_hold_minutes'] ?? 30));
 $references = new ReferenceService($database, $bookingService);
+$bookingRequests = new BookingRequestService($database, $bookingService);
 $agents = new AgentService($database);
 $dashboard = new DashboardService($database, $bookingService);
 $adminOps = new AdminService($database);
@@ -70,6 +110,7 @@ $cmsMedia = new CmsMediaService($database);
 $cmsMenus = new CmsMenuService($database);
 $contactBranches = new ContactBranchService($database);
 $cmsSettings = new CmsSettingsService($database);
+$companyGovernance = new CompanyGovernanceService($database);
 
 if ($method === 'OPTIONS') {
     http_response_code(204);
@@ -316,6 +357,80 @@ if ($route === 'auth/me' && $method === 'PUT') {
     $actor = $auth->requireUser();
     $user = $auth->updateCurrentUser($actor, Security::jsonInput());
     Response::success('تم تحديث بيانات الحساب.', ['user' => $user, 'csrf_token' => Security::csrfToken()]);
+}
+
+if ($route === 'auth/me/verification/request' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    Response::success('تم إرسال رمز التحقق.', $otp->startProfileVerification(Security::jsonInput(), $actor), 202);
+}
+
+if ($route === 'auth/me/sessions' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    Response::success('تم جلب جلسات الحساب.', $auth->sessions($actor, (string) ($_GET['scope'] ?? 'active') !== 'all'));
+}
+
+if (preg_match('#^auth/me/sessions/(\d+)/revoke$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $auth->revokeSession($actor, (int) $matches[1]);
+    Response::success('تم إنهاء الجلسة المحددة.');
+}
+
+if ($route === 'auth/me/sessions/revoke-others' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    Response::success('تم إنهاء جلسات الأجهزة الأخرى.', ['count' => $auth->revokeOtherSessions($actor)]);
+}
+
+if ($route === 'auth/me/activity' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    Response::success('تم جلب سجل النشاط الأمني.', $auth->activity($actor, $_GET));
+}
+
+if ($route === 'admin/security/sessions' && $method === 'GET') {
+    $auth->requirePermissions(['manage_users']);
+    Response::success('تم جلب جلسات المستخدم.', $auth->adminSessions((int) ($_GET['user_id'] ?? 0), (string) ($_GET['scope'] ?? 'active') !== 'all'));
+}
+
+if ($route === 'admin/security/overview' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_users']);
+    $filters = $_GET;
+    if (!in_array('super_admin', $actor['roles'] ?? [], true)) {
+        // موظف الشركة يرى جلسات شركته فقط، ولا يمكنه تجاوز النطاق عبر تمرير company_id.
+        $filters['company_id'] = (int) ($actor['company_id'] ?? 0) ?: null;
+    }
+    Response::success('تم تحديث لوحة الجلسات النشطة.', $auth->adminSessionOverview($filters));
+}
+
+if ($route === 'admin/security/settings' && $method === 'GET') {
+    $auth->requirePermissions(['manage_users']);
+    Response::success('تم جلب إعدادات الجلسات.', ['settings' => $auth->getSecuritySettings()]);
+}
+
+if ($route === 'admin/security/settings' && $method === 'PUT') {
+    Security::assertCsrf();
+    $admin = $auth->requirePermissions(['manage_users']);
+    Response::success('تم حفظ إعدادات الجلسات.', ['settings' => $auth->updateSecuritySettings(Security::jsonInput(), $admin)]);
+}
+
+if ($route === 'admin/security/activity' && $method === 'GET') {
+    $auth->requirePermissions(['manage_users']);
+    Response::success('تم جلب نشاط المستخدم الأمني.', $auth->adminActivity((int) ($_GET['user_id'] ?? 0), $_GET));
+}
+
+if (preg_match('#^admin/security/sessions/(\d+)/revoke$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $admin = $auth->requirePermissions(['manage_users']);
+    $auth->adminRevokeSession($admin, (int) $matches[1]);
+    Response::success('تم إنهاء جلسة المستخدم من قبل الإدارة.');
+}
+
+if (preg_match('#^admin/security/sessions/(\d+)/block-device$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $admin = $auth->requirePermissions(['manage_users']);
+    $auth->adminBlockDevice($admin, (int) $matches[1]);
+    Response::success('تم حظر الجهاز وإنهاء جلساته الحالية.');
 }
 
 if ($route === 'auth/me/customer-profile' && $method === 'GET') {
@@ -612,7 +727,9 @@ if (preg_match('#^routes/(\d+)$#', $route, $matches) === 1 && $method === 'GET')
 
 if ($route === 'trips/upcoming' && $method === 'GET') {
     $limit = filter_var($_GET['limit'] ?? 20, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 50]]);
-    Response::success('تم جلب الرحلات القادمة.', ['items' => $references->upcomingTrips($limit === false ? 20 : $limit)]);
+    $tripActor = $auth->currentUser();
+    $tripScope = $tripActor === null ? null : TenantScope::companyIdFor($tripActor);
+    Response::success('تم جلب الرحلات القادمة.', ['items' => $references->upcomingTrips($limit === false ? 20 : $limit, $tripScope)]);
 }
 
 if ($route === 'trips/search' && $method === 'GET') {
@@ -624,7 +741,10 @@ if ($route === 'trips/search' && $method === 'GET') {
     if ($originCityId === false || $destinationCityId === false || $originCityId === $destinationCityId || $validDate === false || $validDate->format('Y-m-d') !== $date || mb_strlen($busType) > 100) {
         Response::error('تحقق من مدينة الانطلاق والوصول وتاريخ السفر.', 'VALIDATION_ERROR', 422);
     }
-    Response::success('تم جلب الرحلات المتاحة.', ['items' => $references->searchTrips($originCityId, $destinationCityId, $date, $busType)]);
+    // عزل النطاق: وكيل الشركة يرى رحلات شركته فقط، ووكيل النظام/مدير النظام يرى الكل.
+    $tripActor = $auth->currentUser();
+    $tripScope = $tripActor === null ? null : TenantScope::companyIdFor($tripActor);
+    Response::success('تم جلب الرحلات المتاحة.', ['items' => $references->searchTrips($originCityId, $destinationCityId, $date, $busType, $tripScope)]);
 }
 
 if (preg_match('#^trips/(\d+)/seats$#', $route, $matches) === 1 && $method === 'GET') {
@@ -632,11 +752,15 @@ if (preg_match('#^trips/(\d+)/seats$#', $route, $matches) === 1 && $method === '
     if ($segmentId === false) {
         Response::error('معرّف المسار الفرعي مطلوب.', 'VALIDATION_ERROR', 422);
     }
-    Response::success('تم جلب مخطط المقاعد.', ['items' => $references->seats((int) $matches[1], $segmentId)]);
+    $tripActor = $auth->currentUser();
+    $tripScope = $tripActor === null ? null : TenantScope::companyIdFor($tripActor);
+    Response::success('تم جلب مخطط المقاعد.', ['items' => $references->seats((int) $matches[1], $segmentId, $tripScope)]);
 }
 
 if (preg_match('#^trips/(\d+)$#', $route, $matches) === 1 && $method === 'GET') {
-    Response::success('تم جلب تفاصيل الرحلة.', ['item' => $references->trip((int) $matches[1])]);
+    $tripActor = $auth->currentUser();
+    $tripScope = $tripActor === null ? null : TenantScope::companyIdFor($tripActor);
+    Response::success('تم جلب تفاصيل الرحلة.', ['item' => $references->trip((int) $matches[1], $tripScope)]);
 }
 
 if ($route === 'bookings' && $method === 'POST') {
@@ -693,6 +817,20 @@ if (preg_match('#^bookings/(\d+)$#', $route, $matches) === 1 && $method === 'GET
     Response::success('تم جلب تفاصيل الحجز.', ['booking' => $bookingService->detailsFor($actor, (int) $matches[1])]);
 }
 
+if (preg_match('#^bookings/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $bookingService->deleteBooking($actor, (int) $matches[1]);
+    Response::success('تم حذف الحجز وتصحيح رصيد الوكيل.');
+}
+
+if (preg_match('#^bookings/(\d+)/passengers$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $booking = $bookingService->updateBookingPassengers($actor, (int) $matches[1], Security::jsonInput());
+    Response::success('تم تحديث بيانات المسافرين.', ['booking' => $booking]);
+}
+
 if (preg_match('#^bookings/(\d+)/review$#', $route, $matches) === 1 && $method === 'POST') {
     Security::assertCsrf();
     $actor = $auth->requireUser();
@@ -733,13 +871,33 @@ if ($route === 'tickets' && $method === 'GET') {
     } else {
         Response::error('لا تملك صلاحية عرض التذاكر.', 'FORBIDDEN', 403);
     }
+    $filters = [];
+    $ticketStatus = (string) ($_GET['ticket_status'] ?? 'all');
+    if (in_array($ticketStatus, ['active', 'used', 'cancelled', 'void'], true)) {
+        $filters[] = 'tk.status = :ticket_status';
+        $params['ticket_status'] = $ticketStatus;
+    } elseif ($ticketStatus === 'expired') {
+        $filters[] = "tk.status IN ('cancelled','void')";
+    }
+    // فلاتر التاريخ (تاريخ الحجز / تاريخ السفر) بصيغة YYYY-MM-DD — تُتجاهل القيم غير الصالحة.
+    foreach (['booking_date_from' => ['DATE(b.created_at)', '>='], 'booking_date_to' => ['DATE(b.created_at)', '<='], 'travel_date_from' => ['DATE(t.departure_at)', '>='], 'travel_date_to' => ['DATE(t.departure_at)', '<=']] as $field => [$column, $operator]) {
+        $value = trim((string) ($_GET[$field] ?? ''));
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) !== 1) {
+            continue;
+        }
+        $filters[] = "{$column} {$operator} :{$field}";
+        $params[$field] = $value;
+    }
+    $where = $scope . ($filters === [] ? '' : ' AND ' . implode(' AND ', $filters));
     $tickets = $database->pdo()->prepare(
         "SELECT tk.id, tk.ticket_number, tk.status, tk.qr_token, tk.issued_at, tk.amount, cu.code AS currency_code, cu.symbol_ar AS currency_symbol,
-                b.booking_number, b.status AS booking_status, b.payment_status, (SELECT pay.payment_channel FROM payments pay WHERE pay.booking_id = b.id ORDER BY pay.id DESC LIMIT 1) AS payment_channel, (SELECT pay.reference_number FROM payments pay WHERE pay.booking_id = b.id ORDER BY pay.id DESC LIMIT 1) AS payment_reference_number, (SELECT pay.receipt_image_path FROM payments pay WHERE pay.booking_id = b.id ORDER BY pay.id DESC LIMIT 1) AS payment_receipt_image_path, p.full_name_ar, p.gender, bs.seat_code, t.trip_number, t.departure_at, co.trade_name AS company_name, co.latitude AS company_latitude, co.longitude AS company_longitude
+                b.booking_number, b.status AS booking_status, b.payment_status, b.created_at AS booking_created_at, b.source AS booking_source,
+                (SELECT CONCAT(s.origin_name_ar, ' ← ', s.destination_name_ar) FROM booking_segments s WHERE s.booking_id = b.id ORDER BY s.origin_stop_order, s.id LIMIT 1) AS route_label,
+                (SELECT pay.payment_channel FROM payments pay WHERE pay.booking_id = b.id ORDER BY pay.id DESC LIMIT 1) AS payment_channel, (SELECT pay.reference_number FROM payments pay WHERE pay.booking_id = b.id ORDER BY pay.id DESC LIMIT 1) AS payment_reference_number, (SELECT pay.receipt_image_path FROM payments pay WHERE pay.booking_id = b.id ORDER BY pay.id DESC LIMIT 1) AS payment_receipt_image_path, p.full_name_ar, p.gender, bs.seat_code, t.trip_number, t.departure_at, co.trade_name AS company_name, co.latitude AS company_latitude, co.longitude AS company_longitude
          FROM tickets tk INNER JOIN bookings b ON b.id = tk.booking_id INNER JOIN booking_passengers bp ON bp.id = tk.booking_passenger_id
          INNER JOIN passengers p ON p.id = bp.passenger_id INNER JOIN booking_seats bks ON bks.id = tk.booking_seat_id INNER JOIN bus_seats bs ON bs.id = bks.bus_seat_id
          INNER JOIN trips t ON t.id = b.trip_id INNER JOIN companies co ON co.id = b.company_id INNER JOIN currencies cu ON cu.id = tk.currency_id
-         WHERE {$scope} ORDER BY tk.issued_at DESC"
+         WHERE {$where} ORDER BY tk.issued_at DESC"
     );
     $tickets->execute($params);
     Response::success('تم جلب التذاكر.', ['items' => $tickets->fetchAll()]);
@@ -755,7 +913,7 @@ if (preg_match('#^tickets/(\d+)$#', $route, $matches) === 1 && $method === 'PUT'
 if (preg_match('#^tickets/(\d+)$#', $route, $matches) === 1 && $method === 'GET') {
     $actor = $auth->requireUser();
     $ticket = $database->pdo()->prepare(
-        'SELECT tk.*, b.booking_number, b.status AS booking_status, b.payment_status, (SELECT pay.payment_channel FROM payments pay WHERE pay.booking_id = b.id ORDER BY pay.id DESC LIMIT 1) AS payment_channel, (SELECT pay.reference_number FROM payments pay WHERE pay.booking_id = b.id ORDER BY pay.id DESC LIMIT 1) AS payment_reference_number, (SELECT pay.receipt_image_path FROM payments pay WHERE pay.booking_id = b.id ORDER BY pay.id DESC LIMIT 1) AS payment_receipt_image_path, b.trip_id, b.company_id, b.customer_id, b.agent_id, seg.route_segment_id AS segment_id, bks.bus_seat_id, p.full_name_ar, p.gender, bs.seat_code, t.trip_number, t.departure_at, co.trade_name AS company_name, co.latitude AS company_latitude, co.longitude AS company_longitude, cu.code AS currency_code, cu.symbol_ar AS currency_symbol
+        'SELECT tk.*, b.booking_number, b.status AS booking_status, b.payment_status, b.created_at AS booking_created_at, (SELECT CONCAT(s.origin_name_ar, \' ← \', s.destination_name_ar) FROM booking_segments s WHERE s.booking_id = b.id ORDER BY s.origin_stop_order, s.id LIMIT 1) AS route_label, (SELECT pay.payment_channel FROM payments pay WHERE pay.booking_id = b.id ORDER BY pay.id DESC LIMIT 1) AS payment_channel, (SELECT pay.reference_number FROM payments pay WHERE pay.booking_id = b.id ORDER BY pay.id DESC LIMIT 1) AS payment_reference_number, (SELECT pay.receipt_image_path FROM payments pay WHERE pay.booking_id = b.id ORDER BY pay.id DESC LIMIT 1) AS payment_receipt_image_path, b.trip_id, b.company_id, b.customer_id, b.agent_id, seg.route_segment_id AS segment_id, bks.bus_seat_id, p.full_name_ar, p.gender, bs.seat_code, t.trip_number, t.departure_at, co.trade_name AS company_name, co.latitude AS company_latitude, co.longitude AS company_longitude, cu.code AS currency_code, cu.symbol_ar AS currency_symbol
          FROM tickets tk INNER JOIN bookings b ON b.id = tk.booking_id INNER JOIN booking_passengers bp ON bp.id = tk.booking_passenger_id INNER JOIN passengers p ON p.id = bp.passenger_id
          INNER JOIN booking_seats bks ON bks.id = tk.booking_seat_id INNER JOIN booking_segments seg ON seg.booking_id = b.id INNER JOIN bus_seats bs ON bs.id = bks.bus_seat_id INNER JOIN trips t ON t.id = b.trip_id INNER JOIN companies co ON co.id = b.company_id INNER JOIN currencies cu ON cu.id = tk.currency_id
          WHERE tk.id = :id LIMIT 1'
@@ -1053,11 +1211,172 @@ if ($route === 'agent/bookings' && $method === 'GET') {
     Response::success('تم جلب حجوزات الوكيل.', ['items' => $bookingService->listFor($actor)]);
 }
 
+// --- طلبات الإلغاء والتعديل وتغيير المسار (بوابة الوكيل + إدارة الشركة/المنصة) ---
+
+if ($route === 'booking-requests' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    $filters = [
+        'status' => $_GET['status'] ?? null,
+        'request_type' => $_GET['request_type'] ?? null,
+        'date_from' => $_GET['date_from'] ?? null,
+        'date_to' => $_GET['date_to'] ?? null,
+        'company_id' => isset($_GET['company_id']) ? (int) $_GET['company_id'] : null,
+        'limit' => $_GET['limit'] ?? null,
+    ];
+    Response::success('تم جلب الطلبات.', ['items' => $bookingRequests->listFor($actor, $filters)]);
+}
+
+if ($route === 'booking-requests/report' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    $filters = [
+        'status' => $_GET['status'] ?? null,
+        'request_type' => $_GET['request_type'] ?? null,
+        'date_from' => $_GET['date_from'] ?? null,
+        'date_to' => $_GET['date_to'] ?? null,
+        'company_id' => isset($_GET['company_id']) ? (int) $_GET['company_id'] : null,
+    ];
+    Response::success('تم جلب تقرير الطلبات.', ['report' => $bookingRequests->report($actor, $filters)]);
+}
+
+if ($route === 'booking-requests' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    Response::success('تم تقديم الطلب وهو بانتظار المراجعة.', ['request' => $bookingRequests->create($actor, Security::jsonInput())], 201);
+}
+
+if (preg_match('#^booking-requests/(\d+)/decide$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $input = Security::jsonInput();
+    $decision = (string) ($input['decision'] ?? '');
+    Response::success('تم تحديث قرار الطلب.', ['request' => $bookingRequests->decide($actor, (int) $matches[1], $decision, $input)]);
+}
+
+if (preg_match('#^booking-requests/(\d+)/execute$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    Response::success('تم تنفيذ الطلب.', ['request' => $bookingRequests->execute($actor, (int) $matches[1])]);
+}
+
+if (preg_match('#^booking-requests/(\d+)$#', $route, $matches) === 1 && $method === 'GET') {
+    $actor = $auth->requireUser();
+    Response::success('تم جلب تفاصيل الطلب.', ['request' => $bookingRequests->details($actor, (int) $matches[1])]);
+}
+
+// --- سياسات الرسوم والغرامات (عامة للمنصة + مستقلة لكل شركة) ---
+
+if ($route === 'fee-policy' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    $companyId = TenantScope::companyIdFor($actor);
+    if ($companyId === null && TenantScope::isSuperAdmin($actor) && isset($_GET['company_id'])) {
+        $companyId = (int) $_GET['company_id'];
+    }
+    // يُتيح للوكيل/الشركة عرض السياسة الفعلية لشركة حجز معيّن قبل تقديم الطلب (detailsFor يتحقق من نطاق الوصول).
+    if (!empty($_GET['booking_id'])) {
+        $bookingCompanyId = $bookingService->detailsFor($actor, (int) $_GET['booking_id'])['company_id'] ?? null;
+        if ($bookingCompanyId !== null) {
+            $companyId = (int) $bookingCompanyId;
+        }
+    }
+    Response::success('تم جلب سياسة الرسوم المطبّقة.', ['policy' => $bookingRequests->policy($companyId)]);
+}
+
+if ($route === 'company/fee-policy' && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_fee_policies']);
+    $input = Security::jsonInput();
+    $companyId = TenantScope::companyIdFor($actor);
+    if ($companyId === null && TenantScope::isSuperAdmin($actor) && !empty($input['company_id'])) {
+        $companyId = (int) $input['company_id'];
+    }
+    if ($companyId === null) {
+        Response::error('حدّد الشركة المطلوبة.', 'VALIDATION_ERROR', 422);
+    }
+    Response::success('تم تحديث سياسة رسوم الشركة.', ['policy' => $bookingRequests->saveCompanyPolicy($actor, $companyId, $input)]);
+}
+
+if ($route === 'platform/fee-policy' && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_platform_policies']);
+    Response::success('تم تحديث السياسة العامة للمنصة.', ['policy' => $bookingRequests->savePlatformPolicy($actor, Security::jsonInput())]);
+}
+
+// --- مدن وعملات الشركة المستقلة (عزل كامل لكل شركة) ---
+
+if ($route === 'company/cities' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    $requested = filter_var($_GET['company_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    Response::success('تم جلب مدن الشركة.', $companyGovernance->cities($actor, $requested === false ? null : $requested));
+}
+
+if (preg_match('#^company/cities/(\d+)/status$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $input = Security::jsonInput();
+    $requested = filter_var($input['company_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    Response::success('تم تحديث حالة المدينة للشركة.', ['city' => $companyGovernance->cityStatus($actor, (int) $matches[1], (string) ($input['status'] ?? ''), $requested === false ? null : $requested)]);
+}
+
+if ($route === 'company/currencies' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    $requested = filter_var($_GET['company_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    Response::success('تم جلب عملات الشركة.', $companyGovernance->currencies($actor, $requested === false ? null : $requested));
+}
+
+if (preg_match('#^company/currencies/(\d+)/status$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $input = Security::jsonInput();
+    $requested = filter_var($input['company_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    Response::success('تم تحديث حالة العملة للشركة.', ['currency' => $companyGovernance->currencyStatus($actor, (int) $matches[1], (bool) ($input['is_active'] ?? false), $requested === false ? null : $requested)]);
+}
+
+if (preg_match('#^company/currencies/(\d+)/default$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $input = Security::jsonInput();
+    $requested = filter_var($input['company_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    Response::success('تم تعيين العملة الافتراضية للشركة.', ['currency' => $companyGovernance->currencyDefault($actor, (int) $matches[1], $requested === false ? null : $requested)]);
+}
+
+if (preg_match('#^company/currencies/(\d+)/rate$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $input = Security::jsonInput();
+    $requested = filter_var($input['company_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    Response::success('تم تحديث سعر صرف العملة للشركة.', ['currency' => $companyGovernance->currencyRate($actor, (int) $matches[1], (float) ($input['exchange_rate'] ?? 0), $requested === false ? null : $requested)]);
+}
+
+if (preg_match('#^company/currencies/(\d+)/rate-history$#', $route, $matches) === 1 && $method === 'GET') {
+    $actor = $auth->requireUser();
+    $requested = filter_var($_GET['company_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    Response::success('تم جلب سجل أسعار الصرف.', ['items' => $companyGovernance->rateHistory($actor, (int) $matches[1], $requested === false ? null : $requested)]);
+}
+
 if (preg_match('#^admin/agents/(\d+)/wallet/credit$#', $route, $matches) === 1 && $method === 'POST') {
     Security::assertCsrf();
     $actor = $auth->requirePermissions(['manage_agents']);
     $wallet = $agents->creditWallet($actor, (int) $matches[1], Security::jsonInput());
     Response::success('تمت إضافة الرصيد وتسجيل الحركة المالية.', ['wallet' => $wallet]);
+}
+
+if (preg_match('#^admin/agents/(\d+)/credits$#', $route, $matches) === 1 && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_agents']);
+    Response::success('تم جلب سجل شحن رصيد الوكيل.', ['items' => $agents->creditsForAdmin($actor, (int) $matches[1])]);
+}
+
+if (preg_match('#^admin/agents/(\d+)/wallet/transactions/(\d+)$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_agents']);
+    $wallet = $agents->updateCredit($actor, (int) $matches[1], (int) $matches[2], Security::jsonInput());
+    Response::success('تم تعديل حركة الشحن وتسوية الرصيد.', ['wallet' => $wallet]);
+}
+
+if (preg_match('#^admin/agents/(\d+)/wallet/transactions/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_agents']);
+    $wallet = $agents->deleteCredit($actor, (int) $matches[1], (int) $matches[2]);
+    Response::success('تم حذف حركة الشحن وتسوية الرصيد.', ['wallet' => $wallet]);
 }
 
 if (preg_match('#^admin/agents/(\d+)/financial-settings$#', $route, $matches) === 1 && $method === 'PUT') {
@@ -1082,6 +1401,11 @@ if (preg_match('#^admin/buses/(\d+)/seats/(\d+)/status$#', $route, $matches) ===
     $actor = $auth->requirePermissions(['manage_buses']);
     $seat = $adminOps->updateBusSeatStatus($actor, (int) $matches[1], (int) $matches[2], Security::jsonInput());
     Response::success('تم تحديث حالة المقعد.', ['seat' => $seat]);
+}
+
+if (preg_match('#^admin/trips/(\d+)/seats$#', $route, $matches) === 1 && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_buses']);
+    Response::success('تم جلب مقاعد الرحلة.', $adminOps->tripSeats($actor, (int) $matches[1]));
 }
 
 if (preg_match('#^admin/buses/(\d+)/layout$#', $route, $matches) === 1 && $method === 'PUT') {
@@ -1122,6 +1446,68 @@ if (preg_match('#^admin/contacts/(\\d+)$#', $route, $matches) === 1 && $method =
 if ($route === 'admin/catalog' && $method === 'GET') {
     $actor = $auth->requireUser();
     Response::success('تم جلب فهرس الإدارة.', ['catalog' => $adminOps->catalog($actor)]);
+}
+
+if ($route === 'admin/audit-logs' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    $roles = $actor['roles'] ?? [];
+    $permissions = $actor['permissions'] ?? [];
+    if (!in_array('super_admin', $roles, true) && !in_array('view_company_audit', $permissions, true) && !in_array('manage_users', $permissions, true)) {
+        Response::error('لا تملك صلاحية عرض سجل التدقيق.', 'FORBIDDEN', 403);
+    }
+    $requestedCompanyId = filter_var($_GET['company_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    Response::success('تم جلب سجل التدقيق.', $adminOps->auditLog($actor, $requestedCompanyId === false ? null : $requestedCompanyId, $_GET));
+}
+
+if ($route === 'admin/company-staff' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    $requestedCompanyId = filter_var($_GET['company_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    Response::success('تم جلب موظفي الشركة.', $adminOps->companyStaff($actor, $requestedCompanyId === false ? null : $requestedCompanyId, $_GET));
+}
+
+if ($route === 'admin/company-finance/accounts' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    if (!in_array('super_admin', $actor['roles'], true) && !in_array('manage_payments', $actor['permissions'], true) && !in_array('view_financial_reports', $actor['permissions'], true) && !in_array('view_company_finance', $actor['permissions'], true)) {
+        Response::error('لا تملك صلاحية عرض حسابات الشركة.', 'FORBIDDEN', 403);
+    }
+    $requestedCompanyId = filter_var($_GET['company_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    Response::success('تم جلب الحسابات المالية للشركة.', $companyFinance->accounts($actor, $requestedCompanyId === false ? null : $requestedCompanyId));
+}
+
+if ($route === 'admin/company-finance/vouchers' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    if (!in_array('super_admin', $actor['roles'], true) && !in_array('manage_payments', $actor['permissions'], true) && !in_array('view_company_finance', $actor['permissions'], true) && !in_array('view_financial_reports', $actor['permissions'], true)) {
+        Response::error('لا تملك صلاحية عرض سندات الشركة.', 'FORBIDDEN', 403);
+    }
+    $requestedCompanyId = filter_var($_GET['company_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    Response::success('تم جلب سندات الشركة.', ['items' => $companyFinance->vouchers($actor, $requestedCompanyId === false ? null : $requestedCompanyId, $_GET)]);
+}
+
+if ($route === 'admin/company-finance/vouchers' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    Response::success('تم إنشاء السند وترحيله على الحساب.', ['voucher' => $companyFinance->createVoucher($actor, Security::jsonInput())], 201);
+}
+
+if (preg_match('#^admin/company-finance/vouchers/(\d+)/cancel$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    Response::success('تم إلغاء السند وعكس حركته المالية.', ['voucher' => $companyFinance->cancelVoucher($actor, (int) $matches[1])]);
+}
+
+if ($route === 'admin/company-finance/expenses' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    if (!in_array('super_admin', $actor['roles'], true) && !in_array('manage_payments', $actor['permissions'], true) && !in_array('view_company_finance', $actor['permissions'], true) && !in_array('view_financial_reports', $actor['permissions'], true)) {
+        Response::error('لا تملك صلاحية عرض مصروفات الشركة.', 'FORBIDDEN', 403);
+    }
+    $requestedCompanyId = filter_var($_GET['company_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    Response::success('تم جلب مصروفات الشركة.', ['items' => $companyFinance->expenses($actor, $requestedCompanyId === false ? null : $requestedCompanyId, $_GET)]);
+}
+
+if ($route === 'admin/company-finance/expenses' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    Response::success('تم تسجيل مصروف الشركة.', ['expense' => $companyFinance->createExpense($actor, Security::jsonInput())], 201);
 }
 
 if ($route === 'admin/company-finance/summary' && $method === 'GET') {
@@ -1241,6 +1627,13 @@ if (preg_match('#^admin/companies/(\d+)/status$#', $route, $matches) === 1 && $m
     $actor = $auth->requireUser();
     $company = $adminOps->updateCompanyStatus($actor, (int) $matches[1], Security::jsonInput());
     Response::success('تم تحديث حالة الشركة.', ['company' => $company]);
+}
+
+if (preg_match('#^admin/companies/(\d+)/manager$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $manager = $adminOps->assignCompanyManager($actor, (int) $matches[1], Security::jsonInput());
+    Response::success('تم تعيين مدير الشركة.', ['manager' => $manager]);
 }
 
 if (preg_match('#^admin/companies/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {

@@ -48,9 +48,11 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
   <?= $seoTags ?>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="<?= Security::escape($bootstrapCss) ?>">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="assets/css/apple-liquid-glass.css?v=20261212-01">
+  <script src="assets/js/apple-ui.js?v=20261212-01"></script>
   <style>
     :root {
       --rp-ink: #102b43;
@@ -241,6 +243,24 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       line-height: 1.85
     }
 
+    .rp-account-status {
+      margin: -3px 0 0;
+      padding: 12px 14px;
+      border: 1px solid #cfe2f1;
+      border-radius: 13px;
+      background: #f2f8fc;
+      color: #41657d;
+      font-size: .78rem;
+      font-weight: 700;
+      line-height: 1.75
+    }
+
+    .rp-account-status[data-state="error"] {
+      border-color: #f0c5bd;
+      background: #fff6f3;
+      color: #9d443a
+    }
+
     .rp-form {
       display: grid;
       gap: 15px;
@@ -276,6 +296,13 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       border-color: var(--rp-blue);
       background: #fff;
       box-shadow: 0 0 0 4px rgb(30 136 201/.12)
+    }
+
+    .rp-form input#rp-identifier {
+      min-height: 56px;
+      padding-inline: 16px;
+      font-size: .96rem;
+      letter-spacing: .01em
     }
 
     .rp-input-wrap {
@@ -581,6 +608,18 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       color: #7dd3fc
     }
 
+    .rp-dark .rp-account-status {
+      border-color: #29445f;
+      background: #0d1c2e;
+      color: #b6d0df
+    }
+
+    .rp-dark .rp-account-status[data-state="error"] {
+      border-color: #74404c;
+      background: #351e27;
+      color: #ffc5ce
+    }
+
     .rp-dark .rp-theme {
       border-color: #3a5873;
       background: #18324b;
@@ -623,16 +662,13 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
     <section id="rp-stage-1" class="rp-stage">
       <span class="rp-eyebrow">الخطوة الأولى</span>
       <h1 class="rp-title">نسيت كلمة المرور؟</h1>
-      <p class="rp-desc">أدخل البريد الإلكتروني أو رقم الهاتف المسجل، ثم اختر طريقة استلام رمز التحقق.</p>
+      <p class="rp-desc">أدخل البريد الإلكتروني أو رقم الهاتف المسجل. سيتحقق النظام من أن الحساب عميل ومفعل، ثم يرسل الرمز تلقائيًا عبر القناة المناسبة.</p>
       <form class="rp-form" id="rp-account-form" novalidate>
         <label>البريد الإلكتروني أو رقم الهاتف
-          <input id="rp-identifier" name="identifier" autocomplete="username" placeholder="name@example.com أو 777000000" required>
+          <input id="rp-identifier" name="identifier" type="text" autocomplete="username" inputmode="email" placeholder="name@example.com أو 777000000" required>
         </label>
-        <div>
-          <label style="margin-bottom:8px">طريقة استلام الرمز</label>
-          <div class="rp-channels" id="rp-channels"><p class="rp-note">أدخل البريد أو رقم الهاتف لعرض الطرق المتاحة.</p></div>
-        </div>
-        <button class="rp-submit" type="submit" id="rp-account-submit">إرسال رمز التحقق</button>
+        <p class="rp-account-status" id="rp-account-status">البريد المفعل يُرسل إليه الرمز مباشرة. للهاتف سيستخدم واتساب أو الرسائل النصية إذا كانت القناة مفعلة.</p>
+        <button class="rp-submit" type="submit" id="rp-account-submit"><i class="bi bi-shield-check"></i> تحقق وأرسل الرمز</button>
       </form>
       <p class="rp-hint">تذكرت كلمة المرور؟ <a href="login.php">رجوع لتسجيل الدخول</a></p>
     </section>
@@ -651,7 +687,7 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       </form>
       <div class="rp-actions">
         <button class="rp-linkish" type="button" id="rp-resend" disabled>إعادة إرسال الرمز</button>
-        <div class="rp-channels" id="rp-channel-switch" hidden></div>
+        <div id="rp-channel-switch" hidden></div>
         <button class="rp-linkish" type="button" id="rp-back-1">تغيير البيانات</button>
       </div>
     </section>
@@ -715,51 +751,39 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
-    // الوضع الليلي: يستخدم نفس مفتاح الثيم العام للمشروع
+    // الوضع الليلي: يستخدم وحدة التحكم الموحدة للمظهر (تلقائي / نهاري / ليلي)
     const themeToggle = document.getElementById('rp-theme-toggle');
-    const applyTheme = (theme) => {
-      const dark = theme === 'dark';
-      document.body.classList.toggle('rp-dark', dark);
-      if (themeToggle) {
-        themeToggle.querySelector('.rp-theme-label').textContent = dark ? 'نهاري' : 'ليلي';
-        themeToggle.querySelector('.rp-theme-icon').textContent = dark ? '☀' : '◐';
-        themeToggle.setAttribute('aria-label', dark ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي');
-      }
-    };
-    applyTheme(localStorage.getItem('rihla-theme') || 'light');
-    themeToggle?.addEventListener('click', () => { const next = document.body.classList.contains('rp-dark') ? 'light' : 'dark'; localStorage.setItem('rihla-theme', next); applyTheme(next); });
+    if (window.RihlaAppleTheme) {
+      window.RihlaAppleTheme.sync();
+      themeToggle?.addEventListener('click', () => window.RihlaAppleTheme.toggle());
+    } else {
+      const applyTheme = (theme) => {
+        const dark = theme === 'dark';
+        document.body.classList.toggle('rp-dark', dark);
+        if (themeToggle) {
+          themeToggle.querySelector('.rp-theme-label').textContent = dark ? 'نهاري' : 'ليلي';
+          themeToggle.querySelector('.rp-theme-icon').textContent = dark ? '☀' : '◐';
+          themeToggle.setAttribute('aria-label', dark ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي');
+        }
+      };
+      applyTheme(localStorage.getItem('rihla-theme') || 'light');
+      themeToggle?.addEventListener('click', () => { const next = document.body.classList.contains('rp-dark') ? 'light' : 'dark'; localStorage.setItem('rihla-theme', next); applyTheme(next); });
+    }
 
-    const channelIcon = (channel) => ({ email: 'bi-envelope-at', sms: 'bi-chat-dots', whatsapp: 'bi-whatsapp' }[channel] || 'bi-shield-check');
-    const channelLabel = (channel) => ({ email: 'البريد الإلكتروني', sms: 'رسالة نصية', whatsapp: 'واتساب' }[channel] || channel);
     const maskIdentifier = (value) => {
       const text = String(value || '');
       if (text.includes('@')) { const [name, domain] = text.split('@'); return (name.slice(0, 2) || '') + '•••@' + (domain || ''); }
       return text.length > 4 ? '•••' + text.slice(-4) : text;
     };
 
-    const channelsBox = document.getElementById('rp-channels');
     const identifierInput = document.getElementById('rp-identifier');
-    const renderChannels = (list) => {
-      if (!list.length) { channelsBox.innerHTML = '<p class="rp-note">لا توجد طريقة تحقق متاحة لهذه البيانات حاليًا. تأكد من البيانات أو تواصل مع الدعم.</p>'; document.getElementById('rp-account-submit').disabled = true; return; }
-      channelsBox.innerHTML = list.map((item) => `<label class="rp-channel"><input type="radio" name="rp-channel" value="${item.channel}" ${item.channel === list[0].channel ? 'checked' : ''}><i class="bi ${channelIcon(item.channel)}"></i><span>${item.label || channelLabel(item.channel)}</span></label>`).join('');
-      document.getElementById('rp-account-submit').disabled = false;
-    };
-    const selectedChannel = () => document.querySelector('input[name="rp-channel"]:checked')?.value || '';
-
-    let lookupTimer = null;
+    const accountStatus = document.getElementById('rp-account-status');
     identifierInput.addEventListener('input', () => {
-      clearTimeout(lookupTimer);
       const value = identifierInput.value.trim();
-      if (value.length < 4) { channelsBox.innerHTML = '<p class="rp-note">أدخل البريد أو رقم الهاتف لعرض الطرق المتاحة.</p>'; document.getElementById('rp-account-submit').disabled = false; return; }
-      lookupTimer = setTimeout(async () => {
-        const isEmail = value.includes('@');
-        try {
-          const result = await apiCall('auth/otp/channels', { method: 'GET', query: isEmail ? { email: value } : { phone: value } });
-          renderChannels(Array.isArray(result.data?.channels) ? result.data.channels : []);
-        } catch (_error) {
-          channelsBox.innerHTML = '<p class="rp-note">تعذر تحديد الطرق المتاحة. حاول مرة أخرى.</p>';
-        }
-      }, 400);
+      accountStatus.textContent = value.includes('@')
+        ? 'سيتم التحقق من البريد وحالة حساب العميل، ثم إرسال الرمز إلى البريد مباشرة إذا كان الحساب مفعلًا.'
+        : 'سيتم التحقق من رقم الهاتف وحالة حساب العميل، ثم استخدام واتساب أو الرسائل النصية إذا كانت القناة مفعلة.';
+      accountStatus.dataset.state = '';
     });
 
     document.querySelectorAll('[data-toggle]').forEach((button) => {
@@ -793,8 +817,6 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       setMessage('');
       const identifier = identifierInput.value.trim();
       if (identifier.length < 4) { setMessage('أدخل البريد الإلكتروني أو رقم الهاتف.'); return; }
-      const channel = selectedChannel();
-      if (!channel) { setMessage('اختر طريقة استلام رمز التحقق.'); return; }
       const submit = document.getElementById('rp-account-submit');
       submit.disabled = true;
       const originalLabel = submit.textContent;
@@ -802,10 +824,21 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       state.identifier = identifier;
       state.channel = channel;
       try {
-        const result = await apiCall('auth/otp/password-reset/request', { method: 'POST', body: JSON.stringify({ identifier, channel }) });
+        const result = await apiCall('auth/otp/password-reset/request', { method: 'POST', body: JSON.stringify({ identifier }) });
         startOtpStage(result.data || {});
       } catch (error) {
-        setMessage(error.message || 'تعذر إرسال رمز التحقق.');
+        const messages = {
+          ACCOUNT_NOT_FOUND: 'البريد الإلكتروني أو رقم الهاتف غير مسجل في قاعدة البيانات.',
+          CUSTOMER_ACCOUNT_REQUIRED: 'هذا الحساب موجود لكنه ليس حساب عميل.',
+          ACCOUNT_INACTIVE: 'حساب العميل غير مفعل حاليًا. تواصل مع إدارة المنصة.',
+          OTP_EMAIL_NOT_CONFIGURED: 'إرسال رمز البريد الإلكتروني غير مفعل حاليًا. يرجى تفعيل إعدادات البريد من لوحة الإدارة.',
+          OTP_PHONE_CHANNEL_UNAVAILABLE: 'التحقق عبر واتساب والرسائل النصية غير مفعل حاليًا أو ما زال قيد التطوير.',
+          OTP_DELIVERY_FAILED: 'تعذر إرسال الرمز. تحقق من إعدادات مزود البريد أو راجع مجلد البريد غير المرغوب فيه.'
+        };
+        const text = messages[error.code] || error.message || 'تعذر إرسال رمز التحقق.';
+        setMessage(text);
+        accountStatus.textContent = text;
+        accountStatus.dataset.state = 'error';
       } finally {
         submit.disabled = false;
         submit.textContent = originalLabel;
@@ -823,11 +856,11 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       state.expiresAt = Date.parse(String(data.expires_at || '').replace(' ', 'T')) || (Date.now() + 300000);
       state.resendAt = Date.now() + Number(data.resend_after_seconds || 60) * 1000;
       document.getElementById('rp-dest').textContent = state.accountFound
-        ? `رمز التحقق: ${data.destination || ''} عبر ${channelLabel(data.channel || state.channel)}`
+        ? `تم إرسال رمز التحقق إلى ${data.destination || 'الجهة المسجلة'}`
         : 'إن كان الحساب مسجلًا فقد تم إرسال رمز التحقق. تحقق من بريدك أو رسائلك.';
       const switchBox = document.getElementById('rp-channel-switch');
       const available = Array.isArray(data.available_channels) ? data.available_channels : [];
-      if (available.length > 1) {
+      if (false && available.length > 1) {
         switchBox.hidden = false;
         switchBox.innerHTML = '<label style="margin-bottom:8px;color:inherit;font-size:.8rem;font-weight:800">إرسال عبر طريقة أخرى</label>' + available.map((item) => `<label class="rp-channel"><input type="radio" name="rp-switch" value="${item.channel}" ${item.channel === (data.channel || state.channel) ? 'checked' : ''}><i class="bi ${channelIcon(item.channel)}"></i><span>${item.label || channelLabel(item.channel)}</span></label>`).join('');
         switchBox.querySelectorAll('input[name="rp-switch"]').forEach((radio) => radio.addEventListener('change', async () => { await requestChannel(radio.value); }));

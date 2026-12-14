@@ -16,6 +16,22 @@ RewriteRule ^admin$ %1/admin/ [R=301,L,QSA]
 # يفتح المسار المختصر لوحة المؤشرات داخل طبقة الإدارة المحمية مباشرةً.
 RewriteRule ^admin/?$ admin/admin.php [QSA,L]
 
+# مسارات لوحة الوكيل المستقلة: كل وظيفة لها مسار نظيف يُوجَّه داخليًا إلى agent.php
+# مع تمرير معرّف الصفحة، فتبقى agent.php لوحة رئيسية فقط ويُحمَّل القسم المطلوب وحده.
+RewriteRule ^agent/?$ agent.php?page=home [QSA,L]
+RewriteRule ^agent/bookings/?$ agent.php?page=bookings [QSA,L]
+RewriteRule ^agent/book-trip/?$ agent.php?page=book_trip [QSA,L]
+RewriteRule ^agent/cancellations/?$ agent.php?page=cancellations [QSA,L]
+RewriteRule ^agent/seat-changes/?$ agent.php?page=seat_changes [QSA,L]
+RewriteRule ^agent/route-changes/?$ agent.php?page=route_changes [QSA,L]
+RewriteRule ^agent/reschedule/?$ agent.php?page=reschedule [QSA,L]
+RewriteRule ^agent/requests/?$ agent.php?page=requests [QSA,L]
+RewriteRule ^agent/account-statement/?$ agent.php?page=account_statement [QSA,L]
+RewriteRule ^agent/wallet/?$ agent.php?page=wallet [QSA,L]
+RewriteRule ^agent/payments/?$ agent.php?page=payments [QSA,L]
+RewriteRule ^agent/profile/?$ agent.php?page=profile [QSA,L]
+RewriteRule ^agent/settings/?$ agent.php?page=settings [QSA,L]
+
 # مسارات صفحات البحث والحجز العامة، مع توجيه داخلي إلى واجهة العميل.
 RewriteRule ^(search|payment|bookings)$ $1/ [R=301,L,NE]
 RewriteRule ^(choose-seats|passenger-details)/([1-9][0-9]*)/([1-9][0-9]*)$ $1/$2/$3/ [R=301,L,NE]

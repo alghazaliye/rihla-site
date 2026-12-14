@@ -63,11 +63,15 @@ final class DashboardService
         $this->addIntegerFilter($filters, 'agent_id', 'b.agent_id', $conditions, $params);
         $this->addIntegerFilter($filters, 'currency_id', 'b.currency_id', $conditions, $params);
         $this->addIntegerFilter($filters, 'trip_id', 'b.trip_id', $conditions, $params);
+        $startDate = null;
+        $endDate = null;
         if (!empty($filters['start_date']) && $this->isDate((string) $filters['start_date'])) {
-            $conditions[] = 'DATE(b.created_at) >= :start_date'; $params['start_date'] = $filters['start_date'];
+            $startDate = (string) $filters['start_date'];
+            $conditions[] = 'DATE(b.created_at) >= :start_date'; $params['start_date'] = $startDate;
         }
         if (!empty($filters['end_date']) && $this->isDate((string) $filters['end_date'])) {
-            $conditions[] = 'DATE(b.created_at) <= :end_date'; $params['end_date'] = $filters['end_date'];
+            $endDate = (string) $filters['end_date'];
+            $conditions[] = 'DATE(b.created_at) <= :end_date'; $params['end_date'] = $endDate;
         }
         if (!in_array('super_admin', $actor['roles'], true)) {
             $conditions[] = 'b.company_id = :access_company_id'; $params['access_company_id'] = $actor['company_id'];
@@ -86,7 +90,88 @@ final class DashboardService
              WHERE {$where} GROUP BY cu.id, cu.code, cu.symbol_ar ORDER BY cu.code"
         );
         $statement->execute($params);
-        return ['filters' => $filters, 'can_view_financials' => $canViewFinancials, 'by_currency' => $statement->fetchAll(), 'monthly_comparison' => $this->monthlyComparison($this->database->pdo(), $actor)];
+        $pdo = $this->database->pdo();
+        $companyFilter = (isset($filters['company_id']) && $filters['company_id'] !== '')
+            ? filter_var($filters['company_id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
+            : false;
+        $companyFilter = $companyFilter === false ? null : $companyFilter;
+
+        $byCompany = $pdo->prepare(
+            "SELECT co.id, co.trade_name AS company_name, COUNT(*) AS total_bookings,
+                    SUM(b.status = 'pending') AS pending_bookings, SUM(b.status = 'confirmed') AS confirmed_bookings,
+                    SUM(b.status = 'rejected') AS rejected_bookings,
+                    SUM(CASE WHEN b.status = 'confirmed' THEN b.total_amount ELSE 0 END) AS confirmed_sales
+             FROM bookings b INNER JOIN companies co ON co.id = b.company_id
+             WHERE {$where} GROUP BY co.id, co.trade_name ORDER BY confirmed_sales DESC, total_bookings DESC LIMIT 20"
+        );
+        $byCompany->execute($params);
+
+        $byAgent = $pdo->prepare(
+            "SELECT ag.id, ag.agent_code, u.full_name AS agent_name, co.trade_name AS company_name, COUNT(*) AS total_bookings,
+                    SUM(b.status = 'confirmed') AS confirmed_bookings,
+                    SUM(CASE WHEN b.status = 'confirmed' THEN b.total_amount ELSE 0 END) AS confirmed_sales
+             FROM bookings b INNER JOIN agents ag ON ag.id = b.agent_id INNER JOIN users u ON u.id = ag.user_id INNER JOIN companies co ON co.id = b.company_id
+             WHERE {$where} AND b.agent_id IS NOT NULL GROUP BY ag.id, ag.agent_code, u.full_name, co.trade_name ORDER BY confirmed_sales DESC, total_bookings DESC LIMIT 20"
+        );
+        $byAgent->execute($params);
+
+        $byTrip = $pdo->prepare(
+            "SELECT t.id, t.trip_number, co.trade_name AS company_name, COUNT(*) AS total_bookings,
+                    SUM(b.status = 'confirmed') AS confirmed_bookings,
+                    SUM(CASE WHEN b.status = 'confirmed' THEN b.total_amount ELSE 0 END) AS confirmed_sales
+             FROM bookings b INNER JOIN trips t ON t.id = b.trip_id INNER JOIN companies co ON co.id = b.company_id
+             WHERE {$where} GROUP BY t.id, t.trip_number, co.trade_name ORDER BY total_bookings DESC LIMIT 20"
+        );
+        $byTrip->execute($params);
+
+        $topRoutes = $pdo->prepare(
+            "SELECT s.origin_name_ar AS origin, s.destination_name_ar AS destination, COUNT(DISTINCT b.id) AS total_bookings
+             FROM booking_segments s INNER JOIN bookings b ON b.id = s.booking_id INNER JOIN companies co ON co.id = b.company_id
+             WHERE {$where} GROUP BY s.origin_name_ar, s.destination_name_ar ORDER BY total_bookings DESC LIMIT 10"
+        );
+        $topRoutes->execute($params);
+
+        $tickets = $pdo->prepare(
+            "SELECT tk.status, COUNT(*) AS total, SUM(tk.amount) AS total_amount
+             FROM tickets tk INNER JOIN bookings b ON b.id = tk.booking_id INNER JOIN companies co ON co.id = b.company_id
+             WHERE {$where} GROUP BY tk.status"
+        );
+        $tickets->execute($params);
+
+        $reqConditions = ['1=1'];
+        $reqParams = [];
+        if ($companyFilter !== null) {
+            $reqConditions[] = 'br.company_id = :req_company_id'; $reqParams['req_company_id'] = $companyFilter;
+        }
+        if ($actor['agent_id'] !== null) {
+            $reqConditions[] = 'br.agent_id = :req_agent_id'; $reqParams['req_agent_id'] = $actor['agent_id'];
+        } elseif (!in_array('super_admin', $actor['roles'], true)) {
+            $reqConditions[] = 'br.company_id = :req_scope_company_id'; $reqParams['req_scope_company_id'] = $actor['company_id'];
+        }
+        if ($startDate !== null) { $reqConditions[] = 'DATE(br.created_at) >= :req_start_date'; $reqParams['req_start_date'] = $startDate; }
+        if ($endDate !== null) { $reqConditions[] = 'DATE(br.created_at) <= :req_end_date'; $reqParams['req_end_date'] = $endDate; }
+        $reqWhere = implode(' AND ', $reqConditions);
+        $requestsByStatus = $pdo->prepare(
+            "SELECT br.status, COUNT(*) AS total, SUM(br.penalty_amount) AS penalty_total, SUM(br.refund_amount) AS refund_total
+             FROM booking_requests br WHERE {$reqWhere} GROUP BY br.status"
+        );
+        $requestsByStatus->execute($reqParams);
+        $requestsByType = $pdo->prepare("SELECT br.request_type, COUNT(*) AS total FROM booking_requests br WHERE {$reqWhere} GROUP BY br.request_type");
+        $requestsByType->execute($reqParams);
+
+        return [
+            'filters' => $filters,
+            'can_view_financials' => $canViewFinancials,
+            'by_currency' => $statement->fetchAll(),
+            'by_company' => $byCompany->fetchAll(),
+            'by_agent' => $byAgent->fetchAll(),
+            'by_trip' => $byTrip->fetchAll(),
+            'top_routes' => $topRoutes->fetchAll(),
+            'tickets' => $tickets->fetchAll(),
+            'requests_by_status' => $requestsByStatus->fetchAll(),
+            'requests_by_type' => $requestsByType->fetchAll(),
+            'monthly_comparison' => $this->monthlyComparison($pdo, $actor),
+        ];
     }
 
     /** @return array<string, mixed> */
@@ -311,10 +396,20 @@ final class DashboardService
         $canViewFinancials = $this->canViewInternalFinancials($actor);
         $periodCards = $this->fixedPeriodCards($pdo, $bookingWhere, $bookingParams, $tripWhere, $tripParams, $agentWhere, $agentParams, $companyPeriodWhere, $companyPeriodParams, $canViewFinancials);
         $financial = $canViewFinancials ? ['current_sales' => (float) ($metrics['current_sales'] ?? 0), 'previous_sales' => (float) ($metrics['previous_sales'] ?? 0)] : ['current_sales' => null, 'previous_sales' => null];
+        // جداول المقارنة (أفضل شركات النقل / أفضل الوكلاء) لا تُعرض للوكيل إلا إذا كان
+        // نطاقه يشمل أكثر من شركة (وكيل نظام يعمل عبر كل الشركات النشطة). أما الوكيل
+        // المرتبط بشركة واحدة فتُخفى عنه لأنها مقارنة بلا معنى. مدير النظام يراها دائماً.
+        $canViewRankings = true;
+        if ($actor['agent_id'] !== null) {
+            $rankingsScope = TenantScope::companyIdFor($actor);
+            $canViewRankings = $rankingsScope === null
+                ? (int) $pdo->query("SELECT COUNT(*) FROM companies WHERE status = 'active'")->fetchColumn() > 1
+                : false;
+        }
         return ['period' => ['key' => $period, 'start' => $start, 'end' => $end, 'previous_start' => $previousStart, 'previous_end' => $previousEnd],
             'metrics' => ['bookings' => (int) ($metrics['current_bookings'] ?? 0), 'previous_bookings' => (int) ($metrics['previous_bookings'] ?? 0), 'all_bookings' => (int) ($extraMetrics['all_bookings'] ?? 0), 'today_bookings' => (int) ($extraMetrics['today_bookings'] ?? 0), 'confirmed' => (int) ($metrics['current_confirmed'] ?? 0), 'previous_confirmed' => (int) ($metrics['previous_confirmed'] ?? 0), 'cancelled' => (int) ($metrics['current_cancelled'] ?? 0), 'previous_cancelled' => (int) ($metrics['previous_cancelled'] ?? 0), 'pending' => (int) ($metrics['current_pending'] ?? 0), 'trips' => (int) ($tripMetrics['current_trips'] ?? 0), 'previous_trips' => (int) ($tripMetrics['previous_trips'] ?? 0), 'open_trips' => (int) ($tripMetrics['open_trips'] ?? 0), 'completed_trips' => (int) ($tripMetrics['completed_trips'] ?? 0), 'cancelled_trips' => (int) ($tripMetrics['cancelled_trips'] ?? 0), 'total_seats' => (int) ($seatMetrics['total_seats'] ?? 0), 'booked_seats' => (int) ($seatMetrics['booked_seats'] ?? 0), 'available_seats' => max(0, (int) ($seatMetrics['total_seats'] ?? 0) - (int) ($seatMetrics['booked_seats'] ?? 0)), 'occupancy' => (int) ($seatMetrics['total_seats'] ?? 0) > 0 ? round(((int) ($seatMetrics['booked_seats'] ?? 0) / (int) $seatMetrics['total_seats']) * 100, 1) : 0, 'sales' => $financial['current_sales'], 'previous_sales' => $financial['previous_sales'], 'all_sales' => $financial['current_sales'] === null ? null : (float) ($extraMetrics['all_sales'] ?? 0), 'today_sales' => $financial['current_sales'] === null ? null : (float) ($extraMetrics['today_sales'] ?? 0), 'profit' => $financial['current_sales'] === null ? null : (float) ($extraMetrics['current_profit'] ?? 0), 'previous_profit' => $financial['current_sales'] === null ? null : (float) ($extraMetrics['previous_profit'] ?? 0), 'total_agents' => (int) ($agentMetrics['total_agents'] ?? 0), 'active_agents' => (int) ($agentMetrics['active_agents'] ?? 0), 'inactive_agents' => (int) ($agentMetrics['inactive_agents'] ?? 0), 'current_agents' => (int) ($agentPeriodMetrics['current_agents'] ?? 0), 'previous_agents' => (int) ($agentPeriodMetrics['previous_agents'] ?? 0), 'agent_balance' => $canViewFinancials ? (float) ($agentMetrics['agent_balance'] ?? 0) : null, 'agent_debt' => $canViewFinancials ? (float) ($agentMetrics['agent_debt'] ?? 0) : null, 'total_companies' => (int) ($companyMetrics['total_companies'] ?? 0), 'active_companies' => (int) ($companyMetrics['active_companies'] ?? 0), 'current_companies' => (int) ($companyPeriodMetrics['current_companies'] ?? 0), 'previous_companies' => (int) ($companyPeriodMetrics['previous_companies'] ?? 0), 'company_trips' => (int) ($companyMetrics['total_company_trips'] ?? 0)],
             'period_cards' => $periodCards,
-            'series' => ['bookings_sales' => $series->fetchAll(), 'trips' => $tripSeries->fetchAll()], 'latest_bookings' => $latest->fetchAll(), 'upcoming_trips' => $upcoming->fetchAll(), 'today_trips' => $todayTrips->fetchAll(), 'top_companies' => $topCompanies->fetchAll(), 'top_agents' => $topAgents->fetchAll(), 'alerts' => $alertItems, 'filters' => ['companies' => $companyOptions, 'routes' => $routeOptions, 'currencies' => $currencyOptions, 'agents' => $agentOptions], 'can_view_financials' => $canViewFinancials];
+            'series' => ['bookings_sales' => $series->fetchAll(), 'trips' => $tripSeries->fetchAll()], 'latest_bookings' => $latest->fetchAll(), 'upcoming_trips' => $upcoming->fetchAll(), 'today_trips' => $todayTrips->fetchAll(), 'top_companies' => $topCompanies->fetchAll(), 'top_agents' => $topAgents->fetchAll(), 'alerts' => $alertItems, 'filters' => ['companies' => $companyOptions, 'routes' => $routeOptions, 'currencies' => $currencyOptions, 'agents' => $agentOptions], 'can_view_financials' => $canViewFinancials, 'can_view_rankings' => $canViewRankings];
     }
 
     /** @return array<string, array<string, int|float|null>> */

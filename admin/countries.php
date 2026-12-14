@@ -70,13 +70,13 @@ $style = '<style id="countries-form-style">
 }
 .dash-title .country-search {
   width: min(260px, 100%);
-  min-height: 42px;
+  min-height: 44px;
   margin-inline-start: auto;
-  padding: 0 13px;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  background: var(--bg-card);
-  color: var(--text-main);
+  padding: 0 16px;
+  border: 1px solid var(--apple-border-strong, var(--border));
+  border-radius: 999px;
+  background: var(--apple-glass-input, var(--bg-card));
+  color: var(--apple-text, var(--text-main));
   font: inherit;
 }
 .country-city-count {
