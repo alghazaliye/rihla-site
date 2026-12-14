@@ -23,13 +23,16 @@ import com.example.data.remote.dto.PassengerRequestDto
 import com.example.data.remote.dto.PaymentChannelDto
 import com.example.data.remote.dto.RegisterRequestDto
 import com.example.data.remote.dto.ResetPasswordRequestDto
+import com.example.data.remote.dto.SubmitReviewRequestDto
 import com.example.data.remote.dto.TokenExchangeRequestDto
 import com.example.data.remote.dto.UpdateProfileRequestDto
+import com.example.data.remote.dto.parseFlexibleBool
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.AppNotification
 import com.example.domain.model.BankAccountOption
 import com.example.domain.model.BookingRecord
 import com.example.domain.model.CityOption
+import com.example.domain.model.CompanyRatingSummary
 import com.example.domain.model.CountryOption
 import com.example.domain.model.OtpChallenge
 import com.example.domain.model.OtpChannel
@@ -40,6 +43,7 @@ import com.example.domain.model.SeatMap
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.TicketRecord
 import com.example.domain.model.TripDetail
+import com.example.domain.model.TripReviewResult
 import com.example.domain.model.TripSummary
 import com.example.domain.model.UserProfile
 import com.squareup.moshi.Moshi
@@ -135,6 +139,15 @@ interface RihlaRepository {
     suspend fun getTicketDetail(ticketId: String): ApiResult<TicketRecord>
     suspend fun getNotifications(): ApiResult<List<AppNotification>>
     suspend fun markNotificationRead(notificationId: String): ApiResult<Unit>
+    suspend fun getCompanyRatings(): ApiResult<List<CompanyRatingSummary>>
+    suspend fun submitBookingReview(
+        bookingId: String,
+        rating: Int,
+        companyRating: Int? = null,
+        agentRating: Int? = null,
+        recommendation: Boolean = true,
+        comment: String? = null,
+    ): ApiResult<TripReviewResult>
 }
 
 class RihlaRepositoryImpl(
@@ -177,7 +190,7 @@ class RihlaRepositoryImpl(
         val auth = unwrapResponse(response)
         persistAuthTokens(auth.token ?: auth.accessToken, auth.csrfToken)
         val challengeDto = auth.extractChallenge()
-        if ((response.code() == 202 || auth.otpRequired == true) && challengeDto != null) {
+        if ((response.code() == 202 || auth.isOtpRequired()) && challengeDto != null) {
             LoginOutcome.OtpRequired(challengeDto.toDomain(OtpPurpose.LOGIN))
         } else {
             ensureBearerTokenAfterAuth(auth)
@@ -208,7 +221,7 @@ class RihlaRepositoryImpl(
         val auth = unwrapResponse(response)
         persistAuthTokens(auth.token ?: auth.accessToken, auth.csrfToken)
         val challengeDto = auth.extractChallenge()
-        if ((response.code() == 202 || auth.otpRequired == true) && challengeDto != null) {
+        if ((response.code() == 202 || auth.isOtpRequired()) && challengeDto != null) {
             LoginOutcome.OtpRequired(challengeDto.toDomain(OtpPurpose.REGISTRATION))
         } else {
             ensureBearerTokenAfterAuth(auth)
@@ -487,9 +500,55 @@ class RihlaRepositoryImpl(
         unwrapUnitResponse(api.markNotificationRead(notificationId))
     }
 
+    override suspend fun getCompanyRatings(): ApiResult<List<CompanyRatingSummary>> = safeApiCall {
+        val companies = unwrapResponse(api.getCompanies()).items.orEmpty()
+        if (companies.isNotEmpty()) {
+            cachedCompanies = companies
+        }
+        companies.map { it.toRatingSummary() }
+    }
+
+    override suspend fun submitBookingReview(
+        bookingId: String,
+        rating: Int,
+        companyRating: Int?,
+        agentRating: Int?,
+        recommendation: Boolean,
+        comment: String?,
+    ): ApiResult<TripReviewResult> = safeApiCall {
+        val response = api.submitBookingReview(
+            bookingId = bookingId,
+            body = SubmitReviewRequestDto(
+                rating = rating.coerceIn(1, 5),
+                companyRating = companyRating?.coerceIn(1, 5),
+                agentRating = agentRating?.coerceIn(1, 5),
+                comment = comment?.trim()?.takeIf { it.isNotEmpty() },
+                recommendation = recommendation,
+            ),
+        )
+        val envelope = unwrapResponse(response)
+        val message = envelope.message?.takeIf { it.isNotBlank() }
+            ?: response.body()?.message?.takeIf { it.isNotBlank() }
+            ?: "تم إرسال تقييمك بنجاح."
+        val review = envelope.review
+        if (review != null) {
+            review.toDomain(message)
+        } else {
+            TripReviewResult(
+                id = bookingId,
+                tripId = null,
+                rating = rating.coerceIn(1, 5),
+                companyRating = companyRating?.coerceIn(1, 5),
+                agentRating = agentRating?.coerceIn(1, 5),
+                recommendation = recommendation,
+                message = message,
+            )
+        }
+    }
+
     private suspend fun enrichTripsWithCompanyMedia(trips: List<TripSummary>): List<TripSummary> {
         if (trips.isEmpty()) return trips
-        if (trips.none { it.galleryImages.isEmpty() || it.carrierLogoUrl.isNullOrBlank() }) {
+        if (trips.none { it.galleryImages.isEmpty() || it.carrierLogoUrl.isNullOrBlank() || it.companyRating == null }) {
             return trips
         }
         val companies = cachedCompanies ?: runCatching {
@@ -500,7 +559,7 @@ class RihlaRepositoryImpl(
         if (companies.isEmpty()) return trips
 
         return trips.map { trip ->
-            if (trip.galleryImages.isNotEmpty() && !trip.carrierLogoUrl.isNullOrBlank()) {
+            if (trip.galleryImages.isNotEmpty() && !trip.carrierLogoUrl.isNullOrBlank() && trip.companyRating != null) {
                 return@map trip
             }
             val matched = findCompanyForTrip(trip, companies) ?: return@map trip
@@ -513,6 +572,8 @@ class RihlaRepositoryImpl(
             trip.copy(
                 carrierLogoUrl = resolvedLogo,
                 galleryImages = resolvedGallery,
+                companyRating = trip.companyRating ?: matched.resolvedRating(),
+                companyRatingCount = if (trip.companyRatingCount > 0) trip.companyRatingCount else matched.resolvedRatingCount(),
             )
         }
     }
@@ -590,7 +651,7 @@ class RihlaRepositoryImpl(
             throw ApiHttpException(ApiErrorMapper.fromHttp(response.code(), rawError))
         }
         val body = response.body()
-        if (body != null && body.success == false) {
+        if (body != null && parseFlexibleBool(body.success) == false) {
             throw ApiHttpException(
                 ApiError.ServerError(
                     httpCode = response.code(),

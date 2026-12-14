@@ -475,4 +475,72 @@ class RihlaApiContractTest {
         assertTrue(secondRes is ApiResult.Success)
         assertEquals(listOf("trips/upcoming", "companies", "trips/upcoming"), calls.map { it.route })
     }
+
+    @Test
+    fun `getCompanyRatings and submitBookingReview hit real endpoints cleanly`() = runTest {
+        val (repo, calls) = buildWireRepo { call ->
+            200 to when (call.route) {
+                "companies" -> """
+                    {
+                      "success": 1,
+                      "data": {
+                        "items": [
+                          {
+                            "id": 7,
+                            "trade_name": "شركة الأمانة",
+                            "bus_types": ["tourist", "vip"],
+                            "rating": 4.9,
+                            "rating_count": 18,
+                            "completed_trips_count": 12
+                          }
+                        ]
+                      }
+                    }
+                """.trimIndent()
+                "bookings/b-10/review" -> """
+                    {
+                      "success": 1,
+                      "message": "تم حفظ تقييمك بنجاح",
+                      "data": {
+                        "review": {
+                          "id": 51,
+                          "trip_id": 27,
+                          "rating": 5,
+                          "company_rating": 5,
+                          "agent_rating": 4,
+                          "recommendation": 1
+                        }
+                      }
+                    }
+                """.trimIndent()
+                else -> """{"success":1,"data":{}}"""
+            }
+        }
+
+        val companiesRes = repo.getCompanyRatings()
+        assertTrue(companiesRes is ApiResult.Success)
+        val companies = (companiesRes as ApiResult.Success).data
+        assertEquals(1, companies.size)
+        assertEquals("7", companies[0].id)
+        assertEquals(4.9, companies[0].rating!!, 0.01)
+        assertEquals(18, companies[0].ratingCount)
+
+        val reviewRes = repo.submitBookingReview(
+            bookingId = "b-10",
+            rating = 5,
+            companyRating = 5,
+            agentRating = 4,
+            recommendation = true,
+            comment = "خدمة ممتازة",
+        )
+        assertTrue(reviewRes is ApiResult.Success)
+        val review = (reviewRes as ApiResult.Success).data
+        assertEquals("51", review.id)
+        assertEquals("27", review.tripId)
+        assertEquals(5, review.rating)
+        assertEquals(true, review.recommendation)
+        assertEquals("bookings/b-10/review", calls.last().route)
+        assertEquals("POST", calls.last().method)
+        assertTrue(calls.last().bodyText.contains(""""company_rating":5"""))
+    }
 }

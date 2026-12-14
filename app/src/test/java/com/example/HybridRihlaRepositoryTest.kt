@@ -11,6 +11,7 @@ import com.example.domain.model.AppNotification
 import com.example.domain.model.BookingRecord
 import com.example.domain.model.BookingStatus
 import com.example.domain.model.CityOption
+import com.example.domain.model.CompanyRatingSummary
 import com.example.domain.model.CountryOption
 import com.example.domain.model.OtpChallenge
 import com.example.domain.model.OtpChannel
@@ -23,6 +24,7 @@ import com.example.domain.model.SeatStatus
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.TicketRecord
 import com.example.domain.model.TripDetail
+import com.example.domain.model.TripReviewResult
 import com.example.domain.model.TripSummary
 import com.example.domain.model.UserProfile
 import kotlinx.coroutines.flow.Flow
@@ -173,6 +175,15 @@ class HybridRihlaRepositoryTest {
         override suspend fun getTicketDetail(ticketId: String): ApiResult<TicketRecord> = ApiResult.Error(ApiError.NetworkUnavailable())
         override suspend fun getNotifications(): ApiResult<List<AppNotification>> = ApiResult.Error(ApiError.NetworkUnavailable())
         override suspend fun markNotificationRead(notificationId: String): ApiResult<Unit> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun getCompanyRatings(): ApiResult<List<CompanyRatingSummary>> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun submitBookingReview(
+            bookingId: String,
+            rating: Int,
+            companyRating: Int?,
+            agentRating: Int?,
+            recommendation: Boolean,
+            comment: String?,
+        ): ApiResult<TripReviewResult> = ApiResult.Error(ApiError.NetworkUnavailable())
     }
 
     private class UnreachableRemoteRepository : BaseFakeRepo()

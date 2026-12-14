@@ -89,6 +89,7 @@ import com.example.ui.components.LoadingSkeletonList
 import com.example.ui.components.NetworkErrorState
 import com.example.ui.components.RihlaPrimaryButton
 import com.example.ui.components.RihlaTopAppBar
+import com.example.ui.components.TripCardFormatters
 import com.example.ui.theme.LocalRihlaSemanticColors
 import com.example.ui.viewmodel.BookingFilterTab
 import com.example.ui.viewmodel.BookingsPartition
@@ -109,6 +110,7 @@ fun BookingsScreen(
     onOpenLogin: () -> Unit,
     onNavigateToSearch: () -> Unit,
     onOpenDrawer: () -> Unit = {},
+    onOpenRatings: (String?) -> Unit = {},
 ) {
     var selectedTab by remember { mutableStateOf(BookingFilterTab.ALL) }
     val partitioned = remember(state.bookings) { BookingsPartition.partition(state.bookings) }
@@ -291,6 +293,7 @@ fun BookingsScreen(
                                         isArabic = isArabic,
                                         isUpcomingSection = true,
                                         onClick = { onOpenBookingDetail(booking.id) },
+                                        onRateClick = { onOpenRatings(booking.companyId) },
                                     )
                                 }
                             }
@@ -309,6 +312,7 @@ fun BookingsScreen(
                                         isArabic = isArabic,
                                         isUpcomingSection = false,
                                         onClick = { onOpenBookingDetail(booking.id) },
+                                        onRateClick = { onOpenRatings(booking.companyId) },
                                     )
                                 }
                             }
@@ -371,9 +375,12 @@ private fun BookingSummaryCard(
     isArabic: Boolean,
     isUpcomingSection: Boolean,
     onClick: () -> Unit,
+    onRateClick: () -> Unit = {},
 ) {
     val semantic = LocalRihlaSemanticColors.current
-    val hasTicketReady = booking.status == BookingStatus.CONFIRMED && !booking.ticketId.isNullOrBlank()
+    val hasTicketReady = (booking.status == BookingStatus.CONFIRMED || booking.status == BookingStatus.COMPLETED) &&
+        !booking.ticketId.isNullOrBlank()
+    val canRate = booking.status == BookingStatus.COMPLETED && !booking.reviewSubmitted
 
     Card(
         modifier = Modifier
@@ -404,7 +411,7 @@ private fun BookingSummaryCard(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
-                BookingStatusChip(status = booking.status, label = booking.statusLabel)
+                BookingStatusChip(status = booking.status, label = booking.statusLabel, isArabic = isArabic)
             }
 
             Text(
@@ -424,7 +431,7 @@ private fun BookingSummaryCard(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    text = "${booking.carrierName} • ${booking.travelDate} • ${booking.departureTime}",
+                    text = "${booking.carrierName} • ${booking.travelDate} • ${TripCardFormatters.formatTime12h(booking.departureTime, isArabic)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -472,10 +479,17 @@ private fun BookingSummaryCard(
                     )
                     Text(
                         text = when {
+                            booking.status == BookingStatus.COMPLETED && booking.reviewSubmitted ->
+                                if (isArabic) "رحلة مكتملة • تم التقييم" else "Completed • Reviewed"
+                            booking.status == BookingStatus.COMPLETED ->
+                                if (isArabic) "رحلة مكتملة • متاح للتقييم" else "Completed • Ready to Rate"
                             hasTicketReady -> if (isArabic) "التذكرة الإلكترونية جاهزة" else "E-Ticket Issued"
                             booking.status == BookingStatus.CONFIRMED -> if (isArabic) "الحجز مؤكد" else "Booking Confirmed"
                             booking.status == BookingStatus.PENDING -> if (isArabic) "بانتظار إكمال الدفع أو التأكيد" else "Awaiting Payment / Confirmation"
-                            else -> booking.statusLabel.ifBlank { booking.status.apiValue }
+                            booking.status == BookingStatus.CANCELLED -> if (isArabic) "تم إلغاء الحجز" else "Booking Cancelled"
+                            booking.status == BookingStatus.REJECTED -> if (isArabic) "الحجز مرفوض" else "Booking Rejected"
+                            booking.status == BookingStatus.EXPIRED -> if (isArabic) "انتهت صلاحية الحجز" else "Booking Expired"
+                            else -> booking.statusLabel.ifBlank { if (isArabic) "غير محدد" else "Unknown" }
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = when {
@@ -505,25 +519,37 @@ private fun BookingSummaryCard(
                         style = MaterialTheme.typography.labelMedium,
                     )
                     Text(
-                        text = "${booking.totalAmount} ${booking.currencyCode}",
+                        text = TripCardFormatters.formatPrice(booking.totalAmount, booking.currencyCode),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.secondary,
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                OutlinedButton(
-                    onClick = onClick,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("booking_details_button_${booking.id}"),
-                ) {
-                    Text(
-                        text = if (hasTicketReady) {
-                            if (isArabic) "تفاصيل التذكرة" else "Ticket Details"
-                        } else {
-                            if (isArabic) "عرض التفاصيل" else "View Details"
-                        },
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (canRate) {
+                        OutlinedButton(
+                            onClick = onRateClick,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("booking_rate_button_${booking.id}"),
+                        ) {
+                            Text(if (isArabic) "تقييم" else "Rate")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onClick,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("booking_details_button_${booking.id}"),
+                    ) {
+                        Text(
+                            text = if (hasTicketReady) {
+                                if (isArabic) "تفاصيل التذكرة" else "Ticket Details"
+                            } else {
+                                if (isArabic) "عرض التفاصيل" else "View Details"
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -538,6 +564,7 @@ fun BookingDetailScreen(
     onLoadDetail: (String) -> Unit,
     onCompletePayment: (String) -> Unit,
     onCancelBooking: (String, String?) -> Unit = { _, _ -> },
+    onOpenRatings: (String?) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
@@ -614,7 +641,7 @@ fun BookingDetailScreen(
                                         style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.Bold,
                                     )
-                                    BookingStatusChip(status = booking.status, label = booking.statusLabel)
+                                    BookingStatusChip(status = booking.status, label = booking.statusLabel, isArabic = isArabic)
                                 }
                                 Text(
                                     text = booking.routeSummary,
@@ -622,7 +649,7 @@ fun BookingDetailScreen(
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    text = "${booking.carrierName} • ${booking.travelDate} • ${booking.departureTime}",
+                                    text = "${booking.carrierName} • ${booking.travelDate} • ${TripCardFormatters.formatTime12h(booking.departureTime, isArabic)}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -660,7 +687,7 @@ fun BookingDetailScreen(
                                     }
                                 }
                                 Text(
-                                    text = "${if (isArabic) "الإجمالي:" else "Total:"} ${booking.totalAmount} ${booking.currencyCode}",
+                                    text = "${if (isArabic) "الإجمالي:" else "Total:"} ${TripCardFormatters.formatPrice(booking.totalAmount, booking.currencyCode)}",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.secondary,
                                     fontWeight = FontWeight.Bold,
@@ -745,6 +772,12 @@ fun BookingDetailScreen(
                                             color = MaterialTheme.colorScheme.error,
                                         )
                                     }
+                                } else if (booking.status == BookingStatus.COMPLETED && !booking.reviewSubmitted) {
+                                    RihlaPrimaryButton(
+                                        text = if (isArabic) "تقييم الرحلة والشركة" else "Rate Trip & Carrier",
+                                        onClick = { onOpenRatings(booking.companyId) },
+                                        testTag = "booking_detail_rate_button",
+                                    )
                                 }
                             }
                         }
@@ -839,6 +872,7 @@ private fun ElectronicTicketSectionCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            val ticketAllowed = booking.status == BookingStatus.CONFIRMED || booking.status == BookingStatus.COMPLETED
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -855,7 +889,7 @@ private fun ElectronicTicketSectionCard(
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                if (booking.status == BookingStatus.CONFIRMED && ticket != null) {
+                if (ticketAllowed && ticket != null) {
                     OutlinedButton(
                         onClick = onToggleExpand,
                         modifier = Modifier
@@ -875,7 +909,7 @@ private fun ElectronicTicketSectionCard(
 
             when {
                 isLoadingTicket -> LoadingSkeletonList(count = 1)
-                booking.status != BookingStatus.CONFIRMED || ticket == null -> {
+                !ticketAllowed || ticket == null -> {
                     Surface(
                         shape = MaterialTheme.shapes.small,
                         color = MaterialTheme.colorScheme.surfaceVariant,

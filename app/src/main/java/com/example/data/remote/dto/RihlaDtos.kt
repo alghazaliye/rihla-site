@@ -7,6 +7,7 @@ import com.example.domain.model.BookingRecord
 import com.example.domain.model.BookingStatus
 import com.example.domain.model.BusSeat
 import com.example.domain.model.CityOption
+import com.example.domain.model.CompanyRatingSummary
 import com.example.domain.model.CountryOption
 import com.example.domain.model.OtpChallenge
 import com.example.domain.model.OtpChannel
@@ -18,12 +19,25 @@ import com.example.domain.model.SeatStatus
 import com.example.domain.model.SeatType
 import com.example.domain.model.TicketRecord
 import com.example.domain.model.TripDetail
+import com.example.domain.model.TripReviewResult
 import com.example.domain.model.TripSegment
 import com.example.domain.model.TripStop
 import com.example.domain.model.TripSummary
 import com.example.domain.model.UserProfile
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
+
+fun parseFlexibleBool(raw: Any?): Boolean? = when (raw) {
+    null -> null
+    is Boolean -> raw
+    is Number -> raw.toDouble() != 0.0
+    is String -> when (raw.trim().lowercase()) {
+        "1", "true", "yes", "on" -> true
+        "0", "false", "no", "off", "" -> false
+        else -> null
+    }
+    else -> null
+}
 
 @JsonClass(generateAdapter = true)
 data class HealthDto(
@@ -118,7 +132,7 @@ data class AuthResponseDto(
     @Json(name = "csrf_token") val csrfToken: String? = null,
     @Json(name = "expires_at") val expiresAt: String? = null,
     val user: UserDto? = null,
-    @Json(name = "otp_required") val otpRequired: Boolean? = null,
+    @Json(name = "otp_required") val otpRequired: Any? = null,
     @Json(name = "challenge") val challenge: OtpChallengeDto? = null,
     @Json(name = "challenge_id") val challengeId: String? = null,
     val channel: String? = null,
@@ -127,6 +141,8 @@ data class AuthResponseDto(
     @Json(name = "resend_after_seconds") val resendAfterSeconds: Int? = null,
     val message: String? = null,
 ) {
+    fun isOtpRequired(): Boolean = parseFlexibleBool(otpRequired) == true
+
     fun extractChallenge(): OtpChallengeDto? {
         if (challenge != null) return challenge
         if (!challengeId.isNullOrBlank()) {
@@ -274,7 +290,18 @@ data class CompanyDto(
     @Json(name = "logo_path") val logoPath: Any? = null,
     @Json(name = "cover_image_path") val coverImagePath: Any? = null,
     @Json(name = "gallery_images") val galleryImages: Any? = null,
+    @Json(name = "bus_types") val busTypes: Any? = null,
+    val rating: Double? = null,
+    @Json(name = "company_rating") val companyRating: Double? = null,
+    @Json(name = "rating_count") val ratingCount: Int? = null,
+    @Json(name = "reviews_count") val reviewsCount: Int? = null,
+    @Json(name = "completed_trips_count") val completedTripsCount: Int? = null,
 ) {
+    fun resolvedName(): String =
+        tradeName?.takeIf { it.isNotBlank() }
+            ?: name?.takeIf { it.isNotBlank() }
+            ?: legalName.orEmpty()
+
     fun resolvedLogoUrl(): String? =
         extractMediaPaths(logoPath).firstNotNullOfOrNull { NetworkConfig.resolveMediaUrl(it) }
 
@@ -286,6 +313,21 @@ data class CompanyDto(
             NetworkConfig.resolveMediaUrl(path)?.let(::add)
         }
     }.distinct()
+
+    fun resolvedRating(): Double? = rating ?: companyRating
+
+    fun resolvedRatingCount(): Int = ratingCount ?: reviewsCount ?: 0
+
+    fun toRatingSummary(): CompanyRatingSummary = CompanyRatingSummary(
+        id = id.orEmpty(),
+        name = resolvedName(),
+        logoUrl = resolvedLogoUrl(),
+        coverImageUrl = extractMediaPaths(coverImagePath).firstNotNullOfOrNull { NetworkConfig.resolveMediaUrl(it) },
+        busTypes = extractTextItems(busTypes).flatMap { it.split(',', '،') }.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+        rating = resolvedRating(),
+        ratingCount = resolvedRatingCount(),
+        completedTripsCount = completedTripsCount ?: 0,
+    )
 }
 
 @JsonClass(generateAdapter = true)
@@ -328,11 +370,18 @@ data class TripSummaryDto(
     @Json(name = "available_seats") val availableSeats: Int? = null,
     @Json(name = "total_seats") val totalSeats: Int? = null,
     @Json(name = "seat_count") val seatCount: Int? = null,
+    @Json(name = "bus_type_ar") val busTypeAr: String? = null,
     @Json(name = "bus_type") val busType: String? = null,
     @Json(name = "bus_class_label") val busClassLabel: String? = null,
+    @Json(name = "bus_class") val busClass: String? = null,
+    @Json(name = "bus_category") val busCategory: String? = null,
+    @Json(name = "bus_type_label") val busTypeLabel: String? = null,
     @Json(name = "segment_id") val segmentId: String? = null,
     val rating: Double? = null,
     @Json(name = "rating_count") val ratingCount: Int? = null,
+    @Json(name = "recommendation_percent") val recommendationPercent: Int? = null,
+    @Json(name = "company_rating") val companyRating: Double? = null,
+    @Json(name = "company_rating_count") val companyRatingCount: Int? = null,
 ) {
     fun toDomain(): TripSummary {
         val resolvedGallery = collectGalleryMediaUrls(
@@ -348,6 +397,14 @@ data class TripSummaryDto(
         val resolvedLogo = firstResolvedMediaUrl(carrierLogoUrl, logoPath, companyLogoPath)
         val resolvedAvailable = availableSeats ?: 0
         val resolvedTotal = (totalSeats ?: seatCount ?: resolvedAvailable).coerceAtLeast(resolvedAvailable)
+        val resolvedBusClass = firstNonBlankString(
+            busTypeAr,
+            busTypeLabel,
+            busClassLabel,
+            busType,
+            busClass,
+            busCategory,
+        )
         return TripSummary(
             id = id.orEmpty(),
             carrierName = companyName ?: carrierName.orEmpty(),
@@ -362,7 +419,7 @@ data class TripSummaryDto(
             priceAmount = amount ?: price ?: 0.0,
             currencyCode = currencySymbol ?: currencyCode ?: currency.orEmpty(),
             availableSeats = resolvedAvailable,
-            busClassLabel = busType ?: busClassLabel,
+            busClassLabel = resolvedBusClass,
             defaultSegmentId = segmentId,
             tripNumber = tripNumber,
             routeType = routeType ?: journeyType,
@@ -370,6 +427,9 @@ data class TripSummaryDto(
             totalSeats = resolvedTotal,
             rating = rating,
             ratingCount = ratingCount ?: 0,
+            recommendationPercent = recommendationPercent,
+            companyRating = companyRating,
+            companyRatingCount = companyRatingCount ?: 0,
             galleryImages = resolvedGallery,
             companyId = companyId?.takeIf { it.isNotBlank() },
         )
@@ -458,21 +518,29 @@ data class TripDetailItemDto(
     @Json(name = "available_seats") val availableSeats: Int? = null,
     @Json(name = "total_seats") val totalSeats: Int? = null,
     @Json(name = "seat_count") val seatCount: Int? = null,
+    @Json(name = "bus_type_ar") val busTypeAr: String? = null,
     @Json(name = "bus_type") val busType: String? = null,
+    @Json(name = "bus_class_label") val busClassLabel: String? = null,
+    @Json(name = "bus_class") val busClass: String? = null,
+    @Json(name = "bus_category") val busCategory: String? = null,
+    @Json(name = "bus_type_label") val busTypeLabel: String? = null,
     @Json(name = "segment_id") val segmentId: String? = null,
     val rating: Double? = null,
     @Json(name = "rating_count") val ratingCount: Int? = null,
+    @Json(name = "recommendation_percent") val recommendationPercent: Int? = null,
+    @Json(name = "company_rating") val companyRating: Double? = null,
+    @Json(name = "company_rating_count") val companyRatingCount: Int? = null,
     val stops: List<TripStopDto>? = null,
     val segments: List<TripSegmentDto>? = null,
     val amenities: Any? = null,
     val policies: Any? = null,
-    @Json(name = "is_air_conditioned") val isAirConditioned: Int? = null,
-    @Json(name = "has_wifi") val hasWifi: Int? = null,
-    @Json(name = "has_usb_charging") val hasUsbCharging: Int? = null,
-    @Json(name = "has_toilet") val hasToilet: Int? = null,
-    @Json(name = "has_entertainment") val hasEntertainment: Int? = null,
-    @Json(name = "has_power_outlet") val hasPowerOutlet: Int? = null,
-    @Json(name = "has_seat_belts") val hasSeatBelts: Int? = null,
+    @Json(name = "is_air_conditioned") val isAirConditioned: Any? = null,
+    @Json(name = "has_wifi") val hasWifi: Any? = null,
+    @Json(name = "has_usb_charging") val hasUsbCharging: Any? = null,
+    @Json(name = "has_toilet") val hasToilet: Any? = null,
+    @Json(name = "has_entertainment") val hasEntertainment: Any? = null,
+    @Json(name = "has_power_outlet") val hasPowerOutlet: Any? = null,
+    @Json(name = "has_seat_belts") val hasSeatBelts: Any? = null,
 ) {
     fun toDomain(): TripDetail {
         val domainSegments = segments.orEmpty().map { it.toDomain() }
@@ -481,13 +549,13 @@ data class TripDetailItemDto(
         val derivedDest = destinationName ?: destinationCityName ?: domainStops.lastOrNull()?.cityName.orEmpty()
         val derivedAmenities = buildList {
             addAll(extractTextItems(amenities))
-            if (isAirConditioned == 1) add("تكييف")
-            if (hasWifi == 1) add("واي فاي")
-            if (hasUsbCharging == 1) add("شحن USB")
-            if (hasPowerOutlet == 1) add("مقبس كهرباء")
-            if (hasToilet == 1) add("دورة مياه")
-            if (hasEntertainment == 1) add("ترفيه")
-            if (hasSeatBelts == 1) add("أحزمة أمان")
+            if (parseFlexibleBool(isAirConditioned) == true) add("تكييف")
+            if (parseFlexibleBool(hasWifi) == true) add("واي فاي")
+            if (parseFlexibleBool(hasUsbCharging) == true) add("شحن USB")
+            if (parseFlexibleBool(hasPowerOutlet) == true) add("مقبس كهرباء")
+            if (parseFlexibleBool(hasToilet) == true) add("دورة مياه")
+            if (parseFlexibleBool(hasEntertainment) == true) add("ترفيه")
+            if (parseFlexibleBool(hasSeatBelts) == true) add("أحزمة أمان")
         }.distinct()
         val resolvedGallery = collectGalleryMediaUrls(
             galleryImages,
@@ -502,6 +570,14 @@ data class TripDetailItemDto(
         val resolvedLogo = firstResolvedMediaUrl(carrierLogoUrl, logoPath, companyLogoPath)
         val resolvedAvailable = availableSeats ?: 0
         val resolvedTotal = (totalSeats ?: seatCount ?: resolvedAvailable).coerceAtLeast(resolvedAvailable)
+        val resolvedBusClass = firstNonBlankString(
+            busTypeAr,
+            busTypeLabel,
+            busClassLabel,
+            busType,
+            busClass,
+            busCategory,
+        )
 
         return TripDetail(
             summary = TripSummary(
@@ -518,7 +594,7 @@ data class TripDetailItemDto(
                 priceAmount = amount ?: price ?: domainSegments.firstOrNull()?.priceAmount ?: 0.0,
                 currencyCode = currencySymbol ?: currencyCode ?: domainSegments.firstOrNull()?.currencyCode.orEmpty(),
                 availableSeats = resolvedAvailable,
-                busClassLabel = busType,
+                busClassLabel = resolvedBusClass,
                 defaultSegmentId = segmentId ?: domainSegments.firstOrNull()?.id,
                 tripNumber = tripNumber,
                 routeType = routeType ?: journeyType,
@@ -526,6 +602,9 @@ data class TripDetailItemDto(
                 totalSeats = resolvedTotal,
                 rating = rating,
                 ratingCount = ratingCount ?: 0,
+                recommendationPercent = recommendationPercent,
+                companyRating = companyRating,
+                companyRatingCount = companyRatingCount ?: 0,
                 galleryImages = resolvedGallery,
                 companyId = companyId?.takeIf { it.isNotBlank() },
             ),
@@ -571,9 +650,9 @@ data class BusSeatDto(
     val column: Int? = null,
     @Json(name = "seat_type") val seatType: String? = null,
     val type: String? = null,
-    @Json(name = "seat_is_available") val seatIsAvailable: Boolean? = null,
-    @Json(name = "is_available") val isAvailable: Boolean? = null,
-    @Json(name = "is_booked") val isBooked: Boolean? = null,
+    @Json(name = "seat_is_available") val seatIsAvailable: Any? = null,
+    @Json(name = "is_available") val isAvailable: Any? = null,
+    @Json(name = "is_booked") val isBooked: Any? = null,
     @Json(name = "seat_gender") val seatGender: String? = null,
     val status: String? = null,
     val price: Double? = null,
@@ -581,8 +660,8 @@ data class BusSeatDto(
 ) {
     fun toDomain(): BusSeat {
         val statusNorm = status?.trim()?.lowercase()
-        val resolvedAvailFlag = seatIsAvailable ?: isAvailable
-        val isBookedState = isBooked == true || statusNorm in listOf("reserved", "booked", "occupied")
+        val resolvedAvailFlag = parseFlexibleBool(seatIsAvailable) ?: parseFlexibleBool(isAvailable)
+        val isBookedState = parseFlexibleBool(isBooked) == true || statusNorm in listOf("reserved", "booked", "occupied")
         val isUnavailableState = !isBookedState && (
             resolvedAvailFlag == false || statusNorm in listOf("unavailable", "blocked", "disabled")
             )
@@ -653,8 +732,8 @@ data class SeatMapDto(
     val rows: Int? = null,
     val columns: Int? = null,
     @Json(name = "aisle_after_column") val aisleAfterColumn: Int? = null,
-    @Json(name = "driver_on_left") val driverOnLeft: Boolean? = null,
-    @Json(name = "has_doors_metadata") val hasDoorsMetadata: Boolean? = null,
+    @Json(name = "driver_on_left") val driverOnLeft: Any? = null,
+    @Json(name = "has_doors_metadata") val hasDoorsMetadata: Any? = null,
     val items: List<BusSeatDto>? = null,
     val seats: List<BusSeatDto>? = null,
     val currency: String? = null,
@@ -669,8 +748,8 @@ data class SeatMapDto(
             rows = (rows ?: maxRow).coerceAtLeast(1),
             columns = (columns ?: maxCol).coerceAtLeast(1),
             aisleAfterColumn = aisleAfterColumn ?: if ((columns ?: maxCol) >= 4) 2 else null,
-            driverOnLeft = driverOnLeft ?: true,
-            hasDoorsMetadata = hasDoorsMetadata ?: false,
+            driverOnLeft = parseFlexibleBool(driverOnLeft) ?: true,
+            hasDoorsMetadata = parseFlexibleBool(hasDoorsMetadata) ?: false,
             seats = mappedSeats,
             currencyCode = currency.orEmpty(),
         )
@@ -726,8 +805,8 @@ data class PaymentChannelDto(
     val id: String? = null,
     val code: String? = null,
     val name: String? = null,
-    @Json(name = "requires_transfer_reference") val requiresTransferReference: Boolean? = null,
-    @Json(name = "requires_receipt_upload") val requiresReceiptUpload: Boolean? = null,
+    @Json(name = "requires_transfer_reference") val requiresTransferReference: Any? = null,
+    @Json(name = "requires_receipt_upload") val requiresReceiptUpload: Any? = null,
     @Json(name = "max_receipt_size_bytes") val maxReceiptSizeBytes: Long? = null,
     @Json(name = "allowed_mime_types") val allowedMimeTypes: List<String>? = null,
     @Json(name = "bank_accounts") val bankAccounts: List<BankAccountDto>? = null,
@@ -736,8 +815,8 @@ data class PaymentChannelDto(
         id = id.orEmpty(),
         code = code.orEmpty(),
         name = name.orEmpty(),
-        requiresTransferReference = requiresTransferReference ?: false,
-        requiresReceiptUpload = requiresReceiptUpload ?: false,
+        requiresTransferReference = parseFlexibleBool(requiresTransferReference) ?: false,
+        requiresReceiptUpload = parseFlexibleBool(requiresReceiptUpload) ?: false,
         maxReceiptSizeBytes = maxReceiptSizeBytes ?: (5L * 1024L * 1024L),
         allowedMimeTypes = allowedMimeTypes ?: listOf("image/jpeg", "image/png", "image/webp"),
         bankAccounts = bankAccounts.orEmpty().map { it.toDomain() },
@@ -790,6 +869,10 @@ data class BookingDto(
     val tickets: List<BookingTicketRefDto>? = null,
     val message: String? = null,
     @Json(name = "ticket_id") val ticketId: String? = null,
+    @Json(name = "trip_id") val tripId: String? = null,
+    @Json(name = "company_id") val companyId: String? = null,
+    @Json(name = "agent_id") val agentId: String? = null,
+    @Json(name = "review_submitted") val reviewSubmitted: Any? = null,
 ) {
     fun toDomain(): BookingRecord {
         val computedRoute = routeSummary
@@ -819,6 +902,10 @@ data class BookingDto(
             passengerNames = computedPassengers,
             serverMessage = message,
             ticketId = computedTicketId,
+            tripId = tripId?.takeIf { it.isNotBlank() },
+            companyId = companyId?.takeIf { it.isNotBlank() },
+            agentId = agentId?.takeIf { it.isNotBlank() },
+            reviewSubmitted = parseFlexibleBool(reviewSubmitted) == true,
         )
     }
 }
@@ -876,7 +963,7 @@ data class NotificationDto(
     @Json(name = "reference_id") val referenceId: String? = null,
     @Json(name = "created_at") val createdAt: String? = null,
     @Json(name = "read_at") val readAt: String? = null,
-    @Json(name = "is_read") val isRead: Boolean? = null,
+    @Json(name = "is_read") val isRead: Any? = null,
 ) {
     fun toDomain(): AppNotification = AppNotification(
         id = id.orEmpty(),
@@ -889,7 +976,7 @@ data class NotificationDto(
             ?: message?.takeIf { it.isNotBlank() }
             ?: bodyEn.orEmpty(),
         createdAt = createdAt.orEmpty(),
-        isRead = isRead ?: !readAt.isNullOrBlank(),
+        isRead = parseFlexibleBool(isRead) ?: !readAt.isNullOrBlank(),
         type = type.orEmpty(),
         referenceType = referenceType?.takeIf { it.isNotBlank() },
         referenceId = referenceId?.takeIf { it.isNotBlank() },
@@ -897,17 +984,55 @@ data class NotificationDto(
 }
 
 @JsonClass(generateAdapter = true)
+data class SubmitReviewRequestDto(
+    val rating: Int,
+    @Json(name = "company_rating") val companyRating: Int? = null,
+    @Json(name = "agent_rating") val agentRating: Int? = null,
+    val comment: String? = null,
+    val recommendation: Boolean = true,
+)
+
+@JsonClass(generateAdapter = true)
+data class SubmittedReviewDto(
+    val id: String? = null,
+    @Json(name = "trip_id") val tripId: String? = null,
+    val rating: Int? = null,
+    @Json(name = "company_rating") val companyRating: Int? = null,
+    @Json(name = "agent_rating") val agentRating: Int? = null,
+    val recommendation: Any? = null,
+) {
+    fun toDomain(message: String): TripReviewResult = TripReviewResult(
+        id = id.orEmpty(),
+        tripId = tripId,
+        rating = rating ?: 5,
+        companyRating = companyRating,
+        agentRating = agentRating,
+        recommendation = parseFlexibleBool(recommendation) ?: true,
+        message = message,
+    )
+}
+
+@JsonClass(generateAdapter = true)
+data class ReviewEnvelopeDto(
+    val review: SubmittedReviewDto? = null,
+    val message: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
 data class ApiEnvelope<T>(
-    val success: Boolean? = null,
+    val success: Any? = null,
     val data: T? = null,
     val message: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
 data class EmptyEnvelopeDto(
-    val success: Boolean? = null,
+    val success: Any? = null,
     val message: String? = null,
 )
+
+private fun firstNonBlankString(vararg values: String?): String? =
+    values.firstOrNull { !it.isNullOrBlank() }?.trim()
 
 private val MEDIA_PATH_KEYS = listOf(
     "url",

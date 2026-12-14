@@ -209,6 +209,43 @@ object SeatLayoutCalculator {
             }
         }
 
+        // Canonical 32-seat (2+1) coach layout:
+        // Row 1:  [1,  2,  Aisle, 3]
+        // Row 2:  [6,  5,  Aisle, 4]
+        // Row 3:  [9,  8,  Aisle, 7]
+        // Row 4:  [11, 10, Aisle, Empty] (right-side mid door)
+        // Row 5:  [13, 12, Aisle, Empty] (right-side mid door)
+        // Row 6:  [15, 14, Aisle, 25]
+        // Row 7:  [18, 17, Aisle, 16]
+        // Row 8:  [21, 20, Aisle, 19]
+        // Row 9:  [24, 23, Aisle, 22]
+        // Row 10: [28, 27, Aisle, 26]
+        // Row 11: [32, 31, 30, 29]
+        if (passengerSeats.size == 32) {
+            val bySeatNum = mutableMapOf<Int, BusSeat>()
+            for (seat in passengerSeats) {
+                val n = parseSeatNumericOrder(seat.seatNumber) ?: parseSeatNumericOrder(seat.id)
+                if (n != null && n in 1..32 && !bySeatNum.containsKey(n)) {
+                    bySeatNum[n] = seat
+                }
+            }
+            if (bySeatNum.size == 32) {
+                return listOf(
+                    listOf(CoachSlot.Seat(bySeatNum.getValue(1)), CoachSlot.Seat(bySeatNum.getValue(2)), CoachSlot.Aisle, CoachSlot.Seat(bySeatNum.getValue(3))),
+                    listOf(CoachSlot.Seat(bySeatNum.getValue(6)), CoachSlot.Seat(bySeatNum.getValue(5)), CoachSlot.Aisle, CoachSlot.Seat(bySeatNum.getValue(4))),
+                    listOf(CoachSlot.Seat(bySeatNum.getValue(9)), CoachSlot.Seat(bySeatNum.getValue(8)), CoachSlot.Aisle, CoachSlot.Seat(bySeatNum.getValue(7))),
+                    listOf(CoachSlot.Seat(bySeatNum.getValue(11)), CoachSlot.Seat(bySeatNum.getValue(10)), CoachSlot.Aisle, CoachSlot.Empty),
+                    listOf(CoachSlot.Seat(bySeatNum.getValue(13)), CoachSlot.Seat(bySeatNum.getValue(12)), CoachSlot.Aisle, CoachSlot.Empty),
+                    listOf(CoachSlot.Seat(bySeatNum.getValue(15)), CoachSlot.Seat(bySeatNum.getValue(14)), CoachSlot.Aisle, CoachSlot.Seat(bySeatNum.getValue(25))),
+                    listOf(CoachSlot.Seat(bySeatNum.getValue(18)), CoachSlot.Seat(bySeatNum.getValue(17)), CoachSlot.Aisle, CoachSlot.Seat(bySeatNum.getValue(16))),
+                    listOf(CoachSlot.Seat(bySeatNum.getValue(21)), CoachSlot.Seat(bySeatNum.getValue(20)), CoachSlot.Aisle, CoachSlot.Seat(bySeatNum.getValue(19))),
+                    listOf(CoachSlot.Seat(bySeatNum.getValue(24)), CoachSlot.Seat(bySeatNum.getValue(23)), CoachSlot.Aisle, CoachSlot.Seat(bySeatNum.getValue(22))),
+                    listOf(CoachSlot.Seat(bySeatNum.getValue(28)), CoachSlot.Seat(bySeatNum.getValue(27)), CoachSlot.Aisle, CoachSlot.Seat(bySeatNum.getValue(26))),
+                    listOf(CoachSlot.Seat(bySeatNum.getValue(32)), CoachSlot.Seat(bySeatNum.getValue(31)), CoachSlot.Seat(bySeatNum.getValue(30)), CoachSlot.Seat(bySeatNum.getValue(29))),
+                )
+            }
+        }
+
         val hasRowMetadata = seatMap.seats.any { it.row > 1 || it.column > 1 } || seatMap.rows > 1
         if (!hasRowMetadata && seatMap.seats.size > 4) {
             return seatMap.seats.chunked(4).map { chunk ->

@@ -130,6 +130,7 @@ fun RihlaTripShowcaseCard(
     isArabic: Boolean,
     onBookClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onRatingClick: (() -> Unit)? = null,
     cardTestTag: String = "trip_card_${trip.id}",
     actionTestTag: String = "trip_details_button_${trip.id}",
 ) {
@@ -218,6 +219,8 @@ fun RihlaTripShowcaseCard(
                 AmberTripBadge(
                     text = ratingBadgeText,
                     icon = Icons.Filled.Star,
+                    onClick = onRatingClick,
+                    testTag = "trip_rating_badge_${trip.id}",
                 )
             }
 
@@ -682,9 +685,20 @@ fun RihlaTripShowcaseCard(
 private fun AmberTripBadge(
     text: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: (() -> Unit)? = null,
+    testTag: String? = null,
 ) {
     val semantic = LocalRihlaSemanticColors.current
+    val baseModifier = if (testTag != null) Modifier.testTag(testTag) else Modifier
+    val interactiveModifier = if (onClick != null) {
+        baseModifier
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+    } else {
+        baseModifier
+    }
     Surface(
+        modifier = interactiveModifier,
         shape = RoundedCornerShape(50),
         color = semantic.tripCardAmberBadgeBg,
         border = BorderStroke(1.dp, semantic.tripCardAmberBadgeBorder),
@@ -929,24 +943,37 @@ object TripCardFormatters {
 
     fun busTypeLabel(busType: String?, isArabic: Boolean): String? {
         val clean = busType?.trim()?.takeIf { it.isNotBlank() } ?: return null
-        val normalized = clean.lowercase().replace('-', '_').replace(' ', '_')
-        return when (normalized) {
-            "tourist", "touristic", "tourism", "coach", "سياحي" ->
+        val normalized = clean.lowercase()
+            .replace('-', '_')
+            .replace(' ', '_')
+            .replace('ة', 'ه')
+            .replace('أ', 'ا')
+            .replace('إ', 'ا')
+            .replace('آ', 'ا')
+        return when {
+            normalized in setOf("vip", "vip_bus", "bus_vip", "vip_coach") || normalized.contains("vip") ->
+                "VIP"
+            normalized in setOf("tourist", "tourist_bus", "touristic", "tourism", "coach", "coaster", "سياحي", "سياحه", "حافله_سياحيه") ||
+                normalized.contains("tourist") || normalized.contains("coach") || normalized.contains("سياح") ->
                 if (isArabic) "سياحي" else "Tourist"
-            "economy", "economic", "eco", "standard", "regular", "normal", "اقتصادي", "إقتصادي" ->
+            normalized in setOf("economy", "economic", "eco", "standard", "regular", "normal", "اقتصادي", "عادي") ||
+                normalized.contains("econom") || normalized.contains("standard") || normalized.contains("regular") || normalized.contains("اقتصاد") ->
                 if (isArabic) "إقتصادي" else "Economy"
-            "vip" -> "VIP"
-            "luxury", "deluxe", "premium", "first_class", "first", "royal" ->
+            normalized in setOf("luxury", "deluxe", "premium", "first_class", "first", "royal", "فاخر") ||
+                normalized.contains("luxur") || normalized.contains("deluxe") || normalized.contains("premium") || normalized.contains("royal") || normalized.contains("فاخر") ->
                 if (isArabic) "فاخر" else "Luxury"
-            "business", "executive" ->
+            normalized in setOf("business", "executive", "رجال_اعمال", "اعمال") ||
+                normalized.contains("business") || normalized.contains("executive") || normalized.contains("اعمال") ->
                 if (isArabic) "رجال أعمال" else "Business"
-            "sleeper" ->
+            normalized in setOf("sleeper", "نوم") || normalized.contains("sleeper") ->
                 if (isArabic) "نوم" else "Sleeper"
-            "express" ->
+            normalized in setOf("express", "سريع") || normalized.contains("express") ->
                 if (isArabic) "سريع" else "Express"
-            "minibus", "mini_bus", "microbus", "van" ->
+            normalized in setOf("minibus", "mini_bus", "microbus", "van", "ميني_باص", "ميكروباص") ||
+                normalized.contains("mini") || normalized.contains("microbus") || normalized.contains("ميني") ->
                 if (isArabic) "ميني باص" else "Minibus"
-            "family", "families" ->
+            normalized in setOf("family", "families", "عائلي") ||
+                normalized.contains("family") || normalized.contains("عائل") ->
                 if (isArabic) "عائلي" else "Family"
             else -> clean
         }

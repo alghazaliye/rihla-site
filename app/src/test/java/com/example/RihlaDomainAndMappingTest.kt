@@ -678,4 +678,70 @@ class RihlaDomainAndMappingTest {
             trip92.galleryImages,
         )
     }
+
+    @Test
+    fun `canonical 32-seat coach layout matches 2 plus 1 design with door gap and 4-seat back row`() {
+        val seats32 = (1..32).map { n ->
+            BusSeatDto(id = "$n", seatCode = "$n", seatRow = 1, columnCode = "A", seatIsAvailable = 1, isBooked = 0)
+        }
+        val rows32 = SeatLayoutCalculator.buildCoachRows(SeatMapDto(tripId = "t-32", seats = seats32).toDomain())
+        assertEquals(11, rows32.size)
+
+        // Row 1: [1, 2, Aisle, 3]
+        assertEquals(4, rows32[0].size)
+        assertEquals("1", (rows32[0][0] as CoachSlot.Seat).seat.seatNumber)
+        assertEquals("2", (rows32[0][1] as CoachSlot.Seat).seat.seatNumber)
+        assertTrue(rows32[0][2] is CoachSlot.Aisle)
+        assertEquals("3", (rows32[0][3] as CoachSlot.Seat).seat.seatNumber)
+
+        // Row 2: [6, 5, Aisle, 4]
+        assertEquals("6", (rows32[1][0] as CoachSlot.Seat).seat.seatNumber)
+        assertEquals("5", (rows32[1][1] as CoachSlot.Seat).seat.seatNumber)
+        assertEquals("4", (rows32[1][3] as CoachSlot.Seat).seat.seatNumber)
+
+        // Row 4 & 5: Door gap on right side ([11,10,Aisle,Empty] & [13,12,Aisle,Empty])
+        assertEquals("11", (rows32[3][0] as CoachSlot.Seat).seat.seatNumber)
+        assertEquals("10", (rows32[3][1] as CoachSlot.Seat).seat.seatNumber)
+        assertTrue(rows32[3][3] is CoachSlot.Empty)
+        assertEquals("13", (rows32[4][0] as CoachSlot.Seat).seat.seatNumber)
+        assertEquals("12", (rows32[4][1] as CoachSlot.Seat).seat.seatNumber)
+        assertTrue(rows32[4][3] is CoachSlot.Empty)
+
+        // Row 6: [15, 14, Aisle, 25]
+        assertEquals("15", (rows32[5][0] as CoachSlot.Seat).seat.seatNumber)
+        assertEquals("14", (rows32[5][1] as CoachSlot.Seat).seat.seatNumber)
+        assertEquals("25", (rows32[5][3] as CoachSlot.Seat).seat.seatNumber)
+
+        // Row 11: continuous 4-seat back row [32, 31, 30, 29]
+        assertEquals(listOf("32", "31", "30", "29"), rows32[10].map { (it as CoachSlot.Seat).seat.seatNumber })
+    }
+
+    @Test
+    fun `arabic bus type labels normalize tourist variants and booking statuses support completed and expired`() {
+        assertEquals("سياحي", TripCardFormatters.busTypeLabel("tourist", isArabic = true))
+        assertEquals("سياحي", TripCardFormatters.busTypeLabel("tourist_bus", isArabic = true))
+        assertEquals("سياحي", TripCardFormatters.busTypeLabel("touristic", isArabic = true))
+        assertEquals("سياحي", TripCardFormatters.busTypeLabel("coach", isArabic = true))
+        assertEquals("سياحي", TripCardFormatters.busTypeLabel("سياحة", isArabic = true))
+        assertEquals("سياحي", TripCardFormatters.busTypeLabel("حافلة سياحية", isArabic = true))
+        assertEquals("Tourist", TripCardFormatters.busTypeLabel("سياحي", isArabic = false))
+
+        val touristTrip = TripSummaryDto(
+            id = "t-tour",
+            companyName = "شركة المتصدار",
+            originName = "صنعاء",
+            destinationName = "جدة",
+            departureAt = "2026-12-20 08:00:00",
+            amount = 50000.0,
+            currencySymbol = "ر.ي",
+            busType = "tourist_bus",
+            availableSeats = 32,
+        ).toDomain()
+        assertEquals("سياحي", TripCardFormatters.busTypeLabel(touristTrip.busClassLabel, isArabic = true))
+
+        assertEquals(BookingStatus.COMPLETED, BookingStatus.fromApi("completed"))
+        assertEquals(BookingStatus.EXPIRED, BookingStatus.fromApi("expired"))
+        assertEquals(true, com.example.data.remote.dto.parseFlexibleBool(1))
+        assertEquals(false, com.example.data.remote.dto.parseFlexibleBool("0"))
+    }
 }

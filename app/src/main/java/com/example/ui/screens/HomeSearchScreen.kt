@@ -94,6 +94,7 @@ import com.example.ui.components.RihlaAvailableTripsHeader
 import com.example.ui.components.RihlaBrandMark
 import com.example.ui.components.RihlaPrimaryButton
 import com.example.ui.components.RihlaTripShowcaseCard
+import com.example.ui.components.TripCardFormatters
 import com.example.ui.theme.LocalRihlaSemanticColors
 import com.example.ui.theme.RihlaElevation
 import com.example.ui.theme.RihlaSpacing
@@ -125,6 +126,7 @@ fun HomeSearchScreen(
     onOpenNotifications: () -> Unit,
     onOpenLogin: () -> Unit,
     onOpenDrawer: () -> Unit = {},
+    onOpenRatings: (String?) -> Unit = {},
     unreadNotificationsCount: Int = 0,
 ) {
     var pickingOrigin by remember { mutableStateOf<Boolean?>(null) }
@@ -529,6 +531,7 @@ fun HomeSearchScreen(
                             trip = trip,
                             isArabic = isArabic,
                             onBookClick = { onSelectUpcomingTrip(trip) },
+                            onRatingClick = { onOpenRatings(trip.companyId) },
                             cardTestTag = "home_upcoming_trip_${trip.id}",
                             actionTestTag = "home_upcoming_trip_book_${trip.id}",
                         )
@@ -756,7 +759,7 @@ private fun UpcomingBookingHighlightCard(
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                BookingStatusChip(status = booking.status, label = booking.statusLabel)
+                BookingStatusChip(status = booking.status, label = booking.statusLabel, isArabic = isArabic)
             }
             Text(
                 text = booking.routeSummary,
@@ -766,11 +769,7 @@ private fun UpcomingBookingHighlightCard(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = if (isArabic) {
-                    "${booking.travelDate} • ${booking.departureTime}"
-                } else {
-                    "${booking.travelDate} • ${booking.departureTime}"
-                },
+                text = "${booking.travelDate} • ${TripCardFormatters.formatTime12h(booking.departureTime, isArabic)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -294,13 +294,13 @@ fun BookingReviewPaymentScreen(
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    text = "${state.searchQuery.travelDate} • ${summary.departureTime} - ${summary.arrivalTime}",
+                                    text = "${state.searchQuery.travelDate} • ${com.example.ui.components.TripCardFormatters.formatTime12h(summary.departureTime, isArabic)} - ${com.example.ui.components.TripCardFormatters.formatTime12h(summary.arrivalTime, isArabic)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 state.selectedSegment?.let { seg ->
                                     Text(
-                                        text = "${seg.fromStation} ← ${seg.toStation} (${seg.departureTime})",
+                                        text = "${seg.fromStation} ← ${seg.toStation} (${com.example.ui.components.TripCardFormatters.formatTime12h(seg.departureTime, isArabic)})",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -327,7 +327,7 @@ fun BookingReviewPaymentScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                         Text(
-                                            text = "$totalAmount $currency",
+                                            text = com.example.ui.components.TripCardFormatters.formatPrice(totalAmount, currency),
                                             style = MaterialTheme.typography.titleLarge,
                                             color = MaterialTheme.colorScheme.secondary,
                                             fontWeight = FontWeight.Bold,

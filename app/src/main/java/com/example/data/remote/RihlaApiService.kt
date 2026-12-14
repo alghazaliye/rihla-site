@@ -24,7 +24,9 @@ import com.example.data.remote.dto.OtpVerifyDto
 import com.example.data.remote.dto.ReceiptMediaEnvelopeDto
 import com.example.data.remote.dto.RegisterRequestDto
 import com.example.data.remote.dto.ResetPasswordRequestDto
+import com.example.data.remote.dto.ReviewEnvelopeDto
 import com.example.data.remote.dto.SeatMapDto
+import com.example.data.remote.dto.SubmitReviewRequestDto
 import com.example.data.remote.dto.TicketDto
 import com.example.data.remote.dto.TicketEnvelopeDto
 import com.example.data.remote.dto.TokenExchangeRequestDto
@@ -158,6 +160,12 @@ interface RihlaApiService {
         @Part("bank_id") bankId: RequestBody? = null,
         @Part("reference_number") referenceNumber: RequestBody? = null,
     ): Response<ApiEnvelope<ReceiptMediaEnvelopeDto>>
+
+    @POST("bookings/{id}/review")
+    suspend fun submitBookingReview(
+        @Path("id") bookingId: String,
+        @Body body: SubmitReviewRequestDto,
+    ): Response<ApiEnvelope<ReviewEnvelopeDto>>
 
     @POST("bookings/{id}/payments/hosted")
     suspend fun createHostedPayment(@Path("id") bookingId: String): Response<ApiEnvelope<HostedPaymentEnvelopeDto>>

@@ -579,13 +579,38 @@ fun BookingStatusChip(
     status: BookingStatus,
     label: String,
     modifier: Modifier = Modifier,
+    isArabic: Boolean = true,
 ) {
     val semantic = LocalRihlaSemanticColors.current
     val (bg, fg) = when (status) {
-        BookingStatus.CONFIRMED -> semantic.successContainer to semantic.success
+        BookingStatus.CONFIRMED, BookingStatus.COMPLETED -> semantic.successContainer to semantic.success
         BookingStatus.PENDING -> semantic.warningContainer to semantic.warning
-        BookingStatus.REJECTED, BookingStatus.CANCELLED -> semantic.errorContainer to semantic.error
+        BookingStatus.REJECTED, BookingStatus.CANCELLED, BookingStatus.EXPIRED -> semantic.errorContainer to semantic.error
         BookingStatus.UNKNOWN -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val localizedFallback = when (status) {
+        BookingStatus.CONFIRMED -> if (isArabic) "مؤكد" else "Confirmed"
+        BookingStatus.COMPLETED -> if (isArabic) "مكتمل" else "Completed"
+        BookingStatus.PENDING -> if (isArabic) "بانتظار التأكيد" else "Pending"
+        BookingStatus.REJECTED -> if (isArabic) "مرفوض" else "Rejected"
+        BookingStatus.CANCELLED -> if (isArabic) "ملغي" else "Cancelled"
+        BookingStatus.EXPIRED -> if (isArabic) "منتهي الصلاحية" else "Expired"
+        BookingStatus.UNKNOWN -> if (isArabic) "غير محدد" else "Unknown"
+    }
+    val trimmed = label.trim()
+    val rawEnglishTokens = setOf(
+        "pending", "awaiting_payment", "in_review",
+        "confirmed", "paid", "approved",
+        "completed", "done", "finished",
+        "rejected", "declined", "failed",
+        "cancelled", "canceled",
+        "expired", "timed_out",
+        "unknown",
+    )
+    val displayText = if (trimmed.isEmpty() || (isArabic && trimmed.lowercase() in rawEnglishTokens)) {
+        localizedFallback
+    } else {
+        trimmed
     }
     Surface(
         modifier = modifier,
@@ -593,7 +618,7 @@ fun BookingStatusChip(
         color = bg,
     ) {
         Text(
-            text = label.ifBlank { status.apiValue },
+            text = displayText,
             style = MaterialTheme.typography.labelMedium,
             color = fg,
             fontWeight = FontWeight.Bold,

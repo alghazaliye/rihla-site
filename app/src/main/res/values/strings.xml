@@ -130,6 +130,8 @@
     <string name="notifications_empty_subtitle">ستظهر هنا تنبيهات الحجوزات والتذاكر والعروض فور وصولها.</string>
     <string name="notifications_unread_empty_title">لا توجد إشعارات غير مقروءة</string>
     <string name="notifications_unread_empty_subtitle">لقد اطّلعت على جميع الإشعارات.</string>
+    <string name="ratings_title">التقييمات والآراء</string>
+    <string name="ratings_submit">إرسال التقييم</string>
     <string name="theme_setting">مظهر التطبيق</string>
     <string name="theme_auto">تلقائي</string>
     <string name="theme_light">نهاري</string>

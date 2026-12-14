@@ -8,6 +8,7 @@ import com.example.domain.model.AppLanguage
 import com.example.domain.model.AppNotification
 import com.example.domain.model.BookingRecord
 import com.example.domain.model.CityOption
+import com.example.domain.model.CompanyRatingSummary
 import com.example.domain.model.CountryOption
 import com.example.domain.model.OtpChallenge
 import com.example.domain.model.OtpChannel
@@ -18,6 +19,7 @@ import com.example.domain.model.SeatMap
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.TicketRecord
 import com.example.domain.model.TripDetail
+import com.example.domain.model.TripReviewResult
 import com.example.domain.model.TripSummary
 import com.example.domain.model.UserProfile
 import kotlinx.coroutines.Dispatchers
@@ -297,4 +299,26 @@ class HybridRihlaRepository(
             remoteCall = { remote.markNotificationRead(notificationId) },
             localCall = { local.markNotificationRead(notificationId) },
         )
+
+    override suspend fun getCompanyRatings(): ApiResult<List<CompanyRatingSummary>> =
+        execute(
+            remoteCall = { remote.getCompanyRatings() },
+            localCall = { local.getCompanyRatings() },
+        )
+
+    override suspend fun submitBookingReview(
+        bookingId: String,
+        rating: Int,
+        companyRating: Int?,
+        agentRating: Int?,
+        recommendation: Boolean,
+        comment: String?,
+    ): ApiResult<TripReviewResult> = execute(
+        remoteCall = {
+            remote.submitBookingReview(bookingId, rating, companyRating, agentRating, recommendation, comment)
+        },
+        localCall = {
+            local.submitBookingReview(bookingId, rating, companyRating, agentRating, recommendation, comment)
+        },
+    )
 }

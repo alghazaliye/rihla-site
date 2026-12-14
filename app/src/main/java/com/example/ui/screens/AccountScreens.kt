@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -102,6 +103,7 @@ fun AccountScreen(
     onOpenDrawer: () -> Unit = {},
     onOpenRegister: () -> Unit = {},
     onOpenBookings: () -> Unit = {},
+    onOpenRatings: () -> Unit = {},
     unreadNotificationsCount: Int = 0,
 ) {
     val isArabic = language == AppLanguage.ARABIC
@@ -255,6 +257,13 @@ fun AccountScreen(
                                 onClick = onOpenNotifications,
                                 testTag = "account_notifications_row",
                             )
+                            HorizontalDivider()
+                            AccountMenuRow(
+                                icon = Icons.Filled.Star,
+                                title = stringResource(R.string.ratings_title),
+                                onClick = onOpenRatings,
+                                testTag = "account_ratings_row",
+                            )
                         }
                     }
                 }
@@ -320,6 +329,19 @@ fun AccountScreen(
                                 )
                             }
                         }
+                    }
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        AccountMenuRow(
+                            icon = Icons.Filled.Star,
+                            title = stringResource(R.string.ratings_title),
+                            onClick = onOpenRatings,
+                            testTag = "guest_account_ratings_row",
+                        )
                     }
                 }
             }

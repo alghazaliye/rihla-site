@@ -72,6 +72,7 @@ fun TripResultsScreen(
     onEditSearch: () -> Unit,
     onUpdateSortFilter: (TripSortOption, String?) -> Unit,
     onSelectTrip: (TripSummary) -> Unit,
+    onOpenRatings: (String?) -> Unit = {},
     onBack: () -> Unit,
 ) {
     var showFilterSheet by remember { mutableStateOf(false) }
@@ -261,6 +262,7 @@ fun TripResultsScreen(
                                     trip = trip,
                                     isArabic = isArabic,
                                     onBookClick = { onSelectTrip(trip) },
+                                    onRatingClick = { onOpenRatings(trip.companyId) },
                                     cardTestTag = "trip_card_${trip.id}",
                                     actionTestTag = "trip_details_button_${trip.id}",
                                 )

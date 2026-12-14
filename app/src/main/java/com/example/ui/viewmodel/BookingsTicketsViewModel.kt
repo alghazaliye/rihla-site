@@ -9,7 +9,10 @@ import com.example.data.repository.RihlaRepository
 import com.example.domain.model.AppNotification
 import com.example.domain.model.BookingRecord
 import com.example.domain.model.BookingStatus
+import com.example.domain.model.CompanyRatingSummary
 import com.example.domain.model.TicketRecord
+import com.example.domain.model.TripSummary
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,7 +40,10 @@ object BookingsPartition {
         val isoRegex = Regex("""^\d{4}-\d{2}-\d{2}$""")
 
         for (booking in bookings) {
-            val isTerminal = booking.status == BookingStatus.CANCELLED || booking.status == BookingStatus.REJECTED
+            val isTerminal = booking.status == BookingStatus.CANCELLED ||
+                booking.status == BookingStatus.REJECTED ||
+                booking.status == BookingStatus.COMPLETED ||
+                booking.status == BookingStatus.EXPIRED
             val datePart = booking.travelDate.trim().take(10)
             val isPastDate = isoRegex.matches(datePart) && datePart < todayIso
             if (isTerminal || isPastDate) {
@@ -69,6 +75,16 @@ data class NotificationsUiState(
     val error: String? = null,
 )
 
+data class RatingsUiState(
+    val companies: List<CompanyRatingSummary> = emptyList(),
+    val ratedTrips: List<TripSummary> = emptyList(),
+    val isLoading: Boolean = false,
+    val error: String? = null,
+    val isSubmittingReview: Boolean = false,
+    val reviewSubmitError: String? = null,
+    val reviewSubmitSuccess: String? = null,
+)
+
 class BookingsTicketsViewModel(
     private val repository: RihlaRepository,
 ) : ViewModel() {
@@ -78,6 +94,9 @@ class BookingsTicketsViewModel(
 
     private val _notificationsState = MutableStateFlow(NotificationsUiState())
     val notificationsState: StateFlow<NotificationsUiState> = _notificationsState.asStateFlow()
+
+    private val _ratingsState = MutableStateFlow(RatingsUiState())
+    val ratingsState: StateFlow<RatingsUiState> = _ratingsState.asStateFlow()
 
     fun loadBookings(onSessionExpired: (String) -> Unit) {
         viewModelScope.launch {
@@ -109,7 +128,9 @@ class BookingsTicketsViewModel(
                 is ApiResult.Success -> {
                     val booking = res.data
                     _bookingsState.update { it.copy(isLoadingDetail = false, selectedBooking = booking) }
-                    if (booking.status == BookingStatus.CONFIRMED && !booking.ticketId.isNullOrBlank()) {
+                    if ((booking.status == BookingStatus.CONFIRMED || booking.status == BookingStatus.COMPLETED) &&
+                        !booking.ticketId.isNullOrBlank()
+                    ) {
                         loadTicket(booking.ticketId)
                     }
                 }
@@ -229,9 +250,142 @@ class BookingsTicketsViewModel(
         }
     }
 
+    fun loadRatingsData(
+        isAuthenticated: Boolean,
+        onSessionExpired: (String) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            _ratingsState.update { it.copy(isLoading = true, error = null) }
+            val companiesDeferred = async { repository.getCompanyRatings() }
+            val tripsDeferred = async { repository.getUpcomingTrips(20) }
+            val bookingsDeferred = if (isAuthenticated) async { repository.getBookings() } else null
+
+            val companiesRes = companiesDeferred.await()
+            val tripsRes = tripsDeferred.await()
+            val bookingsRes = bookingsDeferred?.await()
+
+            val companies = when (companiesRes) {
+                is ApiResult.Success -> companiesRes.data.sortedWith(
+                    compareByDescending<CompanyRatingSummary> { it.rating ?: -1.0 }
+                        .thenByDescending { it.ratingCount },
+                )
+                is ApiResult.Error -> emptyList()
+            }
+            val trips = when (tripsRes) {
+                is ApiResult.Success -> tripsRes.data
+                    .filter { (it.rating ?: 0.0) > 0.0 && it.ratingCount > 0 }
+                    .sortedWith(
+                        compareByDescending<TripSummary> { it.rating ?: 0.0 }
+                            .thenByDescending { it.ratingCount },
+                    )
+                is ApiResult.Error -> emptyList()
+            }
+            if (bookingsRes is ApiResult.Success) {
+                val alreadyReviewedIds = _bookingsState.value.bookings
+                    .filter { it.reviewSubmitted }
+                    .mapTo(mutableSetOf()) { it.id }
+                _bookingsState.update {
+                    it.copy(
+                        bookings = bookingsRes.data.map { b ->
+                            if (b.id in alreadyReviewedIds) b.copy(reviewSubmitted = true) else b
+                        },
+                    )
+                }
+            } else if (bookingsRes is ApiResult.Error && bookingsRes.error is ApiError.SessionExpired) {
+                onSessionExpired(bookingsRes.error.userMessage)
+            }
+
+            val errorMsg = when {
+                companiesRes is ApiResult.Error && tripsRes is ApiResult.Error -> companiesRes.error.userMessage
+                else -> null
+            }
+
+            _ratingsState.update {
+                it.copy(
+                    companies = companies,
+                    ratedTrips = trips,
+                    isLoading = false,
+                    error = errorMsg,
+                )
+            }
+        }
+    }
+
+    fun submitBookingReview(
+        bookingId: String,
+        rating: Int,
+        companyRating: Int?,
+        agentRating: Int?,
+        recommendation: Boolean,
+        comment: String?,
+        onSessionExpired: (String) -> Unit,
+        onSubmitted: () -> Unit = {},
+    ) {
+        if (_ratingsState.value.isSubmittingReview) return
+        viewModelScope.launch {
+            _ratingsState.update {
+                it.copy(
+                    isSubmittingReview = true,
+                    reviewSubmitError = null,
+                    reviewSubmitSuccess = null,
+                )
+            }
+            when (
+                val res = repository.submitBookingReview(
+                    bookingId = bookingId,
+                    rating = rating,
+                    companyRating = companyRating,
+                    agentRating = agentRating,
+                    recommendation = recommendation,
+                    comment = comment,
+                )
+            ) {
+                is ApiResult.Success -> {
+                    val result = res.data
+                    _bookingsState.update { bState ->
+                        bState.copy(
+                            bookings = bState.bookings.map {
+                                if (it.id == bookingId) it.copy(reviewSubmitted = true) else it
+                            },
+                            selectedBooking = bState.selectedBooking?.let {
+                                if (it.id == bookingId) it.copy(reviewSubmitted = true) else it
+                            },
+                        )
+                    }
+                    _ratingsState.update {
+                        it.copy(
+                            isSubmittingReview = false,
+                            reviewSubmitSuccess = result.message,
+                        )
+                    }
+                    onSubmitted()
+                    loadRatingsData(isAuthenticated = true, onSessionExpired = onSessionExpired)
+                }
+                is ApiResult.Error -> {
+                    if (res.error is ApiError.SessionExpired) {
+                        _ratingsState.update { it.copy(isSubmittingReview = false) }
+                        onSessionExpired(res.error.userMessage)
+                    } else {
+                        _ratingsState.update {
+                            it.copy(
+                                isSubmittingReview = false,
+                                reviewSubmitError = res.error.userMessage,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun clearReviewMessages() {
+        _ratingsState.update { it.copy(reviewSubmitError = null, reviewSubmitSuccess = null) }
+    }
+
     fun clearSessionData() {
         _bookingsState.value = BookingsUiState()
         _notificationsState.value = NotificationsUiState()
+        _ratingsState.update { it.copy(reviewSubmitError = null, reviewSubmitSuccess = null) }
     }
 
     class Factory(private val repository: RihlaRepository) : ViewModelProvider.Factory {

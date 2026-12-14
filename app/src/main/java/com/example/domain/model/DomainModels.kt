@@ -110,6 +110,9 @@ data class TripSummary(
     val totalSeats: Int = 0,
     val rating: Double? = null,
     val ratingCount: Int = 0,
+    val recommendationPercent: Int? = null,
+    val companyRating: Double? = null,
+    val companyRatingCount: Int = 0,
     val galleryImages: List<String> = emptyList(),
     val companyId: String? = null,
 )
@@ -253,16 +256,20 @@ data class PaymentChannelOption(
 enum class BookingStatus(val apiValue: String) {
     PENDING("pending"),
     CONFIRMED("confirmed"),
+    COMPLETED("completed"),
     REJECTED("rejected"),
     CANCELLED("cancelled"),
+    EXPIRED("expired"),
     UNKNOWN("unknown");
 
     companion object {
         fun fromApi(raw: String?): BookingStatus = when (raw?.trim()?.lowercase()) {
             "pending", "awaiting_payment", "in_review" -> PENDING
             "confirmed", "paid", "approved" -> CONFIRMED
+            "completed", "done", "finished" -> COMPLETED
             "rejected", "declined", "failed" -> REJECTED
             "cancelled", "canceled" -> CANCELLED
+            "expired", "timed_out" -> EXPIRED
             else -> UNKNOWN
         }
     }
@@ -283,6 +290,31 @@ data class BookingRecord(
     val passengerNames: List<String>,
     val serverMessage: String? = null,
     val ticketId: String? = null,
+    val tripId: String? = null,
+    val companyId: String? = null,
+    val agentId: String? = null,
+    val reviewSubmitted: Boolean = false,
+)
+
+data class CompanyRatingSummary(
+    val id: String,
+    val name: String,
+    val logoUrl: String? = null,
+    val coverImageUrl: String? = null,
+    val busTypes: List<String> = emptyList(),
+    val rating: Double? = null,
+    val ratingCount: Int = 0,
+    val completedTripsCount: Int = 0,
+)
+
+data class TripReviewResult(
+    val id: String,
+    val tripId: String?,
+    val rating: Int,
+    val companyRating: Int?,
+    val agentRating: Int?,
+    val recommendation: Boolean,
+    val message: String,
 )
 
 data class TicketRecord(

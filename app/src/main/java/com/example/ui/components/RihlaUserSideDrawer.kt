@@ -33,10 +33,12 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.DirectionsBus
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -90,6 +92,7 @@ fun RihlaUserSideDrawerSheet(
     onNavigateHome: () -> Unit,
     onNavigateBookings: () -> Unit,
     onNavigateNotifications: () -> Unit,
+    onNavigateRatings: () -> Unit = {},
     onNavigateAccount: () -> Unit,
     onOpenEditProfile: () -> Unit,
     onOpenLogin: () -> Unit,
@@ -221,6 +224,17 @@ fun RihlaUserSideDrawerSheet(
                         onNavigateNotifications()
                     },
                     testTag = "drawer_nav_notifications",
+                )
+                DrawerNavItem(
+                    label = stringResource(R.string.ratings_title),
+                    selected = currentRoute?.startsWith("ratings") == true,
+                    icon = Icons.Outlined.StarOutline,
+                    selectedIcon = Icons.Filled.Star,
+                    onClick = {
+                        onCloseDrawer()
+                        onNavigateRatings()
+                    },
+                    testTag = "drawer_nav_ratings",
                 )
                 DrawerNavItem(
                     label = stringResource(R.string.nav_account),
