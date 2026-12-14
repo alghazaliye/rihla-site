@@ -279,9 +279,7 @@ final class LanguageService
             return $this->schemaAvailable;
         }
         try {
-            $statement = $this->database->pdo()->prepare("SHOW TABLES LIKE 'languages'");
-            $statement->execute();
-            $this->schemaAvailable = $statement->fetchColumn() !== false;
+            $this->schemaAvailable = $this->database->hasTable('languages');
         } catch (\Throwable) {
             $this->schemaAvailable = false;
         }

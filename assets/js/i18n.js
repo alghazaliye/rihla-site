@@ -29,7 +29,9 @@
     const languages = Array.isArray(state.context.languages) ? state.context.languages : [];
     if (languages.length < 2) return '';
     const current = String(state.context.language?.code || initialCode);
-    return `<label class="rihla-language-switcher" title="${t('common.language', 'Language')}"><span class="rihla-language-icon" aria-hidden="true">文</span><span class="sr-only">${t('common.language', 'Language')}</span><select data-rihla-language aria-label="${t('common.language', 'Language')}">${languages.map((item) => { const code = String(item.code || '').replace(/[^a-zA-Z-]/g, '').toLowerCase(); const flag = code === 'ar' ? '🇸🇦' : code === 'en' ? '🇬🇧' : '🌐'; const name = code === 'ar' ? 'العربية' : code === 'en' ? 'English' : String(item.name_ar || item.name_native || code.toUpperCase()); return `<option value="${code}" ${code === current ? 'selected' : ''}>${flag} ${name}</option>`; }).join('')}</select></label>`;
+    const flagOf = (code) => (code === 'ar' ? '🇸🇦' : code === 'en' ? '🇬🇧' : '🌐');
+    const nameOf = (item, code) => (code === 'ar' ? 'العربية' : code === 'en' ? 'English' : String(item.name_ar || item.name_native || code.toUpperCase()));
+    return `<label class="rihla-language-switcher" title="${t('common.language', 'Language')}"><span class="rihla-language-icon" aria-hidden="true">${flagOf(current)}</span><span class="sr-only">${t('common.language', 'Language')}</span><select data-rihla-language aria-label="${t('common.language', 'Language')}">${languages.map((item) => { const code = String(item.code || '').replace(/[^a-zA-Z-]/g, '').toLowerCase(); return `<option value="${code}" ${code === current ? 'selected' : ''}>${nameOf(item, code)}</option>`; }).join('')}</select></label>`;
   }
 
   function setElementLabel(selector, value) {
@@ -109,7 +111,7 @@
   function installStyle() {
     if (document.getElementById('rihla-i18n-style')) return;
     const style = document.createElement('style'); style.id = 'rihla-i18n-style';
-    style.textContent = `.rihla-language-switcher{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:4px 8px;border:1px solid var(--dash-border,#dce6ef);border-radius:10px;background:var(--dash-card,#fff);color:inherit;font:700 .75rem Tajawal,sans-serif}.rihla-language-switcher select{max-width:130px;border:0;outline:0;background:transparent;color:inherit;font:inherit;cursor:pointer}.public-header-actions .rihla-language-switcher{border-color:var(--public-border,#dce6ef);background:var(--public-card,#fff)}.login-language-slot{position:absolute;top:18px;right:18px;z-index:3}.login-language-slot .rihla-language-switcher{background:rgba(255,255,255,.78)}.login-dark .login-language-slot .rihla-language-switcher{background:#18324b;border-color:#3a5873;color:#e2e8f0}@media(max-width:760px){.login-language-slot{top:12px;right:12px}.rihla-language-switcher select{max-width:90px}}`;
+    style.textContent = `.rihla-language-switcher{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:4px 10px;border:1px solid var(--apple-border-strong,#dce6ef);border-radius:999px;background:var(--apple-glass-bg,#fff);color:var(--apple-text,inherit);font:700 .78rem var(--apple-font,sans-serif)}.rihla-language-switcher select{max-width:130px;border:0;outline:0;background:transparent;color:inherit;font:inherit;cursor:pointer}.public-header-actions .rihla-language-switcher{border-color:var(--apple-border-strong,#dce6ef);background:var(--apple-glass-subtle,#fff)}.login-language-slot{position:absolute;top:18px;right:18px;z-index:3}.login-language-slot .rihla-language-switcher{background:var(--apple-glass-bg,rgba(255,255,255,.78));backdrop-filter:blur(16px)}@media(max-width:760px){.login-language-slot{top:12px;right:12px}.rihla-language-switcher select{max-width:90px}}`;
     document.head.append(style);
   }
 

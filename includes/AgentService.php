@@ -101,6 +101,115 @@ final class AgentService
         });
     }
 
+    /** @return list<array<string, mixed>> */
+    public function creditsForAdmin(array $actor, int $agentId): array
+    {
+        $this->assertManageAgents($actor);
+        $this->assertAgentScope($actor, $agentId);
+        $statement = $this->database->pdo()->prepare(
+            'SELECT tx.id, tx.transaction_type, tx.credit_amount, tx.debit_amount, tx.balance_before, tx.balance_after, tx.reason, tx.created_at,
+                    w.currency_id, c.code AS currency_code, c.symbol_ar AS currency_symbol, u.full_name AS performed_by
+             FROM agent_wallet_transactions tx INNER JOIN agent_wallets w ON w.id = tx.agent_wallet_id INNER JOIN currencies c ON c.id = w.currency_id
+             LEFT JOIN users u ON u.id = tx.performed_by_user_id
+             WHERE w.agent_id = :agent_id AND tx.transaction_type = \'top_up\' ORDER BY tx.created_at DESC, tx.id DESC'
+        );
+        $statement->execute(['agent_id' => $agentId]);
+        return $statement->fetchAll();
+    }
+
+    /** @return array<string, mixed> */
+    public function updateCredit(array $actor, int $agentId, int $transactionId, array $input): array
+    {
+        $this->assertManageAgents($actor);
+        $this->assertAgentScope($actor, $agentId);
+        $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT, ['options' => ['min_range' => 0.01]]);
+        if ($amount === false) {
+            Response::error('المبلغ مطلوب بقيمة صحيحة أكبر من صفر.', 'VALIDATION_ERROR', 422);
+        }
+        $reason = Security::cleanText($input['reason'] ?? null, 500) ?? 'تعديل حركة شحن';
+        return $this->database->transaction(function (PDO $pdo) use ($actor, $agentId, $transactionId, $amount, $reason): array {
+            $transaction = $this->walletTransaction($pdo, $agentId, $transactionId);
+            if ((string) $transaction['transaction_type'] !== 'top_up') {
+                Response::error('لا يمكن تعديل إلا حركات الشحن.', 'VALIDATION_ERROR', 422);
+            }
+            $walletId = (int) $transaction['agent_wallet_id'];
+            $base = $this->walletLedgerBase($pdo, $walletId);
+            $pdo->prepare('UPDATE agent_wallet_transactions SET credit_amount = :amount, reason = :reason WHERE id = :id')->execute([
+                'amount' => number_format((float) $amount, 2, '.', ''), 'reason' => $reason, 'id' => $transactionId,
+            ]);
+            $this->recomputeWalletBalances($pdo, $walletId, $base);
+            $this->audit->log((int) $actor['id'], null, 'agent_wallet_credit_updated', 'agent_wallet_transaction', $transactionId, ['credit_amount' => (float) $transaction['credit_amount'], 'reason' => $transaction['reason']], ['credit_amount' => (float) $amount, 'reason' => $reason]);
+            return $this->walletById($pdo, $walletId);
+        });
+    }
+
+    /** @return array<string, mixed> */
+    public function deleteCredit(array $actor, int $agentId, int $transactionId): array
+    {
+        $this->assertManageAgents($actor);
+        $this->assertAgentScope($actor, $agentId);
+        return $this->database->transaction(function (PDO $pdo) use ($actor, $agentId, $transactionId): array {
+            $transaction = $this->walletTransaction($pdo, $agentId, $transactionId);
+            if ((string) $transaction['transaction_type'] !== 'top_up') {
+                Response::error('لا يمكن حذف إلا حركات الشحن.', 'VALIDATION_ERROR', 422);
+            }
+            $walletId = (int) $transaction['agent_wallet_id'];
+            $base = $this->walletLedgerBase($pdo, $walletId);
+            $pdo->prepare('DELETE FROM agent_wallet_transactions WHERE id = :id')->execute(['id' => $transactionId]);
+            $this->recomputeWalletBalances($pdo, $walletId, $base);
+            $this->audit->log((int) $actor['id'], null, 'agent_wallet_credit_deleted', 'agent_wallet_transaction', $transactionId, ['credit_amount' => (float) $transaction['credit_amount'], 'reason' => $transaction['reason']], null);
+            return $this->walletById($pdo, $walletId);
+        });
+    }
+
+    private function assertManageAgents(array $actor): void
+    {
+        if (!in_array('manage_agents', $actor['permissions'], true) && !in_array('super_admin', $actor['roles'], true)) {
+            Response::error('لا تملك صلاحية تعديل رصيد الوكلاء.', 'FORBIDDEN', 403);
+        }
+    }
+
+    private function assertAgentScope(array $actor, int $agentId): void
+    {
+        $agent = $this->one($this->database->pdo(), 'SELECT id, company_id FROM agents WHERE id = :id', ['id' => $agentId]);
+        if ($agent === null) {
+            Response::error('الوكيل المطلوب غير موجود.', 'NOT_FOUND', 404);
+        }
+        if (!in_array('super_admin', $actor['roles'], true) && (int) ($actor['company_id'] ?? 0) !== (int) $agent['company_id']) {
+            Response::error('لا يمكن تعديل حساب وكيل تابع لشركة أخرى.', 'FORBIDDEN', 403);
+        }
+    }
+
+    /** @return array<string, mixed> */
+    private function walletTransaction(PDO $pdo, int $agentId, int $transactionId): array
+    {
+        $row = $this->one($pdo, 'SELECT tx.* FROM agent_wallet_transactions tx INNER JOIN agent_wallets w ON w.id = tx.agent_wallet_id WHERE tx.id = :id AND w.agent_id = :agent_id FOR UPDATE', ['id' => $transactionId, 'agent_id' => $agentId]);
+        if ($row === null) {
+            Response::error('حركة الشحن المطلوبة غير موجودة.', 'NOT_FOUND', 404);
+        }
+        return $row;
+    }
+
+    private function walletLedgerBase(PDO $pdo, int $walletId): float
+    {
+        $row = $this->one($pdo, 'SELECT balance_before FROM agent_wallet_transactions WHERE agent_wallet_id = :id ORDER BY created_at ASC, id ASC LIMIT 1', ['id' => $walletId]);
+        return $row === null ? 0.0 : (float) $row['balance_before'];
+    }
+
+    private function recomputeWalletBalances(PDO $pdo, int $walletId, float $base): void
+    {
+        $statement = $pdo->prepare('SELECT id, credit_amount, debit_amount FROM agent_wallet_transactions WHERE agent_wallet_id = :id ORDER BY created_at ASC, id ASC');
+        $statement->execute(['id' => $walletId]);
+        $balance = $base;
+        $update = $pdo->prepare('UPDATE agent_wallet_transactions SET balance_before = :balance_before, balance_after = :balance_after WHERE id = :id');
+        foreach ($statement->fetchAll() as $row) {
+            $after = round($balance + (float) $row['credit_amount'] - (float) $row['debit_amount'], 2);
+            $update->execute(['balance_before' => number_format($balance, 2, '.', ''), 'balance_after' => number_format($after, 2, '.', ''), 'id' => $row['id']]);
+            $balance = $after;
+        }
+        $pdo->prepare('UPDATE agent_wallets SET balance = :balance WHERE id = :id')->execute(['balance' => number_format($balance, 2, '.', ''), 'id' => $walletId]);
+    }
+
     /** @return array<string, mixed> */
     public function updateFinancialSettings(array $actor, int $agentId, array $input): array
     {
@@ -145,11 +254,14 @@ final class AgentService
     /** @return list<array<string, mixed>> */
     private function wallets(int $agentId): array
     {
+        // يُطابق حساب الرصيد المتاح نفس قواعد محرك الحجز في BookingService::chargeAgentWallet:
+        // لا يُحتسب حد الائتمان إلا عند تفعيل credit_enabled، ويُستبعد الحد المحجوز (minimum_balance)
+        // عند تفعيل block_at_minimum_balance، بدل جمع حد الائتمان دائمًا.
         $statement = $this->database->pdo()->prepare(
             'SELECT w.id, w.balance, w.credit_limit, w.used_debt, w.minimum_balance, c.code AS currency_code, c.name_ar AS currency_name, c.symbol_ar AS currency_symbol,
-                    GREATEST(0, w.credit_limit - w.used_debt) AS credit_available,
-                    (w.balance + GREATEST(0, w.credit_limit - w.used_debt)) AS booking_available
-             FROM agent_wallets w INNER JOIN currencies c ON c.id = w.currency_id WHERE w.agent_id = :agent_id ORDER BY c.code'
+                    IF(a.credit_enabled = 1, GREATEST(0, w.credit_limit - w.used_debt), 0) AS credit_available,
+                    (GREATEST(0, w.balance - IF(a.block_at_minimum_balance = 1, w.minimum_balance, 0)) + IF(a.credit_enabled = 1, GREATEST(0, w.credit_limit - w.used_debt), 0)) AS booking_available
+             FROM agent_wallets w INNER JOIN currencies c ON c.id = w.currency_id INNER JOIN agents a ON a.id = w.agent_id WHERE w.agent_id = :agent_id ORDER BY c.code'
         );
         $statement->execute(['agent_id' => $agentId]);
         return $statement->fetchAll();
@@ -160,10 +272,21 @@ final class AgentService
     {
         $statement = $this->database->pdo()->prepare(
             'SELECT tx.id, tx.transaction_type, tx.debit_amount, tx.credit_amount, tx.balance_before, tx.balance_after, tx.debt_before, tx.debt_after, tx.reason, tx.created_at,
-                    c.code AS currency_code, c.symbol_ar AS currency_symbol, b.booking_number, u.full_name AS performed_by
+                    c.code AS currency_code, c.symbol_ar AS currency_symbol, b.booking_number, co.trade_name AS company_name, u.full_name AS performed_by, w.currency_id,
+                    br.request_number, br.request_type, br.price_difference,
+                    t.trip_number, t.departure_at, t.agent_commission_type AS trip_commission_type, nt.trip_number AS new_trip_number, nt.departure_at AS new_departure_at,
+                    (SELECT CONCAT(bs.origin_name_ar, \' → \', bs.destination_name_ar) FROM booking_segments bs WHERE bs.booking_id = tx.booking_id ORDER BY bs.id LIMIT 1) AS route_label,
+                    (SELECT p.full_name_ar FROM booking_passengers bp INNER JOIN passengers p ON p.id = bp.passenger_id WHERE bp.booking_id = tx.booking_id ORDER BY bp.id LIMIT 1) AS passenger_name,
+                    ac.amount AS commission_amount, ac.commission_type, ac.rate_value AS commission_rate, ac.status AS commission_status
              FROM agent_wallet_transactions tx INNER JOIN agent_wallets w ON w.id = tx.agent_wallet_id INNER JOIN currencies c ON c.id = w.currency_id
-             LEFT JOIN bookings b ON b.id = tx.booking_id LEFT JOIN users u ON u.id = tx.performed_by_user_id
-             WHERE w.agent_id = :agent_id ORDER BY tx.created_at DESC'
+             LEFT JOIN bookings b ON b.id = tx.booking_id
+             LEFT JOIN companies co ON co.id = b.company_id
+             LEFT JOIN booking_requests br ON br.id = (SELECT br2.id FROM booking_requests br2 WHERE br2.booking_id = tx.booking_id ORDER BY br2.id DESC LIMIT 1)
+             LEFT JOIN trips t ON t.id = b.trip_id
+             LEFT JOIN trips nt ON nt.id = br.new_trip_id
+             LEFT JOIN agent_commissions ac ON ac.booking_id = tx.booking_id
+             LEFT JOIN users u ON u.id = tx.performed_by_user_id
+             WHERE w.agent_id = :agent_id ORDER BY tx.created_at DESC, tx.id DESC'
         );
         $statement->execute(['agent_id' => $agentId]);
         return $statement->fetchAll();

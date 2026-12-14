@@ -78,6 +78,8 @@ final class AdminService
         foreach ($buses as &$bus) {
             $busId = (int) $bus['id'];
             $bus['seats'] = $this->all('SELECT id, seat_code, seat_row, column_code, x_position, y_position, rotation, side_code, floor_no, seat_type, is_active FROM bus_seats WHERE bus_id = :bus_id ORDER BY floor_no, y_position, x_position, seat_row, column_code, id', ['bus_id' => $busId]);
+            $bookedSeatRows = $this->all('SELECT DISTINCT bs.seat_code FROM booking_seats bks INNER JOIN bookings bk ON bk.id = bks.booking_id INNER JOIN bus_seats bs ON bs.id = bks.bus_seat_id WHERE bs.bus_id = :bus_id AND bk.status NOT IN (\'cancelled\', \'rejected\', \'expired\')', ['bus_id' => $busId]);
+            $bus['booked_seat_codes'] = array_values(array_map(static fn($row) => (string) $row['seat_code'], $bookedSeatRows));
             $bus['layout_elements'] = $this->all('SELECT id, element_type, label_ar, x_position, y_position, width_units, height_units, rotation, floor_no, metadata_json, sort_order FROM bus_layout_elements WHERE bus_id = :bus_id ORDER BY floor_no, sort_order, id', ['bus_id' => $busId]);
             $bus['trips'] = $this->all("SELECT t.id, t.trip_number, t.departure_at, t.status,
                 r.name_ar AS route_name,
@@ -177,6 +179,40 @@ final class AdminService
             $this->audit->log((int) $actor['id'], (int) $companyId, 'bus_layout_updated', 'bus', $busId, null, ['seats' => count($normalized), 'elements' => count($elements)]);
             return ['bus_id' => $busId, 'seats' => count($normalized), 'elements' => count($elements)];
         });
+    }
+
+    /** عرض مقاعد الرحلة للوحة الإدارة مع حالة الحجز لكل مقعد. */
+    /** @return array<string, mixed> */
+    public function tripSeats(array $actor, int $tripId): array
+    {
+        $this->assertPermission($actor, 'manage_buses');
+        $trip = $this->one($this->database->pdo(), 'SELECT t.id, t.trip_number, t.departure_at, t.status, t.bus_id, t.company_id, r.name_ar AS route_name FROM trips t INNER JOIN routes r ON r.id = t.route_id WHERE t.id = :id', ['id' => $tripId]);
+        if ($trip === null) {
+            Response::error('الرحلة غير موجودة.', 'NOT_FOUND', 404);
+        }
+        $this->companyScope($actor, $trip['company_id']);
+        $seats = $this->all(
+            "SELECT bs.id, bs.seat_code, bs.seat_row, bs.column_code, bs.seat_type,
+                (bs.is_active = 1 AND inv.is_available = 1) AS is_active,
+                inv.is_available AS inventory_available,
+                EXISTS(SELECT 1 FROM booking_seats bks INNER JOIN bookings bk ON bk.id = bks.booking_id
+                       WHERE bk.trip_id = inv.trip_id AND bks.bus_seat_id = inv.bus_seat_id AND bk.status NOT IN ('cancelled','rejected','expired')) AS is_booked
+             FROM trip_seat_inventory inv INNER JOIN bus_seats bs ON bs.id = inv.bus_seat_id
+             WHERE inv.trip_id = :trip_id
+             ORDER BY bs.seat_row, bs.column_code, bs.id",
+            ['trip_id' => $tripId]
+        );
+        return [
+            'trip' => [
+                'id' => (int) $trip['id'],
+                'trip_number' => $trip['trip_number'],
+                'departure_at' => $trip['departure_at'],
+                'status' => $trip['status'],
+                'route_name' => $trip['route_name'],
+                'bus_id' => (int) $trip['bus_id'],
+            ],
+            'seats' => $seats,
+        ];
     }
 
     /** @return array<string, mixed> */
@@ -597,8 +633,11 @@ final class AdminService
     /** @return array<string, mixed> */
     public function updateCompany(array $actor, int $companyId, array $input): array
     {
-        if (!in_array('super_admin', $actor['roles'], true)) {
-            Response::error('تعديل الشركة متاح للمدير الرئيسي فقط.', 'FORBIDDEN', 403);
+        if (!$this->isSuperAdmin($actor)) {
+            $this->assertPermission($actor, 'manage_companies');
+            if ((int) ($actor['company_id'] ?? 0) !== $companyId) {
+                Response::error('لا يمكنك تعديل بيانات شركة أخرى.', 'FORBIDDEN', 403);
+            }
         }
         $company = $this->one($this->database->pdo(), 'SELECT id FROM companies WHERE id = :id', ['id' => $companyId]);
         if ($company === null) {
@@ -677,6 +716,40 @@ final class AdminService
             throw $error;
         }
         return ['id' => $companyId, 'deleted' => true];
+    }
+
+    /**
+     * Link an existing user to a company as its manager (companies.manager_user_id),
+     * and make sure the user holds the company_admin role scoped to that company.
+     *
+     * @return array<string, mixed>
+     */
+    public function assignCompanyManager(array $actor, int $companyId, array $input): array
+    {
+        if (!$this->isSuperAdmin($actor)) {
+            Response::error('تعيين مدير الشركة متاح للمدير الرئيسي فقط.', 'FORBIDDEN', 403);
+        }
+        $pdo = $this->database->pdo();
+        if ($this->one($pdo, 'SELECT id FROM companies WHERE id = :id', ['id' => $companyId]) === null) {
+            Response::error('الشركة غير موجودة.', 'NOT_FOUND', 404);
+        }
+        $userId = filter_var($input['user_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($userId === false) {
+            Response::error('معرّف المستخدم مطلوب.', 'VALIDATION_ERROR', 422);
+        }
+        if ($this->one($pdo, 'SELECT id FROM users WHERE id = :id', ['id' => $userId]) === null) {
+            Response::error('المستخدم غير موجود.', 'NOT_FOUND', 404);
+        }
+        $companyAdminRoleId = (int) $pdo->query("SELECT id FROM roles WHERE code = 'company_admin' LIMIT 1")->fetchColumn();
+        $this->database->transaction(function (PDO $transaction) use ($companyId, $userId, $companyAdminRoleId, $actor): void {
+            $transaction->prepare('UPDATE companies SET manager_user_id = :user_id WHERE id = :company_id')->execute(['user_id' => $userId, 'company_id' => $companyId]);
+            if ($companyAdminRoleId > 0) {
+                $transaction->prepare('INSERT IGNORE INTO user_roles (user_id, role_id, company_id) VALUES (:user_id, :role_id, :company_id)')->execute(['user_id' => $userId, 'role_id' => $companyAdminRoleId, 'company_id' => $companyId]);
+            }
+            $transaction->prepare('INSERT IGNORE INTO company_users (company_id, user_id) VALUES (:company_id, :user_id)')->execute(['company_id' => $companyId, 'user_id' => $userId]);
+            $this->audit->log((int) $actor['id'], $companyId, 'company_manager_assigned', 'company', $companyId, null, ['manager_user_id' => $userId]);
+        });
+        return ['company_id' => $companyId, 'manager_user_id' => $userId];
     }
 
     /** @return array<string, mixed> */
@@ -1011,6 +1084,18 @@ final class AdminService
         return $providerId;
     }
 
+    /** Return a trip number that is unique for the company and departure time. */
+    private function uniqueTripNumber(PDO $pdo, int $companyId, string $base, string $departureAt): string
+    {
+        $candidate = $base;
+        $suffix = 1;
+        while ($this->one($pdo, 'SELECT id FROM trips WHERE company_id = :company_id AND trip_number = :trip_number AND departure_at = :departure_at LIMIT 1', ['company_id' => $companyId, 'trip_number' => $candidate, 'departure_at' => $departureAt]) !== null) {
+            $suffix++;
+            $candidate = $base . '-' . $suffix;
+        }
+        return $candidate;
+    }
+
     /** @return array<string, mixed> */
     public function createTrip(array $actor, array $input): array
     {
@@ -1048,6 +1133,7 @@ final class AdminService
             if ($busId === null) {
                 $busId = $this->ensureVirtualSeatProvider($pdo, (int) $companyId, (int) $seatCount);
             }
+            $tripNumber = $this->uniqueTripNumber($pdo, (int) $companyId, $tripNumber, $departure->format('Y-m-d H:i:s'));
             $statement = $pdo->prepare('INSERT INTO trips (company_id, route_id, route_subroute_id, bus_id, trip_number, trip_type, bus_type, agent_commission_type, agent_commission_value, seat_count, departure_at, arrival_at, booking_open_at, booking_close_at, status, created_by) VALUES (:company_id, :route_id, :route_subroute_id, :bus_id, :trip_number, :trip_type, :bus_type, :agent_commission_type, :agent_commission_value, :seat_count, :departure_at, :arrival_at, NOW(), DATE_SUB(:departure_at_close, INTERVAL 30 MINUTE), \'open\', :created_by)');
             $statement->execute(['company_id' => $companyId, 'route_id' => $routeId, 'route_subroute_id' => $routeSubrouteId, 'bus_id' => $busId, 'trip_number' => $tripNumber, 'trip_type' => $tripType, 'bus_type' => $busType, 'agent_commission_type' => $agentCommissionType, 'agent_commission_value' => $agentCommissionValue, 'seat_count' => $seatCount, 'departure_at' => $departure->format('Y-m-d H:i:s'), 'arrival_at' => $arrival->format('Y-m-d H:i:s'), 'departure_at_close' => $departure->format('Y-m-d H:i:s'), 'created_by' => $actor['id']]);
             $tripId = (int) $pdo->lastInsertId();
@@ -1409,24 +1495,30 @@ final class AdminService
     {
         $this->assertPermission($actor, 'manage_trips');
         $pdo = $this->database->pdo();
-        $trip = $this->one($pdo, 'SELECT id, company_id, bus_id FROM trips WHERE id = :id', ['id' => $tripId]);
+        $trip = $this->one($pdo, 'SELECT id, company_id, bus_id, trip_number, seat_count, bus_type FROM trips WHERE id = :id', ['id' => $tripId]);
         if ($trip === null) {
             Response::error('الرحلة غير موجودة.', 'NOT_FOUND', 404);
         }
         $companyId = $this->companyScope($actor, $trip['company_id']);
-        if ((int) $this->one($pdo, 'SELECT COUNT(*) AS total FROM bookings WHERE trip_id = :id', ['id' => $tripId])['total'] > 0) {
-            Response::error('لا يمكن تعديل موعد أو رقم رحلة مرتبطة بحجز. أوقفها أو ألغها بدلًا من ذلك.', 'DEPENDENCY_EXISTS', 409);
+        $tripHasBookings = (int) $this->one($pdo, 'SELECT COUNT(*) AS total FROM bookings WHERE trip_id = :id', ['id' => $tripId])['total'] > 0;
+        $agentCommissionType = in_array($input['agent_commission_type'] ?? null, ['percentage', 'fixed'], true) ? (string) $input['agent_commission_type'] : null;
+        $agentCommissionValue = trim((string) ($input['agent_commission_value'] ?? '')) === '' ? null : filter_var($input['agent_commission_value'], FILTER_VALIDATE_FLOAT, ['options' => ['min_range' => 0, 'max_range' => 999999999]]);
+        if ($agentCommissionValue === false || ($agentCommissionValue !== null && $agentCommissionType === null) || ($agentCommissionType === 'percentage' && $agentCommissionValue !== null && $agentCommissionValue > 100)) {
+            Response::error('قيمة عمولة الوكيل غير صالحة؛ النسبة يجب أن تكون بين 0 و100.', 'VALIDATION_ERROR', 422);
+        }
+        // الرحلة المرتبطة بحجوزات: يُسمح بتعديل عمولة الوكيل فقط دون الرقم أو المواعيد أو المقاعد حفاظًا على سلامة الحجوزات.
+        if ($tripHasBookings) {
+            $this->database->transaction(static function (PDO $transactionPdo) use ($tripId, $agentCommissionType, $agentCommissionValue): void {
+                $transactionPdo->prepare('UPDATE trips SET agent_commission_type = :agent_commission_type, agent_commission_value = :agent_commission_value WHERE id = :id')->execute(['agent_commission_type' => $agentCommissionType, 'agent_commission_value' => $agentCommissionValue, 'id' => $tripId]);
+            });
+            $this->audit->log((int) $actor['id'], (int) $companyId, 'trip_commission_updated', 'trip', $tripId, null, ['agent_commission_type' => $agentCommissionType, 'agent_commission_value' => $agentCommissionValue]);
+            return ['id' => $tripId, 'trip_number' => $trip['trip_number'], 'trip_type' => null, 'bus_type' => $trip['bus_type'], 'seat_count' => (int) $trip['seat_count']];
         }
         $number = strtoupper(Security::cleanText($input['trip_number'] ?? null, 64));
         $seatCount = filter_var($input['seat_count'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 200]]);
         $tripType = in_array($input['trip_type'] ?? 'local', ['local', 'international'], true) ? (string) $input['trip_type'] : 'local';
         $busTypeRaw = strtolower(trim((string) ($input['bus_type'] ?? 'normal')));
         $busType = in_array($busTypeRaw, ['vip', 'tourist', 'tourism'], true) ? 'VIP' : 'normal';
-        $agentCommissionType = in_array($input['agent_commission_type'] ?? null, ['percentage', 'fixed'], true) ? (string) $input['agent_commission_type'] : null;
-        $agentCommissionValue = trim((string) ($input['agent_commission_value'] ?? '')) === '' ? null : filter_var($input['agent_commission_value'], FILTER_VALIDATE_FLOAT, ['options' => ['min_range' => 0, 'max_range' => 999999999]]);
-        if ($agentCommissionValue === false || ($agentCommissionValue !== null && $agentCommissionType === null) || ($agentCommissionType === 'percentage' && $agentCommissionValue !== null && $agentCommissionValue > 100)) {
-            Response::error('قيمة عمولة الوكيل غير صالحة؛ النسبة يجب أن تكون بين 0 و100.', 'VALIDATION_ERROR', 422);
-        }
         $departure = \DateTimeImmutable::createFromFormat('Y-m-d H:i:s', (string) ($input['departure_at'] ?? ''));
         $arrival = \DateTimeImmutable::createFromFormat('Y-m-d H:i:s', (string) ($input['arrival_at'] ?? ''));
         if (mb_strlen($number) < 3 || $seatCount === false || $departure === false || $arrival === false || $arrival <= $departure) {
@@ -1633,6 +1725,15 @@ final class AdminService
                 Response::error('الوكيل المرتبط بالمحطة غير موجود أو غير نشط.', 'VALIDATION_ERROR', 422);
             }
         }
+        if ($cleanType === 'currencies') {
+            $code = (string) ($config['values']['code'] ?? '');
+            if (!preg_match('/^[A-Z]{3}$/', $code)) {
+                Response::error('رمز العملة يجب أن يتكوّن من 3 أحرف لاتينية فقط، مثل USD أو SAR.', 'VALIDATION_ERROR', 422);
+            }
+            if ($this->one($pdo, 'SELECT id FROM currencies WHERE code = :code LIMIT 1', ['code' => $code]) !== null) {
+                Response::error('رمز العملة «' . $code . '» مسجّل مسبقًا. اختر رمزًا مختلفًا بدلًا من إضافة عملة مكررة.', 'DUPLICATE_CURRENCY', 409);
+            }
+        }
         if ($cleanType === 'currencies' && (int) ($config['values']['is_default'] ?? 0) === 1) {
             $pdo->exec('UPDATE currencies SET is_default = 0 WHERE is_default = 1');
         }
@@ -1767,13 +1868,24 @@ final class AdminService
         }
         $pdo = $this->database->pdo();
         if ($type === 'currencies') {
-            $used = (int) $this->one($pdo, 'SELECT COUNT(*) AS total FROM companies WHERE base_currency_id = :id', ['id' => $id])['total'];
-            $rates = (int) $this->one($pdo, 'SELECT COUNT(*) AS total FROM exchange_rates WHERE base_currency_id = :id OR quote_currency_id = :id', ['id' => $id])['total'];
-            if ($used > 0 || $rates > 0) {
-                Response::error('لا يمكن حذف عملة مرتبطة بشركات أو أسعار صرف. أوقفها بدلًا من حذفها.', 'DEPENDENCY_EXISTS', 409);
+            $currency = $this->one($pdo, 'SELECT id, code, is_default FROM currencies WHERE id = :id', ['id' => $id]);
+            if ($currency === null) {
+                Response::error('العملة غير موجودة.', 'NOT_FOUND', 404);
             }
-            $table = 'currencies';
-        } elseif ($type === 'exchange-rates') {
+            if ((int) $currency['is_default'] === 1) {
+                Response::error('لا يمكن حذف العملة الافتراضية. عيّن عملة أخرى افتراضية أولًا ثم أعد المحاولة.', 'DEFAULT_CURRENCY_REQUIRED', 409);
+            }
+            $blocking = $this->currencyUsage($pdo, $id);
+            if ($blocking !== []) {
+                Response::error('لا يمكن حذف العملة «' . $currency['code'] . '» لارتباطها بسجلات تشغيلية: ' . implode('، ', $blocking) . '. أوقف العملة بدلًا من حذفها.', 'DEPENDENCY_EXISTS', 409);
+            }
+            // أسعار الصرف بيانات مشتقة تُحذف تلقائيًا مع العملة.
+            $pdo->prepare('DELETE FROM exchange_rates WHERE base_currency_id = :base_id OR quote_currency_id = :quote_id')->execute(['base_id' => $id, 'quote_id' => $id]);
+            $pdo->prepare('DELETE FROM currencies WHERE id = :id')->execute(['id' => $id]);
+            $this->audit->log((int) $actor['id'], null, 'reference_deleted', $type, $id, null, ['code' => $currency['code']]);
+            return ['id' => $id, 'type' => $type, 'deleted' => true];
+        }
+        if ($type === 'exchange-rates') {
             $table = 'exchange_rates';
         } else {
             Response::error('نوع البيانات المرجعية غير مدعوم.', 'VALIDATION_ERROR', 422);
@@ -1785,11 +1897,71 @@ final class AdminService
         return ['id' => $id, 'type' => $type, 'deleted' => true];
     }
 
+    /**
+     * يعيد أسماء الكيانات التشغيلية التي تستخدم العملة (لمنع حذفها دون قصد).
+     *
+     * @return list<string>
+     */
+    private function currencyUsage(PDO $pdo, int $currencyId): array
+    {
+        $labels = [
+            'companies' => 'الشركات',
+            'bookings' => 'الحجوزات',
+            'tickets' => 'التذاكر',
+            'agent_wallets' => 'محافظ الوكلاء',
+            'agent_commissions' => 'عمولات الوكلاء',
+            'segment_prices' => 'أسعار المقاطع',
+            'route_subroutes' => 'المسارات الفرعية',
+            'trip_segment_prices' => 'أسعار الرحلات',
+            'accounts' => 'الحسابات المالية',
+            'banks' => 'البنوك',
+            'payments' => 'المدفوعات',
+            'refunds' => 'المستردات',
+            'expenses' => 'المصروفات',
+            'company_settlements' => 'التسويات',
+            'vouchers' => 'السندات',
+            'payment_attempts' => 'محاولات الدفع',
+            'invoices' => 'الفواتير',
+        ];
+        $references = [
+            ['table' => 'companies', 'column' => 'base_currency_id'],
+            ['table' => 'bookings', 'column' => 'currency_id'],
+            ['table' => 'tickets', 'column' => 'currency_id'],
+            ['table' => 'agent_wallets', 'column' => 'currency_id'],
+            ['table' => 'agent_commissions', 'column' => 'currency_id'],
+            ['table' => 'segment_prices', 'column' => 'currency_id'],
+            ['table' => 'route_subroutes', 'column' => 'currency_id'],
+            ['table' => 'trip_segment_prices', 'column' => 'currency_id'],
+            ['table' => 'accounts', 'column' => 'currency_id'],
+            ['table' => 'banks', 'column' => 'currency_id'],
+            ['table' => 'payments', 'column' => 'currency_id'],
+            ['table' => 'refunds', 'column' => 'currency_id'],
+            ['table' => 'expenses', 'column' => 'currency_id'],
+            ['table' => 'company_settlements', 'column' => 'currency_id'],
+            ['table' => 'vouchers', 'column' => 'currency_id'],
+            ['table' => 'payment_attempts', 'column' => 'currency_id'],
+            ['table' => 'invoices', 'column' => 'currency_id'],
+        ];
+        $used = [];
+        foreach ($references as $reference) {
+            try {
+                $row = $this->one($pdo, "SELECT COUNT(*) AS total FROM {$reference['table']} WHERE {$reference['column']} = :id", ['id' => $currencyId]);
+            } catch (\PDOException) {
+                continue;
+            }
+            if ((int) ($row['total'] ?? 0) > 0) {
+                $used[] = $labels[$reference['table']] ?? $reference['table'];
+            }
+        }
+        return $used;
+    }
+
     /** @return array<string, mixed> */
     public function assignUserRole(array $actor, int $userId, array $input): array
     {
-        if (!in_array('super_admin', $actor['roles'], true)) {
-            Response::error('إدارة الأدوار متاحة للمدير الرئيسي فقط.', 'FORBIDDEN', 403);
+        $isSuper = $this->isSuperAdmin($actor);
+        if (!$isSuper) {
+            $this->assertPermission($actor, 'manage_roles_permissions');
         }
         $roleId = filter_var($input['role_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $companyId = $input['company_id'] ?? null;
@@ -1798,8 +1970,19 @@ final class AdminService
             Response::error('بيانات الدور أو الشركة غير صالحة.', 'VALIDATION_ERROR', 422);
         }
         $pdo = $this->database->pdo();
-        if ($this->one($pdo, 'SELECT id FROM users WHERE id = :id', ['id' => $userId]) === null || $this->one($pdo, 'SELECT id FROM roles WHERE id = :id', ['id' => $roleId]) === null) {
+        $role = $this->one($pdo, 'SELECT id, code FROM roles WHERE id = :id', ['id' => $roleId]);
+        if ($this->one($pdo, 'SELECT id FROM users WHERE id = :id', ['id' => $userId]) === null || $role === null) {
             Response::error('المستخدم أو الدور غير موجود.', 'NOT_FOUND', 404);
+        }
+        if (!$isSuper) {
+            $companyId = (int) ($actor['company_id'] ?? 0);
+            if ($companyId <= 0) {
+                Response::error('المستخدم غير مرتبط بشركة تشغيلية.', 'FORBIDDEN', 403);
+            }
+            if (!in_array((string) $role['code'], $this->companyScopedRoleCodes(), true)) {
+                Response::error('لا يمكن تعيين هذا الدور على مستوى الشركة.', 'FORBIDDEN', 403);
+            }
+            $this->assertTargetUserInScope($actor, $userId);
         }
         if ($companyId !== null && $this->one($pdo, 'SELECT id FROM companies WHERE id = :id', ['id' => $companyId]) === null) {
             Response::error('الشركة غير موجودة.', 'NOT_FOUND', 404);
@@ -1809,11 +1992,12 @@ final class AdminService
         return ['user_id' => $userId, 'role_id' => $roleId, 'company_id' => $companyId];
     }
 
-    /** @return array{role_id:int,permission_ids:list<int>} */
+    /** @return array{role_id:int,scope:string,permission_ids:list<int>} */
     public function updateRolePermissions(array $actor, int $roleId, array $input): array
     {
-        if (!in_array('super_admin', $actor['roles'], true)) {
-            Response::error('إدارة صلاحيات الأدوار متاحة للمدير الرئيسي فقط.', 'FORBIDDEN', 403);
+        $isSuper = $this->isSuperAdmin($actor);
+        if (!$isSuper) {
+            $this->assertPermission($actor, 'manage_roles_permissions');
         }
         $ids = $input['permission_ids'] ?? [];
         if (!is_array($ids)) {
@@ -1821,7 +2005,8 @@ final class AdminService
         }
         $permissionIds = array_values(array_unique(array_filter(array_map(static fn(mixed $id): int => (int) $id, $ids), static fn(int $id): bool => $id > 0)));
         $pdo = $this->database->pdo();
-        if ($this->one($pdo, 'SELECT id FROM roles WHERE id = :id', ['id' => $roleId]) === null) {
+        $role = $this->one($pdo, 'SELECT id, code FROM roles WHERE id = :id', ['id' => $roleId]);
+        if ($role === null) {
             Response::error('الدور غير موجود.', 'NOT_FOUND', 404);
         }
         if ($permissionIds !== []) {
@@ -1832,18 +2017,40 @@ final class AdminService
                 Response::error('تتضمن القائمة صلاحية غير موجودة.', 'VALIDATION_ERROR', 422);
             }
         }
-        $this->database->transaction(function (PDO $transaction) use ($roleId, $permissionIds): void {
-            $transaction->prepare('DELETE FROM role_permissions WHERE role_id = :role_id')->execute(['role_id' => $roleId]);
+        if ($isSuper) {
+            $this->database->transaction(function (PDO $transaction) use ($roleId, $permissionIds): void {
+                $transaction->prepare('DELETE FROM role_permissions WHERE role_id = :role_id')->execute(['role_id' => $roleId]);
+                if ($permissionIds === []) {
+                    return;
+                }
+                $insert = $transaction->prepare('INSERT INTO role_permissions (role_id, permission_id) VALUES (:role_id, :permission_id)');
+                foreach ($permissionIds as $permissionId) {
+                    $insert->execute(['role_id' => $roleId, 'permission_id' => $permissionId]);
+                }
+            });
+            $this->audit->log((int) $actor['id'], null, 'role_permissions_updated', 'role', $roleId, null, ['permission_ids' => $permissionIds]);
+            return ['role_id' => $roleId, 'scope' => 'global', 'permission_ids' => $permissionIds];
+        }
+        // Company-scoped override: only affects the actor's company, never other tenants.
+        $companyId = (int) ($actor['company_id'] ?? 0);
+        if ($companyId <= 0) {
+            Response::error('المستخدم غير مرتبط بشركة تشغيلية.', 'FORBIDDEN', 403);
+        }
+        if (!in_array((string) $role['code'], $this->companyScopedRoleCodes(), true)) {
+            Response::error('لا يمكنك تعديل صلاحيات هذا الدور على مستوى الشركة.', 'FORBIDDEN', 403);
+        }
+        $this->database->transaction(function (PDO $transaction) use ($companyId, $roleId, $permissionIds, $actor): void {
+            $transaction->prepare('DELETE FROM company_role_permissions WHERE company_id = :company_id AND role_id = :role_id')->execute(['company_id' => $companyId, 'role_id' => $roleId]);
             if ($permissionIds === []) {
                 return;
             }
-            $insert = $transaction->prepare('INSERT INTO role_permissions (role_id, permission_id) VALUES (:role_id, :permission_id)');
+            $insert = $transaction->prepare('INSERT INTO company_role_permissions (company_id, role_id, permission_id, granted_by) VALUES (:company_id, :role_id, :permission_id, :granted_by)');
             foreach ($permissionIds as $permissionId) {
-                $insert->execute(['role_id' => $roleId, 'permission_id' => $permissionId]);
+                $insert->execute(['company_id' => $companyId, 'role_id' => $roleId, 'permission_id' => $permissionId, 'granted_by' => (int) $actor['id']]);
             }
         });
-        $this->audit->log((int) $actor['id'], null, 'role_permissions_updated', 'role', $roleId, null, ['permission_ids' => $permissionIds]);
-        return ['role_id' => $roleId, 'permission_ids' => $permissionIds];
+        $this->audit->log((int) $actor['id'], $companyId, 'company_role_permissions_updated', 'role', $roleId, null, ['permission_ids' => $permissionIds]);
+        return ['role_id' => $roleId, 'scope' => 'company', 'permission_ids' => $permissionIds];
     }
 
     /** @return array<string, list<array<string, mixed>>> */
@@ -1857,32 +2064,26 @@ final class AdminService
             'currencies' => $this->allPdo($pdo, 'SELECT id, code, name_ar FROM currencies WHERE is_active = 1 ORDER BY code', []),
             'languages' => $this->allPdo($pdo, 'SELECT id, code, name_native, is_default FROM languages WHERE is_active = 1 ORDER BY is_default DESC, name_native', []),
         ];
+        $stations = $this->allPdo($pdo, 'SELECT s.id, s.city_id, s.name_ar, c.name_ar AS city_name FROM stations s INNER JOIN cities c ON c.id = s.city_id WHERE s.is_active = 1 ORDER BY c.name_ar, s.name_ar', []);
         if (!$isSuper) {
-            return $catalog;
+            $canManageUsers = in_array('manage_users', $actor['permissions'] ?? [], true) || in_array('manage_roles_permissions', $actor['permissions'] ?? [], true);
+            if (!$canManageUsers) {
+                return $catalog;
+            }
+            $companyId = (int) ($actor['company_id'] ?? 0);
+            $scopedUsers = $this->allPdo($pdo, $this->usersSelectSql() . ' WHERE u.id IN (SELECT user_id FROM user_roles WHERE company_id = :company_scope_a) OR u.id IN (SELECT user_id FROM company_users WHERE company_id = :company_scope_b) ORDER BY u.full_name', ['company_scope_a' => $companyId, 'company_scope_b' => $companyId]);
+            return $catalog + $this->accessCatalogForActor($actor, false) + [
+                'users' => $scopedUsers,
+                'password_policy' => [PasswordPolicy::settings($this->database)],
+                'companies' => $this->allPdo($pdo, 'SELECT id, trade_name FROM companies WHERE id = :id', ['id' => $companyId]),
+                'stations' => $stations,
+            ];
         }
-        return $catalog + [
-            'users' => $this->allPdo($pdo, "SELECT u.id, u.full_name, u.username, u.email, u.phone, u.status, u.created_at, u.admin_notes,
-                (SELECT ulp.language_id FROM user_language_preferences ulp WHERE ulp.user_id = u.id LIMIT 1) AS language_id,
-                (SELECT a.id FROM agents a WHERE a.user_id = u.id LIMIT 1) AS agent_id,
-                (SELECT a.agent_code FROM agents a WHERE a.user_id = u.id LIMIT 1) AS agent_code,
-                (SELECT a.country_id FROM agents a WHERE a.user_id = u.id LIMIT 1) AS agent_country_id,
-                (SELECT a.commission_type FROM agents a WHERE a.user_id = u.id LIMIT 1) AS agent_commission_type,
-                (SELECT a.commission_value FROM agents a WHERE a.user_id = u.id LIMIT 1) AS agent_commission_value,
-                (SELECT a.status FROM agents a WHERE a.user_id = u.id LIMIT 1) AS agent_status,
-                (SELECT c.id FROM customers c WHERE c.user_id = u.id LIMIT 1) AS customer_id,
-                (SELECT c.country_id FROM customers c WHERE c.user_id = u.id LIMIT 1) AS customer_country_id,
-                (SELECT c.city_id FROM customers c WHERE c.user_id = u.id LIMIT 1) AS customer_city_id,
-                COALESCE((SELECT GROUP_CONCAT(DISTINCT r.code ORDER BY r.code SEPARATOR ', ') FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id), '') AS role_codes,
-                COALESCE((SELECT GROUP_CONCAT(DISTINCT r.name_ar ORDER BY r.name_ar SEPARATOR '، ') FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id), '') AS role_names,
-                COALESCE((SELECT GROUP_CONCAT(DISTINCT CAST(ur.company_id AS CHAR) ORDER BY ur.company_id SEPARATOR ',') FROM user_roles ur WHERE ur.user_id = u.id AND ur.company_id IS NOT NULL), '') AS company_ids,
-                (SELECT COUNT(DISTINCT p.id) FROM user_roles ur INNER JOIN role_permissions rp ON rp.role_id = ur.role_id INNER JOIN permissions p ON p.id = rp.permission_id WHERE ur.user_id = u.id) AS permission_count
-                FROM users u ORDER BY u.full_name", []),
-            'roles' => $this->allPdo($pdo, 'SELECT id, code, name_ar FROM roles ORDER BY id', []),
+        return $catalog + $this->accessCatalogForActor($actor, true) + [
+            'users' => $this->allPdo($pdo, $this->usersSelectSql() . ' ORDER BY u.full_name', []),
             'password_policy' => [PasswordPolicy::settings($this->database)],
-            'permissions' => $this->allPdo($pdo, 'SELECT id, code, name_ar, module_code FROM permissions ORDER BY module_code, name_ar', []),
-            'role_permissions' => $this->allPdo($pdo, 'SELECT role_id, permission_id FROM role_permissions ORDER BY role_id, permission_id', []),
             'companies' => $this->allPdo($pdo, 'SELECT id, trade_name FROM companies ORDER BY trade_name', []),
-            'stations' => $this->allPdo($pdo, 'SELECT s.id, s.city_id, s.name_ar, c.name_ar AS city_name FROM stations s INNER JOIN cities c ON c.id = s.city_id WHERE s.is_active = 1 ORDER BY c.name_ar, s.name_ar', []),
+            'stations' => $stations,
             'exchange_rates' => $this->allPdo($pdo, 'SELECT er.id, bc.code AS base_code, qc.code AS quote_code, er.rate, er.effective_at FROM exchange_rates er INNER JOIN currencies bc ON bc.id = er.base_currency_id INNER JOIN currencies qc ON qc.id = er.quote_currency_id WHERE er.is_active = 1 ORDER BY er.effective_at DESC LIMIT 50', []),
         ];
     }
@@ -1914,8 +2115,11 @@ final class AdminService
     /** @param array<string, mixed> $actor @param array<string, mixed> $file @return array<string, string> */
     public function uploadCompanyMedia(array $actor, int $companyId, string $slot, array $file): array
     {
-        if (!in_array('super_admin', $actor['roles'], true)) {
-            Response::error('رفع وسائط الشركة متاح للمدير الرئيسي فقط.', 'FORBIDDEN', 403);
+        if (!$this->isSuperAdmin($actor)) {
+            $this->assertPermission($actor, 'manage_companies');
+            if ((int) ($actor['company_id'] ?? 0) !== $companyId) {
+                Response::error('لا يمكنك تعديل وسائط شركة أخرى.', 'FORBIDDEN', 403);
+            }
         }
         if (!in_array($slot, ['logo', 'cover'], true)) {
             Response::error('نوع وسائط الشركة غير صالح.', 'VALIDATION_ERROR', 422);
@@ -1934,8 +2138,11 @@ final class AdminService
     /** @param array<string, mixed> $actor @param array<string, mixed> $file @return array<string, mixed> */
     public function uploadCompanyGalleryImage(array $actor, int $companyId, int $imageOrder, array $file): array
     {
-        if (!in_array('super_admin', $actor['roles'], true)) {
-            Response::error('رفع معرض الشركة متاح للمدير الرئيسي فقط.', 'FORBIDDEN', 403);
+        if (!$this->isSuperAdmin($actor)) {
+            $this->assertPermission($actor, 'manage_companies');
+            if ((int) ($actor['company_id'] ?? 0) !== $companyId) {
+                Response::error('لا يمكنك تعديل معرض شركة أخرى.', 'FORBIDDEN', 403);
+            }
         }
         if ($imageOrder < 1 || $imageOrder > 6) {
             Response::error('ترتيب صورة المعرض يجب أن يكون بين 1 و6.', 'VALIDATION_ERROR', 422);
@@ -1980,12 +2187,15 @@ final class AdminService
 
     public function deleteCompanyGalleryImage(array $actor, int $imageId): array
     {
-        if (!in_array('super_admin', $actor['roles'], true)) {
-            Response::error('حذف صور المعرض متاح للمدير الرئيسي فقط.', 'FORBIDDEN', 403);
-        }
         $image = $this->one($this->database->pdo(), 'SELECT id, company_id, image_order, image_path FROM company_images WHERE id = :id', ['id' => $imageId]);
         if ($image === null) {
             Response::error('صورة المعرض غير موجودة.', 'NOT_FOUND', 404);
+        }
+        if (!$this->isSuperAdmin($actor)) {
+            $this->assertPermission($actor, 'manage_companies');
+            if ((int) ($actor['company_id'] ?? 0) !== (int) $image['company_id']) {
+                Response::error('لا يمكنك حذف صور معرض شركة أخرى.', 'FORBIDDEN', 403);
+            }
         }
         $this->database->pdo()->prepare('DELETE FROM company_images WHERE id = :id')->execute(['id' => $imageId]);
         $this->audit->log((int) $actor['id'], (int) $image['company_id'], 'company_gallery_deleted', 'company', (int) $image['company_id'], null, ['image_id' => $imageId, 'image_order' => $image['image_order']]);
@@ -2052,14 +2262,27 @@ final class AdminService
         }
         $agentWhere = $isSuper ? '' : ' WHERE a.company_id = :company_id';
         $agentParams = $isSuper ? [] : ['company_id' => (int) ($actor['company_id'] ?? 0)];
-        $agents = $this->allPdo($pdo, "SELECT a.id, a.user_id, a.agent_code, a.company_id, a.country_id, a.latitude, a.longitude, u.username, a.commission_type, a.commission_value, a.status AS agent_status, a.credit_enabled, a.block_at_minimum_balance, (SELECT w.currency_id FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS wallet_currency_id, (SELECT w.credit_limit FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS credit_limit, (SELECT w.minimum_balance FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS minimum_balance, (SELECT w.balance FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS wallet_balance, (SELECT w.used_debt FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS used_debt, (SELECT w.balance + GREATEST(0, w.credit_limit - w.used_debt) FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS booking_available, u.full_name, u.email, u.phone, u.status AS user_status, co.trade_name AS company_name, c.name_ar AS country_name FROM agents a INNER JOIN users u ON u.id = a.user_id INNER JOIN companies co ON co.id = a.company_id INNER JOIN countries c ON c.id = a.country_id{$agentWhere} ORDER BY u.full_name", $agentParams);
-        $customers = $this->allPdo($pdo, 'SELECT c.id, c.user_id, c.country_id, c.city_id, u.full_name, u.email, u.phone, u.status AS user_status, co.name_ar AS country_name, ci.name_ar AS city_name FROM customers c INNER JOIN users u ON u.id = c.user_id INNER JOIN countries co ON co.id = c.country_id LEFT JOIN cities ci ON ci.id = c.city_id ORDER BY u.full_name', []);
+        $agents = $this->allPdo($pdo, "SELECT a.id, a.user_id, a.agent_code, a.company_id, a.country_id, a.latitude, a.longitude, u.username, a.commission_type, a.commission_value, a.status AS agent_status, a.credit_enabled, a.block_at_minimum_balance, (SELECT w.currency_id FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS wallet_currency_id, (SELECT w.credit_limit FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS credit_limit, (SELECT w.minimum_balance FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS minimum_balance, (SELECT w.balance FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS wallet_balance, (SELECT w.used_debt FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS used_debt, (SELECT GREATEST(0, w.balance - IF(a.block_at_minimum_balance = 1, w.minimum_balance, 0)) + IF(a.credit_enabled = 1, GREATEST(0, w.credit_limit - w.used_debt), 0) FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS booking_available, u.full_name, u.email, u.phone, u.status AS user_status, co.trade_name AS company_name, c.name_ar AS country_name FROM agents a INNER JOIN users u ON u.id = a.user_id INNER JOIN companies co ON co.id = a.company_id INNER JOIN countries c ON c.id = a.country_id{$agentWhere} ORDER BY u.full_name", $agentParams);
+        // عزل العملاء: يُعرض العميل للشركة فقط إذا كانت له حجوزات عائدة إليها،
+        // وللوكيل فقط إذا كانت له حجوزات مسجّلة باسمه. مدير النظام يرى الجميع.
+        if ($isSuper) {
+            $customerWhere = '';
+            $customerParams = [];
+        } elseif (!empty($actor['agent_id'])) {
+            $customerWhere = ' WHERE EXISTS (SELECT 1 FROM bookings b WHERE b.customer_id = c.id AND b.agent_id = :scope_agent_id)';
+            $customerParams = ['scope_agent_id' => (int) $actor['agent_id']];
+        } else {
+            $customerWhere = ' WHERE EXISTS (SELECT 1 FROM bookings b WHERE b.customer_id = c.id AND b.company_id = :scope_company_id)';
+            $customerParams = ['scope_company_id' => (int) ($actor['company_id'] ?? 0)];
+        }
+        $customers = $this->allPdo($pdo, 'SELECT c.id, c.user_id, c.country_id, c.city_id, u.full_name, u.email, u.phone, u.status AS user_status, co.name_ar AS country_name, ci.name_ar AS city_name FROM customers c INNER JOIN users u ON u.id = c.user_id INNER JOIN countries co ON co.id = c.country_id LEFT JOIN cities ci ON ci.id = c.city_id' . $customerWhere . ' ORDER BY u.full_name', $customerParams);
         return ['agents' => $agents, 'customers' => $customers];
     }
 
     public function createAdminUser(array $actor, array $input): array
     {
-        $this->assertSuperAdmin($actor);
+        $this->assertStaffManagePermission($actor);
+        $isSuper = $this->isSuperAdmin($actor);
         $fullName = Security::cleanText($input['full_name'] ?? null, 180);
         $username = strtolower(trim((string) ($input['username'] ?? '')));
         $email = filter_var(trim((string) ($input['email'] ?? '')), FILTER_VALIDATE_EMAIL);
@@ -2070,8 +2293,19 @@ final class AdminService
         $status = (string) ($input['status'] ?? 'active');
         $roleCode = (string) ($input['role_code'] ?? '');
         $companyId = filter_var($input['company_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        if ($companyId === false) {
-            $companyId = null;
+        if ($isSuper) {
+            if ($companyId === false) {
+                $companyId = null;
+            }
+        } else {
+            $actorCompanyId = (int) ($actor['company_id'] ?? 0);
+            if ($actorCompanyId <= 0) {
+                Response::error('المستخدم غير مرتبط بشركة تشغيلية.', 'FORBIDDEN', 403);
+            }
+            if ($companyId !== false && (int) $companyId !== $actorCompanyId) {
+                Response::error('لا يمكن إنشاء مستخدم لشركة خارج نطاق صلاحياتك.', 'FORBIDDEN', 403);
+            }
+            $companyId = $actorCompanyId;
         }
         $adminNotes = $this->cleanOptionalNote($input['admin_notes'] ?? null);
         $languageId = $this->optionalId($input['language_id'] ?? null);
@@ -2087,16 +2321,24 @@ final class AdminService
         $agentCode = $agentCodeRaw === '' ? null : $agentCodeRaw;
         $coordinates = $this->coordinates($input);
         $allowedRoles = ['company_admin', 'booking_officer', 'accountant', 'support', 'agent', 'customer', 'user', 'driver'];
-        $companyRoles = ['company_admin', 'booking_officer', 'accountant', 'support', 'agent', 'driver'];
+        $companyRoles = ['company_admin', 'booking_officer', 'accountant', 'support', 'driver'];
         $staffRoles = ['company_admin', 'booking_officer', 'accountant', 'support', 'driver'];
         if (mb_strlen($fullName) < 3 || !preg_match('/^[a-z0-9_.\-\p{Arabic}]{3,80}$/u', $username) || $email === false || $passwordConfirmation !== $password || !in_array($status, ['active', 'suspended'], true) || !in_array($roleCode, $allowedRoles, true) || (in_array($roleCode, $companyRoles, true) && $companyId === null)) {
             Response::error('تحقق من الاسم واسم المستخدم والبريد وكلمة المرور والدور والشركة.', 'VALIDATION_ERROR', 422);
+        }
+        // وكيل النظام (بدون شركة) لا يمكن إنشاؤه إلا من مدير النظام، ليعمل عبر كل الشركات.
+        if ($roleCode === 'agent' && $companyId === null && !$isSuper) {
+            Response::error('لا يمكن إنشاء وكيل دون شركة إلا من مدير النظام.', 'FORBIDDEN', 403);
         }
         if ($roleCode === 'agent' && ($countryId === null || $currencyId === null || !in_array($commissionType, ['percentage', 'fixed'], true) || ($agentCode !== null && !preg_match('/^[0-9]{10}$/', $agentCode)))) {
             Response::error('تحقق من بيانات الوكيل: الدولة والعملة والعمولة ورمز الوكيل (10 أرقام).', 'VALIDATION_ERROR', 422);
         }
         if ($roleCode === 'customer' && ($countryId === null || $cityId === null)) {
             Response::error('اختر الدولة والمدينة لحساب العميل.', 'VALIDATION_ERROR', 422);
+        }
+        // مدير موظفي الشركة (بلا صلاحية إدارة المستخدمين) ينشئ حسابات الموظفين فقط داخل شركته.
+        if (!$isSuper && !in_array('manage_users', $actor['permissions'] ?? [], true) && !in_array($roleCode, $staffRoles, true)) {
+            Response::error('يمكنك إنشاء حسابات الموظفين فقط داخل شركتك.', 'FORBIDDEN', 403);
         }
         PasswordPolicy::validate($this->database, $password);
         return $this->database->transaction(function (PDO $pdo) use ($actor, $fullName, $username, $email, $phone, $password, $status, $roleCode, $companyId, $adminNotes, $languageId, $countryId, $cityId, $currencyId, $commissionType, $commissionValue, $agentCode, $coordinates, $staffRoles): array {
@@ -2160,14 +2402,16 @@ final class AdminService
                 $pdo->prepare('INSERT INTO company_users (company_id, user_id) VALUES (:company_id, :user_id)')->execute(['company_id' => $companyId, 'user_id' => $userId]);
                 $profile = ['company_user_id' => $userId];
             }
-            $this->audit->log((int) $actor['id'], (int) $companyId, 'admin_user_created', 'user', $userId, null, ['role_code' => $roleCode, 'status' => $status]);
+            $this->audit->log((int) $actor['id'], $companyId === null ? null : (int) $companyId, 'admin_user_created', 'user', $userId, null, ['role_code' => $roleCode, 'status' => $status]);
             return ['id' => $userId, 'full_name' => $fullName, 'username' => $username, 'email' => $email, 'phone' => $phone, 'status' => $status, 'role_code' => $role['code'], 'role_name' => $role['name_ar'], 'company_id' => $companyId, 'company_name' => $company['trade_name'] ?? null, 'admin_notes' => $adminNotes, 'language_id' => $languageId] + $profile;
         });
     }
 
     public function updateAdminUser(array $actor, int $userId, array $input): array
     {
-        $this->assertSuperAdmin($actor);
+        $this->assertStaffManagePermission($actor);
+        $this->assertTargetUserInScope($actor, $userId);
+        $isSuper = $this->isSuperAdmin($actor);
         $pdo = $this->database->pdo();
         if ($this->one($pdo, 'SELECT id FROM users WHERE id = :id', ['id' => $userId]) === null) {
             Response::error('المستخدم غير موجود.', 'NOT_FOUND', 404);
@@ -2182,6 +2426,10 @@ final class AdminService
         $adminNotes = $this->cleanOptionalNote($input['admin_notes'] ?? null);
         $languageId = $this->optionalId($input['language_id'] ?? null);
         $companyId = $this->optionalId($input['company_id'] ?? null);
+        if (!$isSuper) {
+            // A company manager can never move a user to another tenant.
+            $companyId = (int) ($actor['company_id'] ?? 0) ?: null;
+        }
         $countryId = $this->optionalId($input['country_id'] ?? null);
         $cityId = $this->optionalId($input['city_id'] ?? null);
         $commissionType = (string) ($input['commission_type'] ?? 'percentage');
@@ -2262,7 +2510,8 @@ final class AdminService
 
     public function updateUserStatus(array $actor, int $userId, array $input): array
     {
-        $this->assertSuperAdmin($actor);
+        $this->assertStaffManagePermission($actor);
+        $this->assertTargetUserInScope($actor, $userId);
         $status = (string) ($input['status'] ?? '');
         if (!in_array($status, ['active', 'suspended', 'pending'], true)) {
             Response::error('حالة المستخدم غير صالحة.', 'VALIDATION_ERROR', 422);
@@ -2284,7 +2533,8 @@ final class AdminService
 
     public function deleteUser(array $actor, int $userId): array
     {
-        $this->assertSuperAdmin($actor);
+        $this->assertStaffManagePermission($actor);
+        $this->assertTargetUserInScope($actor, $userId);
         if ((int) $actor['id'] === $userId) {
             Response::error('لا يمكنك حذف حسابك الحالي.', 'VALIDATION_ERROR', 422);
         }
@@ -2332,7 +2582,8 @@ final class AdminService
     /** @param array<string, mixed> $file @return array<string, string> */
     public function uploadUserProfileImage(array $actor, int $userId, array $file): array
     {
-        $this->assertSuperAdmin($actor);
+        $this->assertStaffManagePermission($actor);
+        $this->assertTargetUserInScope($actor, $userId);
         if ($this->one($this->database->pdo(), 'SELECT id FROM users WHERE id = :id', ['id' => $userId]) === null) {
             Response::error('المستخدم غير موجود.', 'NOT_FOUND', 404);
         }
@@ -2340,6 +2591,75 @@ final class AdminService
         $this->database->pdo()->prepare('UPDATE users SET profile_image_path = :path WHERE id = :id')->execute(['path' => $path, 'id' => $userId]);
         $this->audit->log((int) $actor['id'], null, 'admin_user_profile_image_updated', 'user', $userId, null, ['path' => $path]);
         return ['profile_image_path' => $path];
+    }
+
+    /** @return array<string, mixed> */
+    public function auditLog(array $actor, ?int $requestedCompanyId = null, array $filters = []): array
+    {
+        $companyId = $this->companyScope($actor, $requestedCompanyId);
+        $pdo = $this->database->pdo();
+        $params = [];
+        $where = '1=1';
+        if ($companyId !== null) {
+            $where .= ' AND al.company_id = :company_id';
+            $params['company_id'] = $companyId;
+        }
+        $actionInput = trim((string) ($filters['action'] ?? ''));
+        $action = $actionInput === '' ? '' : Security::cleanText($actionInput, 120);
+        if ($action !== '') {
+            $where .= ' AND al.action LIKE :action_filter';
+            $params['action_filter'] = '%' . $action . '%';
+        }
+        $entityInput = trim((string) ($filters['entity_type'] ?? ''));
+        $entityType = $entityInput === '' ? '' : Security::cleanText($entityInput, 80);
+        if ($entityType !== '') {
+            $where .= ' AND al.entity_type = :entity_type';
+            $params['entity_type'] = $entityType;
+        }
+        $userId = filter_var($filters['user_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($userId !== false) {
+            $where .= ' AND al.user_id = :user_id';
+            $params['user_id'] = $userId;
+        }
+        $from = (string) ($filters['date_from'] ?? '');
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) === 1) {
+            $where .= ' AND al.created_at >= :date_from';
+            $params['date_from'] = $from . ' 00:00:00';
+        }
+        $to = (string) ($filters['date_to'] ?? '');
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $to) === 1) {
+            $where .= ' AND al.created_at <= :date_to';
+            $params['date_to'] = $to . ' 23:59:59';
+        }
+        $items = $this->allPdo($pdo, "SELECT al.id, al.user_id, al.company_id, al.action, al.entity_type, al.entity_id, al.old_values, al.new_values, al.ip_address, al.created_at, u.full_name AS actor_name FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id WHERE {$where} ORDER BY al.created_at DESC, al.id DESC LIMIT 500", $params);
+        $entityTypes = $this->allPdo($pdo, 'SELECT DISTINCT entity_type FROM audit_logs al' . ($companyId !== null ? ' WHERE al.company_id = :company_id AND entity_type IS NOT NULL' : ' WHERE entity_type IS NOT NULL') . ' ORDER BY al.entity_type', $companyId !== null ? ['company_id' => $companyId] : []);
+        return ['items' => $items, 'entity_types' => array_values(array_filter(array_column($entityTypes, 'entity_type')))];
+    }
+
+    /** @return array<string, mixed> */
+    public function companyStaff(array $actor, ?int $requestedCompanyId = null, array $filters = []): array
+    {
+        $companyId = $this->companyScope($actor, $requestedCompanyId);
+        $pdo = $this->database->pdo();
+        $params = [];
+        $where = '1=1';
+        if ($companyId !== null) {
+            $where .= ' AND cu.company_id = :company_id';
+            $params['company_id'] = $companyId;
+        }
+        $status = (string) ($filters['status'] ?? '');
+        if (in_array($status, ['active', 'suspended', 'pending'], true)) {
+            $where .= ' AND u.status = :status';
+            $params['status'] = $status;
+        }
+        $queryInput = trim((string) ($filters['q'] ?? ''));
+        $query = $queryInput === '' ? '' : Security::cleanText($queryInput, 100);
+        if ($query !== '') {
+            $where .= ' AND (u.full_name LIKE :query OR u.email LIKE :query OR u.phone LIKE :query OR cu.employee_code LIKE :query)';
+            $params['query'] = '%' . $query . '%';
+        }
+        $items = $this->allPdo($pdo, "SELECT cu.id AS company_user_id, cu.company_id, cu.employee_code, cu.status AS membership_status, cu.created_at, u.id, u.full_name, u.username, u.email, u.phone, u.status, co.trade_name AS company_name, COALESCE((SELECT GROUP_CONCAT(DISTINCT r.code ORDER BY r.code SEPARATOR ', ') FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id), '') AS role_codes, COALESCE((SELECT GROUP_CONCAT(DISTINCT r.name_ar ORDER BY r.name_ar SEPARATOR '، ') FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id), '') AS role_names FROM company_users cu INNER JOIN users u ON u.id = cu.user_id INNER JOIN companies co ON co.id = cu.company_id WHERE {$where} ORDER BY cu.created_at DESC, cu.id DESC LIMIT 500", $params);
+        return ['items' => $items];
     }
 
     private function cleanOptionalNote(mixed $value): ?string
@@ -2602,27 +2922,17 @@ final class AdminService
 
     private function ensureAgentCodeColumn(): void
     {
-        $pdo = $this->database->pdo();
-        if ($pdo->query("SHOW COLUMNS FROM agents LIKE 'agent_code'")->fetchColumn() === false) {
-            $pdo->exec("ALTER TABLE agents ADD COLUMN agent_code CHAR(10) NULL AFTER user_id");
-            $pdo->exec("ALTER TABLE agents ADD UNIQUE KEY uq_agents_agent_code (agent_code)");
-        }
+        $this->database->ensureColumn('agents', 'agent_code', "ALTER TABLE agents ADD COLUMN agent_code CHAR(10) NULL AFTER user_id, ADD UNIQUE KEY uq_agents_agent_code (agent_code)");
     }
 
     private function ensureUserAdminNotesColumn(): void
     {
-        $pdo = $this->database->pdo();
-        if ($pdo->query("SHOW COLUMNS FROM users LIKE 'admin_notes'")->fetchColumn() === false) {
-            $pdo->exec("ALTER TABLE users ADD COLUMN admin_notes VARCHAR(500) NULL");
-        }
+        $this->database->ensureColumn('users', 'admin_notes', "ALTER TABLE users ADD COLUMN admin_notes VARCHAR(500) NULL");
     }
 
     private function ensureCurrencyDefaultColumn(): void
     {
-        $pdo = $this->database->pdo();
-        if ($pdo->query("SHOW COLUMNS FROM currencies LIKE 'is_default'")->fetchColumn() === false) {
-            $pdo->exec("ALTER TABLE currencies ADD COLUMN is_default TINYINT(1) NOT NULL DEFAULT 0 AFTER decimal_places");
-        }
+        $this->database->ensureColumn('currencies', 'is_default', "ALTER TABLE currencies ADD COLUMN is_default TINYINT(1) NOT NULL DEFAULT 0 AFTER decimal_places");
     }
 
     private function ensureCurrencyDefaultValue(): void
@@ -2646,6 +2956,18 @@ final class AdminService
     {
         if (!in_array('super_admin', $actor['roles'], true) && !in_array($permission, $actor['permissions'], true)) {
             Response::error('لا تملك الصلاحية اللازمة لهذه العملية.', 'FORBIDDEN', 403);
+        }
+    }
+
+    /** Allows global user managers or company staff managers (manage_company_staff). */
+    private function assertStaffManagePermission(array $actor): void
+    {
+        if ($this->isSuperAdmin($actor)) {
+            return;
+        }
+        $permissions = $actor['permissions'] ?? [];
+        if (!in_array('manage_users', $permissions, true) && !in_array('manage_company_staff', $permissions, true)) {
+            Response::error('لا تملك صلاحية إدارة موظفي الشركة.', 'FORBIDDEN', 403);
         }
     }
 
@@ -2847,106 +3169,59 @@ final class AdminService
 
     private function ensureBrokerTripColumns(): void
     {
-        $pdo = $this->database->pdo();
-        $virtual = $pdo->query("SHOW COLUMNS FROM buses LIKE 'is_virtual'")->fetchColumn();
-        if ($virtual === false) {
-            $pdo->exec('ALTER TABLE buses ADD COLUMN is_virtual TINYINT(1) NOT NULL DEFAULT 0 AFTER status');
-        }
-        $busType = $pdo->query("SHOW COLUMNS FROM trips LIKE 'bus_type'")->fetchColumn();
-        if ($busType === false) {
-            $pdo->exec("ALTER TABLE trips ADD COLUMN bus_type VARCHAR(100) NULL AFTER trip_type");
-        }
-        $seatCount = $pdo->query("SHOW COLUMNS FROM trips LIKE 'seat_count'")->fetchColumn();
-        if ($seatCount === false) {
-            $pdo->exec("ALTER TABLE trips ADD COLUMN seat_count SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER bus_type");
-        }
-        $commissionType = $pdo->query("SHOW COLUMNS FROM trips LIKE 'agent_commission_type'")->fetchColumn();
-        if ($commissionType === false) {
-            $pdo->exec("ALTER TABLE trips ADD COLUMN agent_commission_type ENUM('percentage','fixed') NULL AFTER bus_type");
-        }
-        $commissionValue = $pdo->query("SHOW COLUMNS FROM trips LIKE 'agent_commission_value'")->fetchColumn();
-        if ($commissionValue === false) {
-            $pdo->exec("ALTER TABLE trips ADD COLUMN agent_commission_value DECIMAL(12,4) NULL AFTER agent_commission_type");
-        }
+        $this->database->ensureColumn('buses', 'is_virtual', 'ALTER TABLE buses ADD COLUMN is_virtual TINYINT(1) NOT NULL DEFAULT 0 AFTER status');
+        $this->database->ensureColumn('trips', 'bus_type', "ALTER TABLE trips ADD COLUMN bus_type VARCHAR(100) NULL AFTER trip_type");
+        $this->database->ensureColumn('trips', 'seat_count', "ALTER TABLE trips ADD COLUMN seat_count SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER bus_type");
+        $this->database->ensureColumn('trips', 'agent_commission_type', "ALTER TABLE trips ADD COLUMN agent_commission_type ENUM('percentage','fixed') NULL AFTER bus_type");
+        $this->database->ensureColumn('trips', 'agent_commission_value', "ALTER TABLE trips ADD COLUMN agent_commission_value DECIMAL(12,4) NULL AFTER agent_commission_type");
     }
 
     private function ensureLocationColumns(): void
     {
-        $pdo = $this->database->pdo();
-        $companyLatitude = $pdo->query("SHOW COLUMNS FROM companies LIKE 'latitude'")->fetchColumn();
-        if ($companyLatitude === false) {
-            $pdo->exec('ALTER TABLE companies ADD COLUMN latitude DECIMAL(10,7) NULL AFTER address, ADD COLUMN longitude DECIMAL(10,7) NULL AFTER latitude');
-        }
-        $agentLatitude = $pdo->query("SHOW COLUMNS FROM agents LIKE 'latitude'")->fetchColumn();
-        if ($agentLatitude === false) {
-            $pdo->exec('ALTER TABLE agents ADD COLUMN latitude DECIMAL(10,7) NULL AFTER country_id, ADD COLUMN longitude DECIMAL(10,7) NULL AFTER latitude');
-        }
+        $this->database->ensureColumn('companies', 'latitude', 'ALTER TABLE companies ADD COLUMN latitude DECIMAL(10,7) NULL AFTER address, ADD COLUMN longitude DECIMAL(10,7) NULL AFTER latitude');
+        $this->database->ensureColumn('agents', 'latitude', 'ALTER TABLE agents ADD COLUMN latitude DECIMAL(10,7) NULL AFTER country_id, ADD COLUMN longitude DECIMAL(10,7) NULL AFTER latitude');
     }
 
     private function ensureBusFeatureColumns(): void
     {
-        $pdo = $this->database->pdo();
-        if ($pdo->query("SHOW COLUMNS FROM buses LIKE 'is_air_conditioned'")->fetchColumn() === false) {
-            $pdo->exec("ALTER TABLE buses ADD COLUMN is_air_conditioned TINYINT(1) NOT NULL DEFAULT 0 AFTER bus_type");
-        }
-        if ($pdo->query("SHOW COLUMNS FROM buses LIKE 'has_usb_charging'")->fetchColumn() === false) {
-            $pdo->exec("ALTER TABLE buses ADD COLUMN has_usb_charging TINYINT(1) NOT NULL DEFAULT 0 AFTER is_air_conditioned");
-        }
+        $this->database->ensureColumn('buses', 'is_air_conditioned', "ALTER TABLE buses ADD COLUMN is_air_conditioned TINYINT(1) NOT NULL DEFAULT 0 AFTER bus_type");
+        $this->database->ensureColumn('buses', 'has_usb_charging', "ALTER TABLE buses ADD COLUMN has_usb_charging TINYINT(1) NOT NULL DEFAULT 0 AFTER is_air_conditioned");
         foreach (['has_wifi' => 'has_usb_charging', 'has_toilet' => 'has_wifi', 'has_entertainment' => 'has_toilet', 'has_power_outlet' => 'has_entertainment', 'has_seat_belts' => 'has_power_outlet'] as $column => $after) {
-            if ($pdo->query("SHOW COLUMNS FROM buses LIKE '{$column}'")->fetchColumn() === false) {
-                $pdo->exec("ALTER TABLE buses ADD COLUMN {$column} TINYINT(1) NOT NULL DEFAULT 0 AFTER {$after}");
-            }
+            $this->database->ensureColumn('buses', $column, "ALTER TABLE buses ADD COLUMN {$column} TINYINT(1) NOT NULL DEFAULT 0 AFTER {$after}");
         }
     }
 
     private function ensureBusLayoutDesigner(): void
     {
         $pdo = $this->database->pdo();
-        if ($pdo->query("SHOW COLUMNS FROM buses LIKE 'floor_count'")->fetchColumn() === false) {
-            $pdo->exec("ALTER TABLE buses ADD COLUMN floor_count TINYINT UNSIGNED NOT NULL DEFAULT 1 AFTER seat_count");
-        }
+        $this->database->ensureColumn('buses', 'floor_count', "ALTER TABLE buses ADD COLUMN floor_count TINYINT UNSIGNED NOT NULL DEFAULT 1 AFTER seat_count");
         foreach (['x_position' => 'SMALLINT NOT NULL DEFAULT 0 AFTER column_code', 'y_position' => 'SMALLINT NOT NULL DEFAULT 0 AFTER x_position', 'rotation' => 'SMALLINT NOT NULL DEFAULT 0 AFTER y_position', 'side_code' => 'VARCHAR(16) NULL AFTER rotation', 'floor_no' => 'TINYINT UNSIGNED NOT NULL DEFAULT 1 AFTER side_code'] as $column => $definition) {
-            if ($pdo->query("SHOW COLUMNS FROM bus_seats LIKE '{$column}'")->fetchColumn() === false) {
-                $pdo->exec("ALTER TABLE bus_seats ADD COLUMN {$column} {$definition}");
-            }
+            $this->database->ensureColumn('bus_seats', $column, "ALTER TABLE bus_seats ADD COLUMN {$column} {$definition}");
         }
         $pdo->exec("CREATE TABLE IF NOT EXISTS bus_layout_elements (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,bus_id BIGINT UNSIGNED NOT NULL,element_type VARCHAR(32) NOT NULL,label_ar VARCHAR(160) NULL,x_position SMALLINT NOT NULL DEFAULT 0,y_position SMALLINT NOT NULL DEFAULT 0,width_units SMALLINT UNSIGNED NOT NULL DEFAULT 2,height_units SMALLINT UNSIGNED NOT NULL DEFAULT 1,rotation SMALLINT NOT NULL DEFAULT 0,floor_no TINYINT UNSIGNED NOT NULL DEFAULT 1,metadata_json LONGTEXT NULL,sort_order INT NOT NULL DEFAULT 0,created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,INDEX idx_bus_layout_elements_bus (bus_id,sort_order,id),CONSTRAINT fk_bus_layout_elements_bus FOREIGN KEY (bus_id) REFERENCES buses(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-        if ($pdo->query("SHOW COLUMNS FROM bus_layout_elements LIKE 'floor_no'")->fetchColumn() === false) {
-            $pdo->exec("ALTER TABLE bus_layout_elements ADD COLUMN floor_no TINYINT UNSIGNED NOT NULL DEFAULT 1 AFTER rotation");
-        }
+        $this->database->ensureColumn('bus_layout_elements', 'floor_no', "ALTER TABLE bus_layout_elements ADD COLUMN floor_no TINYINT UNSIGNED NOT NULL DEFAULT 1 AFTER rotation");
     }
 
     private function ensureMainRouteColumns(): void
     {
-        $pdo = $this->database->pdo();
-        $routeType = $pdo->query("SHOW COLUMNS FROM routes LIKE 'route_type'")->fetchColumn();
-        if ($routeType === false) {
-            $pdo->exec("ALTER TABLE routes ADD COLUMN route_type ENUM('normal','tourist') NOT NULL DEFAULT 'normal' AFTER name_ar");
-        }
-        $journeyType = $pdo->query("SHOW COLUMNS FROM routes LIKE 'journey_type'")->fetchColumn();
-        if ($journeyType === false) {
-            $pdo->exec("ALTER TABLE routes ADD COLUMN journey_type ENUM('direct','indirect') NOT NULL DEFAULT 'direct' AFTER route_type");
-        }
+        $this->database->ensureColumn('routes', 'route_type', "ALTER TABLE routes ADD COLUMN route_type ENUM('normal','tourist') NOT NULL DEFAULT 'normal' AFTER name_ar");
+        $this->database->ensureColumn('routes', 'journey_type', "ALTER TABLE routes ADD COLUMN journey_type ENUM('direct','indirect') NOT NULL DEFAULT 'direct' AFTER route_type");
     }
 
     private function ensureStationOwnershipColumns(): void
     {
-        $pdo = $this->database->pdo();
         $columns = [
             ['station_type', "ENUM('company','agent') NOT NULL DEFAULT 'company' AFTER longitude"],
             ['company_id', 'BIGINT UNSIGNED NULL AFTER station_type'],
             ['agent_id', 'BIGINT UNSIGNED NULL AFTER company_id'],
         ];
         foreach ($columns as [$column, $definition]) {
-            if ($pdo->query("SHOW COLUMNS FROM stations LIKE '{$column}'")->fetchColumn() === false) {
-                $pdo->exec("ALTER TABLE stations ADD COLUMN {$column} {$definition}");
-            }
+            $this->database->ensureColumn('stations', $column, "ALTER TABLE stations ADD COLUMN {$column} {$definition}");
         }
     }
 
     private function ensureOperationalFinanceColumns(): void
     {
-        $pdo = $this->database->pdo();
         $columns = [
             ['route_subroutes', 'company_amount', 'DECIMAL(14,2) NOT NULL DEFAULT 0.00 AFTER currency_id'],
             ['trip_segment_prices', 'company_amount', 'DECIMAL(14,2) NOT NULL DEFAULT 0.00 AFTER currency_id'],
@@ -2961,10 +3236,7 @@ final class AdminService
             ['trips', 'recurrence_index', 'SMALLINT UNSIGNED NULL AFTER recurrence_group'],
         ];
         foreach ($columns as [$table, $column, $definition]) {
-            $exists = $pdo->query("SHOW COLUMNS FROM `{$table}` LIKE '{$column}'")->fetchColumn();
-            if ($exists === false) {
-                $pdo->exec("ALTER TABLE `{$table}` ADD COLUMN `{$column}` {$definition}");
-            }
+            $this->database->ensureColumn($table, $column, "ALTER TABLE `{$table}` ADD COLUMN `{$column}` {$definition}");
         }
     }
 
@@ -3039,6 +3311,98 @@ final class AdminService
             Response::error('لا يمكن استخدام شركة خارج نطاق صلاحياتك.', 'FORBIDDEN', 403);
         }
         return (int) $actor['company_id'];
+    }
+
+    private function isSuperAdmin(array $actor): bool
+    {
+        return in_array('super_admin', $actor['roles'] ?? [], true);
+    }
+
+    /** Roles that live inside a company tenant and can be customised per company. */
+    private function companyScopedRoleCodes(): array
+    {
+        return ['company_admin', 'booking_officer', 'accountant', 'support', 'agent', 'driver'];
+    }
+
+    private function userCompanyId(int $userId): ?int
+    {
+        $pdo = $this->database->pdo();
+        $row = $this->one($pdo, 'SELECT company_id FROM company_users WHERE user_id = :id AND company_id IS NOT NULL LIMIT 1', ['id' => $userId]);
+        if ($row !== null) {
+            return (int) $row['company_id'];
+        }
+        $row = $this->one($pdo, 'SELECT company_id FROM user_roles WHERE user_id = :id AND company_id IS NOT NULL ORDER BY id LIMIT 1', ['id' => $userId]);
+        return $row === null ? null : (int) $row['company_id'];
+    }
+
+    /** Guard: a non super-admin actor may only touch users inside its own company. */
+    private function assertTargetUserInScope(array $actor, int $userId): void
+    {
+        if ($this->isSuperAdmin($actor)) {
+            return;
+        }
+        $companyId = (int) ($actor['company_id'] ?? 0);
+        if ($companyId <= 0 || $this->userCompanyId($userId) !== $companyId) {
+            Response::error('لا يمكنك إدارة مستخدم خارج نطاق شركتك.', 'FORBIDDEN', 403);
+        }
+    }
+
+    /** @return array{roles:list<array<string,mixed>>,permissions:list<array<string,mixed>>,role_permissions:list<array<string,mixed>>} */
+    private function accessCatalogForActor(array $actor, bool $isSuper): array
+    {
+        $pdo = $this->database->pdo();
+        if ($isSuper) {
+            return [
+                'roles' => $this->allPdo($pdo, 'SELECT id, code, name_ar FROM roles ORDER BY id', []),
+                'permissions' => $this->allPdo($pdo, 'SELECT id, code, name_ar, module_code FROM permissions ORDER BY module_code, name_ar', []),
+                'role_permissions' => $this->allPdo($pdo, 'SELECT role_id, permission_id FROM role_permissions ORDER BY role_id, permission_id', []),
+            ];
+        }
+        $companyId = (int) ($actor['company_id'] ?? 0);
+        $codes = $this->companyScopedRoleCodes();
+        $holders = implode(',', array_fill(0, count($codes), '?'));
+        $roleStatement = $pdo->prepare("SELECT id, code, name_ar FROM roles WHERE code IN ({$holders}) ORDER BY id");
+        $roleStatement->execute($codes);
+        $roles = $roleStatement->fetchAll(PDO::FETCH_ASSOC);
+        $overridden = [];
+        foreach ($this->allPdo($pdo, 'SELECT role_id, permission_id FROM company_role_permissions WHERE company_id = :company_id', ['company_id' => $companyId]) as $row) {
+            $overridden[(int) $row['role_id']] = true;
+        }
+        $globalRows = $this->allPdo($pdo, 'SELECT role_id, permission_id FROM role_permissions ORDER BY role_id, permission_id', []);
+        $effective = [];
+        foreach ($globalRows as $row) {
+            if (!isset($overridden[(int) $row['role_id']])) {
+                $effective[] = $row;
+            }
+        }
+        foreach ($this->allPdo($pdo, 'SELECT role_id, permission_id FROM company_role_permissions WHERE company_id = :company_id ORDER BY role_id, permission_id', ['company_id' => $companyId]) as $row) {
+            $effective[] = $row;
+        }
+        return [
+            'roles' => $roles,
+            'permissions' => $this->allPdo($pdo, 'SELECT id, code, name_ar, module_code FROM permissions ORDER BY module_code, name_ar', []),
+            'role_permissions' => $effective,
+        ];
+    }
+
+    private function usersSelectSql(): string
+    {
+        return "SELECT u.id, u.full_name, u.username, u.email, u.phone, u.status, u.created_at, u.admin_notes,
+            (SELECT ulp.language_id FROM user_language_preferences ulp WHERE ulp.user_id = u.id LIMIT 1) AS language_id,
+            (SELECT a.id FROM agents a WHERE a.user_id = u.id LIMIT 1) AS agent_id,
+            (SELECT a.agent_code FROM agents a WHERE a.user_id = u.id LIMIT 1) AS agent_code,
+            (SELECT a.country_id FROM agents a WHERE a.user_id = u.id LIMIT 1) AS agent_country_id,
+            (SELECT a.commission_type FROM agents a WHERE a.user_id = u.id LIMIT 1) AS agent_commission_type,
+            (SELECT a.commission_value FROM agents a WHERE a.user_id = u.id LIMIT 1) AS agent_commission_value,
+            (SELECT a.status FROM agents a WHERE a.user_id = u.id LIMIT 1) AS agent_status,
+            (SELECT c.id FROM customers c WHERE c.user_id = u.id LIMIT 1) AS customer_id,
+            (SELECT c.country_id FROM customers c WHERE c.user_id = u.id LIMIT 1) AS customer_country_id,
+            (SELECT c.city_id FROM customers c WHERE c.user_id = u.id LIMIT 1) AS customer_city_id,
+            COALESCE((SELECT GROUP_CONCAT(DISTINCT r.code ORDER BY r.code SEPARATOR ', ') FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id), '') AS role_codes,
+            COALESCE((SELECT GROUP_CONCAT(DISTINCT r.name_ar ORDER BY r.name_ar SEPARATOR '، ') FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id), '') AS role_names,
+            COALESCE((SELECT GROUP_CONCAT(DISTINCT CAST(ur.company_id AS CHAR) ORDER BY ur.company_id SEPARATOR ',') FROM user_roles ur WHERE ur.user_id = u.id AND ur.company_id IS NOT NULL), '') AS company_ids,
+            (SELECT COUNT(DISTINCT p.id) FROM user_roles ur INNER JOIN role_permissions rp ON rp.role_id = ur.role_id INNER JOIN permissions p ON p.id = rp.permission_id WHERE ur.user_id = u.id) AS permission_count
+            FROM users u";
     }
 
     /** @param array<string, mixed> $params @return array<string, mixed>|null */

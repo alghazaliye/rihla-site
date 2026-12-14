@@ -3,14 +3,21 @@ declare(strict_types=1);
 
 namespace App\Includes;
 
+use App\Classes\Database;
 use PDO;
 use RuntimeException;
 
 final class InvoiceService
 {
+    public function __construct(private Database $database)
+    {
+    }
+
     public function issueForPayment(PDO $pdo, int $paymentId): ?array
     {
-        $tables = (int) $pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN ('tax_settings','invoices','invoice_lines')")->fetchColumn();
+        $tables = ($this->database->hasTable('tax_settings') ? 1 : 0)
+            + ($this->database->hasTable('invoices') ? 1 : 0)
+            + ($this->database->hasTable('invoice_lines') ? 1 : 0);
         if ($tables < 3) return null;
         $payment = $this->one($pdo, 'SELECT p.*, b.booking_number, b.subtotal_amount, b.discount_amount, b.tax_amount, b.tax_rate, b.tax_snapshot_json, b.total_amount, b.company_id, b.customer_id, b.currency_id, cu.code AS currency_code, cu.decimal_places, cu.symbol_ar, t.trip_number, customer_user.full_name AS customer_name, customer_user.email AS customer_email, customer_user.phone AS customer_phone FROM payments p INNER JOIN bookings b ON b.id = p.booking_id INNER JOIN currencies cu ON cu.id = b.currency_id INNER JOIN trips t ON t.id = b.trip_id LEFT JOIN customers customer ON customer.id = b.customer_id LEFT JOIN users customer_user ON customer_user.id = customer.user_id WHERE p.id = :id LIMIT 1', ['id' => $paymentId]);
         if ($payment === null) return null;

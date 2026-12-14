@@ -1,0 +1,142 @@
+<resources>
+    <string name="app_name">Rihla</string>
+    <string name="tagline">Your intercity bus booking companion</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_bookings">My Bookings</string>
+    <string name="nav_account">Account</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_rihla_logo">Rihla logo</string>
+    <string name="cd_swap_cities">Swap origin and destination cities</string>
+    <string name="cd_toggle_password">Show or hide password</string>
+    <string name="cd_notifications">Notifications</string>
+    <string name="cd_refresh">Refresh</string>
+    <string name="cd_menu">Side menu</string>
+
+    <!-- Common States -->
+    <string name="retry">Retry</string>
+    <string name="cancel">Cancel</string>
+    <string name="confirm">Confirm</string>
+    <string name="save">Save</string>
+    <string name="close">Close</string>
+    <string name="loading">Loading...</string>
+    <string name="error_no_internet">No internet connection. Please check your network and retry.</string>
+    <string name="error_session_expired">Session expired. Please sign in to continue.</string>
+    <string name="error_server_unconfigured_title">Awaiting Backend Connection</string>
+    <string name="error_server_unconfigured_body">API_BASE_URL is currently set to the placeholder (YOUR_DOMAIN). Pass RIHLA_API_BASE_URL_DEBUG (e.g. http://100.88.166.4:8081/rihla-site/api/v1/index.php or http://10.0.2.2:8081/rihla-site/api/v1/index.php for emulator) to connect.</string>
+    <string name="server_status_chip_pending">Ready to Connect (No Live Server)</string>
+    <string name="server_status_chip_connected">Server Connected</string>
+
+    <!-- Auth -->
+    <string name="login_welcome">Welcome to Rihla</string>
+    <string name="login_subtitle">Sign in to manage your trips, bookings, and tickets</string>
+    <string name="field_email_or_username">Email or Username</string>
+    <string name="field_password">Password</string>
+    <string name="action_login">Sign In</string>
+    <string name="action_login_otp">Sign In with OTP</string>
+    <string name="action_forgot_password">Forgot password?</string>
+    <string name="action_create_account">Create Account</string>
+    <string name="action_browse_as_guest">Browse Trips as Guest</string>
+
+    <!-- Register -->
+    <string name="register_title">Create Passenger Account</string>
+    <string name="register_subtitle">Enter your details matching the Rihla registration form</string>
+    <string name="field_full_name">Full Name</string>
+    <string name="field_phone">Phone Number</string>
+    <string name="field_country">Country</string>
+    <string name="field_city">City</string>
+    <string name="field_email">Email Address</string>
+    <string name="field_password_secret">Password</string>
+    <string name="field_confirm_password">Confirm Password</string>
+    <string name="action_register">Create Account</string>
+
+    <!-- Forgot / Reset Password / OTP -->
+    <string name="forgot_title">Password Recovery</string>
+    <string name="forgot_notice">Enter your registered email or phone number to receive a password-reset OTP without disclosing account existence.</string>
+    <string name="action_send_recovery_code">Send Recovery Code</string>
+    <string name="otp_title">OTP Verification</string>
+    <string name="otp_enter_code">Enter the verification code sent to:</string>
+    <string name="otp_verify">Verify</string>
+    <string name="otp_resend">Resend Code</string>
+    <string name="otp_resend_countdown">Resend in %1$ds</string>
+    <string name="reset_password_title">Reset Password</string>
+    <string name="field_new_password">New Password</string>
+    <string name="field_confirm_new_password">Confirm New Password</string>
+    <string name="action_reset_password">Update Password</string>
+    <string name="back_to_login">Back to Sign In</string>
+
+    <!-- Home Search -->
+    <string name="home_greeting">Your journey starts here</string>
+    <string name="home_hero_cta">Start exploring trips</string>
+    <string name="home_search_card_title">Search for a Trip</string>
+    <string name="field_origin_city">Origin City</string>
+    <string name="field_destination_city">Destination City</string>
+    <string name="field_travel_date">Travel Date</string>
+    <string name="field_passengers_count">Passengers</string>
+    <string name="action_search_trips">Search Trips</string>
+    <string name="select_city_placeholder">Select City</string>
+    <string name="no_cities_loaded">Cities are not loaded yet because the server is not connected.</string>
+    <string name="cd_toggle_theme">Switch light or dark theme</string>
+    <string name="home_upcoming_bookings_title">Your Upcoming Bookings</string>
+    <string name="home_upcoming_bookings_empty_title">No upcoming bookings yet</string>
+    <string name="home_upcoming_bookings_empty_subtitle">Plan your next intercity trip and book your seat in seconds.</string>
+    <string name="home_upcoming_bookings_guest_subtitle">Sign in to follow your upcoming bookings and digital tickets.</string>
+    <string name="action_view_details">View Details</string>
+    <string name="action_manage_booking">Manage Booking</string>
+
+    <!-- Results & Details -->
+    <string name="results_title">Trip Results</string>
+    <string name="action_edit_search">Edit Search</string>
+    <string name="action_sort_filter">Sort &amp; Filter</string>
+    <string name="no_trips_found">No trips found matching your search.</string>
+    <string name="trip_details_title">Trip Details</string>
+    <string name="segments_title">Select Trip Segment</string>
+    <string name="action_choose_seats">Choose Seats</string>
+
+    <!-- Seats -->
+    <string name="seats_title">Seat Selection</string>
+    <string name="seat_available">Available</string>
+    <string name="seat_reserved">Reserved</string>
+    <string name="seat_selected">Selected</string>
+    <string name="seat_vip">VIP</string>
+    <string name="seat_ladies">Ladies</string>
+    <string name="seat_accessible">Accessible</string>
+    <string name="action_continue_passengers">Passenger Details</string>
+
+    <!-- Passengers -->
+    <string name="passengers_title">Passenger Details</string>
+    <string name="prefill_from_account">Prefill from my account</string>
+    <string name="action_review_booking">Review Booking</string>
+
+    <!-- Review & Payment -->
+    <string name="review_payment_title">Review &amp; Payment</string>
+    <string name="action_submit_booking">Confirm &amp; Submit Booking</string>
+    <string name="upload_receipt">Upload Transfer Receipt</string>
+
+    <!-- Bookings & Tickets -->
+    <string name="bookings_title">My Bookings</string>
+    <string name="booking_detail_title">Booking &amp; Ticket Details</string>
+    <string name="ticket_pending_notice">Ticket has not been issued by the server yet. The official QR code will appear once confirmed.</string>
+
+    <!-- Account -->
+    <string name="account_title">Profile &amp; Settings</string>
+    <string name="edit_profile_title">Edit Profile</string>
+    <string name="notifications_title">Notifications</string>
+    <string name="notifications_mark_all_read">Mark all read</string>
+    <string name="notifications_filter_all">All</string>
+    <string name="notifications_filter_unread">Unread</string>
+    <string name="notifications_empty_title">No notifications yet</string>
+    <string name="notifications_empty_subtitle">Booking updates, tickets, and trip alerts will appear here.</string>
+    <string name="notifications_unread_empty_title">All caught up</string>
+    <string name="notifications_unread_empty_subtitle">You have read all of your notifications.</string>
+    <string name="theme_setting">App Appearance</string>
+    <string name="theme_auto">Auto</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_auto_hint">Follows device theme automatically</string>
+    <string name="language_setting">App Language</string>
+    <string name="language_ar">العربية</string>
+    <string name="language_en">English</string>
+    <string name="action_logout">Sign Out</string>
+</resources>

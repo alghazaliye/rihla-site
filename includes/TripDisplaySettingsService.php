@@ -71,9 +71,9 @@ final class TripDisplaySettingsService
             updated_by BIGINT UNSIGNED NULL,
             updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-        if ($pdo->query("SHOW COLUMNS FROM trip_display_settings LIKE 'show_price_change_badge'")->fetchColumn() === false) { $pdo->exec("ALTER TABLE trip_display_settings ADD COLUMN show_price_change_badge TINYINT(1) NOT NULL DEFAULT 0 AFTER show_agent_commission"); }
+        $this->database->ensureColumn('trip_display_settings', 'show_price_change_badge', "ALTER TABLE trip_display_settings ADD COLUMN show_price_change_badge TINYINT(1) NOT NULL DEFAULT 0 AFTER show_agent_commission");
         foreach (['allow_agent_payment', 'allow_company_payment', 'allow_bank_transfer'] as $column) {
-            if ($pdo->query("SHOW COLUMNS FROM trip_display_settings LIKE '{$column}'")->fetchColumn() === false) { $pdo->exec("ALTER TABLE trip_display_settings ADD COLUMN {$column} TINYINT(1) NOT NULL DEFAULT 1"); }
+            $this->database->ensureColumn('trip_display_settings', $column, "ALTER TABLE trip_display_settings ADD COLUMN {$column} TINYINT(1) NOT NULL DEFAULT 1");
         }
         $pdo->exec("INSERT IGNORE INTO trip_display_settings (id, show_company_cost, show_available_seats, show_bookings_button, show_agent_commission, show_price_change_badge, allow_agent_payment, allow_company_payment, allow_bank_transfer) VALUES (1, 0, 1, 1, 1, 0, 1, 1, 1)");
     }

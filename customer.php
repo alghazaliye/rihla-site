@@ -158,13 +158,15 @@ $iconHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $ico
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="dns-prefetch" href="//fonts.googleapis.com">
   <link rel="dns-prefetch" href="//cdn.jsdelivr.net">
-  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="<?= Security::escape($bootstrapCss) ?>">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/app.css?v=20261205-02">
-  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/public-template.css?v=20261204-02">
+  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/app.css?v=20261214-04">
+  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/public-template.css?v=20261212-04">
   <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/bus-features.css?v=20261203-04">
-  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/design-system.css?v=20261203-03">
+  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/design-system.css?v=20261212-01">
+  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/apple-liquid-glass.css?v=20261212-01">
+  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/apple-ui.js?v=20261212-02"></script>
 </head>
 
 <body class="customer-page" data-api-base="<?= Security::escape($publicBasePath) ?>/api/v1" data-language-code="<?= Security::escape($languageCode) ?>" data-language-direction="<?= Security::escape($languageDirection) ?>">
@@ -181,9 +183,9 @@ $iconHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $ico
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/qrcode.min.js?v=1" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/qrcode-compat.js?v=1" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/trip-sort.js?v=20260824-1" defer></script>
-  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/public-template.js?v=20261204-02" defer></script>
-  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/i18n.js?v=20260901-account" defer></script>
-  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/app.js?v=20261205-03" defer></script>
+  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/public-template.js?v=20261212-04" defer></script>
+  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/i18n.js?v=20261212-01" defer></script>
+  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/app.js?v=20261214-15" defer></script>
 </body>
 
 </html>

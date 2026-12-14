@@ -101,10 +101,12 @@ CREATE TABLE IF NOT EXISTS companies (
   phone VARCHAR(32) NULL,
   email VARCHAR(190) NULL,
   base_currency_id BIGINT UNSIGNED NOT NULL,
+  manager_user_id BIGINT UNSIGNED NULL,
   status ENUM('active','suspended') NOT NULL DEFAULT 'active',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_companies_country_status (country_id, status),
+  INDEX idx_companies_manager (manager_user_id),
   CONSTRAINT fk_companies_country FOREIGN KEY (country_id) REFERENCES countries(id),
   CONSTRAINT fk_companies_currency FOREIGN KEY (base_currency_id) REFERENCES currencies(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -384,7 +386,8 @@ CREATE TABLE IF NOT EXISTS passengers (
 
 CREATE TABLE IF NOT EXISTS agents (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  company_id BIGINT UNSIGNED NOT NULL,
+  -- NULL company_id means a "system agent" that may operate across all active companies.
+  company_id BIGINT UNSIGNED NULL,
   user_id BIGINT UNSIGNED NOT NULL UNIQUE,
   agent_code CHAR(10) NULL UNIQUE,
   country_id BIGINT UNSIGNED NOT NULL,
@@ -397,7 +400,7 @@ CREATE TABLE IF NOT EXISTS agents (
   block_at_minimum_balance TINYINT(1) NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_agents_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+  CONSTRAINT fk_agents_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE SET NULL,
   CONSTRAINT fk_agents_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   CONSTRAINT fk_agents_country FOREIGN KEY (country_id) REFERENCES countries(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -679,6 +682,39 @@ CREATE TABLE IF NOT EXISTS company_settlements (
   CONSTRAINT fk_settlements_user FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS vouchers (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  company_id BIGINT UNSIGNED NOT NULL,
+  currency_id BIGINT UNSIGNED NOT NULL,
+  account_id BIGINT UNSIGNED NULL,
+  voucher_number VARCHAR(32) NOT NULL,
+  voucher_type ENUM('receipt','payment') NOT NULL,
+  amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+  party_type ENUM('agent','customer','company','other') NOT NULL DEFAULT 'other',
+  party_id BIGINT UNSIGNED NULL,
+  party_name VARCHAR(180) NULL,
+  payment_method ENUM('cash','bank_transfer','wallet','card','other') NOT NULL DEFAULT 'cash',
+  bank_id BIGINT UNSIGNED NULL,
+  booking_id BIGINT UNSIGNED NULL,
+  description_ar VARCHAR(500) NULL,
+  status ENUM('draft','posted','cancelled') NOT NULL DEFAULT 'posted',
+  created_by_user_id BIGINT UNSIGNED NULL,
+  posted_at DATETIME NULL,
+  cancelled_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_vouchers_company_number (company_id, voucher_number),
+  INDEX idx_vouchers_company_date (company_id, created_at),
+  INDEX idx_vouchers_type_status (voucher_type, status),
+  INDEX idx_vouchers_party (party_type, party_id),
+  CONSTRAINT fk_vouchers_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+  CONSTRAINT fk_vouchers_currency FOREIGN KEY (currency_id) REFERENCES currencies(id),
+  CONSTRAINT fk_vouchers_account FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE SET NULL,
+  CONSTRAINT fk_vouchers_bank FOREIGN KEY (bank_id) REFERENCES banks(id) ON DELETE SET NULL,
+  CONSTRAINT fk_vouchers_booking FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE SET NULL,
+  CONSTRAINT fk_vouchers_user FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS notifications (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id BIGINT UNSIGNED NOT NULL,
@@ -734,6 +770,7 @@ CREATE TABLE IF NOT EXISTS user_devices (
   browser VARCHAR(100) NULL,
   last_ip_address VARCHAR(45) NULL,
   last_seen_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  blocked TINYINT(1) NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_user_device (user_id, device_identifier),
   CONSTRAINT fk_user_devices_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -1060,3 +1097,196 @@ WHERE NOT EXISTS (SELECT 1 FROM payment_gateway_settings WHERE provider_code = '
 -- Keep the payment environment immutable for refunds and reconciliation.
 ALTER TABLE payments
   ADD COLUMN IF NOT EXISTS gateway_environment VARCHAR(16) NULL AFTER gateway_provider;
+
+-- ===========================================================================
+-- Tenant governance & agent portal (kept in sync with the idempotent
+-- migrations: company_tenant_governance_migration.sql,
+-- agent_portal_governance_migration.sql, security_sessions_migration.sql).
+-- ===========================================================================
+
+-- Company-scoped role permission overrides. Absence => inherit global role_permissions.
+CREATE TABLE IF NOT EXISTS company_role_permissions (
+  company_id BIGINT UNSIGNED NOT NULL,
+  role_id BIGINT UNSIGNED NOT NULL,
+  permission_id BIGINT UNSIGNED NOT NULL,
+  granted_by BIGINT UNSIGNED NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (company_id, role_id, permission_id),
+  KEY idx_crp_role (role_id),
+  KEY idx_crp_permission (permission_id),
+  CONSTRAINT fk_crp_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+  CONSTRAINT fk_crp_role FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE CASCADE,
+  CONSTRAINT fk_crp_permission FOREIGN KEY (permission_id) REFERENCES permissions(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Booking requests: cancellation / modification / route change.
+CREATE TABLE IF NOT EXISTS booking_requests (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  request_number VARCHAR(32) NOT NULL UNIQUE,
+  booking_id BIGINT UNSIGNED NOT NULL,
+  trip_id BIGINT UNSIGNED NULL,
+  company_id BIGINT UNSIGNED NULL,
+  agent_id BIGINT UNSIGNED NULL,
+  requested_by_user_id BIGINT UNSIGNED NOT NULL,
+  request_type ENUM('cancel','modify','route_change') NOT NULL,
+  status ENUM('new','under_review','approved','rejected','executed','cancelled') NOT NULL DEFAULT 'new',
+  current_summary VARCHAR(600) NULL,
+  requested_changes_json JSON NULL,
+  reason VARCHAR(500) NULL,
+  decision_reason VARCHAR(500) NULL,
+  ticket_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+  penalty_rate DECIMAL(6,3) NOT NULL DEFAULT 0,
+  penalty_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+  refund_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+  currency_id BIGINT UNSIGNED NULL,
+  fee_snapshot_json JSON NULL,
+  refund_status ENUM('none','pending','refunded') NOT NULL DEFAULT 'none',
+  handled_by_user_id BIGINT UNSIGNED NULL,
+  handled_at DATETIME NULL,
+  executed_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_booking_requests_company (company_id, status, created_at),
+  INDEX idx_booking_requests_agent (agent_id, created_at),
+  INDEX idx_booking_requests_booking (booking_id),
+  INDEX idx_booking_requests_type_status (request_type, status),
+  CONSTRAINT fk_breq_booking FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE,
+  CONSTRAINT fk_breq_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE SET NULL,
+  CONSTRAINT fk_breq_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE SET NULL,
+  CONSTRAINT fk_breq_requester FOREIGN KEY (requested_by_user_id) REFERENCES users(id),
+  CONSTRAINT fk_breq_handler FOREIGN KEY (handled_by_user_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_breq_currency FOREIGN KEY (currency_id) REFERENCES currencies(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Append-only history for each booking request.
+CREATE TABLE IF NOT EXISTS booking_request_logs (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  request_id BIGINT UNSIGNED NOT NULL,
+  action VARCHAR(64) NOT NULL,
+  from_status VARCHAR(32) NULL,
+  to_status VARCHAR(32) NULL,
+  actor_user_id BIGINT UNSIGNED NULL,
+  notes VARCHAR(500) NULL,
+  meta_json JSON NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_booking_request_logs_request (request_id, created_at),
+  CONSTRAINT fk_breqlog_request FOREIGN KEY (request_id) REFERENCES booking_requests(id) ON DELETE CASCADE,
+  CONSTRAINT fk_breqlog_actor FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Platform-wide fee/penalty policy (single row, id = 1).
+CREATE TABLE IF NOT EXISTS platform_fee_policy (
+  id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+  cancellation_fee_percent DECIMAL(6,3) NOT NULL DEFAULT 0,
+  cancellation_fee_fixed DECIMAL(14,2) NOT NULL DEFAULT 0,
+  modification_fee_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+  route_change_fee_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+  allow_cancel TINYINT(1) NOT NULL DEFAULT 1,
+  allow_modify TINYINT(1) NOT NULL DEFAULT 1,
+  allow_route_change TINYINT(1) NOT NULL DEFAULT 1,
+  cancel_min_hours_before INT NOT NULL DEFAULT 0,
+  modify_min_hours_before INT NOT NULL DEFAULT 0,
+  terms_ar VARCHAR(1200) NULL,
+  updated_by_user_id BIGINT UNSIGNED NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO platform_fee_policy (id) VALUES (1);
+
+-- Per-company fee/penalty policy. When absent, the platform policy applies.
+CREATE TABLE IF NOT EXISTS company_fee_policies (
+  company_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+  cancellation_fee_percent DECIMAL(6,3) NOT NULL DEFAULT 0,
+  cancellation_fee_fixed DECIMAL(14,2) NOT NULL DEFAULT 0,
+  modification_fee_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+  route_change_fee_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+  allow_cancel TINYINT(1) NOT NULL DEFAULT 1,
+  allow_modify TINYINT(1) NOT NULL DEFAULT 1,
+  allow_route_change TINYINT(1) NOT NULL DEFAULT 1,
+  cancel_min_hours_before INT NOT NULL DEFAULT 0,
+  modify_min_hours_before INT NOT NULL DEFAULT 0,
+  terms_ar VARCHAR(1200) NULL,
+  updated_by_user_id BIGINT UNSIGNED NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_cfp_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+  CONSTRAINT fk_cfp_user FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Per-company city activation / freeze (public city data stays shared).
+CREATE TABLE IF NOT EXISTS company_cities (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  company_id BIGINT UNSIGNED NOT NULL,
+  city_id BIGINT UNSIGNED NOT NULL,
+  status ENUM('active','frozen') NOT NULL DEFAULT 'active',
+  updated_by_user_id BIGINT UNSIGNED NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_company_city (company_id, city_id),
+  CONSTRAINT fk_cc_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+  CONSTRAINT fk_cc_city FOREIGN KEY (city_id) REFERENCES cities(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Per-company currency settings + independent exchange rate.
+CREATE TABLE IF NOT EXISTS company_currencies (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  company_id BIGINT UNSIGNED NOT NULL,
+  currency_id BIGINT UNSIGNED NOT NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  is_default TINYINT(1) NOT NULL DEFAULT 0,
+  exchange_rate DECIMAL(18,8) NULL,
+  updated_by_user_id BIGINT UNSIGNED NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_company_currency (company_id, currency_id),
+  CONSTRAINT fk_ccur_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ccur_currency FOREIGN KEY (currency_id) REFERENCES currencies(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Exchange-rate change history per company.
+CREATE TABLE IF NOT EXISTS company_exchange_rate_logs (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  company_id BIGINT UNSIGNED NOT NULL,
+  currency_id BIGINT UNSIGNED NOT NULL,
+  old_rate DECIMAL(18,8) NULL,
+  new_rate DECIMAL(18,8) NULL,
+  changed_by_user_id BIGINT UNSIGNED NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_cerl_company (company_id, currency_id, created_at),
+  CONSTRAINT fk_cerl_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+  CONSTRAINT fk_cerl_currency FOREIGN KEY (currency_id) REFERENCES currencies(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Login sessions (device/session security and company-scoped session isolation).
+CREATE TABLE IF NOT EXISTS user_sessions (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  session_hash CHAR(64) NOT NULL,
+  device_identifier CHAR(64) NULL,
+  status ENUM('active','expired','logged_out','revoked') NOT NULL DEFAULT 'active',
+  device_type VARCHAR(40) NULL,
+  operating_system VARCHAR(120) NULL,
+  browser VARCHAR(160) NULL,
+  ip_address VARCHAR(45) NULL,
+  location_label VARCHAR(180) NULL,
+  last_activity_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  expires_at DATETIME NOT NULL,
+  ended_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_user_sessions_hash (session_hash),
+  KEY idx_user_sessions_user_status (user_id, status, last_activity_at),
+  KEY idx_user_sessions_expiry (status, expires_at),
+  CONSTRAINT fk_user_sessions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Single-row security policy (id = 1).
+CREATE TABLE IF NOT EXISTS security_settings (
+  id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+  allow_multiple_sessions TINYINT(1) NOT NULL DEFAULT 1,
+  allow_multiple_devices TINYINT(1) NOT NULL DEFAULT 1,
+  max_sessions_per_user SMALLINT UNSIGNED NOT NULL DEFAULT 5,
+  max_devices_per_user SMALLINT UNSIGNED NOT NULL DEFAULT 5,
+  idle_timeout_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 30,
+  updated_by BIGINT UNSIGNED NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_security_settings_user FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO security_settings (id) VALUES (1);

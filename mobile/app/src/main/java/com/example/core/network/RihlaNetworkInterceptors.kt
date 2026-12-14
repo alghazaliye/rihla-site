@@ -1,0 +1,415 @@
+package com.example.core.network
+
+import com.example.BuildConfig
+import com.example.core.config.NetworkConfig
+import com.example.core.security.SessionStorage
+import com.squareup.moshi.JsonAdapter
+import com.squareup.moshi.JsonReader
+import com.squareup.moshi.JsonWriter
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.runBlocking
+import java.lang.reflect.Type
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Interceptor
+import okhttp3.OkHttpClient
+import okhttp3.Response
+import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.Retrofit
+import retrofit2.converter.moshi.MoshiConverterFactory
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+class RihlaCookieJar(
+    private val sessionStorage: SessionStorage,
+) : CookieJar {
+    private val cookieStore = ConcurrentHashMap<String, MutableList<Cookie>>()
+
+    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        if (cookies.isEmpty()) return
+        val host = url.host
+        val current = cookieStore.getOrPut(host) { mutableListOf() }
+        synchronized(current) {
+            for (incoming in cookies) {
+                current.removeAll { it.name == incoming.name && it.path == incoming.path }
+                if (incoming.expiresAt > System.currentTimeMillis()) {
+                    current.add(incoming)
+                }
+            }
+            val header = current.joinToString("; ") { "${it.name}=${it.value}" }
+            runBlocking { sessionStorage.saveCookieHeader(header.ifBlank { null }) }
+        }
+    }
+
+    override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        val now = System.currentTimeMillis()
+        val host = url.host
+        val current = cookieStore[host]
+        if (current != null) {
+            synchronized(current) {
+                current.removeAll { it.expiresAt <= now }
+                if (current.isNotEmpty()) return current.toList()
+            }
+        }
+        val persistedHeader = runBlocking { sessionStorage.getCookieHeader() } ?: return emptyList()
+        val hydrated = persistedHeader.split(";").mapNotNull { pair ->
+            val idx = pair.indexOf('=')
+            if (idx <= 0) return@mapNotNull null
+            val name = pair.substring(0, idx).trim()
+            val value = pair.substring(idx + 1).trim()
+            Cookie.Builder().name(name).value(value).domain(host).build()
+        }.toMutableList()
+        if (hydrated.isNotEmpty()) {
+            cookieStore.putIfAbsent(host, hydrated)
+        }
+        return hydrated.toList()
+    }
+
+    fun clear() {
+        cookieStore.clear()
+    }
+}
+
+class RihlaAuthCsrfInterceptor(
+    private val sessionStorage: SessionStorage,
+    private val baseUrlProvider: () -> String = { NetworkConfig.rawBaseUrl },
+    private val normalizedBaseProvider: () -> String = { NetworkConfig.normalizedBaseUrlForRetrofit() },
+) : Interceptor {
+
+    private val mutatingMethods = setOf("POST", "PUT", "PATCH", "DELETE")
+
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val original = chain.request()
+        val rawBase = baseUrlProvider()
+        val requestUrl = if (rawBase.contains("index.php", ignoreCase = true) ||
+            !rawBase.contains("YOUR_DOMAIN", ignoreCase = true)
+        ) {
+            rewriteToIndexRoute(original.url, normalizedBaseProvider())
+        } else {
+            original.url
+        }
+
+        val bearerToken = runBlocking { sessionStorage.getBearerToken() }
+        val csrf = runBlocking { sessionStorage.getCsrfToken() }
+
+        val built = buildRequestWithHeaders(
+            original = original,
+            requestUrl = requestUrl,
+            bearerToken = bearerToken,
+            csrfToken = csrf,
+        )
+        val response = chain.proceed(built)
+        captureCsrfHeader(response)
+
+        val route = requestUrl.queryParameter("route").orEmpty()
+        if (response.code == 403 && route != "health") {
+            val bodySnippet = runCatching { response.peekBody(4096).string() }.getOrDefault("")
+            if (bodySnippet.contains("CSRF_VALIDATION_FAILED", ignoreCase = true)) {
+                val refreshedCsrf = refreshCsrfFromHealth(chain, bearerToken)
+                if (!refreshedCsrf.isNullOrBlank()) {
+                    response.close()
+                    val retried = buildRequestWithHeaders(
+                        original = original,
+                        requestUrl = requestUrl,
+                        bearerToken = bearerToken,
+                        csrfToken = refreshedCsrf,
+                    )
+                    val retryResponse = chain.proceed(retried)
+                    captureCsrfHeader(retryResponse)
+                    return retryResponse
+                }
+            }
+        }
+        return response
+    }
+
+    private fun buildRequestWithHeaders(
+        original: okhttp3.Request,
+        requestUrl: HttpUrl,
+        bearerToken: String?,
+        csrfToken: String?,
+    ): okhttp3.Request {
+        val builder = original.newBuilder()
+            .url(requestUrl)
+            .header("Accept", "application/json")
+
+        val isMultipart = original.body is okhttp3.MultipartBody
+        if (!isMultipart && original.header("Content-Type").isNullOrBlank()) {
+            builder.header("Content-Type", "application/json")
+        }
+
+        if (!bearerToken.isNullOrBlank()) {
+            builder.header("Authorization", "Bearer $bearerToken")
+        }
+
+        if (original.method.uppercase() in mutatingMethods && !csrfToken.isNullOrBlank()) {
+            builder.header("X-CSRF-Token", csrfToken)
+        }
+        return builder.build()
+    }
+
+    private fun captureCsrfHeader(response: Response) {
+        val newCsrf = response.header("X-CSRF-Token") ?: response.header("x-csrf-token")
+        if (!newCsrf.isNullOrBlank()) {
+            runBlocking { sessionStorage.saveCsrfToken(newCsrf) }
+        }
+    }
+
+    private fun refreshCsrfFromHealth(chain: Interceptor.Chain, bearerToken: String?): String? {
+        val healthBase = normalizedBaseProvider().toHttpUrlOrNull() ?: return null
+        val healthUrl = healthBase.newBuilder()
+            .addPathSegment("index.php")
+            .query(null)
+            .addQueryParameter("route", "health")
+            .build()
+        val reqBuilder = okhttp3.Request.Builder()
+            .url(healthUrl)
+            .get()
+            .header("Accept", "application/json")
+        if (!bearerToken.isNullOrBlank()) {
+            reqBuilder.header("Authorization", "Bearer $bearerToken")
+        }
+        return runCatching {
+            val healthResp = chain.proceed(reqBuilder.build())
+            healthResp.use { resp ->
+                val headerToken = resp.header("X-CSRF-Token") ?: resp.header("x-csrf-token")
+                val bodyToken = Regex(""""csrf_token"\s*:\s*"([^"]+)"""")
+                    .find(resp.body?.string().orEmpty())
+                    ?.groupValues
+                    ?.getOrNull(1)
+                val token = headerToken?.takeIf { it.isNotBlank() } ?: bodyToken
+                if (!token.isNullOrBlank()) {
+                    runBlocking { sessionStorage.saveCsrfToken(token) }
+                }
+                token
+            }
+        }.getOrNull()
+    }
+
+    companion object {
+        fun rewriteToIndexRoute(originalUrl: HttpUrl, normalizedBaseUrl: String): HttpUrl {
+            val full = originalUrl.toString()
+            val relativeAndQuery = full.removePrefix(normalizedBaseUrl)
+            val routePath = relativeAndQuery.substringBefore("?").trimStart('/')
+            val baseBuilder = normalizedBaseUrl.toHttpUrlOrNull()?.newBuilder()
+                ?: originalUrl.newBuilder().query(null)
+
+            val rewritten = baseBuilder
+                .addPathSegment("index.php")
+                .query(null)
+                .addQueryParameter("route", routePath)
+
+            for (i in 0 until originalUrl.querySize) {
+                val key = originalUrl.queryParameterName(i)
+                val value = originalUrl.queryParameterValue(i)
+                if (key != "route") {
+                    rewritten.addQueryParameter(key, value)
+                }
+            }
+            return rewritten.build()
+        }
+    }
+}
+
+object RetrofitProvider {
+    fun createMoshi(): Moshi = Moshi.Builder()
+        .add(PhpLenientPrimitivesFactory())
+        .addLast(KotlinJsonAdapterFactory())
+        .build()
+
+    fun createOkHttpClient(
+        cookieJar: RihlaCookieJar,
+        sessionStorage: SessionStorage,
+    ): OkHttpClient {
+        val logging = HttpLoggingInterceptor().apply {
+            level = if (BuildConfig.DEBUG) {
+                HttpLoggingInterceptor.Level.BASIC
+            } else {
+                HttpLoggingInterceptor.Level.NONE
+            }
+            redactHeader("Authorization")
+            redactHeader("Cookie")
+            redactHeader("Set-Cookie")
+            redactHeader("X-CSRF-Token")
+        }
+
+        return OkHttpClient.Builder()
+            .cookieJar(cookieJar)
+            .addInterceptor(RihlaAuthCsrfInterceptor(sessionStorage))
+            .addInterceptor(logging)
+            .connectTimeout(NetworkConfig.CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(NetworkConfig.READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .writeTimeout(NetworkConfig.WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            // Prevent automatic retry of mutating requests such as POST bookings on timeout
+            .retryOnConnectionFailure(false)
+            .build()
+    }
+
+    fun createRetrofit(okHttpClient: OkHttpClient, moshi: Moshi): Retrofit {
+        return Retrofit.Builder()
+            .baseUrl(NetworkConfig.normalizedBaseUrlForRetrofit())
+            .client(okHttpClient)
+            .addConverterFactory(MoshiConverterFactory.create(moshi))
+            .build()
+    }
+}
+
+private class PhpLenientPrimitivesFactory : JsonAdapter.Factory {
+    override fun create(
+        type: Type,
+        annotations: MutableSet<out Annotation>,
+        moshi: Moshi,
+    ): JsonAdapter<*>? {
+        if (annotations.isNotEmpty()) return null
+        return when (type) {
+            String::class.java -> LenientStringAdapter()
+            Boolean::class.javaPrimitiveType -> LenientBooleanAdapter(nullable = false)
+            java.lang.Boolean::class.java -> LenientBooleanAdapter(nullable = true)
+            Int::class.javaPrimitiveType -> LenientIntAdapter(nullable = false)
+            java.lang.Integer::class.java -> LenientIntAdapter(nullable = true)
+            Long::class.javaPrimitiveType -> LenientLongAdapter(nullable = false)
+            java.lang.Long::class.java -> LenientLongAdapter(nullable = true)
+            Double::class.javaPrimitiveType -> LenientDoubleAdapter(nullable = false)
+            java.lang.Double::class.java -> LenientDoubleAdapter(nullable = true)
+            else -> null
+        }
+    }
+
+    private class LenientStringAdapter : JsonAdapter<String?>() {
+        override fun fromJson(reader: JsonReader): String? {
+            return when (reader.peek()) {
+                JsonReader.Token.NULL -> {
+                    reader.nextNull<Any?>()
+                    null
+                }
+                JsonReader.Token.STRING, JsonReader.Token.NUMBER -> reader.nextString()
+                JsonReader.Token.BOOLEAN -> reader.nextBoolean().toString()
+                else -> {
+                    reader.skipValue()
+                    null
+                }
+            }
+        }
+
+        override fun toJson(writer: JsonWriter, value: String?) {
+            if (value == null) writer.nullValue() else writer.value(value)
+        }
+    }
+
+    private class LenientBooleanAdapter(private val nullable: Boolean) : JsonAdapter<Boolean?>() {
+        override fun fromJson(reader: JsonReader): Boolean? {
+            return when (reader.peek()) {
+                JsonReader.Token.NULL -> {
+                    reader.nextNull<Any?>()
+                    if (nullable) null else false
+                }
+                JsonReader.Token.BOOLEAN -> reader.nextBoolean()
+                JsonReader.Token.NUMBER -> reader.nextDouble() != 0.0
+                JsonReader.Token.STRING -> {
+                    val s = reader.nextString().trim().lowercase()
+                    when {
+                        s.isEmpty() && nullable -> null
+                        s in setOf("1", "true", "yes", "on") -> true
+                        s in setOf("0", "false", "no", "off", "") -> false
+                        else -> s.toDoubleOrNull()?.let { it != 0.0 } ?: false
+                    }
+                }
+                else -> {
+                    reader.skipValue()
+                    if (nullable) null else false
+                }
+            }
+        }
+
+        override fun toJson(writer: JsonWriter, value: Boolean?) {
+            if (value == null) writer.nullValue() else writer.value(value)
+        }
+    }
+
+    private class LenientIntAdapter(private val nullable: Boolean) : JsonAdapter<Int?>() {
+        override fun fromJson(reader: JsonReader): Int? {
+            return when (reader.peek()) {
+                JsonReader.Token.NULL -> {
+                    reader.nextNull<Any?>()
+                    if (nullable) null else 0
+                }
+                JsonReader.Token.NUMBER -> {
+                    val raw = reader.nextString().trim()
+                    raw.toIntOrNull() ?: raw.toDoubleOrNull()?.toInt() ?: if (nullable) null else 0
+                }
+                JsonReader.Token.STRING -> {
+                    val raw = reader.nextString().trim()
+                    if (raw.isEmpty() && nullable) null
+                    else raw.toIntOrNull() ?: raw.toDoubleOrNull()?.toInt() ?: if (nullable) null else 0
+                }
+                JsonReader.Token.BOOLEAN -> if (reader.nextBoolean()) 1 else 0
+                else -> {
+                    reader.skipValue()
+                    if (nullable) null else 0
+                }
+            }
+        }
+
+        override fun toJson(writer: JsonWriter, value: Int?) {
+            if (value == null) writer.nullValue() else writer.value(value)
+        }
+    }
+
+    private class LenientLongAdapter(private val nullable: Boolean) : JsonAdapter<Long?>() {
+        override fun fromJson(reader: JsonReader): Long? {
+            return when (reader.peek()) {
+                JsonReader.Token.NULL -> {
+                    reader.nextNull<Any?>()
+                    if (nullable) null else 0L
+                }
+                JsonReader.Token.NUMBER -> {
+                    val raw = reader.nextString().trim()
+                    raw.toLongOrNull() ?: raw.toDoubleOrNull()?.toLong() ?: if (nullable) null else 0L
+                }
+                JsonReader.Token.STRING -> {
+                    val raw = reader.nextString().trim()
+                    if (raw.isEmpty() && nullable) null
+                    else raw.toLongOrNull() ?: raw.toDoubleOrNull()?.toLong() ?: if (nullable) null else 0L
+                }
+                JsonReader.Token.BOOLEAN -> if (reader.nextBoolean()) 1L else 0L
+                else -> {
+                    reader.skipValue()
+                    if (nullable) null else 0L
+                }
+            }
+        }
+
+        override fun toJson(writer: JsonWriter, value: Long?) {
+            if (value == null) writer.nullValue() else writer.value(value)
+        }
+    }
+
+    private class LenientDoubleAdapter(private val nullable: Boolean) : JsonAdapter<Double?>() {
+        override fun fromJson(reader: JsonReader): Double? {
+            return when (reader.peek()) {
+                JsonReader.Token.NULL -> {
+                    reader.nextNull<Any?>()
+                    if (nullable) null else 0.0
+                }
+                JsonReader.Token.NUMBER -> reader.nextDouble()
+                JsonReader.Token.STRING -> {
+                    val raw = reader.nextString().trim()
+                    if (raw.isEmpty() && nullable) null
+                    else raw.toDoubleOrNull() ?: if (nullable) null else 0.0
+                }
+                JsonReader.Token.BOOLEAN -> if (reader.nextBoolean()) 1.0 else 0.0
+                else -> {
+                    reader.skipValue()
+                    if (nullable) null else 0.0
+                }
+            }
+        }
+
+        override fun toJson(writer: JsonWriter, value: Double?) {
+            if (value == null) writer.nullValue() else writer.value(value)
+        }
+    }
+}

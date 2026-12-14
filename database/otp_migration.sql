@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS otp_settings (
   max_attempts TINYINT UNSIGNED NOT NULL DEFAULT 5,
   max_sends_per_hour TINYINT UNSIGNED NOT NULL DEFAULT 5,
   max_sends_per_day SMALLINT UNSIGNED NOT NULL DEFAULT 20,
+  lockout_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 15,
+  default_channel VARCHAR(20) NOT NULL DEFAULT '',
   whatsapp_enabled TINYINT(1) NOT NULL DEFAULT 0,
   sms_enabled TINYINT(1) NOT NULL DEFAULT 0,
   email_enabled TINYINT(1) NOT NULL DEFAULT 1,
@@ -19,6 +21,10 @@ CREATE TABLE IF NOT EXISTS otp_settings (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT IGNORE INTO otp_settings (id) VALUES (1);
+
+-- ترقية التثبيتات القائمة: إضافة أعمدة otp_settings الجديدة (آمنة ومتكررة على MariaDB).
+ALTER TABLE otp_settings ADD COLUMN IF NOT EXISTS lockout_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 15;
+ALTER TABLE otp_settings ADD COLUMN IF NOT EXISTS default_channel VARCHAR(20) NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS otp_provider_settings (
   id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
@@ -50,7 +56,7 @@ CREATE TABLE IF NOT EXISTS otp_challenges (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   challenge_id CHAR(64) NOT NULL,
   user_id BIGINT UNSIGNED NULL,
-  purpose ENUM('registration','login','phone_change','email_change','test') NOT NULL,
+  purpose ENUM('registration','login','phone_change','email_change','password_reset','test') NOT NULL,
   channel ENUM('whatsapp','sms','email') NOT NULL,
   destination VARCHAR(190) NOT NULL,
   destination_hash CHAR(64) NOT NULL,

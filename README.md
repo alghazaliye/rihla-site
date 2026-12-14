@@ -182,7 +182,7 @@ rihla-site/
 - [API_AR.md](API_AR.md) — واجهة الـ API.
 - [TESTING_AR.md](TESTING_AR.md) — الاختبارات.
 - [README_PACKAGE_AR.md](README_PACKAGE_AR.md) — حزمة النشر الكاملة.
-- [cms_platform_delivery_report.md](cms_platform_delivery_report.md) — تقرير منصة CMS.
+- [AI_HANDOFF.md](AI_HANDOFF.md) — وثيقة التسليم بين نماذج الذكاء الاصطناعي (المرجع الأساسي للحالة الحالية).
 
 ---
 

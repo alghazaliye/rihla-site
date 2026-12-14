@@ -1,17 +1,17 @@
 :root {
   color-scheme: light;
-  --ds-font: "Tajawal", system-ui, sans-serif;
-  --ds-bg: #f4f7fb;
-  --ds-surface: #ffffff;
-  --ds-surface-soft: #f8fafc;
-  --ds-text: #172b43;
-  --ds-muted: #61758b;
-  --ds-line: #dce5ef;
-  --ds-primary: #1769aa;
-  --ds-primary-hover: #12578f;
-  --ds-focus: rgb(23 105 170 / 24%);
-  --ds-shadow: 0 8px 26px rgb(22 42 66 / 8%);
-  --ds-radius: 16px;
+  --ds-font: var(--apple-font, "IBM Plex Sans Arabic", "Tajawal", system-ui, sans-serif);
+  --ds-bg: var(--apple-bg, #eef2f8);
+  --ds-surface: var(--apple-glass-bg, rgba(255, 255, 255, 0.66));
+  --ds-surface-soft: var(--apple-glass-subtle, rgba(255, 255, 255, 0.48));
+  --ds-text: var(--apple-text, #1d1d1f);
+  --ds-muted: var(--apple-text-muted, #6e6e73);
+  --ds-line: var(--apple-border, rgba(15, 23, 42, 0.08));
+  --ds-primary: var(--apple-blue, #007aff);
+  --ds-primary-hover: var(--apple-blue-hover, #0062cc);
+  --ds-focus: rgb(0 122 255 / 24%);
+  --ds-shadow: var(--apple-shadow-sm, 0 8px 26px rgb(22 42 66 / 8%));
+  --ds-radius: 22px;
 }
 
 html {
@@ -26,21 +26,21 @@ body.customer-page {
   color: var(--ds-text);
   font-family: var(--ds-font);
   line-height: 1.6;
-  transition: background-color .2s ease, color .2s ease;
+  transition: background-color .25s ease, color .2s ease;
 }
 
 body.customer-page.public-dark {
   color-scheme: dark;
-  --ds-bg: #0b1724;
-  --ds-surface: #122536;
-  --ds-surface-soft: #0d1c2a;
-  --ds-text: #e7eef5;
-  --ds-muted: #a9bbca;
-  --ds-line: #30485c;
-  --ds-primary: #78c5ec;
-  --ds-primary-hover: #a0dcf7;
-  --ds-focus: rgb(120 197 236 / 28%);
-  --ds-shadow: 0 12px 32px rgb(0 0 0 / 24%);
+  --ds-bg: var(--apple-bg, #070b12);
+  --ds-surface: var(--apple-glass-bg, rgba(22, 28, 39, 0.66));
+  --ds-surface-soft: var(--apple-glass-subtle, rgba(255, 255, 255, 0.05));
+  --ds-text: var(--apple-text, #f5f5f7);
+  --ds-muted: var(--apple-text-muted, #a1a1a6);
+  --ds-line: var(--apple-border, rgba(255, 255, 255, 0.1));
+  --ds-primary: var(--apple-blue, #0a84ff);
+  --ds-primary-hover: var(--apple-blue-hover, #409cff);
+  --ds-focus: rgb(10 132 255 / 28%);
+  --ds-shadow: var(--apple-shadow-sm, 0 12px 32px rgb(0 0 0 / 32%));
 }
 
 .rihla-public {
@@ -240,7 +240,7 @@ body.customer-page.public-dark {
   min-height: 58px;
 }
 
-.passenger-main .form-grid,
+.passenger-main .form-grid:not(.passenger-form-grid),
 .customer-profile-card .form-grid,
 .payment-method-list,
 .ticket-facts {
@@ -404,29 +404,29 @@ body.customer-page.public-dark {
 }
 
 .dashboard-shell.template-dashboard {
-  --ds-admin-bg: #f3f6fa;
-  --ds-admin-surface: #ffffff;
-  --ds-admin-soft: #f7f9fc;
-  --ds-admin-text: #1c2d42;
-  --ds-admin-muted: #60748a;
-  --ds-admin-line: #dce4ed;
-  --ds-admin-primary: #1769aa;
-  --ds-admin-shadow: 0 8px 24px rgb(26 45 68 / 7%);
+  --ds-admin-bg: transparent;
+  --ds-admin-surface: var(--apple-glass-bg, rgba(255, 255, 255, 0.68));
+  --ds-admin-soft: var(--apple-glass-subtle, rgba(255, 255, 255, 0.48));
+  --ds-admin-text: var(--apple-text, #1d1d1f);
+  --ds-admin-muted: var(--apple-text-muted, #6e6e73);
+  --ds-admin-line: var(--apple-border, rgba(15, 23, 42, 0.08));
+  --ds-admin-primary: var(--apple-blue, #007aff);
+  --ds-admin-shadow: var(--apple-shadow-sm, 0 8px 24px rgb(26 45 68 / 7%));
   min-width: 0;
-  background: var(--ds-admin-bg) !important;
+  background: transparent !important;
   color: var(--ds-admin-text) !important;
-  font-family: var(--ds-font);
+  font-family: var(--apple-font, var(--ds-font));
 }
 
 .dashboard-shell.template-dashboard[data-theme="dark"] {
-  --ds-admin-bg: #111b29;
-  --ds-admin-surface: #1a293a;
-  --ds-admin-soft: #152336;
-  --ds-admin-text: #e7eef7;
-  --ds-admin-muted: #aab9ca;
-  --ds-admin-line: #34475d;
-  --ds-admin-primary: #77b7f2;
-  --ds-admin-shadow: 0 12px 30px rgb(0 0 0 / 23%);
+  --ds-admin-bg: transparent;
+  --ds-admin-surface: var(--apple-glass-bg, rgba(22, 28, 39, 0.66));
+  --ds-admin-soft: var(--apple-glass-subtle, rgba(255, 255, 255, 0.05));
+  --ds-admin-text: var(--apple-text, #f5f5f7);
+  --ds-admin-muted: var(--apple-text-muted, #a1a1a6);
+  --ds-admin-line: var(--apple-border, rgba(255, 255, 255, 0.1));
+  --ds-admin-primary: var(--apple-blue, #0a84ff);
+  --ds-admin-shadow: var(--apple-shadow-sm, 0 12px 30px rgb(0 0 0 / 28%));
   color-scheme: dark;
 }
 
@@ -435,8 +435,8 @@ body.customer-page.public-dark {
 .template-dashboard .template-content,
 .template-dashboard #dash-page {
   min-width: 0;
-  background-color: var(--ds-admin-bg) !important;
-  color: var(--ds-admin-text);
+  background-color: transparent !important;
+  color: var(--apple-text);
 }
 
 .template-dashboard .template-topbar,
@@ -445,13 +445,8 @@ body.customer-page.public-dark {
 .template-dashboard .template-icon-btn,
 .template-dashboard .template-search,
 .template-dashboard .template-search input {
-  color: var(--ds-admin-text) !important;
-  border-color: var(--ds-admin-line) !important;
-  background-color: var(--ds-admin-surface) !important;
-}
-
-.template-dashboard .template-topbar {
-  box-shadow: 0 4px 18px rgb(20 39 61 / 6%) !important;
+  color: var(--apple-text) !important;
+  border-color: var(--apple-border) !important;
 }
 
 .template-dashboard .template-topbar h1,
@@ -503,14 +498,13 @@ body.customer-page.public-dark {
 }
 
 .template-dashboard .data-table tbody tr:hover td {
-  background: color-mix(in srgb, var(--ds-admin-primary) 7%, var(--ds-admin-surface)) !important;
+  background: color-mix(in srgb, var(--ds-admin-primary) 7%, transparent) !important;
 }
 
 .template-dashboard :is(input, select, textarea, .form-control, .search-input, .translation-input) {
   max-width: 100%;
   color: var(--ds-admin-text) !important;
   border-color: var(--ds-admin-line) !important;
-  background-color: var(--ds-admin-surface) !important;
 }
 
 .template-dashboard :is(input, select, textarea)::placeholder {
@@ -521,29 +515,6 @@ body.customer-page.public-dark {
   color: var(--ds-admin-text);
 }
 
-.template-dashboard .btn-primary {
-  background: var(--ds-admin-primary) !important;
-}
-
-.template-dashboard .btn-outline {
-  color: var(--ds-admin-text) !important;
-  border-color: var(--ds-admin-line) !important;
-  background: var(--ds-admin-surface) !important;
-}
-
-.template-dashboard .btn-outline:hover {
-  background: color-mix(in srgb, var(--ds-admin-primary) 9%, var(--ds-admin-surface)) !important;
-}
-
-.template-dashboard .template-sidebar .template-nav-btn {
-  color: var(--ds-admin-muted) !important;
-}
-
-.template-dashboard .template-sidebar .template-nav-btn.active {
-  color: var(--ds-admin-primary) !important;
-  background: color-mix(in srgb, var(--ds-admin-primary) 13%, var(--ds-admin-surface)) !important;
-}
-
 .template-dashboard :is(.stats-grid, .dashboard-smart-grid, .dashboard-insight-grid,
   .dash-grid, .dashboard-chart-grid, .dashboard-lower-grid, .dashboard-ranking-grid,
   .dashboard-filter-grid, .permissions-overview, .finance-account-grid) {
@@ -551,25 +522,25 @@ body.customer-page.public-dark {
 }
 
 body.dashboard-page[data-theme="dark"] .modal-shell {
-  border-color: #34475d !important;
-  background: #1a293a !important;
-  color: #e7eef7 !important;
+  border-color: var(--apple-border-strong) !important;
+  background: var(--apple-glass-strong) !important;
+  color: var(--apple-text) !important;
 }
 
 body.dashboard-page[data-theme="dark"] .modal-shell :is(h1, h2, h3, label, strong) {
-  color: #e7eef7;
+  color: var(--apple-text);
 }
 
 body.dashboard-page[data-theme="dark"] .modal-shell :is(input, select, textarea) {
-  border-color: #40546b;
-  background: #152336;
-  color: #e7eef7;
+  border-color: var(--apple-border-strong);
+  background: var(--apple-glass-input);
+  color: var(--apple-text);
 }
 
 body.customer-page.public-dark .modal-shell {
-  border-color: var(--ds-line) !important;
-  background: var(--ds-surface) !important;
-  color: var(--ds-text) !important;
+  border-color: var(--apple-border-strong) !important;
+  background: var(--apple-glass-strong) !important;
+  color: var(--apple-text) !important;
 }
 
 body.customer-page.public-dark .modal-shell :is(h1, h2, h3, label, strong) {
@@ -767,13 +738,13 @@ body.customer-page.public-dark .modal-shell :is(input, select, textarea) {
     gap: 5px;
   }
 
-  .passenger-main .form-grid,
+  .passenger-main .form-grid:not(.passenger-form-grid),
   .customer-profile-card .form-grid,
   .payment-method-list {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .passenger-main .form-grid .wide,
+  .passenger-main .form-grid:not(.passenger-form-grid) .wide,
   .customer-profile-card .form-grid .wide {
     grid-column: auto;
   }

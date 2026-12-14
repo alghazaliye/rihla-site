@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace App\Includes;
@@ -22,49 +23,43 @@ final class BookingService
         $this->ensureReviewRatingColumns();
         $this->audit = new AuditLogger($database);
         $this->notifications = new NotificationService($database);
-        $this->invoices = new InvoiceService();
+        $this->invoices = new InvoiceService($database);
     }
 
     private function ensureTripCommissionColumns(): void
     {
-        $pdo = $this->database->pdo();
-        $type = $pdo->query("SHOW COLUMNS FROM trips LIKE 'agent_commission_type'")->fetchColumn();
-        if ($type === false) { $pdo->exec("ALTER TABLE trips ADD COLUMN agent_commission_type ENUM('percentage','fixed') NULL AFTER bus_type"); }
-        $value = $pdo->query("SHOW COLUMNS FROM trips LIKE 'agent_commission_value'")->fetchColumn();
-        if ($value === false) { $pdo->exec("ALTER TABLE trips ADD COLUMN agent_commission_value DECIMAL(12,4) NULL AFTER agent_commission_type"); }
+        $this->database->ensureColumn('trips', 'agent_commission_type', "ALTER TABLE trips ADD COLUMN agent_commission_type ENUM('percentage','fixed') NULL AFTER bus_type");
+        $this->database->ensureColumn('trips', 'agent_commission_value', "ALTER TABLE trips ADD COLUMN agent_commission_value DECIMAL(12,4) NULL AFTER agent_commission_type");
     }
 
     private function ensurePassengerGenderColumn(): void
     {
-        $pdo = $this->database->pdo();
-        if ($pdo->query("SHOW COLUMNS FROM passengers LIKE 'gender'")->fetchColumn() === false) {
-            $pdo->exec("ALTER TABLE passengers ADD COLUMN gender ENUM('male','female') NULL AFTER full_name_ar");
-        }
+        $this->database->ensureColumn('passengers', 'gender', "ALTER TABLE passengers ADD COLUMN gender ENUM('male','female') NULL AFTER full_name_ar");
     }
 
     private function ensurePaymentColumns(): void
     {
-        $pdo = $this->database->pdo();
-        foreach ([
-            'bank_id' => "ALTER TABLE payments ADD COLUMN bank_id BIGINT UNSIGNED NULL AFTER payment_method",
-            'payment_channel' => "ALTER TABLE payments ADD COLUMN payment_channel VARCHAR(32) NULL AFTER payment_method",
-            'receipt_image_path' => "ALTER TABLE payments ADD COLUMN receipt_image_path VARCHAR(500) NULL AFTER reference_number",
-        ] as $column => $sql) {
-            if ($pdo->query("SHOW COLUMNS FROM payments LIKE '{$column}'")->fetchColumn() === false) {
-                $pdo->exec($sql);
-            }
+        foreach (
+            [
+                'bank_id' => "ALTER TABLE payments ADD COLUMN bank_id BIGINT UNSIGNED NULL AFTER payment_method",
+                'payment_channel' => "ALTER TABLE payments ADD COLUMN payment_channel VARCHAR(32) NULL AFTER payment_method",
+                'receipt_image_path' => "ALTER TABLE payments ADD COLUMN receipt_image_path VARCHAR(500) NULL AFTER reference_number",
+            ] as $column => $sql
+        ) {
+            $this->database->ensureColumn('payments', $column, $sql);
         }
     }
 
     private function ensureBookingTaxColumns(): void
     {
-        $pdo = $this->database->pdo();
-        foreach ([
-            'tax_amount' => "ALTER TABLE bookings ADD COLUMN tax_amount DECIMAL(14,2) NULL AFTER total_amount",
-            'tax_rate' => "ALTER TABLE bookings ADD COLUMN tax_rate DECIMAL(9,4) NULL AFTER tax_amount",
-            'tax_snapshot_json' => "ALTER TABLE bookings ADD COLUMN tax_snapshot_json LONGTEXT NULL AFTER tax_rate",
-        ] as $column => $sql) {
-            if ($pdo->query("SHOW COLUMNS FROM bookings LIKE '{$column}'")->fetchColumn() === false) $pdo->exec($sql);
+        foreach (
+            [
+                'tax_amount' => "ALTER TABLE bookings ADD COLUMN tax_amount DECIMAL(14,2) NULL AFTER total_amount",
+                'tax_rate' => "ALTER TABLE bookings ADD COLUMN tax_rate DECIMAL(9,4) NULL AFTER tax_amount",
+                'tax_snapshot_json' => "ALTER TABLE bookings ADD COLUMN tax_snapshot_json LONGTEXT NULL AFTER tax_rate",
+            ] as $column => $sql
+        ) {
+            $this->database->ensureColumn('bookings', $column, $sql);
         }
     }
 
@@ -91,14 +86,13 @@ final class BookingService
 
     private function ensureReviewRatingColumns(): void
     {
-        $pdo = $this->database->pdo();
-        foreach ([
-            'company_rating' => "ALTER TABLE trip_reviews ADD COLUMN company_rating TINYINT UNSIGNED NULL AFTER rating",
-            'agent_rating' => "ALTER TABLE trip_reviews ADD COLUMN agent_rating TINYINT UNSIGNED NULL AFTER company_rating",
-        ] as $column => $sql) {
-            if ($pdo->query("SHOW COLUMNS FROM trip_reviews LIKE '{$column}'")->fetchColumn() === false) {
-                $pdo->exec($sql);
-            }
+        foreach (
+            [
+                'company_rating' => "ALTER TABLE trip_reviews ADD COLUMN company_rating TINYINT UNSIGNED NULL AFTER rating",
+                'agent_rating' => "ALTER TABLE trip_reviews ADD COLUMN agent_rating TINYINT UNSIGNED NULL AFTER company_rating",
+            ] as $column => $sql
+        ) {
+            $this->database->ensureColumn('trip_reviews', $column, $sql);
         }
     }
 
@@ -146,7 +140,8 @@ final class BookingService
 
         $this->expirePendingBookings();
         return $this->database->transaction(function (PDO $pdo) use ($actor, $tripId, $segmentId, $seats, $passengers, $input): array {
-            $trip = $this->one($pdo,
+            $trip = $this->one(
+                $pdo,
                 "SELECT t.*, rs.origin_order, rs.destination_order, tsp.amount, tsp.company_amount, tsp.currency_id FROM trips t
                  INNER JOIN route_segments rs ON rs.id = :segment_id AND rs.route_id = t.route_id AND rs.is_active = 1
                  INNER JOIN trip_segment_prices tsp ON tsp.trip_id = t.id AND tsp.route_segment_id = rs.id
@@ -182,7 +177,8 @@ final class BookingService
                 if (isset($seatIds[$seatCode])) {
                     Response::error('لا يمكن اختيار المقعد نفسه أكثر من مرة.', 'VALIDATION_ERROR', 422);
                 }
-                $seatRow = $this->one($pdo,
+                $seatRow = $this->one(
+                    $pdo,
                     'SELECT bs.id, bs.seat_code FROM trip_seat_inventory inventory INNER JOIN bus_seats bs ON bs.id = inventory.bus_seat_id
                      WHERE inventory.trip_id = :trip_id AND bs.bus_id = :bus_id AND bs.seat_code = :seat_code AND bs.is_active = 1 AND inventory.is_available = 1 FOR UPDATE',
                     ['trip_id' => $tripId, 'bus_id' => $trip['bus_id'], 'seat_code' => $seatCode]
@@ -190,7 +186,8 @@ final class BookingService
                 if ($seatRow === null) {
                     Response::error("المقعد {$seatCode} غير متاح.", 'SEAT_NOT_AVAILABLE', 409);
                 }
-                $conflict = $this->one($pdo,
+                $conflict = $this->one(
+                    $pdo,
                     "SELECT booking_seats.id FROM booking_seats
                      INNER JOIN bookings b ON b.id = booking_seats.booking_id
                      INNER JOIN booking_segments bs ON bs.booking_id = b.id
@@ -227,9 +224,26 @@ final class BookingService
                  VALUES (:booking_number, :company_id, :trip_id, :customer_id, :agent_id, :created_by_user_id, :source, :currency_id, :subtotal_amount, :total_amount, :tax_amount, :tax_rate, :tax_snapshot_json, :commission_amount, :agent_commission_type, :agent_commission_rate, :company_cost_amount, :company_payable_amount, :platform_commission_amount, :held_until)'
             );
             $booking->execute([
-                'booking_number' => $bookingNumber, 'company_id' => $trip['company_id'], 'trip_id' => $tripId, 'customer_id' => $customerId,
-                'agent_id' => $agentId, 'created_by_user_id' => $actor['id'], 'source' => $source, 'currency_id' => $trip['currency_id'],
-                'subtotal_amount' => $subtotal, 'total_amount' => $grandTotal, 'tax_amount' => $taxAmount, 'tax_rate' => $taxSnapshot['tax_rate'], 'tax_snapshot_json' => json_encode($taxSnapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), 'commission_amount' => $commission, 'agent_commission_type' => $commissionType, 'agent_commission_rate' => $commissionRate, 'company_cost_amount' => $companyCost, 'company_payable_amount' => $companyPayable, 'platform_commission_amount' => $platformCommission, 'held_until' => $heldUntil,
+                'booking_number' => $bookingNumber,
+                'company_id' => $trip['company_id'],
+                'trip_id' => $tripId,
+                'customer_id' => $customerId,
+                'agent_id' => $agentId,
+                'created_by_user_id' => $actor['id'],
+                'source' => $source,
+                'currency_id' => $trip['currency_id'],
+                'subtotal_amount' => $subtotal,
+                'total_amount' => $grandTotal,
+                'tax_amount' => $taxAmount,
+                'tax_rate' => $taxSnapshot['tax_rate'],
+                'tax_snapshot_json' => json_encode($taxSnapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+                'commission_amount' => $commission,
+                'agent_commission_type' => $commissionType,
+                'agent_commission_rate' => $commissionRate,
+                'company_cost_amount' => $companyCost,
+                'company_payable_amount' => $companyPayable,
+                'platform_commission_amount' => $platformCommission,
+                'held_until' => $heldUntil,
             ]);
             $bookingId = (int) $pdo->lastInsertId();
             $this->insertBookingSegment($pdo, $bookingId, $segmentId, $trip);
@@ -258,12 +272,37 @@ final class BookingService
                 'bank_id' => $payment['bank_id'],
                 'reference_number' => $referenceNumber,
             ]);
+            $paymentId = (int) $pdo->lastInsertId();
+
+            // حجز الوكيل يُدفع مباشرةً من رصيده أو حدّه الائتماني: يتحقق chargeAgentWallet من كفاية
+            // الرصيد، ثم يُخصم المبلغ ويُؤكَّد الحجز وتُصدر التذاكر فورًا دون شاشة اختيار طريقة الدفع.
+            $autoConfirmed = false;
+            if ($agentId !== null && $payment['payment_channel'] === 'agent') {
+                $walletBooking = [
+                    'id' => $bookingId,
+                    'booking_number' => $bookingNumber,
+                    'company_id' => (int) $trip['company_id'],
+                    'customer_id' => $customerId,
+                    'agent_id' => $agentId,
+                    'currency_id' => (int) $trip['currency_id'],
+                    'total_amount' => $grandTotal,
+                    'commission_amount' => $commission,
+                    'agent_commission_type' => $commissionType,
+                    'agent_commission_rate' => $commissionRate,
+                ];
+                $this->chargeAgentWallet($pdo, $walletBooking, $actor);
+                $pdo->prepare("UPDATE payments SET status = 'completed', received_by_user_id = :received_by_user_id WHERE id = :id")->execute(['received_by_user_id' => $actor['id'], 'id' => $paymentId]);
+                $this->invoices->issueForPayment($pdo, $paymentId);
+                $pdo->prepare("UPDATE bookings SET status = 'confirmed', payment_status = 'paid', confirmed_at = NOW() WHERE id = :id")->execute(['id' => $bookingId]);
+                $this->issueTickets($pdo, $walletBooking);
+                $autoConfirmed = true;
+            }
 
             $createdBooking = $this->bookingDetails($pdo, $bookingId);
             $customerName = trim((string) ($createdBooking['customer_name'] ?? 'عميل غير مسمى')) ?: 'عميل غير مسمى';
-            $this->notifications->send((int) $actor['id'], (int) $trip['company_id'], 'booking_created', 'تم إرسال طلب الحجز', "تم إنشاء طلب الحجز رقم {$bookingNumber} للعميل {$customerName}، والحالة: قيد الانتظار.", 'booking', $bookingId);
-            $this->notifications->sendToBookingManagers((int) $trip['company_id'], "حجز جديد — {$customerName}", "العميل: {$customerName} · رقم الحجز: {$bookingNumber} · الحالة: قيد الانتظار. افتح التفاصيل للمراجعة والتأكيد.", $bookingId, (int) $actor['id']);
-            $this->audit->log((int) $actor['id'], (int) $trip['company_id'], 'booking_created', 'booking', $bookingId, null, ['status' => 'pending', 'booking_number' => $bookingNumber, 'customer_name' => $customerName]);
+            $this->notifications->send((int) $actor['id'], (int) $trip['company_id'], $autoConfirmed ? 'booking_confirmed' : 'booking_created', $autoConfirmed ? 'تم تأكيد الحجز' : 'تم إرسال طلب الحجز', $autoConfirmed ? "تم تأكيد الحجز رقم {$bookingNumber} للعميل {$customerName} وخصمه من محفظة الوكيل، وصدرت التذاكر." : "تم إنشاء طلب الحجز رقم {$bookingNumber} للعميل {$customerName}، والحالة: قيد الانتظار.", 'booking', $bookingId);
+            $this->notifications->sendToBookingManagers((int) $trip['company_id'], "حجز جديد — {$customerName}", $autoConfirmed ? "العميل: {$customerName} · رقم الحجز: {$bookingNumber} · الحالة: مؤكد ومدفوع من محفظة الوكيل." : "العميل: {$customerName} · رقم الحجز: {$bookingNumber} · الحالة: قيد الانتظار. افتح التفاصيل للمراجعة والتأكيد.", $bookingId, (int) $actor['id']);
+            $this->audit->log((int) $actor['id'], (int) $trip['company_id'], $autoConfirmed ? 'booking_confirmed' : 'booking_created', 'booking', $bookingId, null, ['status' => $autoConfirmed ? 'confirmed' : 'pending', 'booking_number' => $bookingNumber, 'customer_name' => $customerName]);
             return $this->redactInternalFinancials($createdBooking, $actor);
         });
     }
@@ -404,7 +443,9 @@ final class BookingService
             }
             $root = dirname(__DIR__) . '/uploads';
             $htaccess = $root . '/.htaccess';
-            if (!file_exists($htaccess)) { @file_put_contents($htaccess, "Options -Indexes\n<FilesMatch \\\"\\.(php|phtml|phar|php[0-9]*)$\\\">\nRequire all denied\n</FilesMatch>\n"); }
+            if (!file_exists($htaccess)) {
+                @file_put_contents($htaccess, "Options -Indexes\n<FilesMatch \\\"\\.(php|phtml|phar|php[0-9]*)$\\\">\nRequire all denied\n</FilesMatch>\n");
+            }
             $relative = 'uploads/payment-receipts/booking_' . $bookingId . '_' . bin2hex(random_bytes(5)) . '.' . $extensions[$mime];
             if (!move_uploaded_file((string) $file['tmp_name'], dirname(__DIR__) . '/' . $relative)) {
                 Response::error('تعذر حفظ صورة إشعار الدفع.', 'UPLOAD_STORAGE', 500);
@@ -430,6 +471,161 @@ final class BookingService
         });
     }
 
+    /**
+     * حذف الحجز نهائيًا مع كل سجلاته المرتبطة، وتصحيح رصيد محفظة الوكيل:
+     * تُلغى حركات المحفظة الخاصة بالحجز (الخصم والعمولة) ويُعاد ضبط الرصيد
+     * والدين وحركات الدفتر اللاحقة حتى لا يبقى أثر مالي بلا حجز.
+     */
+    public function deleteBooking(array $actor, int $bookingId): void
+    {
+        if (!in_array('super_admin', $actor['roles'], true)) {
+            Response::error('حذف الحجوزات متاح لمدير النظام فقط.', 'FORBIDDEN', 403);
+        }
+        $this->database->transaction(function (PDO $pdo) use ($actor, $bookingId): void {
+            $booking = $this->one($pdo, 'SELECT * FROM bookings WHERE id = :id FOR UPDATE', ['id' => $bookingId]);
+            if ($booking === null) {
+                Response::error('الحجز المطلوب غير موجود.', 'NOT_FOUND', 404);
+            }
+            // إلغاء أثر الحجز على محفظة الوكيل قبل حذف السجل.
+            $this->detachBookingFromAgentWallet($pdo, $bookingId);
+            // حذف السجلات المرتبطة (التذاكر أولًا لوجود قيود RESTRICT على المسافر والمقعد).
+            foreach (['tickets', 'booking_seats', 'booking_passengers', 'booking_segments', 'booking_requests', 'payments', 'payment_attempts', 'trip_reviews', 'agent_commissions'] as $table) {
+                $pdo->prepare("DELETE FROM {$table} WHERE booking_id = :id")->execute(['id' => $bookingId]);
+            }
+            // account_transactions · invoices · vouchers · agent_wallet_transactions تعتمد ON DELETE SET NULL.
+            $pdo->prepare('DELETE FROM bookings WHERE id = :id')->execute(['id' => $bookingId]);
+            $this->audit->log((int) $actor['id'], (int) $booking['company_id'], 'booking_deleted', 'booking', $bookingId, [
+                'booking_number' => (string) $booking['booking_number'],
+                'status' => (string) $booking['status'],
+                'total_amount' => (float) $booking['total_amount'],
+                'agent_id' => $booking['agent_id'],
+            ], null);
+        });
+    }
+
+    /**
+     * تعديل بيانات مسافري الحجز (الاسم، الجنس، الهاتف، الجواز، الميلاد والإصدار).
+     * متاح لمدير النظام فقط، ويُتحقق من تبعية كل مسافر للحجز ومن تكرار رقم الجواز في الرحلة.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function updateBookingPassengers(array $actor, int $bookingId, array $input): array
+    {
+        if (!in_array('super_admin', $actor['roles'], true)) {
+            Response::error('تعديل بيانات المسافرين متاح لمدير النظام فقط.', 'FORBIDDEN', 403);
+        }
+        $passengers = $input['passengers'] ?? null;
+        if (!is_array($passengers) || $passengers === []) {
+            Response::error('لا توجد بيانات مسافرين للتحديث.', 'VALIDATION_ERROR', 422);
+        }
+        return $this->database->transaction(function (PDO $pdo) use ($actor, $bookingId, $passengers): array {
+            $booking = $this->one($pdo, 'SELECT id, booking_number, company_id, trip_id FROM bookings WHERE id = :id FOR UPDATE', ['id' => $bookingId]);
+            if ($booking === null) {
+                Response::error('الحجز المطلوب غير موجود.', 'NOT_FOUND', 404);
+            }
+            $update = $pdo->prepare('UPDATE passengers SET full_name_ar = :full_name_ar, gender = :gender, phone_country_code = :phone_country_code, phone = :phone, passport_number = :passport_number, birth_date = :birth_date, birth_place = :birth_place, passport_issue_date = :passport_issue_date, passport_issue_place = :passport_issue_place WHERE id = :id');
+            $snapshot = [];
+            foreach ($passengers as $entry) {
+                if (!is_array($entry)) {
+                    Response::error('صيغة بيانات المسافر غير صحيحة.', 'VALIDATION_ERROR', 422);
+                }
+                $bpId = $this->positiveInt($entry['booking_passenger_id'] ?? null);
+                $row = $this->one($pdo, 'SELECT bp.id, bp.passenger_id, p.passport_number AS current_passport FROM booking_passengers bp INNER JOIN passengers p ON p.id = bp.passenger_id WHERE bp.id = :id AND bp.booking_id = :booking_id FOR UPDATE', ['id' => $bpId, 'booking_id' => $bookingId]);
+                if ($row === null) {
+                    Response::error('أحد المسافرين لا يتبع هذا الحجز.', 'NOT_FOUND', 404);
+                }
+                $fullName = Security::cleanText($entry['full_name_ar'] ?? null, 220);
+                $gender = (string) ($entry['gender'] ?? '');
+                $phoneCountry = Security::cleanText($entry['phone_country_code'] ?? null, 10);
+                $phone = Security::cleanText($entry['phone'] ?? null, 32);
+                $passport = strtoupper(Security::cleanText($entry['passport_number'] ?? null, 64));
+                if ($fullName === '' || !in_array($gender, ['male', 'female'], true)) {
+                    Response::error('أدخل اسم كل مسافر وجنسه (ذكر/أنثى) بشكل صحيح.', 'VALIDATION_ERROR', 422);
+                }
+                if ($phone === '' || $passport === '') {
+                    Response::error('رقم الهاتف ورقم الجواز مطلوبان لكل مسافر.', 'VALIDATION_ERROR', 422);
+                }
+                $birthDate = $this->validDate($entry['birth_date'] ?? null);
+                $birthPlace = Security::cleanText($entry['birth_place'] ?? null, 180);
+                $issueDate = $this->validDate($entry['passport_issue_date'] ?? null);
+                $issuePlace = Security::cleanText($entry['passport_issue_place'] ?? null, 180);
+                // يُتحقق من تكرار الجواز فقط عند تغيير رقم الجواز، حتى لا يُمنع تعديل
+                // بقية البيانات في حجز يحمل جوازًا مكررًا مسبقًا في الرحلة نفسه.
+                if ($passport !== strtoupper((string) $row['current_passport'])) {
+                    $duplicate = $this->one(
+                        $pdo,
+                        "SELECT bp2.id FROM booking_passengers bp2 INNER JOIN passengers p2 ON p2.id = bp2.passenger_id INNER JOIN bookings b2 ON b2.id = bp2.booking_id
+                         WHERE b2.trip_id = :trip_id AND p2.passport_number = :passport AND bp2.passenger_id <> :passenger_id AND b2.status IN ('pending','confirmed') LIMIT 1 FOR UPDATE",
+                        ['trip_id' => $booking['trip_id'], 'passport' => $passport, 'passenger_id' => $row['passenger_id']]
+                    );
+                    if ($duplicate !== null) {
+                        Response::error('رقم الجواز مستخدم لمسافر آخر في هذه الرحلة.', 'DUPLICATE_PASSPORT', 409);
+                    }
+                }
+                $update->execute([
+                    'full_name_ar' => $fullName,
+                    'gender' => $gender,
+                    'phone_country_code' => $phoneCountry,
+                    'phone' => $phone,
+                    'passport_number' => $passport,
+                    'birth_date' => $birthDate,
+                    'birth_place' => $birthPlace,
+                    'passport_issue_date' => $issueDate,
+                    'passport_issue_place' => $issuePlace,
+                    'id' => $row['passenger_id'],
+                ]);
+                $snapshot[] = ['booking_passenger_id' => (int) $row['id'], 'full_name_ar' => $fullName, 'passport_number' => $passport];
+            }
+            $this->audit->log((int) $actor['id'], (int) $booking['company_id'], 'booking_passengers_updated', 'booking', $bookingId, null, $snapshot);
+            return $this->bookingDetails($pdo, $bookingId);
+        });
+    }
+
+    /**
+     * إلغاء أثر الحجز على محفظة الوكيل وإعادة ضبط دفتر الحركات.
+     * يحسب مجموع فرق الرصيد والدين لحركات الحجز ثم يحذفها ويعيد ترقيم الأرصدة اللاحقة.
+     */
+    private function detachBookingFromAgentWallet(PDO $pdo, int $bookingId): void
+    {
+        $wallets = $pdo->prepare('SELECT DISTINCT agent_wallet_id FROM agent_wallet_transactions WHERE booking_id = :id');
+        $wallets->execute(['id' => $bookingId]);
+        foreach ($wallets->fetchAll() as $walletRow) {
+            $walletId = (int) $walletRow['agent_wallet_id'];
+            $wallet = $this->one($pdo, 'SELECT id, balance, used_debt FROM agent_wallets WHERE id = :id FOR UPDATE', ['id' => $walletId]);
+            if ($wallet === null) {
+                continue;
+            }
+            $affected = $pdo->prepare('SELECT balance_before, balance_after, debt_before, debt_after FROM agent_wallet_transactions WHERE agent_wallet_id = :wallet_id AND booking_id = :booking_id');
+            $affected->execute(['wallet_id' => $walletId, 'booking_id' => $bookingId]);
+            $deltaBalance = 0.0;
+            $deltaDebt = 0.0;
+            foreach ($affected->fetchAll() as $tx) {
+                $deltaBalance += (float) $tx['balance_after'] - (float) $tx['balance_before'];
+                $deltaDebt += (float) $tx['debt_after'] - (float) $tx['debt_before'];
+            }
+            $pdo->prepare('DELETE FROM agent_wallet_transactions WHERE agent_wallet_id = :wallet_id AND booking_id = :booking_id')->execute(['wallet_id' => $walletId, 'booking_id' => $bookingId]);
+            $newBalance = round((float) $wallet['balance'] - $deltaBalance, 2);
+            $newDebt = max(0, round((float) $wallet['used_debt'] - $deltaDebt, 2));
+            // إعادة ترقيم الأرصدة اللاحقة انطلاقًا من الرصيد الافتتاحي الصحيح.
+            $remaining = $pdo->prepare('SELECT id, debit_amount, credit_amount FROM agent_wallet_transactions WHERE agent_wallet_id = :id ORDER BY created_at ASC, id ASC');
+            $remaining->execute(['id' => $walletId]);
+            $rows = $remaining->fetchAll();
+            $sumRemaining = 0.0;
+            foreach ($rows as $row) {
+                $sumRemaining += (float) $row['credit_amount'] - (float) $row['debit_amount'];
+            }
+            $balance = round($newBalance - $sumRemaining, 2);
+            $update = $pdo->prepare('UPDATE agent_wallet_transactions SET balance_before = :balance_before, balance_after = :balance_after WHERE id = :id');
+            foreach ($rows as $row) {
+                $after = round($balance + (float) $row['credit_amount'] - (float) $row['debit_amount'], 2);
+                $update->execute(['balance_before' => number_format($balance, 2, '.', ''), 'balance_after' => number_format($after, 2, '.', ''), 'id' => $row['id']]);
+                $balance = $after;
+            }
+            $pdo->prepare('UPDATE agent_wallets SET balance = :balance, used_debt = :used_debt WHERE id = :id')->execute(['balance' => number_format($newBalance, 2, '.', ''), 'used_debt' => number_format($newDebt, 2, '.', ''), 'id' => $walletId]);
+        }
+    }
+
     /** @return list<array<string, mixed>> */
     public function listFor(array $actor): array
     {
@@ -440,11 +636,14 @@ final class BookingService
         if (in_array('super_admin', $actor['roles'], true)) {
             $where = '1=1';
         } elseif ($actor['agent_id'] !== null) {
-            $where = 'b.agent_id = :agent_id'; $params['agent_id'] = $actor['agent_id'];
+            $where = 'b.agent_id = :agent_id';
+            $params['agent_id'] = $actor['agent_id'];
         } elseif ($actor['customer_id'] !== null) {
-            $where = 'b.customer_id = :customer_id'; $params['customer_id'] = $actor['customer_id'];
+            $where = 'b.customer_id = :customer_id';
+            $params['customer_id'] = $actor['customer_id'];
         } elseif ($actor['company_id'] !== null && in_array('view_company_bookings', $actor['permissions'], true)) {
-            $where = 'b.company_id = :company_id'; $params['company_id'] = $actor['company_id'];
+            $where = 'b.company_id = :company_id';
+            $params['company_id'] = $actor['company_id'];
         } else {
             Response::error('لا تملك صلاحية مشاهدة الحجوزات.', 'FORBIDDEN', 403);
         }
@@ -481,18 +680,28 @@ final class BookingService
     public function createReview(array $actor, int $bookingId, array $input): array
     {
         $customerId = (int) ($actor['customer_id'] ?? 0);
-        if ($customerId < 1) { Response::error('التقييم متاح للعملاء المسجلين فقط.', 'FORBIDDEN', 403); }
+        if ($customerId < 1) {
+            Response::error('التقييم متاح للعملاء المسجلين فقط.', 'FORBIDDEN', 403);
+        }
         $rating = filter_var($input['rating'] ?? $input['trip_rating'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 5]]);
         $companyRating = filter_var($input['company_rating'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 5]]);
         $agentRating = filter_var($input['agent_rating'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 5]]);
         $recommendation = filter_var($input['recommendation'] ?? 1, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
         $comment = trim((string) ($input['comment'] ?? ''));
-        if ($rating === false || $recommendation === null || mb_strlen($comment) > 1000 || ($companyRating !== false && $companyRating !== null && ($companyRating < 1 || $companyRating > 5)) || ($agentRating !== false && $agentRating !== null && ($agentRating < 1 || $agentRating > 5))) { Response::error('أدخل تقييمات صحيحة من 1 إلى 5 وتعليقًا لا يتجاوز 1000 حرف.', 'VALIDATION_ERROR', 422); }
+        if ($rating === false || $recommendation === null || mb_strlen($comment) > 1000 || ($companyRating !== false && $companyRating !== null && ($companyRating < 1 || $companyRating > 5)) || ($agentRating !== false && $agentRating !== null && ($agentRating < 1 || $agentRating > 5))) {
+            Response::error('أدخل تقييمات صحيحة من 1 إلى 5 وتعليقًا لا يتجاوز 1000 حرف.', 'VALIDATION_ERROR', 422);
+        }
         $pdo = $this->database->pdo();
         $booking = $this->one($pdo, 'SELECT b.id, b.trip_id, b.customer_id, b.agent_id, b.status, t.departure_at FROM bookings b INNER JOIN trips t ON t.id = b.trip_id WHERE b.id = :id', ['id' => $bookingId]);
-        if ($booking === null || (int) $booking['customer_id'] !== $customerId) { Response::error('الحجز غير موجود أو لا يتبع حسابك.', 'FORBIDDEN', 403); }
-        if ((string) $booking['status'] !== 'completed' || strtotime((string) $booking['departure_at']) > time()) { Response::error('يمكن تقييم الرحلة بعد اكتمالها ومرور موعد المغادرة.', 'REVIEW_NOT_READY', 409); }
-        if ($this->one($pdo, 'SELECT id FROM trip_reviews WHERE booking_id = :booking_id', ['booking_id' => $bookingId]) !== null) { Response::error('تم إرسال تقييم هذا الحجز مسبقًا.', 'DUPLICATE_REVIEW', 409); }
+        if ($booking === null || (int) $booking['customer_id'] !== $customerId) {
+            Response::error('الحجز غير موجود أو لا يتبع حسابك.', 'FORBIDDEN', 403);
+        }
+        if ((string) $booking['status'] !== 'completed' || strtotime((string) $booking['departure_at']) > time()) {
+            Response::error('يمكن تقييم الرحلة بعد اكتمالها ومرور موعد المغادرة.', 'REVIEW_NOT_READY', 409);
+        }
+        if ($this->one($pdo, 'SELECT id FROM trip_reviews WHERE booking_id = :booking_id', ['booking_id' => $bookingId]) !== null) {
+            Response::error('تم إرسال تقييم هذا الحجز مسبقًا.', 'DUPLICATE_REVIEW', 409);
+        }
         if ($booking['agent_id'] === null) $agentRating = null;
         $statement = $pdo->prepare('INSERT INTO trip_reviews (trip_id, booking_id, customer_id, rating, company_rating, agent_rating, recommendation, comment) VALUES (:trip_id, :booking_id, :customer_id, :rating, :company_rating, :agent_rating, :recommendation, :comment)');
         $statement->execute(['trip_id' => $booking['trip_id'], 'booking_id' => $bookingId, 'customer_id' => $customerId, 'rating' => $rating, 'company_rating' => $companyRating ?: $rating, 'agent_rating' => $agentRating, 'recommendation' => $recommendation ? 1 : 0, 'comment' => $comment !== '' ? Security::cleanText($comment, 1000) : null]);
@@ -508,6 +717,7 @@ final class BookingService
         }
         $statement = $this->database->pdo()->prepare(
             "SELECT bs.id, bs.seat_code, bs.seat_row, bs.column_code, bs.seat_type,
+              (bs.is_active = 1 AND inventory.is_available = 1) AS seat_is_available,
               EXISTS(SELECT 1 FROM booking_seats booked INNER JOIN bookings b ON b.id = booked.booking_id INNER JOIN booking_segments bs2 ON bs2.booking_id = b.id
                      WHERE b.trip_id = inventory.trip_id AND booked.bus_seat_id = inventory.bus_seat_id AND b.status IN ('pending','confirmed')
                        AND bs2.origin_stop_order < :destination_order AND bs2.destination_stop_order > :origin_order) AS is_booked,
@@ -520,7 +730,7 @@ final class BookingService
                        LIMIT 1) AS seat_gender
              FROM trip_seat_inventory inventory INNER JOIN bus_seats bs ON bs.id = inventory.bus_seat_id
              INNER JOIN trips t ON t.id = inventory.trip_id
-             WHERE inventory.trip_id = :trip_id AND inventory.is_available = 1 AND bs.is_active = 1 AND t.route_id = :route_id ORDER BY bs.seat_row, bs.column_code"
+             WHERE inventory.trip_id = :trip_id AND t.route_id = :route_id ORDER BY bs.seat_row, bs.column_code"
         );
         $statement->execute(['trip_id' => $tripId, 'route_id' => $segment['route_id'], 'origin_order' => $segment['origin_order'], 'destination_order' => $segment['destination_order'], 'origin_order_gender' => $segment['origin_order'], 'destination_order_gender' => $segment['destination_order']]);
         return $statement->fetchAll();
@@ -561,8 +771,12 @@ final class BookingService
         if (!in_array('create_booking', $actor['permissions'], true) && !in_array('super_admin', $actor['roles'], true)) {
             Response::error('لا تملك صلاحية إنشاء حجز.', 'FORBIDDEN', 403);
         }
-        if ($actor['agent_id'] !== null && (int) ($actor['company_id'] ?? 0) !== $companyId) {
-            Response::error('لا يمكن للوكيل إنشاء حجز لشركة أخرى.', 'FORBIDDEN', 403);
+        // وكيل الشركة مقيّد بشركته فقط، أما وكيل النظام (بدون شركة) ومدير النظام فيمكنهما الحجز لدى أي شركة.
+        if (!empty($actor['agent_id'])) {
+            $scope = TenantScope::companyIdFor($actor);
+            if ($scope !== null && $scope !== $companyId) {
+                Response::error('لا يمكن للوكيل إنشاء حجز لشركة أخرى.', 'FORBIDDEN', 403);
+            }
         }
     }
 
@@ -578,7 +792,8 @@ final class BookingService
 
     private function insertBookingSegment(PDO $pdo, int $bookingId, int $segmentId, array $trip): void
     {
-        $stops = $this->one($pdo,
+        $stops = $this->one(
+            $pdo,
             'SELECT ost.name_ar AS origin_name, dst.name_ar AS destination_name FROM route_segments seg
              INNER JOIN route_stops o ON o.id = seg.origin_stop_id INNER JOIN route_stops d ON d.id = seg.destination_stop_id
              INNER JOIN stations ost ON ost.id = o.station_id INNER JOIN stations dst ON dst.id = d.station_id WHERE seg.id = :id',
@@ -599,7 +814,8 @@ final class BookingService
         $birthPlace = Security::cleanText($data['birth_place'] ?? null, 180);
         $issueDate = $this->validDate($data['passport_issue_date'] ?? null);
         $issuePlace = Security::cleanText($data['passport_issue_place'] ?? null, 180);
-        $duplicate = $this->one($pdo,
+        $duplicate = $this->one(
+            $pdo,
             "SELECT bp.id FROM booking_passengers bp INNER JOIN passengers p ON p.id = bp.passenger_id INNER JOIN bookings b ON b.id = bp.booking_id
              WHERE b.trip_id = :trip_id AND p.passport_number = :passport AND b.status IN ('pending','confirmed') LIMIT 1 FOR UPDATE",
             ['trip_id' => $tripId, 'passport' => $passport]
@@ -650,7 +866,7 @@ final class BookingService
     {
         $agent = $this->one($pdo, 'SELECT a.*, w.id AS wallet_id, w.balance, w.credit_limit, w.used_debt, w.minimum_balance FROM agents a INNER JOIN agent_wallets w ON w.agent_id = a.id AND w.currency_id = :currency_id WHERE a.id = :agent_id FOR UPDATE', ['currency_id' => $booking['currency_id'], 'agent_id' => $booking['agent_id']]);
         if ($agent === null || $agent['status'] !== 'active') {
-            Response::error('حساب الوكيل غير متاح لإتمام العملية المالية.', 'AGENT_FINANCIALLY_BLOCKED', 409);
+            Response::error('لا يمكن إتمام العملية المالية: حساب الوكيل غير نشط أو لا يوجد رصيد لهذه العملة.', 'AGENT_FINANCIALLY_BLOCKED', 409);
         }
         $cashAvailable = (float) $agent['balance'];
         $creditAvailable = $agent['credit_enabled'] ? max(0, (float) $agent['credit_limit'] - (float) $agent['used_debt']) : 0.0;
@@ -673,7 +889,252 @@ final class BookingService
         $transaction->execute(['wallet_id' => $agent['wallet_id'], 'booking_id' => $booking['id'], 'transaction_type' => $fromCredit > 0 ? 'credit_usage' : 'booking', 'debit_amount' => $amount, 'balance_before' => $cashAvailable, 'balance_after' => $newBalance, 'debt_before' => $agent['used_debt'], 'debt_after' => $newDebt, 'performed_by_user_id' => $actor['id'], 'reason' => "تأكيد الحجز {$booking['booking_number']}"]);
         $commissionInsert = $pdo->prepare('INSERT INTO agent_commissions (agent_id, booking_id, currency_id, commission_type, rate_value, amount, status) VALUES (:agent_id, :booking_id, :currency_id, :commission_type, :rate_value, :amount, \'payable\')');
         $commissionInsert->execute(['agent_id' => $booking['agent_id'], 'booking_id' => $booking['id'], 'currency_id' => $booking['currency_id'], 'commission_type' => $booking['agent_commission_type'], 'rate_value' => $booking['agent_commission_rate'], 'amount' => $booking['commission_amount']]);
+        // تُضاف عمولة الوكيل كحركة دائنة مستقلة في المحفظة بعد خصم قيمة الحجز، فيظهر أثرها بوضوح في كشف الحساب.
+        $commissionAmount = round((float) $booking['commission_amount'], 2);
+        if ($commissionAmount > 0) {
+            $commissionBalanceAfter = round($newBalance + $commissionAmount, 2);
+            $pdo->prepare('UPDATE agent_wallets SET balance = :balance WHERE id = :id')->execute(['balance' => $commissionBalanceAfter, 'id' => $agent['wallet_id']]);
+            $pdo->prepare('INSERT INTO agent_wallet_transactions (agent_wallet_id, booking_id, transaction_type, credit_amount, balance_before, balance_after, debt_before, debt_after, performed_by_user_id, reason) VALUES (:wallet_id, :booking_id, \'commission\', :credit_amount, :balance_before, :balance_after, :debt_before, :debt_after, :performed_by_user_id, :reason)')->execute([
+                'wallet_id' => $agent['wallet_id'],
+                'booking_id' => $booking['id'],
+                'credit_amount' => number_format($commissionAmount, 2, '.', ''),
+                'balance_before' => $newBalance,
+                'balance_after' => $commissionBalanceAfter,
+                'debt_before' => $newDebt,
+                'debt_after' => $newDebt,
+                'performed_by_user_id' => $actor['id'],
+                'reason' => "عمولة الوكيل عن الحجز {$booking['booking_number']}",
+            ]);
+            $newBalance = $commissionBalanceAfter;
+        }
         $this->notifications->send((int) $agent['user_id'], (int) $booking['company_id'], 'wallet_updated', 'تم تحديث الحساب المالي', "تم خصم قيمة الحجز رقم {$booking['booking_number']} من حسابك.", 'booking', (int) $booking['id']);
+    }
+
+    /**
+     * تسوية محفظة الوكيل بفرق السعر بعد اعتماد طلب تعديل/تأجيل/تغيير مسار:
+     * - debit: مبلغ إضافي يُخصم من الرصيد أو الحد الائتماني وفق نفس قواعد الحجز.
+     * - credit: مبلغ قابل للاسترداد يُعاد للرصيد بعد سداد المديونية أولًا.
+     * يعيد true عند تنفيذ التسوية، وfalse إذا لا يوجد وكيل أو المبلغ صفر.
+     */
+    public function settleAgentWallet(PDO $pdo, int $bookingId, float $amount, string $direction, string $reason, ?int $actorId = null): bool
+    {
+        $amount = round($amount, 2);
+        if ($amount <= 0) {
+            return false;
+        }
+        $booking = $this->one($pdo, 'SELECT id, booking_number, agent_id, company_id, currency_id FROM bookings WHERE id = :id FOR UPDATE', ['id' => $bookingId]);
+        if ($booking === null || $booking['agent_id'] === null) {
+            return false;
+        }
+        $agent = $this->one(
+            $pdo,
+            'SELECT a.user_id, a.credit_enabled, a.block_at_minimum_balance, w.id AS wallet_id, w.balance, w.credit_limit, w.used_debt, w.minimum_balance
+             FROM agents a INNER JOIN agent_wallets w ON w.agent_id = a.id AND w.currency_id = :currency_id
+             WHERE a.id = :agent_id FOR UPDATE',
+            ['currency_id' => (int) $booking['currency_id'], 'agent_id' => (int) $booking['agent_id']]
+        );
+        if ($agent === null) {
+            return false;
+        }
+        $cash = (float) $agent['balance'];
+        $debt = (float) $agent['used_debt'];
+        if ($direction === 'credit') {
+            $toDebt = min($debt, $amount);
+            $newBalance = round($cash + ($amount - $toDebt), 2);
+            $newDebt = round($debt - $toDebt, 2);
+            $type = 'refund';
+            $debit = '0.00';
+            $creditAmount = number_format($amount, 2, '.', '');
+        } else {
+            $blockedMinimum = $agent['block_at_minimum_balance'] ? (float) $agent['minimum_balance'] : 0.0;
+            $creditAvailable = $agent['credit_enabled'] ? max(0, (float) $agent['credit_limit'] - $debt) : 0.0;
+            $available = max(0, $cash - $blockedMinimum) + $creditAvailable;
+            if ($amount > $available + 0.0001) {
+                Response::error('لا يمكن إتمام التعديل، الرصيد والحد الائتماني المتاحان غير كافيين لسداد المبلغ الإضافي.', 'INSUFFICIENT_BALANCE', 409);
+            }
+            $fromBalance = min(max(0, $cash - $blockedMinimum), $amount);
+            $fromCredit = round($amount - $fromBalance, 2);
+            $newBalance = round($cash - $fromBalance, 2);
+            $newDebt = round($debt + $fromCredit, 2);
+            $type = $fromCredit > 0 ? 'credit_usage' : 'deduction';
+            $debit = number_format($amount, 2, '.', '');
+            $creditAmount = '0.00';
+        }
+        $pdo->prepare('UPDATE agent_wallets SET balance = :balance, used_debt = :used_debt WHERE id = :id')->execute(['balance' => $newBalance, 'used_debt' => $newDebt, 'id' => $agent['wallet_id']]);
+        $pdo->prepare('INSERT INTO agent_wallet_transactions (agent_wallet_id, booking_id, transaction_type, debit_amount, credit_amount, balance_before, balance_after, debt_before, debt_after, performed_by_user_id, reason) VALUES (:wallet_id, :booking_id, :type, :debit, :credit, :balance_before, :balance_after, :debt_before, :debt_after, :actor, :reason)')->execute([
+            'wallet_id' => $agent['wallet_id'],
+            'booking_id' => $bookingId,
+            'type' => $type,
+            'debit' => $debit,
+            'credit' => $creditAmount,
+            'balance_before' => $cash,
+            'balance_after' => $newBalance,
+            'debt_before' => $debt,
+            'debt_after' => $newDebt,
+            'actor' => $actorId,
+            'reason' => Security::cleanText($reason, 500),
+        ]);
+        $this->notifications->send((int) $agent['user_id'], $booking['company_id'] === null ? null : (int) $booking['company_id'], 'wallet_updated', 'تحديث الحساب المالي', $reason, 'booking', $bookingId);
+        return true;
+    }
+
+    /**
+     * تغيير رحلة/مسار حجز قائم بعد اعتماد الطلب (تأجيل أو تغيير مسار):
+     * يحدّث الرحلة والمقطع والمقاعد ويعيد احتساب المبالغ والعمولة دون إنشاء حجز جديد.
+     *
+     * @param list<string> $seatCodes أكواد المقاعد الجديدة؛ إن كانت فارغة يُعاد استخدام المقاعد الحالية عند توفرها في الرحلة البديلة.
+     * @return array<string, mixed> المبالغ الجديدة بعد إعادة التسعير.
+     */
+    public function relocateBooking(PDO $pdo, int $bookingId, int $newTripId, int $newSegmentId, array $seatCodes, ?int $actorId = null): array
+    {
+        $booking = $this->one($pdo, 'SELECT * FROM bookings WHERE id = :id FOR UPDATE', ['id' => $bookingId]);
+        if ($booking === null) {
+            Response::error('الحجز المطلوب غير موجود.', 'NOT_FOUND', 404);
+        }
+        $trip = $this->one(
+            $pdo,
+            'SELECT t.id, t.bus_id, t.company_id, t.route_id, tsp.currency_id, t.agent_commission_type, t.agent_commission_value,
+                    seg.id AS segment_id, seg.origin_order, seg.destination_order, ost.name_ar AS origin_name, dst.name_ar AS destination_name,
+                    tsp.amount AS segment_amount, tsp.company_amount AS segment_company_amount
+             FROM trips t
+             INNER JOIN route_segments seg ON seg.id = :segment_id AND seg.route_id = t.route_id AND seg.is_active = 1
+             INNER JOIN route_stops o ON o.id = seg.origin_stop_id
+             INNER JOIN route_stops d ON d.id = seg.destination_stop_id
+             INNER JOIN stations ost ON ost.id = o.station_id
+             INNER JOIN stations dst ON dst.id = d.station_id
+             INNER JOIN trip_segment_prices tsp ON tsp.trip_id = t.id AND tsp.route_segment_id = seg.id
+             WHERE t.id = :trip_id AND t.status = \'open\' AND t.departure_at > NOW() FOR UPDATE',
+            ['segment_id' => $newSegmentId, 'trip_id' => $newTripId]
+        );
+        if ($trip === null) {
+            Response::error('الرحلة أو المقطع البديل غير متاح للحجز.', 'BOOKING_CLOSED', 409);
+        }
+        $existingSeats = $pdo->prepare('SELECT bks.id AS booking_seat_id, bs.seat_code FROM booking_seats bks INNER JOIN bus_seats bs ON bs.id = bks.bus_seat_id WHERE bks.booking_id = :booking_id ORDER BY bks.id');
+        $existingSeats->execute(['booking_id' => $bookingId]);
+        $seatRows = $existingSeats->fetchAll();
+        if ($seatRows === []) {
+            Response::error('لا توجد مقاعد مرتبطة بهذا الحجز.', 'VALIDATION_ERROR', 422);
+        }
+        $codes = [];
+        foreach ($seatCodes as $code) {
+            $code = Security::cleanText((string) $code, 16);
+            if ($code !== '') {
+                $codes[] = $code;
+            }
+        }
+        if (count($codes) !== count($seatRows)) {
+            $codes = array_map(static fn (array $row): string => (string) $row['seat_code'], $seatRows);
+        }
+        $resolvedSeatIds = [];
+        $seen = [];
+        foreach ($codes as $code) {
+            if (isset($seen[$code])) {
+                Response::error('لا يمكن اختيار المقعد نفسه أكثر من مرة.', 'VALIDATION_ERROR', 422);
+            }
+            $seen[$code] = true;
+            $seatRow = $this->one(
+                $pdo,
+                'SELECT bs.id FROM trip_seat_inventory inventory INNER JOIN bus_seats bs ON bs.id = inventory.bus_seat_id
+                 WHERE inventory.trip_id = :trip_id AND bs.bus_id = :bus_id AND bs.seat_code = :seat_code AND bs.is_active = 1 AND inventory.is_available = 1 FOR UPDATE',
+                ['trip_id' => $newTripId, 'bus_id' => (int) $trip['bus_id'], 'seat_code' => $code]
+            );
+            if ($seatRow === null) {
+                Response::error("المقعد {$code} غير متاح في الرحلة البديلة.", 'SEAT_NOT_AVAILABLE', 409);
+            }
+            $conflict = $this->one(
+                $pdo,
+                "SELECT booking_seats.id FROM booking_seats
+                 INNER JOIN bookings b ON b.id = booking_seats.booking_id
+                 INNER JOIN booking_segments bs ON bs.booking_id = b.id
+                 WHERE b.trip_id = :trip_id AND b.id <> :booking_id AND b.status IN ('pending','confirmed','completed')
+                   AND booking_seats.bus_seat_id = :seat_id
+                   AND bs.origin_stop_order < :destination_order AND bs.destination_stop_order > :origin_order
+                 LIMIT 1 FOR UPDATE",
+                ['trip_id' => $newTripId, 'booking_id' => $bookingId, 'seat_id' => (int) $seatRow['id'], 'destination_order' => (int) $trip['destination_order'], 'origin_order' => (int) $trip['origin_order']]
+            );
+            if ($conflict !== null) {
+                Response::error("المقعد {$code} محجوز في جزء متداخل من الرحلة البديلة.", 'SEAT_CONFLICT', 409);
+            }
+            $resolvedSeatIds[] = (int) $seatRow['id'];
+        }
+
+        $paxCount = count($seatRows);
+        $agent = $booking['agent_id'] === null ? null : $this->one($pdo, 'SELECT commission_type, commission_value FROM agents WHERE id = :id', ['id' => (int) $booking['agent_id']]);
+        $subtotal = round((float) $trip['segment_amount'] * $paxCount, 2);
+        $taxSnapshot = $this->taxSnapshot($pdo, number_format($subtotal, 2, '.', ''));
+        $taxAmount = (float) $taxSnapshot['tax_amount'];
+        $grandTotal = round($subtotal + $taxAmount, 2);
+        $companyCost = round((float) $trip['segment_company_amount'] * $paxCount, 2);
+        $tripCommissionConfigured = $booking['agent_id'] !== null && $trip['agent_commission_type'] !== null && $trip['agent_commission_value'] !== null;
+        $commissionType = $booking['agent_id'] === null ? null : ($tripCommissionConfigured ? (string) $trip['agent_commission_type'] : ($agent['commission_type'] === null ? null : (string) $agent['commission_type']));
+        $commissionRate = $booking['agent_id'] === null ? 0.0 : ($tripCommissionConfigured ? (float) $trip['agent_commission_value'] : (float) ($agent['commission_value'] ?? 0));
+        $grossProfit = max(0.0, $subtotal - $companyCost);
+        $commission = $booking['agent_id'] === null ? 0.0 : min($grossProfit, $commissionType === 'percentage' ? round($grossProfit * ($commissionRate / 100), 2) : max(0.0, $commissionRate));
+        $platformCommission = round($grossProfit - $commission, 2);
+
+        $pdo->prepare('UPDATE bookings SET trip_id = :trip_id, company_id = :company_id, currency_id = :currency_id, subtotal_amount = :subtotal, total_amount = :total, tax_amount = :tax, tax_rate = :tax_rate, tax_snapshot_json = :tax_snapshot, commission_amount = :commission, agent_commission_type = :commission_type, agent_commission_rate = :commission_rate, company_cost_amount = :company_cost, company_payable_amount = :company_payable, platform_commission_amount = :platform_commission WHERE id = :id')->execute([
+            'trip_id' => $newTripId,
+            'company_id' => (int) $trip['company_id'],
+            'currency_id' => (int) $trip['currency_id'],
+            'subtotal' => number_format($subtotal, 2, '.', ''),
+            'total' => number_format($grandTotal, 2, '.', ''),
+            'tax' => number_format($taxAmount, 2, '.', ''),
+            'tax_rate' => $taxSnapshot['tax_rate'],
+            'tax_snapshot' => json_encode($taxSnapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'commission' => $commission,
+            'commission_type' => $commissionType,
+            'commission_rate' => $commissionRate,
+            'company_cost' => number_format($companyCost, 2, '.', ''),
+            'company_payable' => number_format($companyCost, 2, '.', ''),
+            'platform_commission' => number_format($platformCommission, 2, '.', ''),
+            'id' => $bookingId,
+        ]);
+        // مزامنة عمولة الوكيل بعد إعادة تسعير الحجز: تحديث السجل المالي وحركة العمولة في المحفظة بنفس الفارق.
+        if ($booking['agent_id'] !== null) {
+            $oldCommission = (float) $booking['commission_amount'];
+            $commissionDelta = round($commission - $oldCommission, 2);
+            $pdo->prepare('INSERT INTO agent_commissions (agent_id, booking_id, currency_id, commission_type, rate_value, amount, status) VALUES (:agent_id, :booking_id, :currency_id, :commission_type, :rate_value, :amount, \'payable\') ON DUPLICATE KEY UPDATE commission_type = VALUES(commission_type), rate_value = VALUES(rate_value), amount = VALUES(amount)')->execute(['agent_id' => (int) $booking['agent_id'], 'booking_id' => $bookingId, 'currency_id' => (int) $trip['currency_id'], 'commission_type' => $commissionType ?? 'percentage', 'rate_value' => $commissionRate, 'amount' => number_format($commission, 2, '.', '')]);
+            if (abs($commissionDelta) > 0.001) {
+                $wallet = $this->one($pdo, 'SELECT id, balance, used_debt FROM agent_wallets WHERE agent_id = :agent_id AND currency_id = :currency_id FOR UPDATE', ['agent_id' => (int) $booking['agent_id'], 'currency_id' => (int) $trip['currency_id']]);
+                if ($wallet !== null) {
+                    $walletBalanceBefore = (float) $wallet['balance'];
+                    $walletBalanceAfter = round($walletBalanceBefore + $commissionDelta, 2);
+                    $pdo->prepare('UPDATE agent_wallets SET balance = :balance WHERE id = :id')->execute(['balance' => $walletBalanceAfter, 'id' => (int) $wallet['id']]);
+                    $pdo->prepare('INSERT INTO agent_wallet_transactions (agent_wallet_id, booking_id, transaction_type, debit_amount, credit_amount, balance_before, balance_after, debt_before, debt_after, performed_by_user_id, reason) VALUES (:wallet_id, :booking_id, \'commission\', :debit_amount, :credit_amount, :balance_before, :balance_after, :debt_before, :debt_after, :actor, :reason)')->execute([
+                        'wallet_id' => (int) $wallet['id'],
+                        'booking_id' => $bookingId,
+                        'debit_amount' => number_format(max(0.0, -$commissionDelta), 2, '.', ''),
+                        'credit_amount' => number_format(max(0.0, $commissionDelta), 2, '.', ''),
+                        'balance_before' => $walletBalanceBefore,
+                        'balance_after' => $walletBalanceAfter,
+                        'debt_before' => (float) $wallet['used_debt'],
+                        'debt_after' => (float) $wallet['used_debt'],
+                        'actor' => $actorId,
+                        'reason' => 'تعديل عمولة الوكيل بعد تغيير الرحلة',
+                    ]);
+                }
+            }
+        }
+        $pdo->prepare('UPDATE booking_segments SET route_segment_id = :segment_id, origin_stop_order = :origin_order, destination_stop_order = :destination_order, origin_name_ar = :origin_name, destination_name_ar = :destination_name, unit_amount = :unit_amount, company_unit_amount = :company_unit_amount WHERE booking_id = :booking_id')->execute([
+            'segment_id' => (int) $trip['segment_id'],
+            'origin_order' => (int) $trip['origin_order'],
+            'destination_order' => (int) $trip['destination_order'],
+            'origin_name' => $trip['origin_name'],
+            'destination_name' => $trip['destination_name'],
+            'unit_amount' => number_format((float) $trip['segment_amount'], 2, '.', ''),
+            'company_unit_amount' => number_format((float) $trip['segment_company_amount'], 2, '.', ''),
+            'booking_id' => $bookingId,
+        ]);
+        foreach ($seatRows as $index => $row) {
+            $pdo->prepare('UPDATE booking_seats SET bus_seat_id = :bus_seat_id WHERE id = :id')->execute(['bus_seat_id' => $resolvedSeatIds[$index], 'id' => (int) $row['booking_seat_id']]);
+        }
+        $pdo->prepare('UPDATE tickets SET amount = :amount, currency_id = :currency_id WHERE booking_id = :booking_id')->execute([
+            'amount' => number_format($grandTotal, 2, '.', ''),
+            'currency_id' => (int) $trip['currency_id'],
+            'booking_id' => $bookingId,
+        ]);
+        $this->audit->log($actorId, (int) $booking['company_id'], 'booking_relocated', 'booking', $bookingId, ['trip_id' => (int) $booking['trip_id']], ['trip_id' => $newTripId, 'segment_id' => $newSegmentId, 'total_amount' => $grandTotal]);
+        return ['trip_id' => $newTripId, 'segment_id' => $newSegmentId, 'subtotal_amount' => $subtotal, 'tax_amount' => $taxAmount, 'total_amount' => $grandTotal, 'old_total_amount' => (float) $booking['total_amount']];
     }
 
     private function issueTickets(PDO $pdo, array $booking): void
@@ -711,7 +1172,8 @@ final class BookingService
         $seatId = $this->positiveInt($input['bus_seat_id'] ?? null);
 
         return $this->database->transaction(function (PDO $pdo) use ($actor, $ticketId, $gender, $seatId): array {
-            $ticket = $this->one($pdo,
+            $ticket = $this->one(
+                $pdo,
                 'SELECT tk.id, tk.booking_id, tk.booking_passenger_id, tk.booking_seat_id, b.company_id, b.status AS booking_status,
                         b.trip_id, bks.bus_seat_id AS current_seat_id, seg.origin_stop_order, seg.destination_stop_order,
                         p.id AS passenger_id
@@ -732,7 +1194,8 @@ final class BookingService
                 Response::error('لا يمكن تعديل تذكرة قبل تأكيد الحجز.', 'TICKET_NOT_EDITABLE', 409);
             }
 
-            $seat = $this->one($pdo,
+            $seat = $this->one(
+                $pdo,
                 'SELECT inventory.bus_seat_id FROM trip_seat_inventory inventory
                  WHERE inventory.trip_id = :trip_id AND inventory.bus_seat_id = :seat_id AND inventory.is_available = 1 LIMIT 1',
                 ['trip_id' => $ticket['trip_id'], 'seat_id' => $seatId]
@@ -741,7 +1204,8 @@ final class BookingService
                 Response::error('رقم المقعد غير متاح ضمن هذه الرحلة.', 'SEAT_NOT_AVAILABLE', 422);
             }
             if ((int) $ticket['current_seat_id'] !== $seatId) {
-                $conflict = $this->one($pdo,
+                $conflict = $this->one(
+                    $pdo,
                     "SELECT bks2.id FROM booking_seats bks2
                      INNER JOIN bookings b2 ON b2.id = bks2.booking_id
                      INNER JOIN booking_segments seg2 ON seg2.booking_id = b2.id
@@ -759,7 +1223,8 @@ final class BookingService
             $pdo->prepare('UPDATE passengers SET gender = :gender WHERE id = :id')->execute(['gender' => $gender, 'id' => $ticket['passenger_id']]);
             $this->audit->log((int) $actor['id'], (int) $ticket['company_id'], 'ticket_updated', 'ticket', $ticketId, ['seat_id' => $ticket['current_seat_id']], ['seat_id' => $seatId, 'gender' => $gender]);
 
-            $updated = $this->one($pdo,
+            $updated = $this->one(
+                $pdo,
                 'SELECT tk.*, b.booking_number, b.status AS booking_status, b.payment_status, b.company_id, b.customer_id, b.agent_id,
                         p.full_name_ar, p.gender, bs.seat_code, t.trip_number, t.departure_at, co.trade_name AS company_name,
                         co.latitude AS company_latitude, co.longitude AS company_longitude, cu.code AS currency_code, cu.symbol_ar AS currency_symbol
@@ -781,7 +1246,8 @@ final class BookingService
 
     private function bookingDetails(PDO $pdo, int $bookingId): array
     {
-        $booking = $this->one($pdo,
+        $booking = $this->one(
+            $pdo,
             'SELECT b.*, co.trade_name AS company_name, co.phone AS company_phone, co.email AS company_email, t.trip_number, t.departure_at, t.arrival_at, t.status AS trip_status, r.name_ar AS route_name, cu.code AS currency_code, cu.symbol_ar AS currency_symbol, u.full_name AS customer_name, u.email AS customer_email, u.phone AS customer_phone,
                     (SELECT pay.payment_channel FROM payments pay WHERE pay.booking_id = b.id ORDER BY pay.id DESC LIMIT 1) AS payment_channel,
                     (SELECT pay.bank_id FROM payments pay WHERE pay.booking_id = b.id ORDER BY pay.id DESC LIMIT 1) AS payment_bank_id,
@@ -795,10 +1261,10 @@ final class BookingService
         if ($booking === null) {
             Response::error('الحجز المطلوب غير موجود.', 'NOT_FOUND', 404);
         }
-        $passengers = $pdo->prepare('SELECT p.full_name_ar, p.gender, p.phone_country_code, p.phone, p.passport_number, p.birth_date, p.birth_place, p.passport_issue_date, p.passport_issue_place, bs.seat_code FROM booking_passengers bp INNER JOIN passengers p ON p.id = bp.passenger_id INNER JOIN booking_seats bks ON bks.booking_passenger_id = bp.id INNER JOIN bus_seats bs ON bs.id = bks.bus_seat_id WHERE bp.booking_id = :booking_id ORDER BY bks.id');
+        $passengers = $pdo->prepare('SELECT bp.id AS booking_passenger_id, p.full_name_ar, p.gender, p.phone_country_code, p.phone, p.passport_number, p.birth_date, p.birth_place, p.passport_issue_date, p.passport_issue_place, bs.seat_code FROM booking_passengers bp INNER JOIN passengers p ON p.id = bp.passenger_id INNER JOIN booking_seats bks ON bks.booking_passenger_id = bp.id INNER JOIN bus_seats bs ON bs.id = bks.bus_seat_id WHERE bp.booking_id = :booking_id ORDER BY bks.id');
         $passengers->execute(['booking_id' => $bookingId]);
         $booking['passengers'] = $passengers->fetchAll();
-        $segments = $pdo->prepare('SELECT bs.origin_name_ar, bs.destination_name_ar, bs.company_unit_amount, bs.unit_amount, ost.address AS origin_station_address, ost.latitude AS origin_station_latitude, ost.longitude AS origin_station_longitude, dst.address AS destination_station_address, dst.latitude AS destination_station_latitude, dst.longitude AS destination_station_longitude FROM booking_segments bs LEFT JOIN route_segments rs ON rs.id = bs.route_segment_id LEFT JOIN route_stops ros ON ros.id = rs.origin_stop_id LEFT JOIN route_stops rds ON rds.id = rs.destination_stop_id LEFT JOIN stations ost ON ost.id = ros.station_id LEFT JOIN stations dst ON dst.id = rds.station_id WHERE bs.booking_id = :booking_id ORDER BY bs.id');
+        $segments = $pdo->prepare('SELECT bs.route_segment_id, bs.origin_name_ar, bs.destination_name_ar, bs.company_unit_amount, bs.unit_amount, ost.city_id AS origin_city_id, dst.city_id AS destination_city_id, ost.address AS origin_station_address, ost.latitude AS origin_station_latitude, ost.longitude AS origin_station_longitude, dst.address AS destination_station_address, dst.latitude AS destination_station_latitude, dst.longitude AS destination_station_longitude FROM booking_segments bs LEFT JOIN route_segments rs ON rs.id = bs.route_segment_id LEFT JOIN route_stops ros ON ros.id = rs.origin_stop_id LEFT JOIN route_stops rds ON rds.id = rs.destination_stop_id LEFT JOIN stations ost ON ost.id = ros.station_id LEFT JOIN stations dst ON dst.id = rds.station_id WHERE bs.booking_id = :booking_id ORDER BY bs.id');
         $segments->execute(['booking_id' => $bookingId]);
         $booking['segments'] = $segments->fetchAll();
         $tickets = $pdo->prepare('SELECT tk.id, tk.ticket_number, tk.status, tk.amount, tk.issued_at, bs.seat_code FROM tickets tk INNER JOIN booking_seats bks ON bks.id = tk.booking_seat_id INNER JOIN bus_seats bs ON bs.id = bks.bus_seat_id WHERE tk.booking_id = :booking_id ORDER BY tk.id');
@@ -838,7 +1304,9 @@ final class BookingService
             return $booking;
         }
         unset($booking['company_cost_amount'], $booking['company_payable_amount'], $booking['platform_commission_amount'], $booking['commission_amount'], $booking['agent_commission_type'], $booking['agent_commission_rate']);
-        foreach ($booking['segments'] as &$segment) { unset($segment['company_unit_amount']); }
+        foreach ($booking['segments'] as &$segment) {
+            unset($segment['company_unit_amount']);
+        }
         unset($segment);
         return $booking;
     }
