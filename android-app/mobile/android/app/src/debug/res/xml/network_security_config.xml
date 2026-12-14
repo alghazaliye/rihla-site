@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- التطوير المحلي فقط (نسخة Debug) عبر Tailscale أو الشبكة المحلية أو محاكي Android -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
