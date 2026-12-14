@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<network-security-config>
-    <!-- Debug only: allows local Apache/PHP testing over 10.0.2.2, Tailscale (e.g. 100.88.166.4:8081), or LAN without relaxing release HTTPS -->
-    <base-config cleartextTrafficPermitted="true" />
-</network-security-config>

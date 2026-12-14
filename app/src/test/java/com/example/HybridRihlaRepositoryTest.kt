@@ -1,0 +1,185 @@
+package com.example
+
+import com.example.core.network.ApiError
+import com.example.core.network.ApiResult
+import com.example.data.local.LocalRihlaDataSource
+import com.example.data.repository.HybridRihlaRepository
+import com.example.data.repository.LoginOutcome
+import com.example.data.repository.RihlaRepository
+import com.example.domain.model.AppLanguage
+import com.example.domain.model.AppNotification
+import com.example.domain.model.BookingRecord
+import com.example.domain.model.BookingStatus
+import com.example.domain.model.CityOption
+import com.example.domain.model.CountryOption
+import com.example.domain.model.OtpChallenge
+import com.example.domain.model.OtpChannel
+import com.example.domain.model.OtpPurpose
+import com.example.domain.model.PassengerForm
+import com.example.domain.model.PassengerGender
+import com.example.domain.model.PaymentChannelOption
+import com.example.domain.model.SeatMap
+import com.example.domain.model.SeatStatus
+import com.example.domain.model.ThemeMode
+import com.example.domain.model.TicketRecord
+import com.example.domain.model.TripDetail
+import com.example.domain.model.TripSummary
+import com.example.domain.model.UserProfile
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HybridRihlaRepositoryTest {
+
+    @Test
+    fun `falls back to local catalog and supports full booking lifecycle when remote is unreachable`() = runTest {
+        val repo = HybridRihlaRepository(
+            remote = UnreachableRemoteRepository(),
+            local = LocalRihlaDataSource(),
+            probeTimeoutMs = 200L,
+            isConfiguredProvider = { true },
+        )
+
+        val health = repo.checkHealth()
+        assertTrue(health is ApiResult.Success && health.data)
+        assertTrue(repo.isLocalDemoMode.value)
+
+        val citiesRes = repo.getCities()
+        assertTrue(citiesRes is ApiResult.Success)
+        val cities = (citiesRes as ApiResult.Success).data
+        assertTrue(cities.any { it.id == "1" && it.name == "صنعاء" })
+        assertTrue(cities.any { it.id == "3" && it.name == "جدة" })
+
+        val searchRes = repo.searchTrips("1", "3", "2026-12-20", 1)
+        assertTrue(searchRes is ApiResult.Success)
+        val trips = (searchRes as ApiResult.Success).data
+        assertTrue(trips.isNotEmpty())
+        val firstTrip = trips.first()
+
+        val seatMapBefore = (repo.getSeatMap(firstTrip.id, firstTrip.defaultSegmentId) as ApiResult.Success).data
+        val availableSeat = seatMapBefore.seats.first { it.status == SeatStatus.AVAILABLE }
+
+        val loginRes = repo.login("traveler@rihla.app", "12345678")
+        assertTrue(loginRes is ApiResult.Success)
+        val outcome = (loginRes as ApiResult.Success).data as LoginOutcome.Authenticated
+        assertNotNull(outcome.user)
+
+        val passenger = PassengerForm(
+            seatId = availableSeat.id,
+            seatNumber = availableSeat.seatNumber,
+            fullNameAr = "عمر الغزالي",
+            gender = PassengerGender.MALE,
+            phoneCountryCode = "+967",
+            phone = "771234567",
+            passportNumber = "P1234567",
+            birthDate = "1995-03-10",
+            birthPlace = "صنعاء",
+            passportIssueDate = "2023-01-10",
+            passportIssuePlace = "صنعاء",
+        )
+
+        val bookingRes = repo.createBooking(
+            tripId = firstTrip.id,
+            segmentId = firstTrip.defaultSegmentId,
+            seatIds = listOf(availableSeat.seatNumber),
+            passengers = listOf(passenger),
+            paymentChannelCode = "company",
+            bankAccountId = null,
+            transferReference = null,
+        )
+        assertTrue(bookingRes is ApiResult.Success)
+        val created = (bookingRes as ApiResult.Success).data
+        assertEquals(BookingStatus.CONFIRMED, created.status)
+        assertNotNull(created.ticketId)
+
+        val ticketRes = repo.getTicketDetail(created.ticketId!!)
+        assertTrue(ticketRes is ApiResult.Success)
+        val ticket = (ticketRes as ApiResult.Success).data
+        assertFalse(ticket.qrPayload.isNullOrBlank())
+
+        val seatMapAfterBooking = (repo.getSeatMap(firstTrip.id, firstTrip.defaultSegmentId) as ApiResult.Success).data
+        assertEquals(
+            SeatStatus.RESERVED,
+            seatMapAfterBooking.seats.first { it.id == availableSeat.id }.status,
+        )
+
+        val cancelRes = repo.cancelBooking(created.id, "تغيير الموعد")
+        assertTrue(cancelRes is ApiResult.Success)
+        assertEquals(BookingStatus.CANCELLED, (cancelRes as ApiResult.Success).data.status)
+
+        val seatMapAfterCancel = (repo.getSeatMap(firstTrip.id, firstTrip.defaultSegmentId) as ApiResult.Success).data
+        assertEquals(
+            SeatStatus.AVAILABLE,
+            seatMapAfterCancel.seats.first { it.id == availableSeat.id }.status,
+        )
+    }
+
+    @Test
+    fun `stays in remote mode when remote health check succeeds`() = runTest {
+        val remote = ReachableRemoteRepository()
+        val repo = HybridRihlaRepository(
+            remote = remote,
+            local = LocalRihlaDataSource(),
+            probeTimeoutMs = 500L,
+            isConfiguredProvider = { true },
+        )
+
+        val health = repo.checkHealth()
+        assertTrue(health is ApiResult.Success && health.data)
+        assertFalse(repo.isLocalDemoMode.value)
+
+        val cities = (repo.getCities() as ApiResult.Success).data
+        assertEquals(listOf(CityOption("99", "المدينة البعيدة")), cities)
+    }
+
+    private open class BaseFakeRepo : RihlaRepository {
+        private val lang = MutableStateFlow(AppLanguage.ARABIC)
+        override val languageFlow: Flow<AppLanguage> = lang
+        private val theme = MutableStateFlow(ThemeMode.SYSTEM)
+        override val themeModeFlow: Flow<ThemeMode> = theme
+        override suspend fun setLanguage(language: AppLanguage) { lang.value = language }
+        override suspend fun setThemeMode(mode: ThemeMode) { theme.value = mode }
+        override suspend fun checkHealth(): ApiResult<Boolean> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun getCurrentUser(): ApiResult<UserProfile> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun login(identifier: String, password: String): ApiResult<LoginOutcome> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun register(fullName: String, phoneCountryCode: String, phone: String, countryId: String, cityId: String, email: String, password: String): ApiResult<LoginOutcome> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun getOtpChannels(): ApiResult<List<OtpChannel>> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun requestOtp(identifier: String, purpose: OtpPurpose, channel: String?): ApiResult<OtpChallenge> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun resendOtp(challengeId: String, channel: String): ApiResult<OtpChallenge> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun verifyOtp(challengeId: String, code: String, purpose: OtpPurpose): ApiResult<UserProfile?> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun requestPasswordRecovery(identifier: String): ApiResult<OtpChallenge> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun resetPassword(challengeId: String, newPassword: String): ApiResult<Unit> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun updateProfile(fullName: String, email: String, phoneCountryCode: String, phone: String, newPassword: String?): ApiResult<UserProfile> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun uploadProfileImage(bytes: ByteArray, fileName: String, mimeType: String): ApiResult<UserProfile> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun logout() {}
+        override suspend fun getCountries(): ApiResult<List<CountryOption>> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun getCities(countryId: String?): ApiResult<List<CityOption>> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun getUpcomingTrips(limit: Int): ApiResult<List<TripSummary>> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun searchTrips(originCityId: String, destinationCityId: String, date: String, passengers: Int): ApiResult<List<TripSummary>> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun getTripDetail(tripId: String): ApiResult<TripDetail> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun getSeatMap(tripId: String, segmentId: String?): ApiResult<SeatMap> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun getPaymentChannels(): ApiResult<List<PaymentChannelOption>> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun createBooking(tripId: String, segmentId: String?, seatIds: List<String>, passengers: List<PassengerForm>, paymentChannelCode: String?, bankAccountId: String?, transferReference: String?): ApiResult<BookingRecord> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun getBookings(): ApiResult<List<BookingRecord>> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun getBookingDetail(bookingId: String): ApiResult<BookingRecord> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun cancelBooking(bookingId: String, reason: String?): ApiResult<BookingRecord> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun submitPaymentProof(bookingId: String, paymentChannelCode: String?, bankAccountId: String?, transferReference: String?, receiptBytes: ByteArray?, receiptFileName: String?, receiptMimeType: String?): ApiResult<BookingRecord> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun getTickets(): ApiResult<List<TicketRecord>> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun getTicketDetail(ticketId: String): ApiResult<TicketRecord> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun getNotifications(): ApiResult<List<AppNotification>> = ApiResult.Error(ApiError.NetworkUnavailable())
+        override suspend fun markNotificationRead(notificationId: String): ApiResult<Unit> = ApiResult.Error(ApiError.NetworkUnavailable())
+    }
+
+    private class UnreachableRemoteRepository : BaseFakeRepo()
+
+    private class ReachableRemoteRepository : BaseFakeRepo() {
+        override suspend fun checkHealth(): ApiResult<Boolean> = ApiResult.Success(true)
+        override suspend fun getCities(countryId: String?): ApiResult<List<CityOption>> =
+            ApiResult.Success(listOf(CityOption("99", "المدينة البعيدة")))
+    }
+}
