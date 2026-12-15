@@ -20,6 +20,19 @@ final class OtpService
         'sms' => ['api_key', 'api_secret'],
         'whatsapp' => ['access_token', 'app_secret'],
     ];
+    /** لوحة ألوان الهوية البصرية لمنصة رِحلة (مصدر موحّد تُبنى منه كل القوالب). */
+    private const BRAND_COLORS = [
+        'primary' => '#174a7e',
+        'primary_light' => '#1e88c9',
+        'accent' => '#d89b35',
+        'dark' => '#102f55',
+    ];
+    /** الوسوم المدعومة داخل قوالب الرسائل. */
+    private const TEMPLATE_TAGS = ['{OTP_CODE}', '{EXPIRY_MINUTES}', '{BRAND}', '{TAGLINE}', '{SENDER}', '{YEAR}', '{HEADING}', '{INTRO}', '{FOOTER}'];
+    /** رمز المخطط (api_scheme) لمزوّد Ertiqa Soft. */
+    private const ERTIQA_SCHEME = 'ertiqasoft';
+    /** حالات مصادقة Ertiqa Soft المخزّنة. */
+    private const ERTIQA_AUTH_STATES = ['', 'unauthenticated', 'pending_password', 'pending_verification', 'authenticated'];
 
     public function __construct(private Database $database)
     {
@@ -69,20 +82,21 @@ final class OtpService
     public function updateSettings(array $input, array $actor): array
     {
         $pdo = $this->database->pdo();
-        $enabled = $this->boolInput($input['enabled'] ?? 0);
-        $codeLength = max(4, min(8, (int) ($input['code_length'] ?? 6)));
-        $ttl = max(1, min(60, (int) ($input['ttl_minutes'] ?? 5)));
-        $resend = max(15, min(3600, (int) ($input['resend_after_seconds'] ?? 60)));
-        $maxAttempts = max(1, min(10, (int) ($input['max_attempts'] ?? 5)));
-        $hour = max(1, min(50, (int) ($input['max_sends_per_hour'] ?? 5)));
-        $day = max($hour, min(200, (int) ($input['max_sends_per_day'] ?? 20)));
-        $lockout = max(1, min(1440, (int) ($input['lockout_minutes'] ?? 15)));
-        $defaultChannel = strtolower(trim((string) ($input['default_channel'] ?? '')));
+        $current = $this->loadSettings();
+        $enabled = $this->boolInput($input['enabled'] ?? $current['enabled'] ?? 0);
+        $codeLength = max(4, min(8, (int) ($input['code_length'] ?? $current['code_length'] ?? 6)));
+        $ttl = max(1, min(60, (int) ($input['ttl_minutes'] ?? $current['ttl_minutes'] ?? 5)));
+        $resend = max(15, min(3600, (int) ($input['resend_after_seconds'] ?? $current['resend_after_seconds'] ?? 60)));
+        $maxAttempts = max(1, min(10, (int) ($input['max_attempts'] ?? $current['max_attempts'] ?? 5)));
+        $hour = max(1, min(50, (int) ($input['max_sends_per_hour'] ?? $current['max_sends_per_hour'] ?? 5)));
+        $day = max($hour, min(200, (int) ($input['max_sends_per_day'] ?? $current['max_sends_per_day'] ?? 20)));
+        $lockout = max(1, min(1440, (int) ($input['lockout_minutes'] ?? $current['lockout_minutes'] ?? 15)));
+        $defaultChannel = strtolower(trim((string) ($input['default_channel'] ?? $current['default_channel'] ?? '')));
         $defaultChannel = in_array($defaultChannel, self::CHANNELS, true) ? $defaultChannel : null;
         $channels = [
-            'whatsapp_enabled' => $this->boolInput($input['whatsapp_enabled'] ?? 0),
-            'sms_enabled' => $this->boolInput($input['sms_enabled'] ?? 0),
-            'email_enabled' => $this->boolInput($input['email_enabled'] ?? 0),
+            'whatsapp_enabled' => $this->boolInput($input['whatsapp_enabled'] ?? $current['whatsapp_enabled'] ?? 0),
+            'sms_enabled' => $this->boolInput($input['sms_enabled'] ?? $current['sms_enabled'] ?? 0),
+            'email_enabled' => $this->boolInput($input['email_enabled'] ?? $current['email_enabled'] ?? 0),
         ];
         $pdo->prepare('UPDATE otp_settings SET enabled = :enabled, code_length = :code_length, ttl_minutes = :ttl_minutes, resend_after_seconds = :resend_after_seconds, max_attempts = :max_attempts, max_sends_per_hour = :hour, max_sends_per_day = :day, lockout_minutes = :lockout, default_channel = :default_channel, whatsapp_enabled = :whatsapp_enabled, sms_enabled = :sms_enabled, email_enabled = :email_enabled, updated_by_user_id = :updated_by WHERE id = 1')->execute([
             'enabled' => $enabled,
@@ -97,6 +111,7 @@ final class OtpService
             ...$channels,
             'updated_by' => (int) ($actor['id'] ?? 0) ?: null,
         ]);
+        $this->persistTemplateSettings($input, $actor);
         $provider = $this->loadProviderSettings();
         $secretMap = ['whatsapp_api_token' => 'whatsapp_api_token', 'sms_api_key' => 'sms_api_key', 'smtp_password' => 'smtp_password'];
         $providerFields = [
@@ -131,6 +146,96 @@ final class OtpService
         $sets[] = 'updated_by_user_id = :updated_by';
         $pdo->prepare('UPDATE otp_provider_settings SET ' . implode(', ', $sets) . ' WHERE id = 1')->execute($params);
         return $this->adminSettings();
+    }
+
+    /**
+     * يحفظ حقول قوالب البريد وواتساب. تُحدَّث فقط الحقول المُمرَّرة، وتُحفظ القيم الحالية لغير المُمرَّرة.
+     * @param array<string,mixed> $input @param array<string,mixed> $actor
+     */
+    private function persistTemplateSettings(array $input, array $actor): void
+    {
+        $current = $this->loadSettings();
+        $defaults = $this->templateDefaults();
+        $style = strtolower(trim((string) ($input['email_template_style'] ?? $current['email_template_style'] ?? 'brand')));
+        if (!in_array($style, ['brand', 'minimal', 'classic'], true)) $style = 'brand';
+        $body = (string) ($input['whatsapp_template_body'] ?? $current['whatsapp_template_body'] ?? '');
+        $body = str_replace("\r\n", "\n", trim($body));
+        if (mb_strlen($body) > 1200) $body = mb_substr($body, 0, 1200);
+        $fields = [
+            'sender_name' => (string) ($this->nullableText($input['sender_name'] ?? $current['sender_name'] ?? '', 180) ?? ''),
+            'brand_color' => $this->normalizeBrandColor($input['brand_color'] ?? $current['brand_color'] ?? ''),
+            'email_template_enabled' => $this->boolInput($input['email_template_enabled'] ?? $current['email_template_enabled'] ?? 1),
+            'email_template_style' => $style,
+            'email_template_subject' => $this->templateFieldText($input['email_template_subject'] ?? $current['email_template_subject'] ?? $defaults['email_template_subject'], 200),
+            'email_template_heading' => $this->templateFieldText($input['email_template_heading'] ?? $current['email_template_heading'] ?? '', 200),
+            'email_template_intro' => $this->templateFieldText($input['email_template_intro'] ?? $current['email_template_intro'] ?? '', 600),
+            'email_template_footer' => $this->templateFieldText($input['email_template_footer'] ?? $current['email_template_footer'] ?? '', 600),
+            'whatsapp_template_enabled' => $this->boolInput($input['whatsapp_template_enabled'] ?? $current['whatsapp_template_enabled'] ?? 1),
+            'whatsapp_template_body' => $body,
+        ];
+        $sets = [];
+        $params = ['updated_by' => (int) ($actor['id'] ?? 0) ?: null];
+        foreach ($fields as $column => $value) {
+            $sets[] = "{$column} = :{$column}";
+            $params[$column] = $value;
+        }
+        $sets[] = 'updated_by_user_id = :updated_by';
+        $this->database->pdo()->prepare('UPDATE otp_settings SET ' . implode(', ', $sets) . ' WHERE id = 1')->execute($params);
+    }
+
+    /** ينظّف نص حقل قالب مع الحفاظ على الأسطر الجديدة. */
+    private function templateFieldText(mixed $value, int $max): string
+    {
+        $value = str_replace("\r\n", "\n", trim((string) $value));
+        if (mb_strlen($value) > $max) $value = mb_substr($value, 0, $max);
+        return $value;
+    }
+
+    /** يقبل لونًا سداسيًا صالحًا فقط أو يعيد الفراغ. */
+    private function normalizeBrandColor(mixed $value): string
+    {
+        $value = strtolower(trim((string) $value));
+        return preg_match('/^#[0-9a-f]{6}$/', $value) === 1 ? $value : '';
+    }
+
+    /**
+     * يولّد معاينة حيّة للقوالب دون حفظ أو إرسال، مع دعم تجاوزات غير محفوظة من الواجهة.
+     * @param array<string,mixed> $overrides @return array<string,mixed>
+     */
+    public function previewTemplate(array $overrides): array
+    {
+        $allowed = ['sender_name', 'brand_color', 'email_template_enabled', 'email_template_style', 'email_template_subject', 'email_template_heading', 'email_template_intro', 'email_template_footer', 'whatsapp_template_enabled', 'whatsapp_template_body'];
+        $clean = [];
+        foreach ($allowed as $key) {
+            if (!array_key_exists($key, $overrides)) continue;
+            $clean[$key] = is_scalar($overrides[$key]) ? (string) $overrides[$key] : '';
+        }
+        if (array_key_exists('email_template_enabled', $clean)) $clean['email_template_enabled'] = $this->boolInput($clean['email_template_enabled']);
+        if (array_key_exists('whatsapp_template_enabled', $clean)) $clean['whatsapp_template_enabled'] = $this->boolInput($clean['whatsapp_template_enabled']);
+        if (array_key_exists('brand_color', $clean)) $clean['brand_color'] = $this->normalizeBrandColor($clean['brand_color']);
+        $settings = $this->loadSettings();
+        $ttl = (int) ($settings['ttl_minutes'] ?? 5);
+        $code = $this->generateCode((int) ($settings['code_length'] ?? 6));
+        $templates = $this->buildTemplates($code, $ttl, $clean);
+        return [
+            'subject' => (string) $templates['subject'],
+            'html' => (string) $templates['html'],
+            'text' => (string) $templates['text'],
+            'whatsapp' => $this->buildChannelMessage('whatsapp', $code, $ttl, array_merge($settings, $clean)),
+            'sms' => $this->buildChannelMessage('sms', $code, $ttl, $settings),
+            'sample_code' => $code,
+            'ttl_minutes' => $ttl,
+            'brand' => [
+                'name' => (string) $templates['brand']['name'],
+                'tagline' => (string) $templates['brand']['tagline'],
+                'sender' => (string) $templates['brand']['sender'],
+                'direction' => (string) $templates['brand']['direction'],
+                'has_logo' => $templates['brand']['logo'] !== null ? 1 : 0,
+                'logo_path' => (string) $templates['brand']['logo_path'],
+                'colors' => $templates['brand']['colors'],
+            ],
+            'tags' => self::TEMPLATE_TAGS,
+        ];
     }
 
     /** @return list<array<string,string>> */
@@ -522,17 +627,67 @@ final class OtpService
     {
         // تُمرَّر الأسرار مشفّرة؛ دالتا sendEmail/sendHttpProvider تفكّان التشفير داخليًا.
         $provider = $this->providerForChannel($channel);
-        $ttl = (int) $this->loadSettings()['ttl_minutes'];
-        $message = "رمز التحقق لمنصة رحلة هو {$code}. صالح لمدة {$ttl} دقائق. لا تشاركه مع أي شخص.";
+        $settings = $this->loadSettings();
+        $ttl = (int) $settings['ttl_minutes'];
         if ($channel === 'email') {
             $this->sendEmail($provider, $destination, $code, $ttl);
             return;
         }
-        if ($channel === 'sms') {
-            $this->sendHttpProvider($provider, 'sms', $destination, $message, $code);
+        $message = $this->buildChannelMessage($channel, $code, $ttl, $settings);
+        if (strtolower(trim((string) ($provider['api_scheme'] ?? ''))) === 'ertiqasoft') {
+            $this->sendViaErtiqasoft($channel, $destination, $message, $provider);
             return;
         }
-        $this->sendHttpProvider($provider, 'whatsapp', $destination, $message, $code);
+        $this->sendHttpProvider($provider, $channel === 'sms' ? 'sms' : 'whatsapp', $destination, $message, $code);
+    }
+
+    /**
+     * هل مزوّد Ertiqa Soft جاهز للإرسال الفعلي على القناة المطلوبة؟
+     * يشترط المصادقة، وتوفّر قيمة Id المؤكدة، ولقناة واتساب: ارتباط الجلسة وتحديد DestType.
+     * @param array<string,mixed> $provider
+     */
+    private function ertiqasoftProviderReady(array $provider, string $channel): bool
+    {
+        if (trim((string) ($provider['ertiqasoft_token'] ?? '')) === '') return false;
+        if (strtolower(trim((string) ($provider['ertiqasoft_auth_state'] ?? ''))) !== 'authenticated') return false;
+        if ($this->intOrNull($provider['ertiqasoft_send_id'] ?? null) === null) return false;
+        if ($channel === 'whatsapp') {
+            return (int) ($provider['ertiqasoft_whatsapp_linked'] ?? 0) === 1
+                && $this->intOrNull($provider['ertiqasoft_dest_type'] ?? null) !== null;
+        }
+        return true;
+    }
+
+    /**
+     * إرسال رمز OTP فعليًا عبر مزوّد Ertiqa Soft.
+     * لا يُعاد الإرسال تلقائيًا عند غموض النتيجة؛ يُرمى استثناء ليُسجَّل الطلب كفاشل.
+     * @param array<string,mixed> $provider
+     */
+    private function sendViaErtiqasoft(string $channel, string $destination, string $message, array $provider): void
+    {
+        $token = $this->decryptSecret((string) ($provider['ertiqasoft_token'] ?? ''));
+        if ($token === '') throw new RuntimeException('جلسة Ertiqa Soft غير مصادقة.');
+        $sendId = $this->intOrNull($provider['ertiqasoft_send_id'] ?? null);
+        if ($sendId === null) throw new RuntimeException('لم تُحدَّد قيمة Id للإرسال لدى Ertiqa Soft بعد تأكيدها من المزود.');
+        $number = (string) preg_replace('/\D+/', '', $destination);
+        if ($number === '') throw new RuntimeException('رقم المستلم غير صالح للإرسال عبر Ertiqa Soft.');
+        $client = new ErtiqaSoftClient(
+            trim((string) ($provider['api_url'] ?? '')) ?: ErtiqaSoftClient::DEFAULT_BASE_URL,
+            max(5, min(60, (int) ($provider['connection_timeout'] ?? 20)))
+        );
+        if ($channel === 'whatsapp') {
+            $destType = $this->intOrNull($provider['ertiqasoft_dest_type'] ?? null);
+            if ($destType === null) throw new RuntimeException('لم تُحدَّد قيمة DestType للإرسال عبر واتساب.');
+            $result = $client->sendWhatsApp($token, $sendId, [$number], $destType, $message);
+        } else {
+            $result = $client->sendSms($token, $sendId, [$number], $message);
+        }
+        $row = ['id' => (int) ($provider['id'] ?? 0), 'name' => (string) ($provider['name'] ?? 'Ertiqa Soft')];
+        $status = !empty($result['ok']) ? 'success' : (!empty($result['duplicate']) ? 'duplicate' : 'failed');
+        $this->logProviderEvent($row, $channel, $channel === 'whatsapp' ? 'send_whatsapp' : 'send_sms', $number, $status, (int) ($result['http'] ?? 0) ?: null, (string) ($result['message'] ?? ''), null);
+        if (empty($result['ok'])) {
+            throw new RuntimeException('فشل إرسال رمز التحقق عبر Ertiqa Soft: ' . (string) ($result['message'] ?? ''));
+        }
     }
 
     /** @param array<string,mixed> $provider */
@@ -543,6 +698,9 @@ final class OtpService
             $host = trim((string) ($provider['smtp_host'] ?? ''));
             $password = trim((string) ($provider['smtp_password'] ?? ''));
             return $from !== false && ($host === '' || ($password !== '' || trim((string) ($provider['smtp_username'] ?? '')) === ''));
+        }
+        if (strtolower(trim((string) ($provider['api_scheme'] ?? ''))) === 'ertiqasoft') {
+            return $this->ertiqasoftProviderReady($provider, $channel);
         }
         $kind = $channel === 'sms' ? 'sms' : 'whatsapp';
         $url = trim((string) ($provider[$kind . '_api_url'] ?? ''));
@@ -602,12 +760,13 @@ final class OtpService
     {
         $from = filter_var((string) ($provider['from_email'] ?? ''), FILTER_VALIDATE_EMAIL);
         if (!$from) throw new RuntimeException('لم يتم إعداد بريد المرسل.');
-        $fromName = trim((string) ($provider['from_name'] ?? '')) !== '' ? trim((string) $provider['from_name']) : 'منصة رحلة';
-        $brand = $this->platformBrand();
-        $brandName = $brand['name'] !== '' ? $brand['name'] : $fromName;
-        $subject = 'رمز التحقق | ' . $brandName;
-        $text = "رمز التحقق لمنصة رحلة هو {$code}. صالح لمدة {$ttl} دقائق. لا تشاركه مع أي شخص.";
-        $html = $this->otpEmailHtml($brandName, $code, $ttl, $brand['logo']);
+        $templates = $this->buildTemplates($code, $ttl);
+        $brand = $templates['brand'];
+        $fromName = trim((string) ($provider['from_name'] ?? ''));
+        if ($fromName === '') $fromName = (string) $brand['sender'];
+        $subject = (string) $templates['subject'];
+        $text = (string) $templates['text'];
+        $html = (string) $templates['html'];
         [$contentType, $body] = $this->buildMime($text, $html, $brand['logo']);
         $encodedFrom = '=?UTF-8?B?' . base64_encode($fromName) . '?=';
         $encodedSubject = '=?UTF-8?B?' . base64_encode($subject) . '?=';
@@ -699,23 +858,6 @@ final class OtpService
         return $body . '--' . $boundary . '--';
     }
 
-    /**
-     * يقرأ اسم المنصة وشعارها من إعدادات الموقع.
-     * @return array{name:string,logo:?array{data:string,mime:string,name:string}}
-     */
-    private function platformBrand(): array
-    {
-        try {
-            $row = $this->database->pdo()->query('SELECT site_name_ar, logo_path, icon_path FROM site_settings WHERE id = 1 LIMIT 1')->fetch();
-        } catch (\Throwable) {
-            return ['name' => '', 'logo' => null];
-        }
-        if (!is_array($row)) return ['name' => '', 'logo' => null];
-        $path = trim((string) ($row['logo_path'] ?? ''));
-        if ($path === '') $path = trim((string) ($row['icon_path'] ?? ''));
-        return ['name' => trim((string) ($row['site_name_ar'] ?? '')), 'logo' => $this->resolveLogo($path)];
-    }
-
     /** يحوّل مسار شعار المنصة إلى مرفق مضمّن. @return ?array{data:string,mime:string,name:string} */
     private function resolveLogo(string $path): ?array
     {
@@ -733,57 +875,278 @@ final class OtpService
         return ['data' => $data, 'mime' => $mime, 'name' => 'logo.' . strtolower((string) pathinfo($path, PATHINFO_EXTENSION))];
     }
 
-    /** قالب HTML مرتّب لرسالة رمز التحقق يحمل اسم المنصة وشعارها. */
-    private function otpEmailHtml(string $brandName, string $code, int $ttl, ?array $logo): string
+    // ===================== محرّك قوالب رسائل OTP =====================
+
+    /** @return array<string,mixed> القيم الافتراضية لقوالب الرسائل. */
+    private function templateDefaults(): array
     {
-        $name = htmlspecialchars($brandName, ENT_QUOTES, 'UTF-8');
-        $safeCode = htmlspecialchars($code, ENT_QUOTES, 'UTF-8');
-        $safeTtl = htmlspecialchars((string) $ttl, ENT_QUOTES, 'UTF-8');
-        $logoHtml = $logo !== null
-            ? '<img src="cid:rihla-logo" alt="' . $name . '" width="56" height="56" style="display:block;width:56px;height:56px;border-radius:14px;background:#ffffff;object-fit:contain;margin:0 auto 10px;">'
+        return [
+            'sender_name' => '',
+            'brand_color' => '',
+            'email_template_enabled' => 1,
+            'email_template_style' => 'brand',
+            'email_template_subject' => 'تأكيد هويتك | {BRAND}',
+            'email_template_heading' => 'تأكيد هويتك',
+            'email_template_intro' => 'مرحبًا بك في {BRAND} 🚌 استخدم رمز التحقق التالي لإكمال عمليتك بأمان، ولا تشاركه مع أي شخص.',
+            'email_template_footer' => 'رحلتك تبدأ معنا. لأي استفسار، تواصل مع فريق دعم {BRAND}.',
+            'whatsapp_template_enabled' => 1,
+            'whatsapp_template_body' => "مرحباً بك في {BRAND} 🚌\n\nرمز التحقق الخاص بك هو:\n\n{OTP_CODE}\n\n⏱ صالح لمدة {EXPIRY_MINUTES} دقائق.\n\nلا تشارك هذا الرمز مع أي شخص.\n\nإذا لم تطلب هذا الرمز، يمكنك تجاهل الرسالة.\n\nفريق {BRAND}\n{TAGLINE}",
+        ];
+    }
+
+    /**
+     * يقرأ الهوية البصرية الفعلية (الاسم، الشعار، الألوان، اتجاه اللغة) من إعدادات الموقع.
+     * يمكن تمرير إعدادات مدموجة (تحوي تجاوزات غير محفوظة) لتعكس المعاينة الحيّة.
+     * @param array<string,mixed> $settings @return array<string,mixed>
+     */
+    private function resolveBrand(array $settings = []): array
+    {
+        if ($settings === []) $settings = $this->loadSettings();
+        $site = [];
+        try {
+            $site = $this->one($this->database->pdo(), "SELECT site_name_ar, tagline_ar, footer_text_ar, logo_path, icon_path, COALESCE(default_language_code,'ar') AS default_language_code FROM site_settings WHERE id = 1", []) ?? [];
+        } catch (\Throwable) { /* إعدادات الموقع غير مهيّأة بعد. */
+        }
+        $name = trim((string) ($site['site_name_ar'] ?? ''));
+        if ($name === '') $name = 'رِحلة';
+        $tagline = trim((string) ($site['tagline_ar'] ?? ''));
+        if ($tagline === '') $tagline = 'رحلتك تبدأ معنا.';
+        $path = trim((string) ($site['logo_path'] ?? ''));
+        if ($path === '') $path = trim((string) ($site['icon_path'] ?? ''));
+        $colors = self::BRAND_COLORS;
+        $override = trim((string) ($settings['brand_color'] ?? ''));
+        if (preg_match('/^#[0-9a-f]{6}$/i', $override) === 1) {
+            $colors['primary'] = strtolower($override);
+            $colors['dark'] = $this->shadeColor($override, -18);
+            $colors['primary_light'] = $this->shadeColor($override, 14);
+        }
+        $sender = trim((string) ($settings['sender_name'] ?? ''));
+        if ($sender === '') $sender = $name;
+        $locale = strtolower(trim((string) ($site['default_language_code'] ?? 'ar')));
+        if ($locale === '') $locale = 'ar';
+        return [
+            'name' => $name,
+            'tagline' => $tagline,
+            'logo' => $this->resolveLogo($path),
+            'logo_path' => $path,
+            'lang' => $locale,
+            'direction' => $this->resolveDirection($locale),
+            'colors' => $colors,
+            'sender' => $sender,
+        ];
+    }
+
+    /** يخفّف أو يعتّم لونًا سداسيًا؛ القيمة السالبة تُعتّم والموجبة تُفتّح. */
+    private function shadeColor(string $hex, int $percent): string
+    {
+        $hex = ltrim($hex, '#');
+        if (strlen($hex) !== 6) return '#' . $hex;
+        $adjust = static function (float $channel) use ($percent): int {
+            $channel = $percent >= 0 ? $channel + (255 - $channel) * $percent / 100 : $channel * (100 + $percent) / 100;
+            return (int) max(0, min(255, round($channel)));
+        };
+        return sprintf('#%02x%02x%02x', $adjust((float) hexdec(substr($hex, 0, 2))), $adjust((float) hexdec(substr($hex, 2, 2))), $adjust((float) hexdec(substr($hex, 4, 2))));
+    }
+
+    /** يحدّد اتجاه النص من جدول اللغات مع بديل آمن. */
+    private function resolveDirection(string $code): string
+    {
+        $code = strtolower(trim($code));
+        try {
+            $statement = $this->database->pdo()->prepare('SELECT direction FROM languages WHERE code = :code LIMIT 1');
+            $statement->execute(['code' => $code !== '' ? $code : 'ar']);
+            $direction = strtolower(trim((string) $statement->fetchColumn()));
+            if (in_array($direction, ['rtl', 'ltr'], true)) return $direction;
+        } catch (\Throwable) { /* جدول اللغات غير متاح. */
+        }
+        return in_array($code, ['ar', 'fa', 'he', 'ur'], true) ? 'rtl' : 'ltr';
+    }
+
+    /** يستبدل وسوم القالب بالقيم الفعلية. @param array<string,string> $vars */
+    private function renderTemplate(string $template, array $vars): string
+    {
+        return strtr($template, $vars);
+    }
+
+    /** @return array<string,string> خريطة الوسوم المتاحة لكل قالب. */
+    private function templateVars(array $brand, string $code, int $ttl, string $heading = '', string $intro = '', string $footer = ''): array
+    {
+        return [
+            '{OTP_CODE}' => $code,
+            '{EXPIRY_MINUTES}' => (string) $ttl,
+            '{BRAND}' => (string) $brand['name'],
+            '{TAGLINE}' => (string) $brand['tagline'],
+            '{SENDER}' => (string) $brand['sender'],
+            '{YEAR}' => date('Y'),
+            '{HEADING}' => $heading,
+            '{INTRO}' => $intro,
+            '{FOOTER}' => $footer,
+        ];
+    }
+
+    /** يقرأ حقل قالب نصيًا من الإعدادات مع بديل عند الفراغ. */
+    private function templateText(array $settings, string $key, string $fallback, int $max = 600): string
+    {
+        $value = trim((string) ($settings[$key] ?? ''));
+        return $value === '' ? $fallback : mb_substr($value, 0, $max);
+    }
+
+    /**
+     * يبني محتوى القالب مُستبدَلًا بالوسوم لكل قناة.
+     * @return array{subject:string,heading:string,intro:string,footer:string,text:string,html:string,brand:array<string,mixed>,code:string,ttl:int}
+     */
+    private function buildTemplates(string $code, int $ttl, array $overrides = []): array
+    {
+        $settings = array_merge($this->loadSettings(), $overrides);
+        $defaults = $this->templateDefaults();
+        $brand = $this->resolveBrand($settings);
+        $emailEnabled = (int) ($settings['email_template_enabled'] ?? 1) === 1;
+        $style = strtolower(trim((string) ($settings['email_template_style'] ?? 'brand')));
+        if (!in_array($style, ['brand', 'minimal', 'classic'], true)) $style = 'brand';
+        $headingTpl = $emailEnabled ? $this->templateText($settings, 'email_template_heading', $defaults['email_template_heading'], 200) : $defaults['email_template_heading'];
+        $introTpl = $emailEnabled ? $this->templateText($settings, 'email_template_intro', $defaults['email_template_intro'], 600) : $defaults['email_template_intro'];
+        $footerTpl = $emailEnabled ? $this->templateText($settings, 'email_template_footer', $defaults['email_template_footer'], 600) : $defaults['email_template_footer'];
+        $subjectTpl = $emailEnabled ? $this->templateText($settings, 'email_template_subject', $defaults['email_template_subject'], 200) : $defaults['email_template_subject'];
+        $vars = $this->templateVars($brand, $code, $ttl);
+        $heading = $this->renderTemplate($headingTpl, $vars);
+        $intro = $this->renderTemplate($introTpl, $vars);
+        $footer = $this->renderTemplate($footerTpl, $vars);
+        $subject = $this->renderTemplate($subjectTpl, $this->templateVars($brand, $code, $ttl, $heading, $intro, $footer));
+        $vars = $this->templateVars($brand, $code, $ttl, $heading, $intro, $footer);
+        $html = $this->otpEmailHtml([
+            'brand' => (string) $brand['name'],
+            'tagline' => (string) $brand['tagline'],
+            'sender' => (string) $brand['sender'],
+            'lang' => (string) ($brand['lang'] ?? 'ar'),
+            'direction' => (string) $brand['direction'],
+            'colors' => $brand['colors'],
+            'logo' => $brand['logo'],
+            'style' => $style,
+            'heading' => $heading,
+            'intro' => $intro,
+            'footer' => $footer,
+            'code' => $code,
+            'ttl' => $ttl,
+            'year' => date('Y'),
+        ]);
+        $text = $heading . "\n\n" . strip_tags($intro) . "\n\nرمز التحقق: {$code}\nصالح لمدة {$ttl} دقائق.\n\n" . $footer;
+        return ['subject' => $subject, 'heading' => $heading, 'intro' => $intro, 'footer' => $footer, 'text' => $text, 'html' => $html, 'brand' => $brand, 'code' => $code, 'ttl' => $ttl];
+    }
+
+    /** رسالة واتساب/SMS النصية من القالب. */
+    private function buildChannelMessage(string $channel, string $code, int $ttl, array $settings): string
+    {
+        $brand = $this->resolveBrand($settings);
+        if ($channel === 'whatsapp') {
+            $defaults = $this->templateDefaults();
+            $enabled = (int) ($settings['whatsapp_template_enabled'] ?? 1) === 1;
+            $body = $enabled ? trim((string) ($settings['whatsapp_template_body'] ?? '')) : '';
+            if ($body === '') $body = $defaults['whatsapp_template_body'];
+            return $this->renderTemplate($body, $this->templateVars($brand, $code, $ttl));
+        }
+        return $this->renderTemplate('رمز التحقق لمنصة {BRAND} هو {OTP_CODE}. صالح لمدة {EXPIRY_MINUTES} دقائق. لا تشاركه مع أي شخص.', $this->templateVars($brand, $code, $ttl));
+    }
+
+    /**
+     * قالب HTML متجاوب لرسالة رمز التحقق يدعم RTL/LTR، ويحمل الشعار والألوان من إعدادات الموقع.
+     * @param array<string,mixed> $ctx
+     */
+    private function otpEmailHtml(array $ctx): string
+    {
+        $esc = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+        $dir = ($ctx['direction'] ?? 'rtl') === 'ltr' ? 'ltr' : 'rtl';
+        $lang = $esc((string) ($ctx['lang'] ?? 'ar'));
+        $center = 'center';
+        $brand = $esc((string) $ctx['brand']);
+        $sender = $esc((string) $ctx['sender']);
+        $tagline = $esc((string) $ctx['tagline']);
+        $heading = $esc((string) $ctx['heading']);
+        $intro = nl2br($esc((string) $ctx['intro']));
+        $footer = nl2br($esc((string) $ctx['footer']));
+        $code = $esc((string) $ctx['code']);
+        $ttl = (int) $ctx['ttl'];
+        $year = $esc((string) $ctx['year']);
+        $style = (string) ($ctx['style'] ?? 'brand');
+        $colors = $ctx['colors'];
+        $primary = $esc((string) $colors['primary']);
+        $light = $esc((string) $colors['primary_light']);
+        $dark = $esc((string) $colors['dark']);
+        $accent = $esc((string) $colors['accent']);
+        $headerBg = $style === 'minimal' ? '#ffffff' : "linear-gradient(135deg, {$primary} 0%, {$light} 100%)";
+        $headerColor = $style === 'minimal' ? $dark : '#ffffff';
+        $borderTop = $style === 'classic' ? "border-top:4px solid {$accent};" : '';
+        $logoHtml = $ctx['logo'] !== null
+            ? '<img src="cid:rihla-logo" alt="' . $brand . '" width="62" height="62" style="display:block;width:62px;height:62px;border-radius:16px;background:#ffffff;object-fit:contain;margin:0 auto 12px;">'
             : '';
         return <<<HTML
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="{$lang}" dir="{$dir}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>رمز التحقق</title>
+<meta name="color-scheme" content="light">
+<title>{$brand}</title>
+<style>
+@media only screen and (max-width:520px){
+  .rihla-card{width:100%!important;}
+  .rihla-pad{padding:22px 18px!important;}
+  .rihla-code{font-size:30px!important;letter-spacing:6px!important;}
+}
+</style>
 </head>
-<body style="margin:0;padding:0;background:#eef2f7;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f7;padding:26px 0;">
+<body style="margin:0;padding:0;background:#eef2f7;-webkit-text-size-adjust:100%;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">رمز التحقق الخاص بك من {$brand} صالح لمدة {$ttl} دقائق.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f7;padding:26px 12px;">
 <tr>
-<td align="center">
-<table role="presentation" width="480" cellpadding="0" cellspacing="0" style="width:480px;max-width:92%;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;font-family:'Segoe UI',Tahoma,Arial,sans-serif;">
+<td align="{$center}">
+<table role="presentation" class="rihla-card" width="500" cellpadding="0" cellspacing="0" style="width:500px;max-width:100%;background:#ffffff;border:1px solid #e2e8f0;border-radius:18px;overflow:hidden;{$borderTop}font-family:'Segoe UI',Tahoma,Arial,'Noto Kufi Arabic',sans-serif;">
 <tr>
-<td style="background:#1e88c9;padding:22px 26px;color:#ffffff;text-align:center;">
+<td align="{$center}" class="rihla-pad" style="background:{$headerBg};padding:26px 26px;color:{$headerColor};text-align:{$center};">
 {$logoHtml}
-<div style="font-size:18px;font-weight:700;">{$name}</div>
-<div style="font-size:13px;opacity:.9;margin-top:4px;">رمز التحقق الخاص بك</div>
+<div style="font-size:19px;font-weight:800;letter-spacing:.2px;">{$brand}</div>
+<div style="font-size:12px;opacity:.92;margin-top:5px;">{$tagline}</div>
 </td>
 </tr>
 <tr>
-<td style="padding:26px 26px 6px;color:#0f172a;">
-<p style="margin:0 0 10px;font-size:15px;">مرحبًا،</p>
-<p style="margin:0 0 20px;font-size:14px;line-height:1.8;color:#334155;">استخدم رمز التحقق التالي لإكمال عمليتك. هذا الرمز خاص بك ولا يجب مشاركته مع أي شخص آخر.</p>
-<div style="text-align:center;margin:0 0 16px;">
-<div dir="ltr" style="display:inline-block;background:#eef4ff;border:1px solid #cfe0ff;border-radius:12px;padding:14px 26px;font-size:32px;font-weight:800;letter-spacing:8px;color:#1d4ed8;font-family:'Courier New',Consolas,monospace;">{$safeCode}</div>
+<td class="rihla-pad" style="padding:26px 26px 8px;color:#0f172a;text-align:center;">
+<h1 style="margin:0 0 12px;font-size:20px;font-weight:800;color:{$dark};">{$heading}</h1>
+<p style="margin:0 0 22px;font-size:14px;line-height:1.9;color:#475569;">{$intro}</p>
+<div dir="ltr" style="margin:0 0 12px;">
+<span id="rihlaOtpCode" class="rihla-code" style="display:inline-block;background:{$dark};border:1px solid {$dark};border-radius:14px;padding:16px 30px;font-size:34px;font-weight:800;letter-spacing:10px;color:#ffffff;font-family:'Courier New',Consolas,monospace;word-break:break-all;">{$code}</span>
 </div>
-<p style="text-align:center;margin:0;font-size:13px;color:#64748b;">الرمز صالح لمدة <strong>{$safeTtl} دقائق</strong> فقط.</p>
+<div style="margin:0 0 6px;">
+<button type="button" id="rihlaCopyBtn" onclick="rihlaCopyOtp();" style="display:inline-block;background:{$primary};color:#ffffff;border:0;border-radius:10px;padding:11px 26px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;">نسخ الرمز</button>
+</div>
+<p style="margin:8px 0 0;font-size:12px;color:#94a3b8;">إن لم يعمل زر النسخ، حدّد الرمز أعلاه وانسخه يدويًا.</p>
+<p style="margin:16px 0 0;font-size:13px;color:#64748b;">⏱ الرمز صالح لمدة <strong style="color:{$primary};">{$ttl} دقائق</strong> فقط.</p>
 </td>
 </tr>
 <tr>
-<td style="padding:18px 26px 26px;">
-<div style="border-top:1px dashed #e2e8f0;padding-top:14px;font-size:12px;line-height:1.8;color:#94a3b8;">إذا لم تطلب هذا الرمز فيمكنك تجاهل هذه الرسالة بأمان، ولا تشارك الرمز مع أي شخص.</div>
+<td class="rihla-pad" style="padding:18px 26px 10px;">
+<div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;padding:12px 14px;font-size:12.5px;line-height:1.9;color:#9a3412;">
+<b>تنبيه أمني:</b> لا تشارك هذا الرمز مع أي شخص، وفريق {$brand} لن يطلبه منك أبدًا. إذا لم تطلب هذا الرمز يمكنك تجاهل الرسالة بأمان.
+</div>
 </td>
 </tr>
 <tr>
-<td style="background:#f8fafc;padding:14px 26px;font-size:11px;color:#94a3b8;text-align:center;">رسالة آلية من {$name} — يُرجى عدم الرد على هذا البريد.</td>
+<td class="rihla-pad" style="padding:6px 26px 24px;text-align:center;font-size:13px;color:#475569;line-height:1.9;">{$footer}</td>
+</tr>
+<tr>
+<td style="background:{$dark};padding:16px 26px;text-align:{$center};font-size:11.5px;color:#e2e8f0;line-height:1.9;">
+<div style="font-weight:700;color:#ffffff;">{$brand}</div>
+<div style="opacity:.85;">رسالة آلية من {$sender} — يُرجى عدم الرد على هذا البريد.</div>
+<div style="opacity:.7;">© {$year} {$brand}. جميع الحقوق محفوظة.</div>
+</td>
 </tr>
 </table>
 </td>
 </tr>
 </table>
+<script>
+function rihlaSelectOtp(){var el=document.getElementById('rihlaOtpCode');if(!el||!window.getSelection)return;try{var r=document.createRange();r.selectNodeContents(el);var s=window.getSelection();s.removeAllRanges();s.addRange(r);document.execCommand('copy');}catch(e){}}
+function rihlaCopyOtp(){var el=document.getElementById('rihlaOtpCode');if(!el)return;var t=(el.textContent||'').replace(/\s+/g,'');var btn=document.getElementById('rihlaCopyBtn');var done=function(ok){if(btn)btn.textContent=ok?'تم النسخ ✓':'حدّد الرمز وانسخه';};var local=function(){if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done(true);},function(){rihlaSelectOtp();done(false);});}else{rihlaSelectOtp();done(false);}};try{if(window.parent&&window.parent!==window){window.parent.postMessage({type:'rihla-otp-copy',text:t},'*');done(true);return;}}catch(e){}local();}
+if(document.getElementById('rihlaCopyBtn')){document.getElementById('rihlaCopyBtn').addEventListener('click',rihlaCopyOtp);}
+</script>
 </body>
 </html>
 HTML;
@@ -840,6 +1203,541 @@ HTML;
             return mb_substr($name, 0, 2) . '•••@' . $domain;
         }
         return mb_substr($value, 0, 4) . '••••' . mb_substr($value, -2);
+    }
+
+    // ===================== تكامل مزوّد Ertiqa Soft =====================
+
+    /**
+     * إعدادات وحالة تكامل Ertiqa Soft (للواجهة الإدارية).
+     * @return array<string,mixed>
+     */
+    public function ertiqasoftSettings(): array
+    {
+        $whatsapp = $this->ertiqasoftRow('whatsapp');
+        $sms = $this->ertiqasoftRow('sms');
+        return [
+            'account' => $this->ertiqasoftView($whatsapp ?? $sms),
+            'whatsapp' => $this->ertiqasoftView($whatsapp),
+            'sms' => $this->ertiqasoftView($sms),
+            'endpoints' => [
+                'base_url' => ErtiqaSoftClient::DEFAULT_BASE_URL,
+                'login' => 'POST login',
+                'reset_password' => 'POST resetPassword',
+                'authenticator' => 'POST authenticator',
+                'qr' => 'GET getQrCode',
+                'groups' => 'GET getGroups',
+                'delete_session' => 'POST deleteSession',
+                'whatsapp' => 'POST sendWhatsAppMsg',
+                'sms' => 'POST sendSMSMsg',
+            ],
+            'auth_states' => [
+                'unauthenticated' => 'غير مصادق',
+                'pending_password' => 'بانتظار تعيين كلمة مرور جديدة',
+                'pending_verification' => 'بانتظار رمز التحقق من المزود',
+                'authenticated' => 'مصادق بنجاح',
+            ],
+            // بيانات يجب تأكيدها من المزود قبل تفعيل الإرسال الفعلي (لم تُخمَّن).
+            'pending_confirmation' => [
+                'القيم الرقمية الفعلية لـ DestType في sendWhatsAppMsg وما يقابلها (رقم/مجموعة).',
+                'المعنى الدقيق لقيمة Id في sendWhatsAppMsg (رسالة أم جهاز أم باقة).',
+                'المعنى الدقيق لقيمة Id في sendSMSMsg.',
+                'الترميز الفعلي لقيمة QR (byte[]) في استجابة getQrCode بصيغة JSON (base64/نص).',
+            ],
+            'secret_storage_configured' => SecretVault::isConfigured(),
+        ];
+    }
+
+    /** @param array<string,mixed> $input @param array<string,mixed> $actor @return array<string,mixed> */
+    public function saveErtiqasoftSettings(array $input, array $actor): array
+    {
+        if (trim((string) ($input['password'] ?? '')) !== '' && !SecretVault::isConfigured()) {
+            Response::error('يجب إعداد مفتاح تشفير الخادم قبل حفظ كلمة مرور المزود.', 'SECRET_STORAGE_UNAVAILABLE', 503);
+        }
+        $actorId = (int) ($actor['id'] ?? 0) ?: null;
+        $name = $this->nullableText($input['name'] ?? null, 160) ?? 'Ertiqa Soft';
+        // تنظيف لاحقة القناة قبل إعادة بنائها حتى لا يتكرر الاسم عند كل حفظ.
+        $baseName = trim((string) preg_replace('/\s*[—\-]\s*(واتساب|SMS)\s*$/u', '', $name));
+        $baseName = $baseName !== '' ? $baseName : 'Ertiqa Soft';
+        $username = $this->nullableText($input['username'] ?? null, 190);
+        $baseUrl = $this->optionalUrl($input['base_url'] ?? null, 'عنوان API الأساسي') ?? ErtiqaSoftClient::DEFAULT_BASE_URL;
+        $password = trim((string) ($input['password'] ?? ''));
+        $timeout = max(5, min(60, (int) ($input['connection_timeout'] ?? 20)));
+        $waSendId = $this->intOrNull($input['whatsapp_send_id'] ?? null);
+        $waDestType = $this->intOrNull($input['whatsapp_dest_type'] ?? null);
+        $waInstance = $this->intOrNull($input['whatsapp_instance_id'] ?? null);
+        $smsSendId = $this->intOrNull($input['sms_send_id'] ?? null);
+
+        $this->database->transaction(function (PDO $tx) use ($baseName, $username, $baseUrl, $password, $timeout, $waSendId, $waDestType, $waInstance, $smsSendId, $actorId): void {
+            foreach (['whatsapp', 'sms'] as $channel) {
+                $existing = $this->one($tx, 'SELECT * FROM otp_providers WHERE api_scheme = :s AND provider_type = :t LIMIT 1', ['s' => self::ERTIQA_SCHEME, 't' => $channel]);
+                $label = mb_substr($channel === 'whatsapp' ? $baseName . ' — واتساب' : $baseName . ' — SMS', 0, 160);
+                $storedPassword = $password !== '' ? SecretVault::encrypt($password) : (string) ($existing['ertiqasoft_password'] ?? '');
+                $params = [
+                    'name' => $label,
+                    'api_url' => mb_substr($baseUrl, 0, 500),
+                    'connection_timeout' => $timeout,
+                    'http_method' => 'POST',
+                    'auth_type' => 'token',
+                    'api_scheme' => self::ERTIQA_SCHEME,
+                    'ertiqasoft_username' => $username,
+                    'ertiqasoft_password' => $storedPassword !== '' ? $storedPassword : null,
+                    'ertiqasoft_send_id' => $channel === 'whatsapp' ? $waSendId : $smsSendId,
+                    'ertiqasoft_dest_type' => $channel === 'whatsapp' ? $waDestType : null,
+                    'ertiqasoft_instance_id' => $channel === 'whatsapp' ? $waInstance : null,
+                    'updated_by_user_id' => $actorId,
+                ];
+                if ($existing === null) {
+                    $hasDefault = (int) $tx->query('SELECT COUNT(*) FROM otp_providers WHERE provider_type = ' . $tx->quote($channel) . ' AND is_default = 1')->fetchColumn() > 0;
+                    $params['provider_type'] = $channel;
+                    $params['is_enabled'] = 1;
+                    $params['is_default'] = $hasDefault ? 0 : 1;
+                    $params['sort_order'] = 0;
+                    $tx->prepare('INSERT INTO otp_providers (provider_type, name, is_enabled, is_default, sort_order, connection_timeout, http_method, auth_type, api_scheme, api_url, ertiqasoft_username, ertiqasoft_password, ertiqasoft_send_id, ertiqasoft_dest_type, ertiqasoft_instance_id, updated_by_user_id) VALUES (:provider_type, :name, :is_enabled, :is_default, :sort_order, :connection_timeout, :http_method, :auth_type, :api_scheme, :api_url, :ertiqasoft_username, :ertiqasoft_password, :ertiqasoft_send_id, :ertiqasoft_dest_type, :ertiqasoft_instance_id, :updated_by_user_id)')->execute($params);
+                } else {
+                    $params['id'] = (int) $existing['id'];
+                    $tx->prepare('UPDATE otp_providers SET name = :name, api_url = :api_url, connection_timeout = :connection_timeout, http_method = :http_method, auth_type = :auth_type, api_scheme = :api_scheme, ertiqasoft_username = :ertiqasoft_username, ertiqasoft_password = :ertiqasoft_password, ertiqasoft_send_id = :ertiqasoft_send_id, ertiqasoft_dest_type = :ertiqasoft_dest_type, ertiqasoft_instance_id = :ertiqasoft_instance_id, updated_by_user_id = :updated_by_user_id WHERE id = :id')->execute($params);
+                }
+            }
+        });
+        $this->audit->log($actorId, null, 'otp_ertiqasoft_settings_saved', 'otp_provider', null, null, ['username' => $username, 'base_url' => $baseUrl]);
+        return $this->ertiqasoftSettings();
+    }
+
+    /** @param array<string,mixed> $input @param array<string,mixed> $actor @return array<string,mixed> */
+    public function ertiqasoftLogin(array $input, array $actor): array
+    {
+        $row = $this->ertiqasoftRow();
+        if ($row === null) Response::error('لم يتم تجهيز مزوّد Ertiqa Soft بعد. احفظ الإعدادات أولًا.', 'ERTIQA_NOT_CONFIGURED', 409);
+        $username = trim((string) ($input['username'] ?? '')) !== '' ? trim((string) $input['username']) : (string) ($row['ertiqasoft_username'] ?? '');
+        $password = (string) ($input['password'] ?? '');
+        if ($password === '') {
+            $password = $this->decryptSecret((string) ($row['ertiqasoft_password'] ?? ''));
+        }
+        if ($username === '' || $password === '') {
+            Response::error('اسم المستخدم وكلمة المرور مطلوبان لتسجيل الدخول إلى Ertiqa Soft.', 'VALIDATION_ERROR', 422);
+        }
+        if (trim((string) ($input['password'] ?? '')) !== '') {
+            if (!SecretVault::isConfigured()) Response::error('يجب إعداد مفتاح تشفير الخادم قبل حفظ بيانات الدخول.', 'SECRET_STORAGE_UNAVAILABLE', 503);
+            $this->ertiqasoftStoreCredentials($username, $password, $actor);
+        }
+        return $this->ertiqasoftPerformLogin($row, $username, $password, $actor, true);
+    }
+
+    /** @param array<string,mixed> $input @param array<string,mixed> $actor @return array<string,mixed> */
+    public function ertiqasoftResetPassword(array $input, array $actor): array
+    {
+        $row = $this->ertiqasoftRow();
+        if ($row === null) Response::error('لم يتم تجهيز مزوّد Ertiqa Soft بعد.', 'ERTIQA_NOT_CONFIGURED', 409);
+        $token = $this->decryptSecret((string) ($row['ertiqasoft_token'] ?? ''));
+        if ($token === '') Response::error('لا يوجد Token صالح؛ أعد تسجيل الدخول أولًا.', 'ERTIQA_TOKEN_MISSING', 409);
+        $new = (string) ($input['new_password'] ?? '');
+        $confirm = (string) ($input['confirm_password'] ?? '');
+        if (mb_strlen($new) < 6) Response::error('كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل.', 'VALIDATION_ERROR', 422);
+        if ($new !== $confirm) Response::error('كلمتا المرور الجديدتان غير متطابقتين.', 'VALIDATION_ERROR', 422);
+        $actorId = (int) ($actor['id'] ?? 0) ?: null;
+        $result = $this->ertiqasoftClient($row)->resetPassword($token, $new, $confirm);
+        if (!$result['ok']) {
+            $this->logProviderEvent($row, 'whatsapp', 'reset_password', null, 'failed', $result['http'], $result['message'], $actorId);
+            Response::error($result['message'] !== '' ? $result['message'] : 'فشل تعيين كلمة المرور الجديدة.', 'ERTIQA_RESET_FAILED', 422);
+        }
+        $username = (string) ($row['ertiqasoft_username'] ?? '');
+        if ($username !== '' && SecretVault::isConfigured()) {
+            $this->ertiqasoftStoreCredentials($username, $new, $actor);
+        }
+        $this->logProviderEvent($row, 'whatsapp', 'reset_password', null, 'success', $result['http'], null, $actorId);
+        $this->audit->log($actorId, null, 'otp_ertiqasoft_reset_password', 'otp_provider', (int) $row['id']);
+        // متابعة خطوة المصادقة التالية حسب استجابة المزود (بدون اعتبار العملية نجاحًا نهائيًا).
+        $followup = $this->ertiqasoftPerformLogin($row, $username, $new, $actor, false);
+        return $followup + ['message' => 'تم تعيين كلمة المرور (' . $followup['message'] . ')'];
+    }
+
+    /** @param array<string,mixed> $input @param array<string,mixed> $actor @return array<string,mixed> */
+    public function ertiqasoftAuthenticator(array $input, array $actor): array
+    {
+        $row = $this->ertiqasoftRow();
+        if ($row === null) Response::error('لم يتم تجهيز مزوّد Ertiqa Soft بعد.', 'ERTIQA_NOT_CONFIGURED', 409);
+        $token = $this->decryptSecret((string) ($row['ertiqasoft_token'] ?? ''));
+        if ($token === '') Response::error('لا يوجد Token صالح؛ أعد تسجيل الدخول أولًا.', 'ERTIQA_TOKEN_MISSING', 409);
+        $code = (int) ($input['activation_code'] ?? 0);
+        if ($code <= 0) Response::error('أدخل رمز التحقق المرسل من المزود.', 'VALIDATION_ERROR', 422);
+        $actorId = (int) ($actor['id'] ?? 0) ?: null;
+        $result = $this->ertiqasoftClient($row)->authenticator($token, $code);
+        if (!$result['ok']) {
+            $this->logProviderEvent($row, 'whatsapp', 'authenticator', null, 'failed', $result['http'], $result['message'], $actorId);
+            Response::error($result['message'] !== '' ? $result['message'] : 'فشل تأكيد رمز التحقق.', 'ERTIQA_AUTHENTICATOR_FAILED', 422);
+        }
+        $this->logProviderEvent($row, 'whatsapp', 'authenticator', null, 'success', $result['http'], null, $actorId);
+        $this->audit->log($actorId, null, 'otp_ertiqasoft_authenticator', 'otp_provider', (int) $row['id']);
+        // التحقق من حالة المصادقة قبل السماح بالإرسال.
+        $username = (string) ($row['ertiqasoft_username'] ?? '');
+        $password = $this->decryptSecret((string) ($row['ertiqasoft_password'] ?? ''));
+        if ($username === '' || $password === '') {
+            $this->updateErtiqasoftState(['auth_state' => 'pending_verification'], $actor);
+            return ['ok' => true, 'authenticated' => false, 'auth_state' => 'pending_verification', 'auth_state_label' => $this->authStateLabel('pending_verification'), 'message' => 'تم تأكيد الرمز، لكن يلزم إعادة تسجيل الدخول لتثبيت حالة المصادقة.'];
+        }
+        return $this->ertiqasoftPerformLogin($row, $username, $password, $actor, false);
+    }
+
+    /** @param array<string,mixed> $input @param array<string,mixed> $actor @return array<string,mixed> */
+    public function ertiqasoftTestConnection(array $input, array $actor): array
+    {
+        $row = $this->ertiqasoftRow();
+        if ($row === null) return ['ok' => false, 'message' => 'لم يتم تجهيز مزوّد Ertiqa Soft بعد.'];
+        $username = trim((string) ($input['username'] ?? '')) !== '' ? trim((string) $input['username']) : (string) ($row['ertiqasoft_username'] ?? '');
+        $password = (string) ($input['password'] ?? '');
+        if ($password === '') $password = $this->decryptSecret((string) ($row['ertiqasoft_password'] ?? ''));
+        if ($username === '' || $password === '') return ['ok' => false, 'message' => 'احفظ اسم المستخدم وكلمة المرور قبل اختبار الاتصال.'];
+        $result = $this->ertiqasoftPerformLogin($row, $username, $password, $actor, false);
+        return ['ok' => (bool) $result['ok'], 'http' => (int) ($result['http'] ?? 0), 'type' => $result['type'] ?? null, 'authenticated' => (bool) $result['authenticated'], 'auth_state' => (string) $result['auth_state'], 'auth_state_label' => (string) $result['auth_state_label'], 'message' => (string) $result['message']];
+    }
+
+    /** @param array<string,mixed> $input @param array<string,mixed> $actor @return array<string,mixed> */
+    public function ertiqasoftRefreshWhatsApp(array $input, array $actor): array
+    {
+        $row = $this->ertiqasoftRow('whatsapp');
+        if ($row === null) Response::error('لم يتم تجهيز مزوّد واتساب Ertiqa بعد.', 'ERTIQA_NOT_CONFIGURED', 409);
+        if (!$this->ertiqasoftAuthenticated($row)) Response::error('يجب إكمال مصادقة Ertiqa Soft قبل جلب حالة واتساب.', 'ERTIQA_NOT_AUTHENTICATED', 409);
+        $token = $this->decryptSecret((string) ($row['ertiqasoft_token'] ?? ''));
+        if ($token === '') Response::error('لا يوجد Token صالح؛ أعد تسجيل الدخول أولًا.', 'ERTIQA_TOKEN_MISSING', 409);
+        $actorId = (int) ($actor['id'] ?? 0) ?: null;
+        $result = $this->ertiqasoftClient($row)->getQrCode($token);
+        if (!$result['ok']) {
+            $this->logProviderEvent($row, 'whatsapp', 'get_qr', null, 'failed', $result['http'], $result['message'], $actorId);
+            Response::error($result['message'] !== '' ? $result['message'] : 'تعذّر جلب حالة واتساب.', 'ERTIQA_QR_FAILED', 502);
+        }
+        $checkedAt = date('Y-m-d H:i:s');
+        $this->updateErtiqasoftState(['whatsapp_linked' => $result['is_linked'] ? 1 : 0, 'last_check_at' => $checkedAt], $actor, 'whatsapp');
+        $this->logProviderEvent($row, 'whatsapp', 'get_qr', null, 'success', $result['http'], $result['is_linked'] ? 'الجلسة مرتبطة' : 'الجلسة تحتاج ربطًا', $actorId);
+        return [
+            'is_linked' => $result['is_linked'],
+            'qr' => $result['is_linked'] ? '' : $result['qr'],
+            'qr_kind' => $result['is_linked'] ? 'empty' : $result['qr_kind'],
+            'checked_at' => $checkedAt,
+            'message' => $result['is_linked'] ? 'جلسة واتساب مرتبطة حاليًا.' : 'الجلسة تحتاج إلى ربط عبر رمز QR.',
+        ];
+    }
+
+    /** @param array<string,mixed> $input @param array<string,mixed> $actor @return array<string,mixed> */
+    public function ertiqasoftGroups(array $input, array $actor): array
+    {
+        $row = $this->ertiqasoftRow('whatsapp');
+        if ($row === null) Response::error('لم يتم تجهيز مزوّد واتساب Ertiqa بعد.', 'ERTIQA_NOT_CONFIGURED', 409);
+        if (!$this->ertiqasoftAuthenticated($row)) Response::error('يجب إكمال مصادقة Ertiqa Soft قبل عرض المجموعات.', 'ERTIQA_NOT_AUTHENTICATED', 409);
+        if ((int) ($row['ertiqasoft_whatsapp_linked'] ?? 0) !== 1) Response::error('لا يمكن عرض المجموعات قبل التأكد من ارتباط جلسة واتساب.', 'ERTIQA_NOT_LINKED', 409);
+        $token = $this->decryptSecret((string) ($row['ertiqasoft_token'] ?? ''));
+        if ($token === '') Response::error('لا يوجد Token صالح؛ أعد تسجيل الدخول أولًا.', 'ERTIQA_TOKEN_MISSING', 409);
+        $actorId = (int) ($actor['id'] ?? 0) ?: null;
+        $result = $this->ertiqasoftClient($row)->getGroups($token);
+        if (!$result['ok']) {
+            $this->logProviderEvent($row, 'whatsapp', 'get_groups', null, 'failed', $result['http'], $result['message'], $actorId);
+            Response::error($result['message'] !== '' ? $result['message'] : 'تعذّر جلب مجموعات واتساب.', 'ERTIQA_GROUPS_FAILED', 502);
+        }
+        $checkedAt = date('Y-m-d H:i:s');
+        $this->updateErtiqasoftState(['last_check_at' => $checkedAt], $actor, 'whatsapp');
+        $this->logProviderEvent($row, 'whatsapp', 'get_groups', null, 'success', $result['http'], 'عدد المجموعات: ' . count($result['groups']), $actorId);
+        return ['groups' => $result['groups'], 'count' => count($result['groups']), 'checked_at' => $checkedAt, 'message' => 'تم جلب ' . count($result['groups']) . ' مجموعة.'];
+    }
+
+    /** @param array<string,mixed> $input @param array<string,mixed> $actor @return array<string,mixed> */
+    public function ertiqasoftDeleteSession(array $input, array $actor): array
+    {
+        $row = $this->ertiqasoftRow('whatsapp');
+        if ($row === null) Response::error('لم يتم تجهيز مزوّد واتساب Ertiqa بعد.', 'ERTIQA_NOT_CONFIGURED', 409);
+        $instanceId = $this->intOrNull($input['instance_id'] ?? null);
+        if ($instanceId === null) $instanceId = $this->intOrNull($row['ertiqasoft_instance_id'] ?? null);
+        if ($instanceId === null || $instanceId <= 0) Response::error('معرّف الجلسة (instanceId) مطلوب لحذف الجلسة.', 'VALIDATION_ERROR', 422);
+        $token = $this->decryptSecret((string) ($row['ertiqasoft_token'] ?? ''));
+        if ($token === '') Response::error('لا يوجد Token صالح؛ أعد تسجيل الدخول أولًا.', 'ERTIQA_TOKEN_MISSING', 409);
+        $actorId = (int) ($actor['id'] ?? 0) ?: null;
+        $result = $this->ertiqasoftClient($row)->deleteSession($token, $instanceId);
+        $status = $result['ok'] ? 'success' : 'failed';
+        $this->logProviderEvent($row, 'whatsapp', 'delete_session', null, $status, $result['http'], $result['message'], $actorId);
+        if (!$result['ok']) Response::error($result['message'] !== '' ? $result['message'] : 'تعذّر حذف جلسة واتساب.', 'ERTIQA_DELETE_FAILED', 502);
+        $this->updateErtiqasoftState(['whatsapp_linked' => 0, 'last_check_at' => date('Y-m-d H:i:s')], $actor, 'whatsapp');
+        $this->audit->log($actorId, null, 'otp_ertiqasoft_delete_session', 'otp_provider', (int) $row['id'], null, ['instance_id' => $instanceId]);
+        return ['deleted' => true, 'instance_id' => $instanceId, 'message' => 'تم حذف جلسة واتساب.'];
+    }
+
+    /** @param array<string,mixed> $input @param array<string,mixed> $actor @return array<string,mixed> */
+    public function ertiqasoftTestWhatsApp(array $input, array $actor): array
+    {
+        return $this->ertiqasoftTestSend('whatsapp', $input, $actor);
+    }
+
+    /** @param array<string,mixed> $input @param array<string,mixed> $actor @return array<string,mixed> */
+    public function ertiqasoftTestSms(array $input, array $actor): array
+    {
+        return $this->ertiqasoftTestSend('sms', $input, $actor);
+    }
+
+    /** @return array<string,mixed> */
+    public function providerLogs(int $limit = 50): array
+    {
+        $limit = max(1, min(200, $limit));
+        $rows = $this->database->pdo()->query('SELECT l.id, l.provider_id, l.provider_name, l.channel, l.action, l.destination, l.status, l.http_status, l.message, l.created_at, u.full_name FROM otp_provider_logs l LEFT JOIN users u ON u.id = l.created_by_user_id ORDER BY l.id DESC LIMIT ' . $limit)->fetchAll();
+        $items = [];
+        foreach ($rows as $row) {
+            $row['channel_label'] = ['whatsapp' => 'واتساب', 'sms' => 'رسالة نصية', 'email' => 'البريد الإلكتروني'][(string) $row['channel']] ?? (string) $row['channel'];
+            $row['status_label'] = ['success' => 'نجاح', 'failed' => 'فشل', 'duplicate' => 'مكرّرة', 'ambiguous' => 'غير مؤكدة'][(string) $row['status']] ?? (string) $row['status'];
+            $items[] = $row;
+        }
+        return ['items' => $items];
+    }
+
+    /* ----------------------- دوال داخلية لتكامل Ertiqa ----------------------- */
+
+    /** @param array<string,mixed> $input @param array<string,mixed> $actor @return array<string,mixed> */
+    private function ertiqasoftTestSend(string $channel, array $input, array $actor): array
+    {
+        $row = $this->ertiqasoftRow($channel);
+        if ($row === null) return ['ok' => false, 'message' => 'لم يتم تجهيز مزوّد ' . ($channel === 'whatsapp' ? 'واتساب' : 'SMS') . ' الخاص بـ Ertiqa بعد.'];
+        if (!$this->ertiqasoftAuthenticated($row)) return ['ok' => false, 'message' => 'يجب إكمال مصادقة Ertiqa Soft قبل الإرسال.'];
+        $sendId = $this->intOrNull($input['send_id'] ?? null);
+        if ($sendId === null) $sendId = $this->intOrNull($row['ertiqasoft_send_id'] ?? null);
+        if ($sendId === null) return ['ok' => false, 'message' => 'حدّد قيمة Id للإرسال بعد تأكيدها من المزود.'];
+        $destType = null;
+        if ($channel === 'whatsapp') {
+            $destType = $this->intOrNull($input['dest_type'] ?? null);
+            if ($destType === null) $destType = $this->intOrNull($row['ertiqasoft_dest_type'] ?? null);
+            if ($destType === null) return ['ok' => false, 'message' => 'حدّد قيمة DestType الصحيحة (غير مؤكدة في الوثائق) قبل الإرسال.'];
+        }
+        $raw = trim((string) ($input['destination'] ?? ''));
+        if ($raw === '') return ['ok' => false, 'message' => 'أدخل رقمًا واحدًا أو أكثر (أو معرّف مجموعة) للاختبار.'];
+        $dest = array_values(array_filter(array_map('trim', preg_split('/[\s,;]+/', $raw) ?: []), static fn(string $item): bool => $item !== ''));
+        // توحيد الأرقام إلى الصيغة الدولية عند كونها أرقامًا.
+        if ($channel === 'sms' || ($channel === 'whatsapp' && ($input['dest_type'] ?? null) === '0')) {
+            // لا تُعدَّل معرّفات المجموعات؛ تُطبَّع الأرقام فقط عندما تكون مماثلة لصيغة الهاتف.
+        }
+        $text = trim((string) ($input['text'] ?? ''));
+        if ($text === '') $text = 'رسالة اختبار من منصة رِحلة عبر Ertiqa Soft.';
+        // وسائط واتساب (صورة/مستند): المحتوى يُمرَّر مُرمَّزًا base64 من الواجهة.
+        $mediaType = null;
+        $mediaBinary = null;
+        if ($channel === 'whatsapp') {
+            $requested = strtolower(trim((string) ($input['media_type'] ?? 'text')));
+            if ($requested === 'image' || $requested === 'document') {
+                $encoded = trim((string) ($input['media_base64'] ?? ''));
+                if ($encoded === '') return ['ok' => false, 'message' => 'اختر ملفًا لإرسال الصورة أو المستند.'];
+                $binary = base64_decode($encoded, true);
+                if ($binary === false || $binary === '') return ['ok' => false, 'message' => 'تعذّر قراءة محتوى الملف المُرسل.'];
+                if (strlen($binary) > 5 * 1024 * 1024) return ['ok' => false, 'message' => 'حجم الملف يتجاوز الحد المسموح (5 ميجابايت).'];
+                $mediaType = $requested;
+                $mediaBinary = $binary;
+            }
+        }
+        $result = $this->ertiqasoftSend($row, $channel, $dest, $destType, $sendId, $text, $actor, $mediaType, $mediaBinary);
+        return $result + ['message' => $result['message'] !== '' ? $result['message'] : ($result['ok'] ? 'تم إرسال رسالة الاختبار.' : 'فشل إرسال رسالة الاختبار.')];
+    }
+
+    /** @param array<string,mixed> $row @param list<string> $dest @param array<string,mixed> $actor @return array<string,mixed> */
+    private function ertiqasoftSend(array $row, string $channel, array $dest, ?int $destType, int $sendId, string $text, array $actor, ?string $mediaType = null, ?string $mediaBinary = null): array
+    {
+        $token = $this->decryptSecret((string) ($row['ertiqasoft_token'] ?? ''));
+        if ($token === '') {
+            return ['ok' => false, 'status' => false, 'duplicate' => false, 'http' => 0, 'message' => 'لا يوجد Token صالح؛ أكمل تسجيل الدخول أولًا.'];
+        }
+        $client = $this->ertiqasoftClient($row);
+        if ($channel === 'whatsapp') {
+            if ($mediaType === 'image' && $mediaBinary !== null) {
+                $result = $client->sendWhatsAppImage($token, $sendId, $dest, (int) ($destType ?? 0), $mediaBinary);
+            } elseif ($mediaType === 'document' && $mediaBinary !== null) {
+                $result = $client->sendWhatsAppDocument($token, $sendId, $dest, (int) ($destType ?? 0), $mediaBinary);
+            } else {
+                $result = $client->sendWhatsApp($token, $sendId, $dest, (int) ($destType ?? 0), $text);
+            }
+        } else {
+            $result = $client->sendSms($token, $sendId, $dest, $text);
+        }
+        $status = !empty($result['ok']) ? 'success' : (!empty($result['duplicate']) ? 'duplicate' : 'failed');
+        $this->logProviderEvent($row, $channel, $channel === 'whatsapp' ? 'send_whatsapp' : 'send_sms', implode(', ', $dest), $status, (int) ($result['http'] ?? 0) ?: null, (string) ($result['message'] ?? ''), (int) ($actor['id'] ?? 0) ?: null);
+        return ['ok' => !empty($result['ok']), 'status' => !empty($result['status']), 'duplicate' => !empty($result['duplicate']), 'http' => (int) ($result['http'] ?? 0), 'message' => (string) ($result['message'] ?? '')];
+    }
+
+    /** @param array<string,mixed> $row @param array<string,mixed> $actor @return array<string,mixed> */
+    private function ertiqasoftPerformLogin(array $row, string $username, string $password, array $actor, bool $throwOnFail = true): array
+    {
+        $actorId = (int) ($actor['id'] ?? 0) ?: null;
+        try {
+            $result = $this->ertiqasoftClient($row)->login($username, $password);
+        } catch (\Throwable) {
+            $this->logProviderEvent($row, 'whatsapp', 'login', null, 'failed', null, 'خطأ اتصال بخدمة المزود', $actorId);
+            if ($throwOnFail) Response::error('تعذّر الاتصال بخدمة Ertiqa Soft.', 'ERTIQA_UNREACHABLE', 502);
+            return ['ok' => false, 'authenticated' => false, 'auth_state' => 'unauthenticated', 'auth_state_label' => $this->authStateLabel('unauthenticated'), 'type' => null, 'http' => 0, 'message' => 'تعذّر الاتصال بخدمة Ertiqa Soft.'];
+        }
+        $state = match ((int) ($result['type'] ?? 0)) {
+            2 => 'authenticated',
+            3 => 'pending_password',
+            4 => 'pending_verification',
+            default => 'unauthenticated',
+        };
+        if (!$result['ok']) {
+            $this->updateErtiqasoftState(['auth_state' => 'unauthenticated', 'last_test_at' => date('Y-m-d H:i:s')], $actor);
+            $this->logProviderEvent($row, 'whatsapp', 'login', null, 'failed', $result['http'], $result['message'], $actorId);
+            if ($throwOnFail) Response::error($result['message'] !== '' ? $result['message'] : 'فشل تسجيل الدخول إلى Ertiqa Soft.', 'ERTIQA_LOGIN_FAILED', 401);
+            return ['ok' => false, 'authenticated' => false, 'auth_state' => 'unauthenticated', 'auth_state_label' => $this->authStateLabel('unauthenticated'), 'type' => $result['type'], 'http' => $result['http'], 'message' => $result['message']];
+        }
+        $updates = ['auth_state' => $state, 'last_test_at' => date('Y-m-d H:i:s')];
+        if ($result['token'] !== '') $updates['token'] = SecretVault::encrypt($result['token']);
+        $this->updateErtiqasoftState($updates, $actor);
+        $this->logProviderEvent($row, 'whatsapp', 'login', null, 'success', $result['http'], 'Type=' . (int) ($result['type'] ?? 0), $actorId);
+        $this->audit->log($actorId, null, 'otp_ertiqasoft_login', 'otp_provider', (int) $row['id'], null, ['type' => $result['type'], 'authenticated' => $state === 'authenticated']);
+        return ['ok' => true, 'authenticated' => $state === 'authenticated', 'auth_state' => $state, 'auth_state_label' => $this->authStateLabel($state), 'type' => $result['type'], 'http' => $result['http'], 'message' => $this->authStateMessage($state)];
+    }
+
+    private function ertiqasoftStoreCredentials(string $username, string $password, array $actor): void
+    {
+        $this->updateErtiqasoftState(['username' => $username, 'password' => SecretVault::encrypt($password)], $actor);
+    }
+
+    /** @param array<string,mixed> $updates @param array<string,mixed> $actor */
+    private function updateErtiqasoftState(array $updates, array $actor, ?string $channel = null): void
+    {
+        $map = [
+            'token' => 'ertiqasoft_token',
+            'auth_state' => 'ertiqasoft_auth_state',
+            'whatsapp_linked' => 'ertiqasoft_whatsapp_linked',
+            'sms_balance' => 'ertiqasoft_sms_balance',
+            'subscription' => 'ertiqasoft_subscription',
+            'last_check_at' => 'ertiqasoft_last_check_at',
+            'last_test_at' => 'ertiqasoft_last_test_at',
+            'instance_id' => 'ertiqasoft_instance_id',
+            'username' => 'ertiqasoft_username',
+            'password' => 'ertiqasoft_password',
+        ];
+        $sets = [];
+        $params = ['scheme' => self::ERTIQA_SCHEME];
+        foreach ($updates as $key => $value) {
+            if (!isset($map[$key])) continue;
+            $column = $map[$key];
+            $sets[] = $column . ' = :' . $column;
+            $params[$column] = $value;
+        }
+        if ($sets === []) return;
+        $sets[] = 'updated_by_user_id = :updated_by';
+        $params['updated_by'] = (int) ($actor['id'] ?? 0) ?: null;
+        $sql = 'UPDATE otp_providers SET ' . implode(', ', $sets) . ' WHERE api_scheme = :scheme';
+        if ($channel !== null) {
+            $sql .= ' AND provider_type = :channel';
+            $params['channel'] = $channel;
+        }
+        $this->database->pdo()->prepare($sql)->execute($params);
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function ertiqasoftRows(): array
+    {
+        $statement = $this->database->pdo()->prepare('SELECT * FROM otp_providers WHERE api_scheme = :s ORDER BY (provider_type = \'whatsapp\') DESC, id');
+        $statement->execute(['s' => self::ERTIQA_SCHEME]);
+        return $statement->fetchAll();
+    }
+
+    /** @return array<string,mixed>|null */
+    private function ertiqasoftRow(?string $channel = null): ?array
+    {
+        $sql = 'SELECT * FROM otp_providers WHERE api_scheme = :s' . ($channel !== null ? ' AND provider_type = :t' : '') . ' ORDER BY (provider_type = \'whatsapp\') DESC, id LIMIT 1';
+        $params = ['s' => self::ERTIQA_SCHEME];
+        if ($channel !== null) $params['t'] = $channel;
+        return $this->one($this->database->pdo(), $sql, $params);
+    }
+
+    private function ertiqasoftClient(?array $row = null, ?callable $transport = null): ErtiqaSoftClient
+    {
+        $base = trim((string) ($row['api_url'] ?? ''));
+        $timeout = max(5, min(60, (int) ($row['connection_timeout'] ?? 20)));
+        return new ErtiqaSoftClient($base !== '' ? $base : ErtiqaSoftClient::DEFAULT_BASE_URL, $timeout, $transport);
+    }
+
+    /** @param array<string,mixed>|null $row */
+    private function ertiqasoftAuthenticated(?array $row): bool
+    {
+        return $row !== null && strtolower(trim((string) ($row['ertiqasoft_auth_state'] ?? ''))) === 'authenticated';
+    }
+
+    /** @param array<string,mixed>|null $row @return array<string,mixed> */
+    private function ertiqasoftView(?array $row): array
+    {
+        if ($row === null) {
+            return [
+                'provider_id' => 0, 'provider_type' => '', 'name' => 'Ertiqa Soft', 'username' => '',
+                'base_url' => ErtiqaSoftClient::DEFAULT_BASE_URL, 'connection_timeout' => 20, 'has_password' => false, 'has_token' => false,
+                'auth_state' => '', 'auth_state_label' => $this->authStateLabel(''), 'authenticated' => false,
+                'whatsapp_linked' => 0, 'sms_balance' => '', 'subscription' => '',
+                'send_id' => null, 'dest_type' => null, 'instance_id' => null,
+                'last_check_at' => '', 'last_test_at' => '', 'is_enabled' => 0, 'is_default' => 0, 'sort_order' => 0, 'configured' => 0,
+            ];
+        }
+        $state = (string) ($row['ertiqasoft_auth_state'] ?? '');
+        return [
+            'provider_id' => (int) $row['id'],
+            'provider_type' => (string) ($row['provider_type'] ?? ''),
+            'name' => (string) ($row['name'] ?? 'Ertiqa Soft'),
+            'username' => (string) ($row['ertiqasoft_username'] ?? ''),
+            'base_url' => trim((string) ($row['api_url'] ?? '')) !== '' ? (string) $row['api_url'] : ErtiqaSoftClient::DEFAULT_BASE_URL,
+            'connection_timeout' => max(5, min(60, (int) ($row['connection_timeout'] ?? 20))),
+            'has_password' => trim((string) ($row['ertiqasoft_password'] ?? '')) !== '',
+            'has_token' => trim((string) ($row['ertiqasoft_token'] ?? '')) !== '',
+            'auth_state' => $state,
+            'auth_state_label' => $this->authStateLabel($state),
+            'authenticated' => $state === 'authenticated',
+            'whatsapp_linked' => (int) ($row['ertiqasoft_whatsapp_linked'] ?? 0),
+            'sms_balance' => (string) ($row['ertiqasoft_sms_balance'] ?? ''),
+            'subscription' => (string) ($row['ertiqasoft_subscription'] ?? ''),
+            'send_id' => $this->intOrNull($row['ertiqasoft_send_id'] ?? null),
+            'dest_type' => $this->intOrNull($row['ertiqasoft_dest_type'] ?? null),
+            'instance_id' => $this->intOrNull($row['ertiqasoft_instance_id'] ?? null),
+            'last_check_at' => (string) ($row['ertiqasoft_last_check_at'] ?? ''),
+            'last_test_at' => (string) ($row['ertiqasoft_last_test_at'] ?? ''),
+            'is_enabled' => (int) ($row['is_enabled'] ?? 0),
+            'is_default' => (int) ($row['is_default'] ?? 0),
+            'sort_order' => (int) ($row['sort_order'] ?? 0),
+            'configured' => $this->providerReady($row) ? 1 : 0,
+        ];
+    }
+
+    private function authStateLabel(string $state): string
+    {
+        return [
+            '' => 'غير مسجّل الدخول',
+            'unauthenticated' => 'غير مصادق',
+            'pending_password' => 'بانتظار تعيين كلمة مرور جديدة',
+            'pending_verification' => 'بانتظار رمز التحقق من المزود',
+            'authenticated' => 'مصادق بنجاح',
+        ][strtolower(trim($state))] ?? $state;
+    }
+
+    private function authStateMessage(string $state): string
+    {
+        return match ($state) {
+            'authenticated' => 'تم تسجيل الدخول والمصادقة بنجاح.',
+            'pending_password' => 'يتطلب المزود تعيين كلمة مرور جديدة للمتابعة.',
+            'pending_verification' => 'يتطلب المزود إدخال رمز التحقق المرسل إليك.',
+            default => 'تم الاتصال بالمزود لكن حالة المصادقة غير مؤكدة.',
+        };
+    }
+
+    private function intOrNull(mixed $value): ?int
+    {
+        if ($value === null || $value === '' || !is_numeric($value)) return null;
+        return max(0, (int) $value);
+    }
+
+    /** @param array<string,mixed>|null $row */
+    private function logProviderEvent(?array $row, string $channel, string $action, ?string $destination, string $status, ?int $httpStatus, ?string $message, ?int $actorId = null): void
+    {
+        try {
+            $this->database->pdo()->prepare('INSERT INTO otp_provider_logs (provider_id, provider_name, channel, action, destination, status, http_status, message, created_by_user_id) VALUES (:provider_id, :provider_name, :channel, :action, :destination, :status, :http_status, :message, :created_by_user_id)')->execute([
+                'provider_id' => $row !== null ? (int) $row['id'] : null,
+                'provider_name' => $row !== null ? mb_substr((string) ($row['name'] ?? ''), 0, 160) : null,
+                'channel' => mb_substr($channel, 0, 20),
+                'action' => mb_substr($action, 0, 60),
+                'destination' => $destination !== null ? mb_substr($destination, 0, 190) : null,
+                'status' => mb_substr($status, 0, 20),
+                'http_status' => $httpStatus,
+                'message' => $message !== null ? mb_substr($message, 0, 500) : null,
+                'created_by_user_id' => $actorId,
+            ]);
+        } catch (\Throwable) { /* لا نُفشل العملية بسبب فشل كتابة السجل. */
+        }
     }
 
     // ===================== إدارة مزودي OTP المتعددين =====================
@@ -1130,9 +2028,17 @@ HTML;
     private function normalizeProvider(array $row): array
     {
         $base = [
+            'id' => (int) ($row['id'] ?? 0),
+            'name' => (string) ($row['name'] ?? ''),
             'connection_timeout' => (int) ($row['connection_timeout'] ?? 15),
             'http_method' => (string) ($row['http_method'] ?? 'POST'),
             'auth_type' => (string) ($row['auth_type'] ?? ''),
+            'api_scheme' => strtolower(trim((string) ($row['api_scheme'] ?? ''))),
+            'ertiqasoft_auth_state' => strtolower(trim((string) ($row['ertiqasoft_auth_state'] ?? ''))),
+            'ertiqasoft_whatsapp_linked' => (int) ($row['ertiqasoft_whatsapp_linked'] ?? 0),
+            'ertiqasoft_send_id' => $row['ertiqasoft_send_id'] ?? null,
+            'ertiqasoft_dest_type' => $row['ertiqasoft_dest_type'] ?? null,
+            'ertiqasoft_token' => (string) ($row['ertiqasoft_token'] ?? ''),
         ];
         $type = (string) $row['provider_type'];
         if ($type === 'email') {
@@ -1271,13 +2177,50 @@ HTML;
         $pdo = $this->database->pdo();
         $pdo->exec("CREATE TABLE IF NOT EXISTS otp_settings (id TINYINT UNSIGNED NOT NULL PRIMARY KEY, enabled TINYINT(1) NOT NULL DEFAULT 0, code_length TINYINT UNSIGNED NOT NULL DEFAULT 6, ttl_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 5, resend_after_seconds SMALLINT UNSIGNED NOT NULL DEFAULT 60, max_attempts TINYINT UNSIGNED NOT NULL DEFAULT 5, max_sends_per_hour TINYINT UNSIGNED NOT NULL DEFAULT 5, max_sends_per_day SMALLINT UNSIGNED NOT NULL DEFAULT 20, lockout_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 15, default_channel VARCHAR(20) NOT NULL DEFAULT '', whatsapp_enabled TINYINT(1) NOT NULL DEFAULT 0, sms_enabled TINYINT(1) NOT NULL DEFAULT 0, email_enabled TINYINT(1) NOT NULL DEFAULT 1, updated_by_user_id BIGINT UNSIGNED NULL, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, CONSTRAINT fk_otp_settings_user FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
         $pdo->exec('INSERT IGNORE INTO otp_settings (id) VALUES (1)');
-        foreach (['lockout_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 15', "default_channel VARCHAR(20) NOT NULL DEFAULT ''"] as $columnDefinition) {
+        $settingColumns = [
+            'lockout_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 15',
+            "default_channel VARCHAR(20) NOT NULL DEFAULT ''",
+            "sender_name VARCHAR(180) NOT NULL DEFAULT ''",
+            "brand_color VARCHAR(20) NOT NULL DEFAULT ''",
+            'email_template_enabled TINYINT(1) NOT NULL DEFAULT 1',
+            "email_template_style VARCHAR(30) NOT NULL DEFAULT 'brand'",
+            "email_template_subject VARCHAR(200) NOT NULL DEFAULT ''",
+            "email_template_heading VARCHAR(200) NOT NULL DEFAULT ''",
+            "email_template_intro VARCHAR(600) NOT NULL DEFAULT ''",
+            "email_template_footer VARCHAR(600) NOT NULL DEFAULT ''",
+            'whatsapp_template_enabled TINYINT(1) NOT NULL DEFAULT 1',
+            'whatsapp_template_body TEXT NULL',
+        ];
+        foreach ($settingColumns as $columnDefinition) {
             try {
                 $pdo->exec('ALTER TABLE otp_settings ADD COLUMN ' . $columnDefinition);
             } catch (\Throwable) { /* Column already exists on updated installations. */
             }
         }
         $pdo->exec("CREATE TABLE IF NOT EXISTS otp_providers (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, provider_type ENUM('email','sms','whatsapp') NOT NULL, name VARCHAR(160) NOT NULL, is_enabled TINYINT(1) NOT NULL DEFAULT 0, is_default TINYINT(1) NOT NULL DEFAULT 0, sort_order SMALLINT UNSIGNED NOT NULL DEFAULT 0, connection_timeout TINYINT UNSIGNED NOT NULL DEFAULT 15, http_method VARCHAR(10) NOT NULL DEFAULT 'POST', auth_type VARCHAR(40) NULL, api_scheme VARCHAR(40) NULL, api_url VARCHAR(500) NULL, smtp_host VARCHAR(255) NULL, smtp_port SMALLINT UNSIGNED NOT NULL DEFAULT 587, smtp_username VARCHAR(255) NULL, smtp_password TEXT NULL, from_email VARCHAR(190) NULL, from_name VARCHAR(180) NULL, smtp_encryption ENUM('none','tls','ssl') NOT NULL DEFAULT 'tls', sms_provider VARCHAR(120) NULL, sender_id VARCHAR(120) NULL, api_key TEXT NULL, api_secret TEXT NULL, whatsapp_phone_number_id VARCHAR(180) NULL, whatsapp_business_account_id VARCHAR(180) NULL, access_token TEXT NULL, app_secret TEXT NULL, template_name VARCHAR(180) NULL, language_code VARCHAR(40) NULL, countries_json TEXT NULL, updated_by_user_id BIGINT UNSIGNED NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, KEY idx_otp_providers_type (provider_type, is_default, sort_order), CONSTRAINT fk_otp_providers_user FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        // أعمدة تكامل Ertiqa Soft على جدول المزودين (تُضاف مرة واحدة لكل تثبيت).
+        $providerColumns = [
+            'ertiqasoft_username VARCHAR(190) NULL',
+            'ertiqasoft_password TEXT NULL',
+            'ertiqasoft_token TEXT NULL',
+            "ertiqasoft_auth_state VARCHAR(40) NOT NULL DEFAULT ''",
+            'ertiqasoft_whatsapp_linked TINYINT(1) NOT NULL DEFAULT 0',
+            'ertiqasoft_sms_balance VARCHAR(60) NULL',
+            'ertiqasoft_subscription VARCHAR(160) NULL',
+            'ertiqasoft_send_id BIGINT UNSIGNED NULL',
+            'ertiqasoft_dest_type TINYINT UNSIGNED NULL',
+            'ertiqasoft_instance_id BIGINT UNSIGNED NULL',
+            'ertiqasoft_last_check_at DATETIME NULL',
+            'ertiqasoft_last_test_at DATETIME NULL',
+        ];
+        foreach ($providerColumns as $columnDefinition) {
+            try {
+                $pdo->exec('ALTER TABLE otp_providers ADD COLUMN ' . $columnDefinition);
+            } catch (\Throwable) { /* Column already exists on updated installations. */
+            }
+        }
+        // سجل إرسال المزودين (يشمل عمليات Ertiqa Soft) دون تخزين أي رموز أو أسرار.
+        $pdo->exec("CREATE TABLE IF NOT EXISTS otp_provider_logs (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, provider_id BIGINT UNSIGNED NULL, provider_name VARCHAR(160) NULL, channel VARCHAR(20) NOT NULL, action VARCHAR(60) NOT NULL, destination VARCHAR(190) NULL, status VARCHAR(20) NOT NULL, http_status SMALLINT UNSIGNED NULL, message VARCHAR(500) NULL, created_by_user_id BIGINT UNSIGNED NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, KEY idx_otp_provider_logs_provider (provider_id, created_at), KEY idx_otp_provider_logs_channel (channel, created_at), CONSTRAINT fk_otp_provider_logs_provider FOREIGN KEY (provider_id) REFERENCES otp_providers(id) ON DELETE SET NULL, CONSTRAINT fk_otp_provider_logs_user FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
         $pdo->exec("CREATE TABLE IF NOT EXISTS otp_provider_settings (id TINYINT UNSIGNED NOT NULL PRIMARY KEY, whatsapp_provider VARCHAR(80) NULL, whatsapp_api_url VARCHAR(500) NULL, whatsapp_api_token TEXT NULL, whatsapp_phone_number_id VARCHAR(180) NULL, whatsapp_template_name VARCHAR(180) NULL, whatsapp_language VARCHAR(40) NOT NULL DEFAULT 'ar', sms_provider VARCHAR(80) NULL, sms_api_url VARCHAR(500) NULL, sms_api_key TEXT NULL, sms_sender_id VARCHAR(120) NULL, smtp_host VARCHAR(255) NULL, smtp_port SMALLINT UNSIGNED NOT NULL DEFAULT 587, smtp_username VARCHAR(255) NULL, smtp_password TEXT NULL, smtp_encryption ENUM('none','tls','ssl') NOT NULL DEFAULT 'tls', from_email VARCHAR(190) NULL, from_name VARCHAR(180) NULL, updated_by_user_id BIGINT UNSIGNED NULL, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, CONSTRAINT fk_otp_provider_settings_user FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
         $pdo->exec('INSERT IGNORE INTO otp_provider_settings (id) VALUES (1)');
         try {

@@ -518,7 +518,7 @@ input[type="radio"] {
   position: sticky;
   top: 12px;
   z-index: 60;
-  width: min(1240px, calc(100% - 24px));
+  width: calc(100% - 24px);
   margin: 12px auto 0;
   border-radius: 22px !important;
   background: var(--apple-glass-strong) !important;
@@ -752,7 +752,7 @@ body.public-dark .rihla-public .site-header {
    ========================================================================== */
 .rihla-public .hero {
   position: relative;
-  width: min(1240px, calc(100% - 24px));
+  width: calc(100% - 24px);
   margin: 18px auto 0;
   padding: 58px 28px 104px !important;
   border-radius: 32px !important;
@@ -800,7 +800,8 @@ body.public-dark .rihla-public .hero {
 }
 
 .rihla-public .search-wrapper {
-  max-width: 1160px;
+  max-width: none;
+  width: calc(100% - 24px);
   margin: -68px auto 0 !important;
   padding: 0 20px;
 }
@@ -2211,6 +2212,32 @@ body.reset-page .rp-theme {
   line-height: 1;
 }
 
+.rihla-public .nav-account-avatar {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  object-fit: cover;
+}
+
+.rihla-public .public-mobile-account-card strong {
+  display: block;
+  font-size: 0.95rem;
+  color: var(--apple-text);
+}
+
+.rihla-public .public-mobile-account-card p {
+  margin: 5px 0 11px;
+  font-size: 0.78rem;
+  line-height: 1.6;
+  color: var(--apple-text-muted);
+}
+
+.rihla-public .public-mobile-account-card-actions {
+  display: grid;
+  gap: 6px;
+}
+
 @media (max-width: 560px) {
   .rihla-public .nav-account {
     padding: 0 10px !important;
@@ -2802,6 +2829,11 @@ body.dashboard-page .login-gate .muted {
   .rihla-public .nav-toggle { display: grid !important; }
   .rihla-public .public-mobile-drawer-backdrop { display: block !important; }
   .rihla-public .public-mobile-drawer { display: flex !important; flex-direction: column !important; }
+  /* على سطح المكتب لا نعرض بيانات المستخدم داخل القائمة الجانبية. */
+  .rihla-public #public-mobile-drawer .public-mobile-drawer-head .public-mobile-user { display: none !important; }
+  .rihla-public #public-mobile-drawer .public-mobile-drawer-head { justify-content: flex-end !important; }
+  /* صفحات الموقع موجودة في رأس الموقع على سطح المكتب، فلا نكرّرها داخل القائمة الجانبية. */
+  .rihla-public #public-mobile-drawer .public-mobile-links > .public-mobile-link:not([data-action]) { display: none !important; }
   .rihla-public #public-mobile-drawer .public-mobile-account {
     display: flex !important;
     flex-direction: row !important;

@@ -22,7 +22,7 @@ final class PasswordPolicy
         } catch (\Throwable) {
         }
         $definition = self::definition($code);
-        if ($minLength !== null && $minLength !== $definition['min_length']) {
+        if ($minLength !== null && $definition['min_length'] > 0 && $minLength !== $definition['min_length']) {
             $definition['min_length'] = $minLength;
             $definition['description'] = self::describe($code, $minLength);
         }
@@ -36,7 +36,7 @@ final class PasswordPolicy
             'normal' => ['code' => 'normal', 'label' => 'عادية', 'min_length' => 8, 'description' => '8 أحرف على الأقل.'],
             'complex' => ['code' => 'complex', 'label' => 'معقدة', 'min_length' => 12, 'description' => '12 حرفًا على الأقل مع حرف كبير وصغير ورقم ورمز.'],
             'numeric' => ['code' => 'numeric', 'label' => 'أرقام فقط', 'min_length' => 0, 'description' => 'أرقام فقط بأي عدد من الخانات.'],
-            'optional' => ['code' => 'optional', 'label' => 'اختياري — اختيار المستخدم', 'min_length' => 6, 'description' => 'اختر كلمة مرور من أي تركيبة من الحروف والأرقام والرموز بطول 6 خانات على الأقل.'],
+            'optional' => ['code' => 'optional', 'label' => 'اختياري — اختيار المستخدم', 'min_length' => 0, 'description' => 'أي كلمة مرور تُقبل: حروف أو أرقام أو رموز أو مزيج بينها، وبدون حد أدنى للطول.'],
             default => ['code' => 'medium', 'label' => 'متوسطة', 'min_length' => 10, 'description' => '10 أحرف على الأقل مع حروف وأرقام.'],
         };
     }
@@ -47,7 +47,7 @@ final class PasswordPolicy
             'normal' => $minLength . ' أحرف على الأقل.',
             'complex' => $minLength . ' حرفًا على الأقل مع حرف كبير وصغير ورقم ورمز.',
             'numeric' => $minLength > 0 ? 'أرقام فقط، بطول ' . $minLength . ' خانات على الأقل.' : 'أرقام فقط بأي عدد من الخانات.',
-            'optional' => $minLength . ' خانة على الأقل، ويمكن للمستخدم اختيار الحروف أو الأرقام أو الرموز أو المزج بينها.',
+            'optional' => 'أي كلمة مرور تُقبل: حروف أو أرقام أو رموز أو مزيج بينها، وبدون حد أدنى للطول.',
             default => $minLength . ' أحرف على الأقل مع حروف وأرقام.',
         };
     }
@@ -60,9 +60,7 @@ final class PasswordPolicy
             return;
         }
         if ($rule['code'] === 'optional') {
-            $minLength = $rule['min_length'] > 0 ? $rule['min_length'] : 1;
-            $valid = mb_strlen($password) >= $minLength;
-            if (!$valid) Response::error('كلمة المرور لا تطابق سياسة المنصة: ' . $rule['description'], 'PASSWORD_POLICY_ERROR', 422);
+            if ($password === '') Response::error('كلمة المرور لا تطابق سياسة المنصة: ' . $rule['description'], 'PASSWORD_POLICY_ERROR', 422);
             return;
         }
         $valid = mb_strlen($password) >= $rule['min_length'];

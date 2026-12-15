@@ -292,6 +292,12 @@ if ($route === 'admin/otp-settings' && $method === 'PUT') {
     Response::success('تم حفظ إعدادات OTP.', $otp->updateSettings(Security::jsonInput(), $actor));
 }
 
+if ($route === 'admin/otp-template/preview' && $method === 'POST') {
+    Security::assertCsrf();
+    $auth->requirePermissions(['manage_settings']);
+    Response::success('تم توليد معاينة القالب.', $otp->previewTemplate(Security::jsonInput()));
+}
+
 if ($route === 'admin/otp-logs' && $method === 'GET') {
     $auth->requirePermissions(['manage_settings']);
     Response::success('تم جلب سجل OTP.', $otp->logs((int) ($_GET['limit'] ?? 50)));
@@ -345,6 +351,77 @@ if (preg_match('#^admin/otp-providers/(\d+)/test$#', $route, $matches) === 1 && 
     Security::assertCsrf();
     $auth->requirePermissions(['manage_settings']);
     Response::success('تم اختبار اتصال مزود OTP.', $otp->testProvider((int) $matches[1]));
+}
+
+// ===================== تكامل مزوّد Ertiqa Soft (WhatsApp / SMS) =====================
+if ($route === 'admin/otp-ertiqasoft' && $method === 'GET') {
+    $auth->requirePermissions(['manage_settings']);
+    Response::success('تم جلب إعدادات وحالة Ertiqa Soft.', $otp->ertiqasoftSettings());
+}
+
+if ($route === 'admin/otp-ertiqasoft/settings' && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_settings']);
+    Response::success('تم حفظ إعدادات Ertiqa Soft.', $otp->saveErtiqasoftSettings(Security::jsonInput(), $actor));
+}
+
+if ($route === 'admin/otp-ertiqasoft/login' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_settings']);
+    Response::success('تم تنفيذ تسجيل الدخول إلى Ertiqa Soft.', $otp->ertiqasoftLogin(Security::jsonInput(), $actor));
+}
+
+if ($route === 'admin/otp-ertiqasoft/reset-password' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_settings']);
+    Response::success('تم تنفيذ تعيين كلمة المرور لدى Ertiqa Soft.', $otp->ertiqasoftResetPassword(Security::jsonInput(), $actor));
+}
+
+if ($route === 'admin/otp-ertiqasoft/authenticator' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_settings']);
+    Response::success('تم تنفيذ تأكيد رمز التحقق لدى Ertiqa Soft.', $otp->ertiqasoftAuthenticator(Security::jsonInput(), $actor));
+}
+
+if ($route === 'admin/otp-ertiqasoft/test' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_settings']);
+    Response::success('تم تنفيذ اختبار الاتصال بمزود Ertiqa Soft.', $otp->ertiqasoftTestConnection(Security::jsonInput(), $actor));
+}
+
+if ($route === 'admin/otp-ertiqasoft/whatsapp/status' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_settings']);
+    Response::success('تم جلب حالة جلسة واتساب.', $otp->ertiqasoftRefreshWhatsApp(Security::jsonInput(), $actor));
+}
+
+if ($route === 'admin/otp-ertiqasoft/whatsapp/groups' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_settings']);
+    Response::success('تم جلب مجموعات واتساب.', $otp->ertiqasoftGroups(Security::jsonInput(), $actor));
+}
+
+if ($route === 'admin/otp-ertiqasoft/whatsapp/session' && $method === 'DELETE') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_settings']);
+    Response::success('تم حذف جلسة واتساب.', $otp->ertiqasoftDeleteSession(Security::jsonInput(), $actor));
+}
+
+if ($route === 'admin/otp-ertiqasoft/test-whatsapp' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_settings']);
+    Response::success('تم تنفيذ اختبار إرسال واتساب.', $otp->ertiqasoftTestWhatsApp(Security::jsonInput(), $actor), 202);
+}
+
+if ($route === 'admin/otp-ertiqasoft/test-sms' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_settings']);
+    Response::success('تم تنفيذ اختبار إرسال SMS.', $otp->ertiqasoftTestSms(Security::jsonInput(), $actor), 202);
+}
+
+if ($route === 'admin/otp-provider-logs' && $method === 'GET') {
+    $auth->requirePermissions(['manage_settings']);
+    Response::success('تم جلب سجل إرسال المزودين.', $otp->providerLogs((int) ($_GET['limit'] ?? 50)));
 }
 
 if ($route === 'auth/logout' && $method === 'POST') {

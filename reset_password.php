@@ -960,7 +960,7 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
     const validatePolicy = (password, code, minLength) => {
       const length = Array.from(String(password || '')).length;
       if (code === 'numeric') return /^\d+$/.test(password) ? '' : 'كلمة المرور يجب أن تكون أرقامًا فقط.';
-      if (code === 'optional') { const min = minLength > 0 ? minLength : 6; const ok = (/^\d+$/.test(password) || /^[\p{L}]+$/u.test(password)) && length >= min; return ok ? '' : `كلمة المرور يجب أن تكون أرقامًا فقط أو حروفًا فقط بـ${min} خانة على الأقل.`; }
+      if (code === 'optional') return length > 0 ? '' : 'اكتب كلمة المرور.';
       if (code === 'complex') { const min = minLength > 0 ? minLength : 12; if (length < min) return `كلمة المرور يجب أن تكون ${min} حرفًا على الأقل.`; return (/[a-z]/.test(password) && /[A-Z]/.test(password) && /\d/.test(password) && /[^A-Za-z\d]/.test(password)) ? '' : 'يجب أن تحتوي كلمة المرور حرفًا كبيرًا وصغيرًا ورقمًا ورمزًا.'; }
       if (code === 'normal') { const min = minLength > 0 ? minLength : 8; return length < min ? `كلمة المرور يجب أن تكون ${min} أحرف على الأقل.` : ''; }
       const min = minLength > 0 ? minLength : 10;

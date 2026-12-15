@@ -123,12 +123,8 @@ final class SiteSettingsService
         $policy = (string) ($input['password_policy'] ?? 'medium');
         if (!in_array($policy, ['normal', 'medium', 'complex', 'numeric', 'optional'], true)) $policy = 'medium';
         $minLength = (int) ($input['password_min_length'] ?? 10);
-        if ($policy === 'numeric') {
+        if (in_array($policy, ['numeric', 'optional'], true)) {
             $minLength = 0;
-        } elseif ($policy === 'optional') {
-            if ($minLength < 4 || $minLength > 64) {
-                Response::error('عدد خانات كلمة المرور يجب أن يكون بين 4 و64.', 'VALIDATION_ERROR', 422);
-            }
         } elseif ($minLength < 8 || $minLength > 64) {
             Response::error('عدد خانات كلمة المرور يجب أن يكون بين 8 و64.', 'VALIDATION_ERROR', 422);
         }
