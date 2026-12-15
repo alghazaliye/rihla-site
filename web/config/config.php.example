@@ -1,0 +1,26 @@
+<?php
+declare(strict_types=1);
+
+// Safe template: replace credentials and generate unique encryption keys before deployment.
+return array (
+  'app_name' => 'منصة حجوزات الباصات',
+  'app_url' => 'https://example.com',
+  'environment' => 'local',
+  'timezone' => 'Asia/Aden',
+  'session_name' => 'rihla_local_session',
+  'security' =>
+  array (
+    'encryption_key' => 'REPLACE_BEFORE_DEPLOYMENT',
+  ),
+  'otp_encryption_key' => 'REPLACE_BEFORE_DEPLOYMENT',
+  'booking_hold_minutes' => 30,
+  'database' =>
+  array (
+    'host' => '127.0.0.1',
+    'port' => 3306,
+    'name' => 'rihla',
+    'username' => 'REPLACE_BEFORE_DEPLOYMENT',
+    'password' => 'REPLACE_BEFORE_DEPLOYMENT',
+    'charset' => 'utf8mb4',
+  ),
+);
