@@ -219,7 +219,7 @@ foreach (($managedPage['sections'] ?? []) as $section) {
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/qrcode.min.js?v=1" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/qrcode-compat.js?v=1" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/trip-sort.js?v=20260824-1" defer></script>
-  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/public-template.js?v=20261215-11" defer></script>
+  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/public-template.js?v=20261215-12" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/i18n.js?v=20261215-03" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/app.js?v=20261215-10" defer></script>
 </body>

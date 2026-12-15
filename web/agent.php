@@ -144,7 +144,7 @@ $bootstrapCss = (string) ($languageContext['bootstrap_css'] ?? 'https://cdn.jsde
   <main id="app" data-role="agent" data-admin-page="<?= Security::escape($agentPage) ?>"></main>
   <script src="<?= Security::escape($agentBasePath) ?>/assets/js/qrcode.min.js?v=1" defer></script>
   <script src="<?= Security::escape($agentBasePath) ?>/assets/js/qrcode-compat.js?v=1" defer></script>
-  <script src="<?= Security::escape($agentBasePath) ?>/assets/js/public-template.js?v=20261215-03" defer></script>
+  <script src="<?= Security::escape($agentBasePath) ?>/assets/js/public-template.js?v=20261215-04" defer></script>
   <script src="<?= Security::escape($agentBasePath) ?>/assets/js/i18n.js?v=20261212-01" defer></script>
   <script src="<?= Security::escape($agentBasePath) ?>/assets/js/app.js?v=20261215-03" defer></script>
 </body>
