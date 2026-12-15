@@ -17,3 +17,18 @@ local.properties
 .env
 debug.keystore
 .android-preview/
+
+# --- rihla web (PHP) ---
+/config/config.php
+/.env
+/.env.*
+/database/
+*.sql.gz
+*.dump
+*.bak
+*.zip
+/uploads/profiles/
+/storage/
+/backups/
+/.trae/
+*.log

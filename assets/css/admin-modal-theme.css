@@ -1,0 +1,75 @@
+body.dashboard-page .modal-backdrop .modal-shell{background:var(--apple-glass-strong,rgba(255,255,255,.86))!important;color:var(--apple-text,#1d1d1f)!important;border:1px solid var(--apple-border-strong,rgba(15,23,42,.12))!important;max-width:min(760px,calc(100vw - 24px))!important;max-height:90vh!important;overflow:auto!important;-webkit-backdrop-filter:var(--apple-blur-heavy,blur(36px))!important;backdrop-filter:var(--apple-blur-heavy,blur(36px))!important}
+body.dashboard-page .modal-backdrop .modal-shell h2,body.dashboard-page .modal-backdrop .modal-shell h3,body.dashboard-page .modal-backdrop .modal-shell label,body.dashboard-page .modal-backdrop .modal-shell b{color:var(--apple-text,#1d1d1f)!important}
+body.dashboard-page .modal-backdrop .modal-shell p,body.dashboard-page .modal-backdrop .modal-shell .muted,body.dashboard-page .modal-backdrop .modal-shell small{color:var(--apple-text-muted,#6e6e73)!important}
+body.dashboard-page .modal-backdrop .modal-shell input,body.dashboard-page .modal-backdrop .modal-shell select,body.dashboard-page .modal-backdrop .modal-shell textarea{background:var(--apple-glass-input,rgba(255,255,255,.76))!important;color:var(--apple-text,#1d1d1f)!important;border-color:var(--apple-border-strong,rgba(15,23,42,.14))!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell{background:var(--apple-glass-strong,rgba(28,35,48,.86))!important;color:var(--apple-text,#f5f5f7)!important;border-color:var(--apple-border-strong,rgba(255,255,255,.16))!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell h2,body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell h3,body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell label,body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell b,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell h2,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell h3,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell label,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell b{color:var(--apple-text,#f5f5f7)!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell p,body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell .muted,body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell small,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell p,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell .muted,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell small{color:var(--apple-text-muted,#a1a1a6)!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell input,body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell select,body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell textarea,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell input,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell select,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell textarea{background:var(--apple-glass-input,rgba(14,19,28,.72))!important;color:var(--apple-text,#f5f5f7)!important;border-color:var(--apple-border-strong,rgba(255,255,255,.16))!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .modal-shell option,body.dashboard-page[data-theme="dark"] .modal-backdrop .modal-shell option{background:#161c26!important;color:#f5f5f7!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-map-dialog-head,body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-dialog-head{background:linear-gradient(135deg,rgba(10,132,255,.22),rgba(94,92,230,.18))!important;border-color:var(--apple-border)!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-map-dialog-form,body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-dialog-form{background:transparent!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-map-search-row label,body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-search-row label{background:var(--apple-glass-input)!important;border-color:var(--apple-border-strong)!important;color:var(--apple-text-muted)!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-map-search-row input,body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-search-row input{background:transparent!important;color:var(--apple-text)!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-map-result,body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-result{background:var(--apple-glass-subtle)!important;color:var(--apple-text)!important;border-color:var(--apple-border)!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-map-frame-wrap,body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-frame-wrap{background:var(--apple-glass-subtle)!important;border-color:var(--apple-border)!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .file-picker,body.dashboard-page[data-theme="dark"] .modal-backdrop .file-picker{background:var(--apple-glass-subtle)!important;color:var(--apple-text)!important;border-color:var(--apple-border-strong)!important}
+@media(max-width:640px){body.dashboard-page .modal-backdrop .modal-shell{width:calc(100vw - 18px)!important;padding:18px!important;border-radius:22px!important}body.dashboard-page .modal-backdrop .modal-shell .form-grid{grid-template-columns:1fr!important}}
+
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-detail-route,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-detail-route,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-customer-card,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-customer-card,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-detail-grid>div,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-detail-grid>div,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-location-card,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-location-card,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-location-point,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-location-point,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-cancellation-reason,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-cancellation-reason{background:var(--apple-glass-subtle)!important;border-color:var(--apple-border)!important;color:var(--apple-text)!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-detail-route strong,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-detail-route strong,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-customer-card strong,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-customer-card strong,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-detail-grid strong,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-detail-grid strong,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passenger-main strong,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passenger-main strong,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-location-point>strong,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-location-point>strong{color:var(--apple-text)!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-detail-route span,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-detail-route span,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-customer-card span,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-customer-card span,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-customer-card small,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-customer-card small,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-detail-grid span,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-detail-grid span,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passenger-fields span,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passenger-fields span,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-location-point>span,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-location-point>span,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .station-location-point>small,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-location-point>small{color:var(--apple-text-muted)!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passenger-detail,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passenger-detail{border-color:var(--apple-border)!important;background:transparent!important;color:var(--apple-text)!important}
+
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passengers-panel,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passengers-panel,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passengers-panel .panel-head,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passengers-panel .panel-head,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passengers-panel .panel-body,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passengers-panel .panel-body{background:var(--apple-glass-subtle)!important;border-color:var(--apple-border)!important;color:var(--apple-text)!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passengers-panel h3,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passengers-panel h3,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passenger-main b,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passenger-main b,
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passengers-panel .summary-total,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passengers-panel .summary-total{color:var(--apple-blue)!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passenger-fields,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passenger-fields{color:var(--apple-text-secondary)!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passenger-fields span,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passenger-fields span{color:var(--apple-text-muted)!important}
+body.dashboard-page:has(.template-dashboard[data-theme="dark"]) .modal-backdrop .booking-passengers-panel .status.active,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .booking-passengers-panel .status.active{background:rgba(10,132,255,.18)!important;color:#60a5fa!important;border-color:rgba(10,132,255,.32)!important}
