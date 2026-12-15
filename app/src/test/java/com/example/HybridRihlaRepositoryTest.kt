@@ -220,6 +220,18 @@ class HybridRihlaRepositoryTest {
         assertEquals(listOf("20"), booked32.seatNumbers)
         val ticket32 = (repo.getTicketDetail(booked32.ticketId!!) as ApiResult.Success).data
         assertEquals("20", ticket32.seatNumber)
+
+        // Verify 32-seat trip summaries never advertise more availableSeats than totalSeats (32)
+        val trips32 = (repo.getUpcomingTrips(20) as ApiResult.Success).data.filter { it.totalSeats == 32 }
+        assertTrue(trips32.isNotEmpty())
+        assertTrue(trips32.all { it.availableSeats in 0..32 })
+
+        // Verify cancelling a booking frees seat 15 back to AVAILABLE on trip 27
+        val cancelled = repo.cancelBooking(booked52.id, "تغيير خطة السفر")
+        assertTrue(cancelled is ApiResult.Success)
+        val refreshedMap52 = (repo.getSeatMap("27", "seg-27") as ApiResult.Success).data
+        val freedSeat15 = refreshedMap52.seats.first { it.displayNumber == "15" }
+        assertEquals(SeatStatus.AVAILABLE, freedSeat15.status)
     }
 
     private open class BaseFakeRepo : RihlaRepository {

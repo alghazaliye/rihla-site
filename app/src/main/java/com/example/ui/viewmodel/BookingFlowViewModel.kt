@@ -462,12 +462,44 @@ class BookingFlowViewModel(
     ): List<PassengerForm> {
         val existingBySeatId = existing.associateBy { it.seatId }
         return seats.map { seat ->
-            existingBySeatId[seat.id] ?: PassengerForm(
+            val resolvedDisplay = seat.displayNumber.ifBlank { seat.seatNumber }
+            val prior = existingBySeatId[seat.id]
+            prior?.copy(seatNumber = resolvedDisplay) ?: PassengerForm(
                 seatId = seat.id,
-                seatNumber = seat.displayNumber.ifBlank { seat.seatNumber },
+                seatNumber = resolvedDisplay,
                 phoneCountryCode = "+967",
             )
         }
+    }
+
+    private fun normalizeBookingSeatDisplays(
+        booking: BookingRecord,
+        selectedSeats: List<BusSeat>,
+    ): BookingRecord {
+        if (selectedSeats.isEmpty()) return booking
+        val rawToDisplay = buildMap<String, String> {
+            selectedSeats.forEach { seat ->
+                val display = seat.displayNumber.ifBlank { seat.seatNumber }.trim()
+                if (display.isNotEmpty()) {
+                    seat.id.trim().takeIf { it.isNotEmpty() }?.let { put(it, display) }
+                    seat.seatNumber.trim().takeIf { it.isNotEmpty() }?.let { put(it, display) }
+                    put(display, display)
+                }
+            }
+        }
+        val normalizedSeats = if (booking.seatNumbers.isNotEmpty()) {
+            booking.seatNumbers.map { rawToDisplay[it.trim()] ?: it }
+        } else {
+            selectedSeats.map { it.displayNumber.ifBlank { it.seatNumber } }
+        }
+        val normalizedTickets = booking.tickets.map { ticket ->
+            val mappedSeat = rawToDisplay[ticket.seatNumber.trim()] ?: ticket.seatNumber
+            if (mappedSeat == ticket.seatNumber) ticket else ticket.copy(seatNumber = mappedSeat)
+        }
+        return booking.copy(
+            seatNumbers = normalizedSeats,
+            tickets = normalizedTickets,
+        )
     }
 
     fun preparePassengerForms() {
@@ -765,7 +797,7 @@ class BookingFlowViewModel(
                 )
             ) {
                 is ApiResult.Success -> {
-                    val created = res.data
+                    val created = normalizeBookingSeatDisplays(res.data, state.selectedSeats)
                     if (receiptBytes != null && receiptBytes.isNotEmpty()) {
                         when (
                             val receiptRes = repository.submitPaymentProof(
@@ -779,10 +811,11 @@ class BookingFlowViewModel(
                             )
                         ) {
                             is ApiResult.Success -> {
+                                val normalizedAfterReceipt = normalizeBookingSeatDisplays(receiptRes.data, state.selectedSeats)
                                 _uiState.update {
                                     it.copy(
                                         isSubmittingBooking = false,
-                                        createdBooking = receiptRes.data,
+                                        createdBooking = normalizedAfterReceipt,
                                         bookingSubmitError = null,
                                     )
                                 }
@@ -870,7 +903,7 @@ class BookingFlowViewModel(
                         val sameTrip = tripId != null && b.tripId == tripId
                         val sameSeats = selectedSeatNumbers.isNotEmpty() && b.seatNumbers.any { it.trim() in selectedSeatNumbers }
                         sameTrip && (sameSeats || selectedSeatNumbers.isEmpty())
-                    }
+                    }?.let { normalizeBookingSeatDisplays(it, state.selectedSeats) }
                     if (matched != null) {
                         _uiState.update {
                             it.copy(
@@ -953,6 +986,7 @@ class BookingFlowViewModel(
                     if (attempt.isPaid) {
                         val synced = repository.getBookingDetail(bookingId)
                         val updatedBooking = (synced as? ApiResult.Success)?.data
+                            ?.let { normalizeBookingSeatDisplays(it, _uiState.value.selectedSeats) }
                         _uiState.update {
                             it.copy(
                                 isPollingPayment = false,

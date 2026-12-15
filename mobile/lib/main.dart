@@ -1542,6 +1542,13 @@ class _SeatPageState extends State<SeatPage> {
     }
   }
 
+  String _displaySeatForKey(String key) {
+    for (final s in seats) {
+      if (s.bookingKey == key) return s.displayNumber;
+    }
+    return key;
+  }
+
   Future<void> _load() async {
     setState(() {
       loading = true;
@@ -1763,7 +1770,9 @@ class _SeatPageState extends State<SeatPage> {
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
-                                      selected.isEmpty ? 'لم تختر بعد' : selected.join('، '),
+                                      selected.isEmpty
+                                          ? 'لم تختر بعد'
+                                          : selected.map(_displaySeatForKey).join('، '),
                                       style: const TextStyle(
                                         color: Color(0xFF1CB4F2),
                                         fontSize: 13.5,
@@ -1796,7 +1805,7 @@ class _SeatPageState extends State<SeatPage> {
                         // Bus Chassis Container (centered compact coach silhouette, LTR internally)
                         Center(
                           child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 296),
+                            constraints: const BoxConstraints(maxWidth: 304),
                             child: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
                               decoration: BoxDecoration(
@@ -1809,13 +1818,26 @@ class _SeatPageState extends State<SeatPage> {
                                 child: Column(
                                   children: [
                                     Padding(
-                                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                                      child: Align(
-                                        alignment: Alignment.centerLeft,
-                                        child: CustomPaint(
-                                          size: const Size(22, 22),
-                                          painter: _SteeringWheelPainter(const Color(0xFF94A3B8)),
-                                        ),
+                                      padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          if (seatMapData?.driverOnLeft ?? true) ...[
+                                            CustomPaint(
+                                              size: const Size(22, 22),
+                                              painter: _SteeringWheelPainter(const Color(0xFF94A3B8)),
+                                            ),
+                                            if (seatMapData != null)
+                                              _layoutBadgePill(seatMapData!.describeLayout()),
+                                          ] else ...[
+                                            if (seatMapData != null)
+                                              _layoutBadgePill(seatMapData!.describeLayout()),
+                                            CustomPaint(
+                                              size: const Size(22, 22),
+                                              painter: _SteeringWheelPainter(const Color(0xFF94A3B8)),
+                                            ),
+                                          ],
+                                        ],
                                       ),
                                     ),
                                     for (final rowSlots in rows)
@@ -1827,7 +1849,24 @@ class _SeatPageState extends State<SeatPage> {
                                             for (var i = 0; i < rowSlots.length; i++) ...[
                                               if (i > 0) const SizedBox(width: 4),
                                               if (rowSlots[i] == null)
-                                                const SizedBox(width: 48, height: 48)
+                                                SizedBox(
+                                                  width: 44,
+                                                  height: 48,
+                                                  child: rowSlots.whereType<SeatItem>().isNotEmpty &&
+                                                          i > 0 &&
+                                                          i < rowSlots.length - 1
+                                                      ? Center(
+                                                          child: Container(
+                                                            width: 2,
+                                                            height: 24,
+                                                            decoration: BoxDecoration(
+                                                              color: const Color(0xFF2E3950),
+                                                              borderRadius: BorderRadius.circular(999),
+                                                            ),
+                                                          ),
+                                                        )
+                                                      : null,
+                                                )
                                               else
                                                 _buildSeatCell(rowSlots[i]!),
                                             ],
@@ -1843,7 +1882,7 @@ class _SeatPageState extends State<SeatPage> {
 
                         const SizedBox(height: 16),
 
-                        // 6-item Legend matching screenshot
+                        // Legend (standard states + conditional VIP/Ladies/Accessible)
                         Wrap(
                           alignment: WrapAlignment.center,
                           spacing: 6,
@@ -1855,6 +1894,12 @@ class _SeatPageState extends State<SeatPage> {
                             _legendSwatch('محجوز', const Color(0xFF94A3B8), const Color(0xFF64748B)),
                             _legendSwatch('غير متاح', const Color(0xFF334155), const Color(0xFF475569)),
                             _legendSwatch('اختيارك', const Color(0xFF22C55E), const Color(0xFF16A34A)),
+                            if (seats.any((s) => s.seatType == 'vip' || s.seatType == 'premium'))
+                              _legendSwatch('VIP', const Color(0xFFFBF0D9), const Color(0xFFB47418)),
+                            if (seats.any((s) => s.seatType == 'female_only' || s.seatType == 'ladies' || s.seatType == 'female'))
+                              _legendSwatch('سيدات', const Color(0xFFF8E3F0), const Color(0xFF9C3D7A)),
+                            if (seats.any((s) => s.seatType == 'disabled' || s.seatType == 'accessible'))
+                              _legendSwatch('أولوية/إتاحة', const Color(0xFFE0ECFF), const Color(0xFF2563EB)),
                           ],
                         ),
 
@@ -1867,7 +1912,54 @@ class _SeatPageState extends State<SeatPage> {
     );
   }
 
+  Widget _layoutBadgePill(String text) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: const Color(0xFF182238),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: const Color(0xFF2E3950)),
+          ),
+          child: Text(
+            text,
+            style: const TextStyle(
+              color: Color(0xFF94A3B8),
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      );
+
   Widget _buildSeatCell(SeatItem seat) {
+    if (seat.seatType == 'door') {
+      return Container(
+        width: 48,
+        height: 48,
+        decoration: BoxDecoration(
+          color: const Color(0xFF182238),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: const Icon(Icons.sensor_door, color: Color(0xFF1CB4F2), size: 20),
+      );
+    }
+    if (seat.seatType == 'driver') {
+      return Container(
+        width: 48,
+        height: 48,
+        decoration: BoxDecoration(
+          color: const Color(0xFF182238),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Center(
+          child: CustomPaint(
+            size: const Size(22, 22),
+            painter: _SteeringWheelPainter(const Color(0xFF94A3B8)),
+          ),
+        ),
+      );
+    }
     final isSelected = selected.contains(seat.bookingKey);
     Color fill;
     Color border;
@@ -1876,6 +1968,18 @@ class _SeatPageState extends State<SeatPage> {
       fill = const Color(0xFF22C55E);
       border = const Color(0xFF16A34A);
       text = Colors.white;
+    } else if (seat.isAvailable && (seat.seatType == 'vip' || seat.seatType == 'premium')) {
+      fill = const Color(0xFFFBF0D9);
+      border = const Color(0xFFB47418);
+      text = const Color(0xFF131B2E);
+    } else if (seat.isAvailable && (seat.seatType == 'female_only' || seat.seatType == 'ladies' || seat.seatType == 'female')) {
+      fill = const Color(0xFFF8E3F0);
+      border = const Color(0xFF9C3D7A);
+      text = const Color(0xFF131B2E);
+    } else if (seat.isAvailable && (seat.seatType == 'disabled' || seat.seatType == 'accessible')) {
+      fill = const Color(0xFFE0ECFF);
+      border = const Color(0xFF2563EB);
+      text = const Color(0xFF131B2E);
     } else if (seat.isAvailable) {
       fill = const Color(0xFFEEF5FF);
       border = const Color(0xFF5A77A3);
@@ -1914,10 +2018,10 @@ class _SeatPageState extends State<SeatPage> {
             Padding(
               padding: const EdgeInsets.only(bottom: 2),
               child: Text(
-                seat.code,
+                seat.displayNumber,
                 style: TextStyle(
                   color: text,
-                  fontSize: seat.code.length > 3 ? 10 : 11.5,
+                  fontSize: seat.displayNumber.length > 3 ? 10 : 11.5,
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -2043,7 +2147,7 @@ class _SeatPageState extends State<SeatPage> {
                   children: [
                     for (var i = 0; i < selected.length; i++)
                       ChoiceChip(
-                        label: Text('مسافر ${i + 1} (مقعد ${selected[i]})'),
+                        label: Text('مسافر ${i + 1} (مقعد ${_displaySeatForKey(selected[i])})'),
                         selected: i == _activePassengerIdx,
                         selectedColor: const Color(0xFF0E84F5),
                         backgroundColor: const Color(0xFF182238),

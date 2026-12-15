@@ -106,6 +106,27 @@ fun SeatLegendBar(
             fillColor = semantic.seatSelectedFill,
             borderColor = semantic.seatSelectedBorder,
         )
+        if (hasVip) {
+            SeatLegendSwatch(
+                label = "VIP",
+                fillColor = semantic.seatVipContainer,
+                borderColor = semantic.seatVip,
+            )
+        }
+        if (hasLadies) {
+            SeatLegendSwatch(
+                label = if (isArabic) "سيدات" else "Ladies",
+                fillColor = semantic.seatLadiesContainer,
+                borderColor = semantic.seatLadies,
+            )
+        }
+        if (hasAccessible) {
+            SeatLegendSwatch(
+                label = if (isArabic) "أولوية/إتاحة" else "Accessible",
+                fillColor = semantic.seatAccessibleContainer,
+                borderColor = semantic.seatAccessible,
+            )
+        }
     }
 }
 
@@ -266,7 +287,20 @@ fun BusSeatMapView(
                                             )
                                         }
                                     }
-                                    Spacer(modifier = Modifier.weight(1f))
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(34.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(2.dp)
+                                                .height(26.dp)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(semantic.seatBusBorder.copy(alpha = 0.55f)),
+                                        )
+                                    }
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(0.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -342,31 +376,65 @@ private fun CoachSlotCell(
     when (slot) {
         is CoachSlot.Seat -> {
             val seat = slot.seat
-            if (seat.type == SeatType.DOOR) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(semantic.tripCardInnerSurface),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.DoorFront,
-                        contentDescription = if (isArabic) "باب الحافلة" else "Bus door",
-                        tint = semantic.tripCardCyanAccent,
-                        modifier = Modifier.size(20.dp),
+            when (seat.type) {
+                SeatType.DOOR -> {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(semantic.tripCardInnerSurface),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.DoorFront,
+                            contentDescription = if (isArabic) "باب الحافلة" else "Bus door",
+                            tint = semantic.tripCardCyanAccent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                SeatType.DRIVER -> {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(semantic.tripCardInnerSurface)
+                            .semantics {
+                                contentDescription = if (isArabic) "مقعد السائق" else "Driver seat"
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SteeringWheelIcon(
+                            color = semantic.tripCardTextMuted,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                else -> {
+                    SeatCell(
+                        seat = seat,
+                        isSelected = seat.id in selectedSeatIds,
+                        isArabic = isArabic,
+                        onClick = { onSeatClick(seat) },
                     )
                 }
-            } else {
-                SeatCell(
-                    seat = seat,
-                    isSelected = seat.id in selectedSeatIds,
-                    isArabic = isArabic,
-                    onClick = { onSeatClick(seat) },
+            }
+        }
+        CoachSlot.Aisle -> {
+            Box(
+                modifier = Modifier.size(48.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(2.dp)
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(semantic.seatBusBorder.copy(alpha = 0.55f)),
                 )
             }
         }
-        CoachSlot.Aisle, CoachSlot.Empty -> {
+        CoachSlot.Empty -> {
             Spacer(modifier = Modifier.size(48.dp))
         }
     }
@@ -428,6 +496,21 @@ private fun SeatCell(
             semantic.seatSelectedBorder,
             Color.White,
         )
+        seat.status == SeatStatus.AVAILABLE && seat.type == SeatType.VIP -> Triple(
+            semantic.seatVipContainer,
+            semantic.seatVip,
+            semantic.seatAvailableText,
+        )
+        seat.status == SeatStatus.AVAILABLE && seat.type == SeatType.LADIES -> Triple(
+            semantic.seatLadiesContainer,
+            semantic.seatLadies,
+            semantic.seatAvailableText,
+        )
+        seat.status == SeatStatus.AVAILABLE && seat.type == SeatType.ACCESSIBLE -> Triple(
+            semantic.seatAccessibleContainer,
+            semantic.seatAccessible,
+            semantic.seatAvailableText,
+        )
         seat.status == SeatStatus.AVAILABLE -> Triple(
             semantic.seatAvailableFill,
             semantic.seatAvailableBorder,
@@ -446,15 +529,21 @@ private fun SeatCell(
         seat.status == SeatStatus.RESERVED -> Triple(
             semantic.seatBookedFill,
             semantic.seatBookedBorder,
-            Color(0xFF0F172A),
+            semantic.seatAvailableText,
         )
         else -> Triple(
             semantic.seatUnavailableFill,
             semantic.seatUnavailableBorder,
-            Color(0xFF94A3B8),
+            semantic.tripCardTextMuted,
         )
     }
 
+    val typeSuffix = when (seat.type) {
+        SeatType.VIP -> if (isArabic) " (VIP)" else " (VIP)"
+        SeatType.LADIES -> if (isArabic) " (سيدات)" else " (Ladies)"
+        SeatType.ACCESSIBLE -> if (isArabic) " (ذوي الاحتياجات)" else " (Accessible)"
+        else -> ""
+    }
     val statusText = when {
         isSelected -> if (isArabic) "مختار" else "Selected"
         seat.status == SeatStatus.AVAILABLE -> if (isArabic) "متاح" else "Available"
@@ -481,9 +570,9 @@ private fun SeatCell(
             .clickable(enabled = selectable, onClick = onClick)
             .semantics {
                 contentDescription = if (isArabic) {
-                    "مقعد $displayNumber، $statusText"
+                    "مقعد $displayNumber$typeSuffix، $statusText"
                 } else {
-                    "Seat $displayNumber, $statusText"
+                    "Seat $displayNumber$typeSuffix, $statusText"
                 }
             }
             .testTag("seat_cell_${seat.displayNumber.ifBlank { seat.seatNumber }}"),

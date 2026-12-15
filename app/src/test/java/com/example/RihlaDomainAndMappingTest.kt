@@ -26,6 +26,8 @@ import com.squareup.moshi.Types
 import com.example.domain.model.BookingStatus
 import com.example.domain.model.PassengerForm
 import com.example.domain.model.PassengerGender
+import com.example.domain.model.SeatLayoutType
+import com.example.domain.model.SeatNumberingMode
 import com.example.domain.model.SeatOccupantGender
 import com.example.domain.model.SeatStatus
 import com.example.domain.model.SeatType
@@ -888,5 +890,120 @@ class RihlaDomainAndMappingTest {
         assertTrue(explicitRows[0][1] is CoachSlot.Aisle)
         assertEquals(SeatType.DOOR, (explicitRows[0][2] as CoachSlot.Seat).seat.type)
         assertEquals("2", (explicitRows[0][3] as CoachSlot.Seat).seat.displayNumber)
+    }
+
+    @Test
+    fun `canonical 52-seat grid with offset codes, 32-seat range validation, layout_type inference, and driverOnLeft mirroring work accurately`() {
+        // 1. Canonical 52-seat coach with explicit grid coordinates (Row 1: 3 seats; Rows 2..12: 4 seats; Row 13: 5 seats)
+        // and offset backend codes 101..152 must preserve canonical 52-seat reference order (not reverse Row 2 into wrong serpentine!)
+        val grid52Dtos = mutableListOf<BusSeatDto>()
+        var raw = 101
+        grid52Dtos += BusSeatDto(id = "${raw}", seatCode = "${raw++}", seatRow = 1, column = 1, seatIsAvailable = true)
+        grid52Dtos += BusSeatDto(id = "${raw}", seatCode = "${raw++}", seatRow = 1, column = 4, seatIsAvailable = true)
+        grid52Dtos += BusSeatDto(id = "${raw}", seatCode = "${raw++}", seatRow = 1, column = 5, seatIsAvailable = true)
+        for (r in 2..12) {
+            for (c in listOf(1, 2, 4, 5)) {
+                grid52Dtos += BusSeatDto(id = "${raw}", seatCode = "${raw++}", seatRow = r, column = c, seatIsAvailable = true)
+            }
+        }
+        for (c in listOf(1, 2, 3, 4, 5)) {
+            grid52Dtos += BusSeatDto(id = "${raw}", seatCode = "${raw++}", seatRow = 13, column = c, seatIsAvailable = true)
+        }
+
+        val canonicalGrid52 = SeatMapDto(
+            tripId = "t-grid-52",
+            rows = 13,
+            columns = 5,
+            layoutType = "coach_52",
+            seats = grid52Dtos,
+        ).toDomain()
+
+        assertEquals(SeatLayoutType.COACH_52, canonicalGrid52.layoutType)
+        val integrity52 = SeatLayoutCalculator.validateSeatMapIntegrity(canonicalGrid52)
+        assertTrue(integrity52.isValid)
+        assertEquals(52, integrity52.passengerSeatCount)
+        assertEquals(52, integrity52.uniqueDisplayNumbersCount)
+        assertTrue(integrity52.duplicateDisplayNumbers.isEmpty())
+        assertTrue(integrity52.missingSequentialNumbers.isEmpty())
+
+        val grid52Rows = SeatLayoutCalculator.buildCoachRows(canonicalGrid52)
+        assertEquals(13, grid52Rows.size)
+        assertEquals("1", (grid52Rows[0][0] as CoachSlot.Seat).seat.displayNumber)
+        assertTrue(grid52Rows[0][1] is CoachSlot.Empty)
+        assertTrue(grid52Rows[0][2] is CoachSlot.Aisle)
+        assertEquals("2", (grid52Rows[0][3] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("3", (grid52Rows[0][4] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("7", (grid52Rows[1][0] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("6", (grid52Rows[1][1] as CoachSlot.Seat).seat.displayNumber)
+        assertTrue(grid52Rows[1][2] is CoachSlot.Aisle)
+        assertEquals("5", (grid52Rows[1][3] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("4", (grid52Rows[1][4] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals(listOf("52", "51", "50", "49", "48"), grid52Rows[12].map { (it as CoachSlot.Seat).seat.displayNumber })
+
+        // 2. 32-seat bus with invalid out-of-range numbers (e.g. 35, 36) must be normalized strictly to 1..32
+        val badRange32 = SeatMapDto(
+            tripId = "t-32-bad-range",
+            layoutType = "2+2",
+            seats = ((1..30) + listOf(35, 36)).map { n ->
+                BusSeatDto(id = "id_$n", seatCode = "$n", seatRow = 1, column = 1, seatIsAvailable = true)
+            },
+        ).toDomain()
+        val integrity32 = SeatLayoutCalculator.validateSeatMapIntegrity(badRange32)
+        assertTrue(integrity32.isValid)
+        assertEquals(32, integrity32.passengerSeatCount)
+        assertTrue(integrity32.outOfRangeNumbers.isEmpty())
+        assertTrue(integrity32.missingSequentialNumbers.isEmpty())
+        assertEquals((1..32).map { it.toString() }, badRange32.seats.map { it.displayNumber })
+
+        // 3. Unpositioned 32-seat 2+1 inferred solely from layout_type = "2+1" without columns field
+        val inferred32TwoPlusOne = SeatMapDto(
+            tripId = "t-32-inferred-21",
+            layoutType = "2+1",
+            seats = (1..32).map { n ->
+                BusSeatDto(id = "$n", seatCode = "$n", seatRow = 1, column = 1, seatIsAvailable = true)
+            },
+        ).toDomain()
+        assertEquals(3, inferred32TwoPlusOne.columns)
+        val rowsInferred21 = SeatLayoutCalculator.buildCoachRows(inferred32TwoPlusOne)
+        assertEquals(11, rowsInferred21.size)
+        assertEquals(listOf("1", "2", "3"), rowsInferred21[0].filterIsInstance<CoachSlot.Seat>().map { it.seat.displayNumber })
+        assertTrue(rowsInferred21[0][2] is CoachSlot.Aisle)
+        assertEquals(listOf("6", "5", "4"), rowsInferred21[1].filterIsInstance<CoachSlot.Seat>().map { it.seat.displayNumber })
+        assertEquals(listOf("31", "32"), rowsInferred21[10].filterIsInstance<CoachSlot.Seat>().map { it.seat.displayNumber })
+        assertTrue(SeatLayoutCalculator.validateSeatMapIntegrity(inferred32TwoPlusOne).isValid)
+
+        // 4. Right-hand drive mirroring (driverOnLeft = false) flips unpositioned 2+2 rows cleanly
+        val rhd32 = SeatMapDto(
+            tripId = "t-rhd-32",
+            driverOnLeft = false,
+            layoutType = "2+2",
+            seats = (1..8).map { n ->
+                BusSeatDto(id = "$n", seatCode = "$n", seatRow = 1, column = 1, seatIsAvailable = true)
+            },
+        ).toDomain()
+        val rhdRows = SeatLayoutCalculator.buildCoachRows(rhd32)
+        // Row 1 L->R becomes [4, 3, Aisle, 2, 1] when driver is on right
+        assertEquals("4", (rhdRows[0][0] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("3", (rhdRows[0][1] as CoachSlot.Seat).seat.displayNumber)
+        assertTrue(rhdRows[0][2] is CoachSlot.Aisle)
+        assertEquals("2", (rhdRows[0][3] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("1", (rhdRows[0][4] as CoachSlot.Seat).seat.displayNumber)
+
+        // 5. Explicit numbering mode preserves reference seat labels (e.g. A1, A2, B1, B2) without overwriting
+        val explicitLabels = SeatMapDto(
+            tripId = "t-explicit",
+            rows = 2,
+            columns = 2,
+            numberingMode = "explicit",
+            seats = listOf(
+                BusSeatDto(id = "a1", seatCode = "A1", seatRow = 1, column = 1, seatIsAvailable = true),
+                BusSeatDto(id = "a2", seatCode = "A2", seatRow = 1, column = 2, seatIsAvailable = true),
+                BusSeatDto(id = "b1", seatCode = "B1", seatRow = 2, column = 1, seatIsAvailable = true),
+                BusSeatDto(id = "b2", seatCode = "B2", seatRow = 2, column = 2, seatIsAvailable = true),
+            ),
+        ).toDomain()
+        assertEquals(SeatNumberingMode.EXPLICIT, explicitLabels.numberingMode)
+        assertEquals(listOf("A1", "A2", "B1", "B2"), explicitLabels.seats.map { it.displayNumber })
+        assertTrue(SeatLayoutCalculator.validateSeatMapIntegrity(explicitLabels).isValid)
     }
 }

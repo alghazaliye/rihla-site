@@ -446,7 +446,8 @@ class SeatItem {
     this.row = 1,
     this.column = 1,
     this.price,
-  });
+    String? displayNumber,
+  }) : displayNumber = (displayNumber != null && displayNumber.isNotEmpty) ? displayNumber : code;
 
   final String id;
   final String code;
@@ -458,14 +459,49 @@ class SeatItem {
   final int row;
   final int column;
   final String? price;
+  final String displayNumber;
 
   String get bookingKey => code.isNotEmpty ? code : id;
+
+  bool get isStructural => const {'empty', 'aisle', 'driver', 'door'}.contains(seatType);
+
+  SeatItem copyWith({String? displayNumber}) => SeatItem(
+        id: id,
+        code: code,
+        status: status,
+        isAvailable: isAvailable,
+        isBooked: isBooked,
+        seatType: seatType,
+        seatGender: seatGender,
+        row: row,
+        column: column,
+        price: price,
+        displayNumber: displayNumber ?? this.displayNumber,
+      );
 
   String get normalizedGender {
     final g = (seatGender ?? '').trim().toLowerCase();
     if (g == 'male' || g == 'm' || g == 'ذكر') return 'male';
     if (g == 'female' || g == 'f' || g == 'أنثى') return 'female';
     return '';
+  }
+
+  static int? parseNumericOrder(String? raw) {
+    final trimmed = (raw ?? '').trim();
+    if (trimmed.isEmpty) return null;
+    final sb = StringBuffer();
+    for (final rune in trimmed.runes) {
+      if (rune >= 0x30 && rune <= 0x39) {
+        sb.writeCharCode(rune);
+      } else if (rune >= 0x0660 && rune <= 0x0669) {
+        sb.writeCharCode(0x30 + (rune - 0x0660));
+      } else if (rune >= 0x06F0 && rune <= 0x06F9) {
+        sb.writeCharCode(0x30 + (rune - 0x06F0));
+      } else {
+        return null;
+      }
+    }
+    return int.tryParse(sb.toString());
   }
 
   static int _parseColumn(dynamic raw) {
@@ -521,7 +557,9 @@ class SeatItem {
         availableFlag == 0 ||
         availRaw == '0' ||
         availRaw == 'false';
-    final isAvail = !blockedStatus && !explicitlyUnavailable;
+    final rawType = '${j['seat_type'] ?? j['type'] ?? 'standard'}'.toLowerCase();
+    final isStructural = const {'empty', 'aisle', 'driver', 'door'}.contains(rawType);
+    final isAvail = !isStructural && !blockedStatus && !explicitlyUnavailable;
     return SeatItem(
       id: id,
       code: code,
@@ -530,7 +568,7 @@ class SeatItem {
           : status,
       isAvailable: isAvail,
       isBooked: isBookedFlag,
-      seatType: '${j['seat_type'] ?? j['type'] ?? 'regular'}'.toLowerCase(),
+      seatType: rawType,
       seatGender: j['seat_gender']?.toString(),
       row: int.tryParse('${j['seat_row'] ?? j['row'] ?? 1}') ?? 1,
       column: j['column'] != null
@@ -547,32 +585,291 @@ class SeatMapData {
     required this.seats,
     this.columns = 4,
     this.rows = 1,
+    this.aisleAfterColumn,
+    this.driverOnLeft = true,
+    this.layoutType = 'auto',
+    this.numberingMode = 'auto',
+    this.totalCapacity,
   });
 
   final String? segmentId;
   final List<SeatItem> seats;
   final int columns;
   final int rows;
+  final int? aisleAfterColumn;
+  final bool driverOnLeft;
+  final String layoutType;
+  final String numberingMode;
+  final int? totalCapacity;
 
-  /// Returns 5-slot (or 4-slot for 2+1) coach rows: `[left1, left2, aisleOrBackMid, right1, right2]`
-  /// where `null` represents an aisle/empty slot.
+  static bool _hasDistinctGrid(List<SeatItem> items, int rowCount) {
+    final passengerSeats = items.where((s) => !s.isStructural).toList();
+    if (passengerSeats.isEmpty) return false;
+    final hasNonTrivial = items.any((s) => s.row > 1 || s.column > 1) || rowCount > 1;
+    if (!hasNonTrivial) return false;
+    final coords = <String>{};
+    for (final s in passengerSeats) {
+      if (!coords.add('${s.row}:${s.column}')) return false;
+    }
+    return true;
+  }
+
+  static int _visualColRank(int col, bool usesCenterCol5) =>
+      (usesCenterCol5 && col == 5) ? 5 : col * 2;
+
+  static bool _looksLikeCanonical52Grid(Map<int, List<SeatItem>> byRow) {
+    if (byRow.length != 13) return false;
+    final keys = byRow.keys.toList()..sort();
+    if (byRow[keys.first]!.length != 3 || byRow[keys.last]!.length != 5) return false;
+    for (var i = 1; i < keys.length - 1; i++) {
+      if (byRow[keys[i]]!.length != 4) return false;
+    }
+    return true;
+  }
+
+  static List<SeatItem> normalizeDisplayNumbers(
+    List<SeatItem> items, {
+    String layoutType = 'auto',
+    String numberingMode = 'auto',
+    bool driverOnLeft = true,
+  }) {
+    if (items.isEmpty) return items;
+    final passengerIndices = <int>[];
+    for (var i = 0; i < items.length; i++) {
+      if (!items[i].isStructural) passengerIndices.add(i);
+    }
+    if (passengerIndices.isEmpty) return items;
+
+    final maxNum = passengerIndices.length;
+    final seen = <String>{};
+    final nums = <int>[];
+    var allNumeric = true;
+    var needsRenumber = false;
+
+    for (final idx in passengerIndices) {
+      final raw = items[idx].code.trim();
+      if (raw.isEmpty || !seen.add(raw)) {
+        needsRenumber = true;
+      }
+      final n = SeatItem.parseNumericOrder(raw);
+      if (n == null) {
+        allNumeric = false;
+      } else {
+        nums.add(n);
+        if (n <= 0 || n > maxNum) {
+          needsRenumber = true;
+        }
+      }
+    }
+    if (!needsRenumber && allNumeric && nums.toSet().length == maxNum) {
+      for (var n = 1; n <= maxNum; n++) {
+        if (!nums.contains(n)) {
+          needsRenumber = true;
+          break;
+        }
+      }
+    }
+    final force = numberingMode == 'serpentine' ||
+        numberingMode == 'canonical_52' ||
+        numberingMode == 'sequential';
+    if (numberingMode == 'explicit' && !needsRenumber) {
+      return items;
+    }
+    if (!force && !needsRenumber) {
+      return items;
+    }
+
+    final maxRow = items.fold<int>(1, (m, s) => s.row > m ? s.row : m);
+    final hasGrid = _hasDistinctGrid(items, maxRow);
+    final assigned = <int, String>{};
+
+    if (hasGrid) {
+      final byRow = <int, List<int>>{};
+      for (final idx in passengerIndices) {
+        byRow.putIfAbsent(items[idx].row, () => []).add(idx);
+      }
+      final seatByRow = <int, List<SeatItem>>{
+        for (final e in byRow.entries) e.key: e.value.map((i) => items[i]).toList(),
+      };
+      final stdGridRows = seatByRow.values.where((r) => r.length <= 4).toList();
+      final usesCol3AsAisle = stdGridRows.isNotEmpty() &&
+          stdGridRows.every((r) => !r.any((s) => s.column == 3)) &&
+          stdGridRows.any((r) => r.any((s) => s.column == 5));
+      final usesCenterCol5 = !usesCol3AsAisle && seatByRow.values.any(
+        (r) => r.length >= 5 && r.any((s) => s.column == 5) && r.any((s) => s.column == 3),
+      );
+      final isCanonical52 = (numberingMode == 'canonical_52' ||
+              (numberingMode == 'auto' &&
+                  (layoutType == '52' || layoutType == 'coach_52' || passengerIndices.length == 52))) &&
+          _looksLikeCanonical52Grid(seatByRow);
+
+      final sortedRows = byRow.keys.toList()..sort();
+      if (isCanonical52) {
+        final r1 = byRow[sortedRows.first]!
+          ..sort((a, b) => _visualColRank(items[a].column, false).compareTo(_visualColRank(items[b].column, false)));
+        final r1Ordered = driverOnLeft ? r1 : r1.reversed.toList();
+        for (var i = 0; i < r1Ordered.length; i++) {
+          assigned[r1Ordered[i]] = '${i + 1}';
+        }
+        for (var offset = 0; offset < sortedRows.length - 2; offset++) {
+          final r = offset + 2;
+          final base = r * 4;
+          final entries = byRow[sortedRows[offset + 1]]!
+            ..sort((a, b) => _visualColRank(items[a].column, false).compareTo(_visualColRank(items[b].column, false)));
+          final labels = driverOnLeft
+              ? [base - 1, base - 2, base - 3, base - 4]
+              : [base - 4, base - 3, base - 2, base - 1];
+          for (var c = 0; c < entries.length; c++) {
+            assigned[entries[c]] = '${c < labels.length ? labels[c] : base - c}';
+          }
+        }
+        final lastRow = byRow[sortedRows.last]!
+          ..sort((a, b) => _visualColRank(items[a].column, usesCenterCol5)
+              .compareTo(_visualColRank(items[b].column, usesCenterCol5)));
+        final backLabels = driverOnLeft ? [52, 51, 50, 49, 48] : [48, 49, 50, 51, 52];
+        for (var c = 0; c < lastRow.length; c++) {
+          assigned[lastRow[c]] = '${c < backLabels.length ? backLabels[c] : 48 + c}';
+        }
+      } else {
+        var seq = 1;
+        for (var rIdx = 0; rIdx < sortedRows.length; rIdx++) {
+          final entries = byRow[sortedRows[rIdx]]!;
+          final isCenterBack = usesCenterCol5 && entries.length >= 5;
+          entries.sort((a, b) {
+            final cmp = _visualColRank(items[a].column, isCenterBack)
+                .compareTo(_visualColRank(items[b].column, isCenterBack));
+            return cmp != 0 ? cmp : a.compareTo(b);
+          });
+          final List<int> ordered;
+          if (numberingMode == 'sequential') {
+            ordered = driverOnLeft ? entries : entries.reversed.toList();
+          } else {
+            final rev = driverOnLeft ? rIdx.isOdd : rIdx.isEven;
+            ordered = rev ? entries.reversed.toList() : entries;
+          }
+          for (final idx in ordered) {
+            assigned[idx] = '${seq++}';
+          }
+        }
+      }
+    } else {
+      final sorted = List<int>.from(passengerIndices)
+        ..sort((a, b) {
+          final na = SeatItem.parseNumericOrder(items[a].code) ?? SeatItem.parseNumericOrder(items[a].id) ?? 1 << 30;
+          final nb = SeatItem.parseNumericOrder(items[b].code) ?? SeatItem.parseNumericOrder(items[b].id) ?? 1 << 30;
+          return na != nb ? na.compareTo(nb) : a.compareTo(b);
+        });
+      for (var i = 0; i < sorted.length; i++) {
+        assigned[sorted[i]] = '${i + 1}';
+      }
+    }
+
+    return [
+      for (var i = 0; i < items.length; i++)
+        assigned.containsKey(i) ? items[i].copyWith(displayNumber: assigned[i]) : items[i],
+    ];
+  }
+
+  /// Returns coach rows with `null` representing an aisle or empty spacer slot.
+  /// Supports 52-seat canonical coach, 32-seat (2+2 and 2+1 serpentine), 1+2, 1+1, and explicit coordinates.
   List<List<SeatItem?>> coachRows() {
     if (seats.isEmpty) return const [];
-    final hasRowMeta = seats.any((s) => s.row > 1 || s.column > 1) || rows > 1;
-    if (!hasRowMeta && seats.length > 4) {
-      final result = <List<SeatItem?>>[];
-      for (var i = 0; i < seats.length; i += 4) {
-        final end = (i + 4 <= seats.length) ? i + 4 : seats.length;
-        final chunk = seats.sublist(i, end);
-        result.add([
-          chunk.isNotEmpty ? chunk[0] : null,
-          chunk.length > 1 ? chunk[1] : null,
-          null,
-          chunk.length > 2 ? chunk[2] : null,
-          chunk.length > 3 ? chunk[3] : null,
-        ]);
+    final passengerSeats = seats.where((s) => !s.isStructural).toList();
+    final hasRowMeta = _hasDistinctGrid(seats, rows);
+
+    final useCanonical52 = !hasRowMeta &&
+        passengerSeats.length == 52 &&
+        numberingMode != 'serpentine' &&
+        numberingMode != 'sequential' &&
+        layoutType != '2+1' &&
+        layoutType != '1+2' &&
+        layoutType != '1+1';
+
+    if (useCanonical52) {
+      final byNum = <int, SeatItem>{};
+      for (final s in passengerSeats) {
+        final n = SeatItem.parseNumericOrder(s.displayNumber) ??
+            SeatItem.parseNumericOrder(s.code) ??
+            SeatItem.parseNumericOrder(s.id);
+        if (n != null && n >= 1 && n <= 52 && !byNum.containsKey(n)) {
+          byNum[n] = s;
+        }
       }
-      return result;
+      if (byNum.length == 52) {
+        final out = <List<SeatItem?>>[
+          [byNum[1], null, null, byNum[2], byNum[3]],
+        ];
+        for (var r = 2; r <= 12; r++) {
+          final base = r * 4;
+          out.add([byNum[base - 1], byNum[base - 2], null, byNum[base - 3], byNum[base - 4]]);
+        }
+        out.add([byNum[52], byNum[51], byNum[50], byNum[49], byNum[48]]);
+        return driverOnLeft ? out : out.map((r) => r.reversed.toList()).toList();
+      }
+    }
+
+    if (!hasRowMeta) {
+      final ordered = List<SeatItem>.from(passengerSeats.isNotEmpty ? passengerSeats : seats)
+        ..sort((a, b) {
+          final na = SeatItem.parseNumericOrder(a.displayNumber) ?? SeatItem.parseNumericOrder(a.code) ?? 1 << 30;
+          final nb = SeatItem.parseNumericOrder(b.displayNumber) ?? SeatItem.parseNumericOrder(b.code) ?? 1 << 30;
+          return na.compareTo(nb);
+        });
+      int leftCount = 2;
+      int rightCount = 2;
+      if (layoutType == '1+1' || columns == 2 || (aisleAfterColumn == 1 && columns <= 2)) {
+        leftCount = 1;
+        rightCount = 1;
+      } else if (layoutType == '1+2' || (columns == 3 && aisleAfterColumn == 1)) {
+        leftCount = 1;
+        rightCount = 2;
+      } else if (layoutType == '2+1' || columns == 3) {
+        leftCount = 2;
+        rightCount = 1;
+      }
+      final perRow = leftCount + rightCount;
+      final chunks = <List<SeatItem>>[];
+      if (perRow == 4 && ordered.length >= 9 && ordered.length % 4 == 1) {
+        for (var i = 0; i < ordered.length - 5; i += 4) {
+          chunks.add(ordered.sublist(i, i + 4));
+        }
+        chunks.add(ordered.sublist(ordered.length - 5));
+      } else {
+        for (var i = 0; i < ordered.length; i += perRow) {
+          final end = (i + perRow <= ordered.length) ? i + perRow : ordered.length;
+          chunks.add(ordered.sublist(i, end));
+        }
+      }
+
+      final useSerpentine = numberingMode != 'sequential';
+      final out = <List<SeatItem?>>[];
+      for (var rIdx = 0; rIdx < chunks.length; rIdx++) {
+        final chunk = chunks[rIdx];
+        if (chunk.length == 5 && perRow == 4) {
+          final rowSlots = (useSerpentine && rIdx.isOdd)
+              ? chunk.reversed.cast<SeatItem?>().toList()
+              : chunk.cast<SeatItem?>().toList();
+          out.add(driverOnLeft ? rowSlots : rowSlots.reversed.toList());
+        } else {
+          final slots = List<SeatItem?>.filled(perRow, null);
+          if (useSerpentine && rIdx.isOdd) {
+            for (var i = 0; i < chunk.length; i++) {
+              slots[perRow - 1 - i] = chunk[i];
+            }
+          } else {
+            for (var i = 0; i < chunk.length; i++) {
+              slots[i] = chunk[i];
+            }
+          }
+          final logicalRow = <SeatItem?>[
+            ...slots.sublist(0, leftCount),
+            null,
+            ...slots.sublist(leftCount),
+          ];
+          out.add(driverOnLeft ? logicalRow : logicalRow.reversed.toList());
+        }
+      }
+      return out;
     }
 
     final maxRow = seats.fold<int>(rows, (m, s) => s.row > m ? s.row : m);
@@ -605,15 +902,83 @@ class SeatMapData {
         }
         continue;
       }
-      if (maxCol <= 3) {
-        result.add([byCol[1], byCol[2], null, byCol[3]]);
+      if (maxCol == 2 || layoutType == '1+1') {
+        result.add([byCol[1], null, byCol[2]]);
+      } else if (maxCol == 3) {
+        if (aisleAfterColumn == 1 || layoutType == '1+2') {
+          result.add([byCol[1], null, byCol[2], byCol[3]]);
+        } else {
+          result.add([byCol[1], byCol[2], null, byCol[3]]);
+        }
       } else if (usesCol3AsAisle) {
         result.add([byCol[1], byCol[2], null, byCol[4], byCol[5]]);
       } else {
-        result.add([byCol[1], byCol[2], byCol[5], byCol[3], byCol[4]]);
+        final middle = byCol[5];
+        if (middle != null) {
+          result.add([byCol[1], byCol[2], middle, byCol[3], byCol[4]]);
+        } else {
+          final aisleAfter = (aisleAfterColumn ?? 2).clamp(1, maxCol > 1 ? maxCol - 1 : 1);
+          final slots = <SeatItem?>[];
+          for (var c = 1; c <= (maxCol > 4 ? 4 : maxCol); c++) {
+            slots.add(byCol[c]);
+            if (c == aisleAfter) slots.add(null);
+          }
+          result.add(slots);
+        }
       }
     }
     return result;
+  }
+
+  String describeLayout() {
+    final count = seats.where((s) => !s.isStructural).length;
+    final built = coachRows();
+    String config = '';
+    for (final row in built) {
+      if (row.contains(null) && row.whereType<SeatItem>().length >= 2) {
+        final aisleIdx = row.indexOf(null);
+        final left = aisleIdx;
+        final right = row.length - aisleIdx - 1;
+        config = '$left+$right';
+        break;
+      }
+    }
+    return config.isNotEmpty ? '$count مقعداً • توزيع $config' : '$count مقعداً';
+  }
+
+  static String _normalizeLayoutType(dynamic raw) {
+    final s = '${raw ?? ''}'.trim().toLowerCase().replaceAll('-', '_').replaceAll(' ', '_');
+    switch (s) {
+      case '52':
+      case 'coach_52':
+      case '52_seats':
+      case 'standard_52':
+      case 'coach52':
+        return 'coach_52';
+      case '2+2':
+      case '2_2':
+      case 'two_plus_two':
+      case '2x2':
+        return '2+2';
+      case '2+1':
+      case '2_1':
+      case 'two_plus_one':
+      case '2x1':
+      case 'vip_2_1':
+        return '2+1';
+      case '1+2':
+      case '1_2':
+      case 'one_plus_two':
+      case '1x2':
+        return '1+2';
+      case '1+1':
+      case '1_1':
+      case 'one_plus_one':
+      case '1x1':
+        return '1+1';
+      default:
+        return 'auto';
+    }
   }
 
   factory SeatMapData.fromPayload(dynamic payload, {String? fallbackSegmentId}) {
@@ -622,16 +987,51 @@ class SeatMapData {
       payload,
       keys: const ['seats', 'items'],
     );
-    final parsedSeats = rawSeats.map(SeatItem.fromJson).toList();
+    final layoutType = _normalizeLayoutType(map['layout_type'] ?? map['bus_layout'] ?? map['layout']);
+    final rawMode = '${map['numbering_mode'] ?? ''}'.trim().toLowerCase().replaceAll('-', '_');
+    String numberingMode = 'auto';
+    if (rawMode == 'serpentine' || rawMode == 'zigzag' || rawMode == 'alternating') {
+      numberingMode = 'serpentine';
+    } else if (rawMode == 'canonical_52' || rawMode == 'coach_52' || rawMode == 'standard_52') {
+      numberingMode = 'canonical_52';
+    } else if (rawMode == 'sequential' || rawMode == 'ltr' || rawMode == 'linear') {
+      numberingMode = 'sequential';
+    } else if (rawMode == 'explicit' || rawMode == 'fixed' || rawMode == 'manual') {
+      numberingMode = 'explicit';
+    } else if (map['serpentine'] == true) {
+      numberingMode = 'serpentine';
+    } else if (map['serpentine'] == false) {
+      numberingMode = 'sequential';
+    }
+    final driverOnLeft = map['driver_on_left'] == null ? true : (map['driver_on_left'] == true || '${map['driver_on_left']}' == '1');
+    final parsedSeats = normalizeDisplayNumbers(
+      rawSeats.map(SeatItem.fromJson).toList(),
+      layoutType: layoutType,
+      numberingMode: numberingMode,
+      driverOnLeft: driverOnLeft,
+    );
     final maxRow = parsedSeats.fold<int>(1, (m, s) => s.row > m ? s.row : m);
     final maxCol = parsedSeats.fold<int>(4, (m, s) => s.column > m ? s.column : m);
+    var resolvedCols = int.tryParse('${map['columns'] ?? ''}') ?? maxCol;
+    if (map['columns'] == null && !_hasDistinctGrid(parsedSeats, int.tryParse('${map['rows'] ?? maxRow}') ?? maxRow)) {
+      if (layoutType == '1+1') resolvedCols = 2;
+      if (layoutType == '2+1' || layoutType == '1+2') resolvedCols = 3;
+      if (layoutType == '2+2' || layoutType == 'coach_52') resolvedCols = 4;
+    }
+    final aisleAfter = int.tryParse('${map['aisle_after_column'] ?? ''}');
+    final totalCap = int.tryParse('${map['total_seats'] ?? map['capacity'] ?? ''}');
     return SeatMapData(
       segmentId: (map['segment_id']?.toString().trim().isNotEmpty == true)
           ? map['segment_id'].toString().trim()
           : fallbackSegmentId,
       seats: parsedSeats,
-      columns: int.tryParse('${map['columns'] ?? maxCol}') ?? maxCol,
+      columns: resolvedCols,
       rows: int.tryParse('${map['rows'] ?? maxRow}') ?? maxRow,
+      aisleAfterColumn: aisleAfter,
+      driverOnLeft: driverOnLeft,
+      layoutType: layoutType,
+      numberingMode: numberingMode,
+      totalCapacity: totalCap,
     );
   }
 }

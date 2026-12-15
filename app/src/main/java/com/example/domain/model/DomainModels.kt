@@ -255,6 +255,48 @@ enum class SeatOccupantGender {
     FEMALE,
 }
 
+enum class SeatLayoutType {
+    AUTO,
+    COACH_52,
+    TWO_PLUS_TWO,
+    TWO_PLUS_ONE,
+    ONE_PLUS_TWO,
+    ONE_PLUS_ONE,
+    CUSTOM;
+
+    companion object {
+        fun fromApi(raw: String?): SeatLayoutType =
+            when (raw?.trim()?.lowercase()?.replace("-", "_")?.replace(" ", "_")) {
+                "52", "coach_52", "52_seats", "standard_52", "coach52" -> COACH_52
+                "2+2", "2_2", "two_plus_two", "2x2" -> TWO_PLUS_TWO
+                "2+1", "2_1", "two_plus_one", "2x1", "vip_2_1" -> TWO_PLUS_ONE
+                "1+2", "1_2", "one_plus_two", "1x2" -> ONE_PLUS_TWO
+                "1+1", "1_1", "one_plus_one", "1x1" -> ONE_PLUS_ONE
+                "custom" -> CUSTOM
+                else -> AUTO
+            }
+    }
+}
+
+enum class SeatNumberingMode {
+    AUTO,
+    SERPENTINE,
+    CANONICAL_52,
+    SEQUENTIAL,
+    EXPLICIT;
+
+    companion object {
+        fun fromApi(raw: String?): SeatNumberingMode =
+            when (raw?.trim()?.lowercase()?.replace("-", "_")) {
+                "serpentine", "zigzag", "alternating" -> SERPENTINE
+                "canonical_52", "coach_52", "standard_52" -> CANONICAL_52
+                "sequential", "ltr", "linear" -> SEQUENTIAL
+                "explicit", "fixed", "manual", "reference" -> EXPLICIT
+                else -> AUTO
+            }
+    }
+}
+
 data class BusSeat(
     val id: String,
     val seatNumber: String,
@@ -278,6 +320,9 @@ data class SeatMap(
     val hasDoorsMetadata: Boolean = false,
     val seats: List<BusSeat>,
     val currencyCode: String,
+    val totalCapacity: Int? = null,
+    val layoutType: SeatLayoutType = SeatLayoutType.AUTO,
+    val numberingMode: SeatNumberingMode = SeatNumberingMode.AUTO,
 )
 
 enum class PassengerGender(val apiValue: String) {

@@ -528,6 +528,107 @@ class RihlaViewModelsTest {
         assertNotNull(supportVm.supportState.value.contactSuccessMessage)
     }
 
+    @Test
+    fun `seat 15 display number stays consistent across selection, passenger form, booking record, and ticket even with offset server codes`() = runTest {
+        val repo = FakeRihlaRepository()
+        val vm = BookingFlowViewModel(repo)
+        advanceUntilIdle()
+
+        val summary = TripSummary(
+            id = "trip-52",
+            carrierName = "رِحلة VIP",
+            originCityName = "صنعاء",
+            originStationName = "أ",
+            destinationCityName = "جدة",
+            destinationStationName = "ب",
+            departureTime = "20:00",
+            arrivalTime = "08:00",
+            durationText = "12س",
+            priceAmount = 50000.0,
+            currencyCode = "ر.ي",
+            availableSeats = 52,
+            totalSeats = 52,
+        )
+        val seat15 = BusSeat(
+            id = "115",
+            seatNumber = "115",
+            row = 4,
+            column = 4,
+            status = SeatStatus.AVAILABLE,
+            type = SeatType.STANDARD,
+            displayNumber = "15",
+        )
+        repo.tripDetailResult = ApiResult.Success(TripDetail(summary, emptyList(), emptyList(), emptyList(), emptyList()))
+        repo.seatMapResult = ApiResult.Success(
+            SeatMap(
+                tripId = "trip-52",
+                segmentId = "seg-52",
+                rows = 13,
+                columns = 5,
+                seats = listOf(seat15),
+                currencyCode = "ر.ي",
+            ),
+        )
+        repo.createBookingResult = ApiResult.Success(
+            BookingRecord(
+                id = "b-15",
+                bookingNumber = "RHL-15",
+                status = BookingStatus.CONFIRMED,
+                statusLabel = "مؤكد",
+                routeSummary = "صنعاء ← جدة",
+                travelDate = "2026-12-20",
+                departureTime = "20:00",
+                carrierName = "رِحلة VIP",
+                totalAmount = 50000.0,
+                currencyCode = "ر.ي",
+                seatNumbers = listOf("115"),
+                passengerNames = listOf("خالد محمد"),
+                ticketId = "tk-15",
+                tickets = listOf(
+                    TicketRecord(
+                        id = "tk-15",
+                        ticketNumber = "TKT-15",
+                        bookingId = "b-15",
+                        qrPayload = "QR-15",
+                        qrImageUrl = null,
+                        passengerName = "خالد محمد",
+                        seatNumber = "115",
+                        routeSummary = "صنعاء ← جدة",
+                        departureTime = "20:00",
+                        issuedAt = "2026-12-14 12:00",
+                    ),
+                ),
+                tripId = "trip-52",
+            ),
+        )
+
+        vm.openTripForSeatSelection(summary)
+        advanceUntilIdle()
+        vm.toggleSeat(seat15)
+        vm.preparePassengerForms()
+        assertEquals("15", vm.uiState.value.passengers.first().seatNumber)
+
+        vm.updatePassenger(0) {
+            it.copy(
+                fullNameAr = "خالد محمد",
+                gender = PassengerGender.MALE,
+                phone = "771234567",
+                passportNumber = "P987654",
+                birthDate = "1994-05-12",
+                birthPlace = "صنعاء",
+                passportIssueDate = "2023-01-01",
+                passportIssuePlace = "صنعاء",
+            )
+        }
+        vm.submitBooking(isArabic = true, onSessionExpired = {}, onSeatConflict = {})
+        advanceUntilIdle()
+
+        val created = vm.uiState.value.createdBooking
+        assertNotNull(created)
+        assertEquals(listOf("15"), created?.seatNumbers)
+        assertEquals("15", created?.tickets?.firstOrNull()?.seatNumber)
+    }
+
     private class FakeRihlaRepository : RihlaRepository {
         private val lang = MutableStateFlow(AppLanguage.ARABIC)
         override val languageFlow: Flow<AppLanguage> = lang

@@ -16,7 +16,9 @@ import com.example.domain.model.OtpPurpose
 import com.example.domain.model.PassengerForm
 import com.example.domain.model.PassengerGender
 import com.example.domain.model.PaymentChannelOption
+import com.example.domain.model.SeatLayoutType
 import com.example.domain.model.SeatMap
+import com.example.domain.model.SeatNumberingMode
 import com.example.domain.model.SeatOccupantGender
 import com.example.domain.model.SeatStatus
 import com.example.domain.model.SeatType
@@ -189,6 +191,8 @@ class LocalRihlaDataSource {
             passengerNames = listOf("عمر الغزالي"),
             serverMessage = "تم تأكيد الحجز وإصدار التذكرة الإلكترونية.",
             ticketId = "tk-101",
+            tripId = "27",
+            segmentId = "seg-27",
         )
         val pendingBooking = BookingRecord(
             id = "b-102",
@@ -205,6 +209,8 @@ class LocalRihlaDataSource {
             passengerNames = listOf("عمر الغزالي"),
             serverMessage = "بانتظار رفع أو تأكيد إيصال التحويل البنكي.",
             ticketId = null,
+            tripId = "34",
+            segmentId = "seg-34",
         )
         bookings.add(confirmedBooking)
         bookings.add(pendingBooking)
@@ -512,17 +518,32 @@ class LocalRihlaDataSource {
         val maxRow = seats.maxOfOrNull { it.row } ?: 1
         val maxCol = seats.maxOfOrNull { it.column } ?: 4
         val aisleAfter = if (maxCol <= 2) 1 else 2
+        val isTwoPlusOne = seed.summary.id == "33"
+        val resolvedLayoutType = when {
+            isTwoPlusOne -> SeatLayoutType.TWO_PLUS_ONE
+            seed.summary.totalSeats == 32 -> SeatLayoutType.TWO_PLUS_TWO
+            seed.summary.totalSeats == 52 -> SeatLayoutType.COACH_52
+            else -> SeatLayoutType.AUTO
+        }
+        val resolvedNumberingMode = when {
+            seed.summary.totalSeats == 52 -> SeatNumberingMode.CANONICAL_52
+            seed.summary.totalSeats == 32 -> SeatNumberingMode.SERPENTINE
+            else -> SeatNumberingMode.AUTO
+        }
         ApiResult.Success(
             SeatMap(
                 tripId = tripId,
                 segmentId = segmentId ?: seed.summary.defaultSegmentId,
                 rows = maxRow,
-                columns = maxCol,
+                columns = if (isTwoPlusOne) 3 else maxCol,
                 aisleAfterColumn = aisleAfter,
                 driverOnLeft = true,
                 hasDoorsMetadata = false,
                 seats = seats,
                 currencyCode = seed.summary.currencyCode,
+                totalCapacity = seed.summary.totalSeats,
+                layoutType = resolvedLayoutType,
+                numberingMode = resolvedNumberingMode,
             ),
         )
     }
@@ -548,8 +569,11 @@ class LocalRihlaDataSource {
 
         val chosenIndices = mutableListOf<Int>()
         for (reqSeat in seatIds) {
-            val idx = tripSeats.indexOfFirst { it.id == reqSeat || it.seatNumber == reqSeat }
-            if (idx < 0 || tripSeats[idx].status != SeatStatus.AVAILABLE) {
+            val normalizedReq = reqSeat.trim()
+            val idx = tripSeats.indexOfFirst {
+                it.id == normalizedReq || it.seatNumber == normalizedReq || it.displayNumber == normalizedReq
+            }
+            if (idx < 0 || idx in chosenIndices || tripSeats[idx].status != SeatStatus.AVAILABLE) {
                 return ApiResult.Error(
                     ApiError.SeatConflict(
                         code = "SEAT_CONFLICT",
@@ -580,20 +604,45 @@ class LocalRihlaDataSource {
         val bookingNumber = "RHL-2026-$seq"
         val isInstantConfirm = paymentChannelCode == "company" || paymentChannelCode == "gateway"
         val ticketId = if (isInstantConfirm) "tk-$seq" else null
-        val seatNumbers = chosenIndices.map { tripSeats[it].seatNumber }
+        val seatNumbers = chosenIndices.map {
+            tripSeats[it].displayNumber.ifBlank { tripSeats[it].seatNumber }
+        }
         val passengerNames = passengers.map { it.fullNameAr.trim() }.filter { it.isNotBlank() }
             .ifEmpty { listOf("مسافر") }
 
         val departureParts = seed.summary.departureTime.split(" ")
         val travelDate = departureParts.firstOrNull()?.takeIf { it.contains("-") } ?: dateOffset(0)
         val depTime = departureParts.lastOrNull() ?: seed.summary.departureTime
+        val routeSummaryText = "${seed.summary.originCityName} ← ${seed.summary.destinationCityName}"
+        val issuedAt = "${dateOffset(0)} 12:00"
+
+        val generatedTickets = if (ticketId != null) {
+            seatNumbers.mapIndexed { order, seatNo ->
+                val itemTicketId = if (order == 0) ticketId else "$ticketId-${order + 1}"
+                val itemTicketNum = if (order == 0) "TKT-2026-$seq" else "TKT-2026-$seq-${order + 1}"
+                TicketRecord(
+                    id = itemTicketId,
+                    ticketNumber = itemTicketNum,
+                    bookingId = bookingId,
+                    qrPayload = "RIHLA|$itemTicketNum|$bookingNumber|SEAT-$seatNo|VERIFIED",
+                    qrImageUrl = null,
+                    passengerName = passengerNames.getOrElse(order) { passengerNames.first() },
+                    seatNumber = seatNo,
+                    routeSummary = routeSummaryText,
+                    departureTime = depTime,
+                    issuedAt = issuedAt,
+                )
+            }
+        } else {
+            emptyList()
+        }
 
         val record = BookingRecord(
             id = bookingId,
             bookingNumber = bookingNumber,
             status = if (isInstantConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
             statusLabel = if (isInstantConfirm) "مؤكد" else "قيد مراجعة الدفع",
-            routeSummary = "${seed.summary.originCityName} ← ${seed.summary.destinationCityName}",
+            routeSummary = routeSummaryText,
             travelDate = travelDate,
             departureTime = depTime,
             carrierName = seed.summary.carrierName,
@@ -609,22 +658,14 @@ class LocalRihlaDataSource {
                     " وهو بانتظار المراجعة."
             },
             ticketId = ticketId,
+            tickets = generatedTickets,
+            tripId = tripId,
+            segmentId = segment?.id ?: segmentId,
         )
         bookings.add(0, record)
 
-        if (ticketId != null) {
-            tickets[ticketId] = TicketRecord(
-                id = ticketId,
-                ticketNumber = "TKT-2026-$seq",
-                bookingId = bookingId,
-                qrPayload = "RIHLA|TKT-2026-$seq|$bookingNumber|SEAT-${seatNumbers.joinToString(",")}|VERIFIED",
-                qrImageUrl = null,
-                passengerName = passengerNames.first(),
-                seatNumber = seatNumbers.joinToString(", "),
-                routeSummary = record.routeSummary,
-                departureTime = depTime,
-                issuedAt = "${dateOffset(0)} 12:00",
-            )
+        if (ticketId != null && generatedTickets.isNotEmpty()) {
+            tickets[ticketId] = generatedTickets.first()
         }
 
         notifications.add(
@@ -633,7 +674,7 @@ class LocalRihlaDataSource {
                 id = "n-$seq",
                 title = if (isInstantConfirm) "تأكيد الحجز $bookingNumber" else "تم تسجيل الحجز $bookingNumber",
                 body = "${record.routeSummary} • مقعد ${seatNumbers.joinToString(", ")}",
-                createdAt = "${dateOffset(0)} 12:00",
+                createdAt = issuedAt,
                 isRead = false,
                 type = if (isInstantConfirm) "booking_confirmed" else "booking_pending",
                 referenceType = "booking",
@@ -668,15 +709,18 @@ class LocalRihlaDataSource {
         )
         bookings[idx] = updated
 
-        // Release reserved seats matching this booking's route & seat numbers
-        seedTrips.firstOrNull {
-            "${it.summary.originCityName} ← ${it.summary.destinationCityName}" == existing.routeSummary
-        }?.let { seed ->
+        // Release reserved seats matching this booking's trip/route & seat numbers
+        val targetTrip = seedTrips.firstOrNull { it.summary.id == existing.tripId }
+            ?: seedTrips.firstOrNull {
+                "${it.summary.originCityName} ← ${it.summary.destinationCityName}" == existing.routeSummary
+            }
+        targetTrip?.let { seed ->
             val tripSeats = seatMapsByTrip[seed.summary.id]
             if (tripSeats != null) {
                 for (i in tripSeats.indices) {
-                    if (tripSeats[i].seatNumber in existing.seatNumbers) {
-                        tripSeats[i] = tripSeats[i].copy(status = SeatStatus.AVAILABLE, occupantGender = null)
+                    val s = tripSeats[i]
+                    if (s.seatNumber in existing.seatNumbers || s.displayNumber in existing.seatNumbers || s.id in existing.seatNumbers) {
+                        tripSeats[i] = s.copy(status = SeatStatus.AVAILABLE, occupantGender = null)
                     }
                 }
             }
@@ -888,7 +932,7 @@ class LocalRihlaDataSource {
                     durationText = "7س 30د",
                     priceAmount = 18000.0,
                     currencyCode = "ر.ي",
-                    availableSeats = 38,
+                    availableSeats = 25,
                     busClassLabel = "إقتصادي",
                     defaultSegmentId = "seg-30",
                     tripNumber = "TR-000030",
@@ -906,7 +950,7 @@ class LocalRihlaDataSource {
                     TripStop("st-30-2", "المكلا", "محطة المكلا الساحلية", "16:00", 2),
                 ),
                 segments = listOf(
-                    TripSegment("seg-30", "محطة عدن الرئيسية", "محطة المكلا الساحلية", "$today 08:30", "$today 16:00", 18000.0, "ر.ي", 38),
+                    TripSegment("seg-30", "محطة عدن الرئيسية", "محطة المكلا الساحلية", "$today 08:30", "$today 16:00", 18000.0, "ر.ي", 25),
                 ),
                 amenities = listOf("تكييف", "أمتعة 25 كجم"),
                 policies = listOf("التواجد قبل الانطلاق بـ 30 دقيقة"),
@@ -962,7 +1006,7 @@ class LocalRihlaDataSource {
                     durationText = "1س 30د",
                     priceAmount = 45.0,
                     currencyCode = "ر.س",
-                    availableSeats = 40,
+                    availableSeats = 25,
                     busClassLabel = "إقتصادي",
                     defaultSegmentId = "seg-32",
                     tripNumber = "TR-000032",
@@ -980,7 +1024,7 @@ class LocalRihlaDataSource {
                     TripStop("st-32-2", "مكة", "محطة الحرمين - مكة", "11:00", 2),
                 ),
                 segments = listOf(
-                    TripSegment("seg-32", "محطة جدة المركزية", "محطة الحرمين - مكة", "$today 09:30", "$today 11:00", 45.0, "ر.س", 40),
+                    TripSegment("seg-32", "محطة جدة المركزية", "محطة الحرمين - مكة", "$today 09:30", "$today 11:00", 45.0, "ر.س", 25),
                 ),
                 amenities = listOf("تكييف مركزي", "انطلاق فوري"),
                 policies = listOf("التواجد قبل الانطلاق بـ 20 دقيقة"),
@@ -998,7 +1042,7 @@ class LocalRihlaDataSource {
                     durationText = "4س 30د",
                     priceAmount = 12000.0,
                     currencyCode = "ر.ي",
-                    availableSeats = 35,
+                    availableSeats = 25,
                     busClassLabel = "سياحي",
                     defaultSegmentId = "seg-33",
                     tripNumber = "TR-000033",
@@ -1019,7 +1063,7 @@ class LocalRihlaDataSource {
                     TripStop("st-33-5", "تعز", "محطة تعز المركزية", "12:30", 5),
                 ),
                 segments = listOf(
-                    TripSegment("seg-33", "فرع صنعاء - جولة عصر", "محطة تعز المركزية", "$today 08:00", "$today 12:30", 12000.0, "ر.ي", 35),
+                    TripSegment("seg-33", "فرع صنعاء - جولة عصر", "محطة تعز المركزية", "$today 08:00", "$today 12:30", 12000.0, "ر.ي", 25),
                 ),
                 amenities = listOf("تكييف", "منافذ شحن"),
                 policies = listOf("الحضور قبل الرحلة بـ 30 دقيقة"),
@@ -1037,7 +1081,7 @@ class LocalRihlaDataSource {
                     durationText = "4س 15د",
                     priceAmount = 110.0,
                     currencyCode = "ر.س",
-                    availableSeats = 37,
+                    availableSeats = 25,
                     busClassLabel = "VIP",
                     defaultSegmentId = "seg-34",
                     tripNumber = "TR-000034",
@@ -1055,7 +1099,7 @@ class LocalRihlaDataSource {
                     TripStop("st-34-2", "الدمام", "محطة الدمام المركزية", "21:45", 2),
                 ),
                 segments = listOf(
-                    TripSegment("seg-34", "محطة الرياض الشرقية", "محطة الدمام المركزية", "$today 17:30", "$today 21:45", 110.0, "ر.س", 37),
+                    TripSegment("seg-34", "محطة الرياض الشرقية", "محطة الدمام المركزية", "$today 17:30", "$today 21:45", 110.0, "ر.س", 25),
                 ),
                 amenities = listOf("واي فاي", "تكييف", "وجبة خفيفة"),
                 policies = listOf("الحضور قبل موعد الرحلة بـ 30 دقيقة"),

@@ -14,7 +14,9 @@ import com.example.domain.model.OtpChallenge
 import com.example.domain.model.OtpChannel
 import com.example.domain.model.OtpPurpose
 import com.example.domain.model.PaymentChannelOption
+import com.example.domain.model.SeatLayoutType
 import com.example.domain.model.SeatMap
+import com.example.domain.model.SeatNumberingMode
 import com.example.domain.model.SeatOccupantGender
 import com.example.domain.model.SeatStatus
 import com.example.domain.model.SeatType
@@ -816,22 +818,54 @@ data class SeatMapDto(
     @Json(name = "aisle_after_column") val aisleAfterColumn: Int? = null,
     @Json(name = "driver_on_left") val driverOnLeft: Boolean? = null,
     @Json(name = "has_doors_metadata") val hasDoorsMetadata: Boolean? = null,
+    @Json(name = "layout_type") val layoutType: String? = null,
+    @Json(name = "bus_layout") val busLayout: String? = null,
+    val layout: String? = null,
+    @Json(name = "total_seats") val totalSeats: Int? = null,
+    val capacity: Int? = null,
+    @Json(name = "numbering_mode") val numberingMode: String? = null,
+    val serpentine: Boolean? = null,
     val items: List<BusSeatDto>? = null,
     val seats: List<BusSeatDto>? = null,
     val currency: String? = null,
 ) {
     fun toDomain(): SeatMap {
+        val resolvedLayoutType = SeatLayoutType.fromApi(layoutType ?: busLayout ?: layout)
+        val resolvedNumberingMode = when {
+            !numberingMode.isNullOrBlank() -> SeatNumberingMode.fromApi(numberingMode)
+            serpentine == true -> SeatNumberingMode.SERPENTINE
+            serpentine == false -> SeatNumberingMode.SEQUENTIAL
+            else -> SeatNumberingMode.AUTO
+        }
+        val resolvedDriverOnLeft = driverOnLeft ?: true
+        val rawMappedSeats = (items ?: seats).orEmpty().map { it.toDomain() }
         val mappedSeats = SeatLayoutCalculator.assignSequentialDisplayNumbers(
-            (items ?: seats).orEmpty().map { it.toDomain() },
+            seats = rawMappedSeats,
+            layoutType = resolvedLayoutType,
+            numberingMode = resolvedNumberingMode,
+            driverOnLeft = resolvedDriverOnLeft,
         )
         val maxRow = mappedSeats.maxOfOrNull { it.row } ?: 1
         val maxCol = mappedSeats.maxOfOrNull { it.column } ?: 4
-        val resolvedCols = (columns ?: maxCol).coerceAtLeast(1)
+        val inferredColsFromLayout = when (resolvedLayoutType) {
+            SeatLayoutType.ONE_PLUS_ONE -> 2
+            SeatLayoutType.TWO_PLUS_ONE, SeatLayoutType.ONE_PLUS_TWO -> 3
+            SeatLayoutType.TWO_PLUS_TWO, SeatLayoutType.COACH_52 -> 4
+            SeatLayoutType.AUTO, SeatLayoutType.CUSTOM -> maxCol
+        }
+        val hasDistinctCoords = SeatLayoutCalculator.hasDistinctGridCoordinates(mappedSeats, rows ?: maxRow)
+        val resolvedCols = (columns ?: if (hasDistinctCoords) maxCol else inferredColsFromLayout).coerceAtLeast(1)
         val defaultAisle = when {
+            resolvedLayoutType == SeatLayoutType.ONE_PLUS_ONE -> 1
+            resolvedLayoutType == SeatLayoutType.ONE_PLUS_TWO -> 1
+            resolvedLayoutType == SeatLayoutType.TWO_PLUS_ONE -> 2
             resolvedCols == 2 -> 1
             resolvedCols == 3 -> 2
             resolvedCols >= 4 -> 2
             else -> null
+        }
+        val passengerCount = mappedSeats.count {
+            it.type !in setOf(SeatType.EMPTY, SeatType.AISLE, SeatType.DRIVER, SeatType.DOOR)
         }
         return SeatMap(
             tripId = tripId.orEmpty(),
@@ -839,10 +873,13 @@ data class SeatMapDto(
             rows = (rows ?: maxRow).coerceAtLeast(1),
             columns = resolvedCols,
             aisleAfterColumn = aisleAfterColumn ?: defaultAisle,
-            driverOnLeft = driverOnLeft ?: true,
-            hasDoorsMetadata = hasDoorsMetadata ?: false,
+            driverOnLeft = resolvedDriverOnLeft,
+            hasDoorsMetadata = hasDoorsMetadata ?: mappedSeats.any { it.type == SeatType.DOOR },
             seats = mappedSeats,
             currencyCode = currency.orEmpty(),
+            totalCapacity = totalSeats ?: capacity ?: passengerCount.takeIf { it > 0 },
+            layoutType = resolvedLayoutType,
+            numberingMode = resolvedNumberingMode,
         )
     }
 }
