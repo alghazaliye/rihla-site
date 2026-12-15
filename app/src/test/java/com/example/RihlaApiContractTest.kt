@@ -58,6 +58,8 @@ class RihlaApiContractTest {
         override suspend fun getCsrfToken(): String? = csrfToken
         override suspend fun saveCookieHeader(cookieHeader: String?) { this.cookieHeader = cookieHeader }
         override suspend fun getCookieHeader(): String? = cookieHeader
+        var deviceIdentifier: String = "test-device-id"
+        override suspend fun getDeviceIdentifier(): String = deviceIdentifier
         override suspend fun clearSession() {
             bearerToken = null
             csrfToken = null

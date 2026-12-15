@@ -94,12 +94,14 @@ class RihlaAuthCsrfInterceptor(
 
         val bearerToken = runBlocking { sessionStorage.getBearerToken() }
         val csrf = runBlocking { sessionStorage.getCsrfToken() }
+        val deviceIdentifier = runBlocking { sessionStorage.getDeviceIdentifier() }
 
         val built = buildRequestWithHeaders(
             original = original,
             requestUrl = requestUrl,
             bearerToken = bearerToken,
             csrfToken = csrf,
+            deviceIdentifier = deviceIdentifier,
         )
         val response = chain.proceed(built)
         captureCsrfFromResponse(response)
@@ -117,6 +119,7 @@ class RihlaAuthCsrfInterceptor(
                         requestUrl = requestUrl,
                         bearerToken = bearerToken,
                         csrfToken = refreshedCsrf,
+                        deviceIdentifier = deviceIdentifier,
                     )
                     val retryResponse = chain.proceed(retried)
                     captureCsrfFromResponse(retryResponse)
@@ -132,6 +135,7 @@ class RihlaAuthCsrfInterceptor(
         requestUrl: HttpUrl,
         bearerToken: String?,
         csrfToken: String?,
+        deviceIdentifier: String,
     ): okhttp3.Request {
         val builder = original.newBuilder()
             .url(requestUrl)
@@ -144,6 +148,10 @@ class RihlaAuthCsrfInterceptor(
 
         if (!bearerToken.isNullOrBlank()) {
             builder.header("Authorization", "Bearer $bearerToken")
+        }
+
+        if (deviceIdentifier.isNotBlank()) {
+            builder.header("X-Device-ID", deviceIdentifier)
         }
 
         if (original.method.uppercase() in mutatingMethods && !csrfToken.isNullOrBlank()) {

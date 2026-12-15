@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.security.KeyStore
+import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -39,6 +40,9 @@ interface SessionStorage {
     suspend fun saveCookieHeader(cookieHeader: String?)
     suspend fun getCookieHeader(): String?
 
+    /** Stable per-installation identifier used by the server for trusted-device state. */
+    suspend fun getDeviceIdentifier(): String
+
     suspend fun clearSession()
 }
 
@@ -48,6 +52,7 @@ class EncryptedSessionStore(private val context: Context) : SessionStorage {
         val BEARER_TOKEN = stringPreferencesKey("enc_bearer_token")
         val CSRF_TOKEN = stringPreferencesKey("enc_csrf_token")
         val SESSION_COOKIES = stringPreferencesKey("enc_session_cookies")
+        val DEVICE_IDENTIFIER = stringPreferencesKey("enc_device_identifier")
         val APP_LANGUAGE = stringPreferencesKey("app_language")
         val THEME_MODE = stringPreferencesKey("theme_mode")
     }
@@ -102,6 +107,14 @@ class EncryptedSessionStore(private val context: Context) : SessionStorage {
 
     override suspend fun getCookieHeader(): String? {
         return readEncryptedValue(Keys.SESSION_COOKIES)
+    }
+
+    override suspend fun getDeviceIdentifier(): String {
+        val existing = readEncryptedValue(Keys.DEVICE_IDENTIFIER)
+        if (!existing.isNullOrBlank()) return existing
+        val generated = UUID.randomUUID().toString()
+        saveEncryptedValue(Keys.DEVICE_IDENTIFIER, generated)
+        return generated
     }
 
     override suspend fun clearSession() {
