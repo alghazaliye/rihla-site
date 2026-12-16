@@ -717,17 +717,31 @@ final class Auth
         return ['items' => $statement->fetchAll(), 'stats' => $stats, 'refreshed_at' => date('Y-m-d H:i:s')];
     }
 
-    /** @return array<string,int> */
+    /** @return array<string,int|string> */
     public function getSecuritySettings(): array
     {
         return $this->securitySettings();
     }
 
-    /** @return array<string,int> */
+    /** @return array<string,int|string> */
     public function updateSecuritySettings(array $input, array $admin): array
     {
-        $values = ['allow_multiple_sessions' => !empty($input['allow_multiple_sessions']) ? 1 : 0, 'allow_multiple_devices' => !empty($input['allow_multiple_devices']) ? 1 : 0, 'max_sessions_per_user' => max(1, min(50, (int) ($input['max_sessions_per_user'] ?? 5))), 'max_devices_per_user' => max(1, min(20, (int) ($input['max_devices_per_user'] ?? 5))), 'idle_timeout_minutes' => max(5, min(1440, (int) ($input['idle_timeout_minutes'] ?? 30)))];
-        $this->database->pdo()->prepare('UPDATE security_settings SET allow_multiple_sessions=:allow_multiple_sessions, allow_multiple_devices=:allow_multiple_devices, max_sessions_per_user=:max_sessions_per_user, max_devices_per_user=:max_devices_per_user, idle_timeout_minutes=:idle_timeout_minutes, updated_by=:updated_by WHERE id=1')->execute($values + ['updated_by' => (int) $admin['id']]);
+        $current = $this->securitySettings();
+        $values = [
+            'allow_multiple_sessions' => array_key_exists('allow_multiple_sessions', $input) ? (!empty($input['allow_multiple_sessions']) ? 1 : 0) : (int) $current['allow_multiple_sessions'],
+            'allow_multiple_devices' => array_key_exists('allow_multiple_devices', $input) ? (!empty($input['allow_multiple_devices']) ? 1 : 0) : (int) $current['allow_multiple_devices'],
+            'max_sessions_per_user' => max(1, min(50, (int) ($input['max_sessions_per_user'] ?? $current['max_sessions_per_user']))),
+            'max_devices_per_user' => max(1, min(20, (int) ($input['max_devices_per_user'] ?? $current['max_devices_per_user']))),
+            'idle_timeout_minutes' => max(5, min(1440, (int) ($input['idle_timeout_minutes'] ?? $current['idle_timeout_minutes']))),
+            // سياسة الأجهزة الموثوقة (تُحدَّث فقط عند إرسالها لتفادي مسح بيانات اللوحات القديمة).
+            'trusted_devices_enabled' => array_key_exists('trusted_devices_enabled', $input) ? (!empty($input['trusted_devices_enabled']) ? 1 : 0) : (int) $current['trusted_devices_enabled'],
+            'trust_days' => max(1, min(365, (int) ($input['trust_days'] ?? $current['trust_days']))),
+            'session_days' => max(1, min(365, (int) ($input['session_days'] ?? $current['session_days']))),
+            'require_otp_new_device' => array_key_exists('require_otp_new_device', $input) ? (!empty($input['require_otp_new_device']) ? 1 : 0) : (int) $current['require_otp_new_device'],
+            'reverify_on_security_event' => array_key_exists('reverify_on_security_event', $input) ? (!empty($input['reverify_on_security_event']) ? 1 : 0) : (int) $current['reverify_on_security_event'],
+            'untrust_policy' => in_array((string) ($input['untrust_policy'] ?? ''), ['manual', 'on_password_change', 'on_security_event'], true) ? (string) $input['untrust_policy'] : (string) $current['untrust_policy'],
+        ];
+        $this->database->pdo()->prepare('UPDATE security_settings SET allow_multiple_sessions=:allow_multiple_sessions, allow_multiple_devices=:allow_multiple_devices, max_sessions_per_user=:max_sessions_per_user, max_devices_per_user=:max_devices_per_user, idle_timeout_minutes=:idle_timeout_minutes, trusted_devices_enabled=:trusted_devices_enabled, trust_days=:trust_days, session_days=:session_days, require_otp_new_device=:require_otp_new_device, reverify_on_security_event=:reverify_on_security_event, untrust_policy=:untrust_policy, updated_by=:updated_by WHERE id=1')->execute($values + ['updated_by' => (int) $admin['id']]);
         $this->audit->log((int) $admin['id'], $admin['company_id'] ? (int) $admin['company_id'] : null, 'security_settings_updated', 'security_settings', 1, null, $values);
         return $this->securitySettings();
     }
@@ -932,8 +946,20 @@ final class Auth
     /** @return array<string,int> */
     private function securitySettings(): array
     {
-        $row = $this->database->pdo()->query('SELECT allow_multiple_sessions, allow_multiple_devices, max_sessions_per_user, max_devices_per_user, idle_timeout_minutes FROM security_settings WHERE id=1')->fetch() ?: [];
-        return ['allow_multiple_sessions' => (int) ($row['allow_multiple_sessions'] ?? 1), 'allow_multiple_devices' => (int) ($row['allow_multiple_devices'] ?? 1), 'max_sessions_per_user' => (int) ($row['max_sessions_per_user'] ?? 5), 'max_devices_per_user' => (int) ($row['max_devices_per_user'] ?? 5), 'idle_timeout_minutes' => (int) ($row['idle_timeout_minutes'] ?? 30)];
+        $row = $this->database->pdo()->query('SELECT allow_multiple_sessions, allow_multiple_devices, max_sessions_per_user, max_devices_per_user, idle_timeout_minutes, trusted_devices_enabled, trust_days, session_days, require_otp_new_device, reverify_on_security_event, untrust_policy FROM security_settings WHERE id=1')->fetch() ?: [];
+        return [
+            'allow_multiple_sessions' => (int) ($row['allow_multiple_sessions'] ?? 1),
+            'allow_multiple_devices' => (int) ($row['allow_multiple_devices'] ?? 1),
+            'max_sessions_per_user' => (int) ($row['max_sessions_per_user'] ?? 5),
+            'max_devices_per_user' => (int) ($row['max_devices_per_user'] ?? 5),
+            'idle_timeout_minutes' => (int) ($row['idle_timeout_minutes'] ?? 30),
+            'trusted_devices_enabled' => (int) ($row['trusted_devices_enabled'] ?? 1),
+            'trust_days' => (int) ($row['trust_days'] ?? 30),
+            'session_days' => (int) ($row['session_days'] ?? 30),
+            'require_otp_new_device' => (int) ($row['require_otp_new_device'] ?? 1),
+            'reverify_on_security_event' => (int) ($row['reverify_on_security_event'] ?? 1),
+            'untrust_policy' => (string) ($row['untrust_policy'] ?? 'on_password_change'),
+        ];
     }
 
     private function trimSessionLimits(int $userId, string $deviceHash, int $maxSessions, int $maxDevices): void

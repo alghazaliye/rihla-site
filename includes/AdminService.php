@@ -2901,6 +2901,21 @@ final class AdminService
             ['languages.delete', 'تعطيل اللغات', 'languages'],
             ['translations.view', 'عرض الترجمة المركزية', 'translations'],
             ['translations.update', 'تعديل الترجمات', 'translations'],
+            // صلاحيات ميزات تطوير الخادم/تطبيق Android (المرحلة الثالثة).
+            ['manage_passenger_fields', 'إدارة حقول المسافرين الديناميكية', 'bookings'],
+            ['manage_visa_types', 'إدارة أنواع التأشيرات', 'bookings'],
+            ['manage_passport_rules', 'إدارة قواعد رقم الجواز', 'bookings'],
+            ['manage_registration_settings', 'إدارة إعدادات تسجيل العملاء', 'settings'],
+            ['manage_customer_accounts', 'إدارة إعدادات حساب العميل', 'customers'],
+            ['manage_saved_passengers', 'إدارة المسافرين المحفوظين', 'customers'],
+            ['manage_trusted_devices', 'إدارة الأجهزة الموثوقة', 'security'],
+            ['manage_sessions', 'إدارة الجلسات', 'security'],
+            ['manage_otp_settings', 'إدارة إعدادات OTP', 'security'],
+            ['manage_ticket_templates', 'إدارة تصميم التذاكر', 'ticket'],
+            ['manage_android_app', 'إدارة تطبيق Android', 'android'],
+            ['manage_android_connection', 'إدارة إعدادات الاتصال بالخادم', 'android'],
+            ['manage_app_versions', 'إدارة إصدارات التطبيق', 'android'],
+            ['manage_error_reports', 'إدارة سجل أخطاء التطبيق', 'android'],
         ];
         $permissionInsert = $pdo->prepare('INSERT INTO permissions (code, name_ar, module_code) VALUES (:code, :name_ar, :module_code) ON DUPLICATE KEY UPDATE name_ar = VALUES(name_ar), module_code = VALUES(module_code)');
         foreach ($permissions as [$code, $name, $module]) {
@@ -2909,8 +2924,12 @@ final class AdminService
         $defaults = [
             'booking_officer' => ['view_company_bookings', 'create_booking', 'confirm_booking', 'reject_booking'],
             'accountant' => ['view_company_bookings', 'manage_payments', 'view_payments', 'manage_payment_settings', 'refund_payments', 'view_invoices', 'manage_tax_settings', 'receive_payment', 'view_financial_reports'],
-            'support' => ['view_company_bookings', 'view_reports'],
-            'company_admin' => ['view_company_bookings', 'create_booking', 'confirm_booking', 'reject_booking', 'manage_trips', 'manage_routes', 'manage_agents', 'view_reports'],
+            'support' => ['view_company_bookings', 'view_reports', 'manage_saved_passengers'],
+            'company_admin' => ['view_company_bookings', 'create_booking', 'confirm_booking', 'reject_booking', 'manage_trips', 'manage_routes', 'manage_agents', 'view_reports',
+                'manage_passenger_fields', 'manage_visa_types', 'manage_passport_rules', 'manage_registration_settings',
+                'manage_customer_accounts', 'manage_saved_passengers', 'manage_trusted_devices', 'manage_sessions',
+                'manage_otp_settings', 'manage_ticket_templates', 'manage_android_app', 'manage_android_connection',
+                'manage_app_versions', 'manage_error_reports'],
         ];
         foreach ($defaults as $roleCode => $codes) {
             foreach ($codes as $permissionCode) {

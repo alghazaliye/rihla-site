@@ -43,6 +43,18 @@ final class Security
         return $value;
     }
 
+    /**
+     * نص اختياري: يُعيد '' عند القيمة الفارغة بدل رمي استثناء (بخلاف cleanText)،
+     * ويقصّ الطول إلى الحد الأقصى. تُستخدم لحقول الإعدادات غير الإلزامية التي قد تُترك فارغة.
+     */
+    public static function optionalText(mixed $value, int $maxLength = 255): string
+    {
+        $text = trim((string) $value);
+        $text = preg_replace('/\s+/u', ' ', $text) ?? '';
+
+        return mb_strlen($text) > $maxLength ? mb_substr($text, 0, $maxLength) : $text;
+    }
+
     public static function csrfToken(): string
     {
         if (empty($_SESSION['csrf_token'])) {
@@ -59,6 +71,25 @@ final class Security
         if (!is_string($token) || $token === '' || $expected === '' || !hash_equals($expected, $token)) {
             Response::error('انتهت جلسة الحماية. يرجى تحديث الصفحة والمحاولة مجددًا.', 'CSRF_VALIDATION_FAILED', 403);
         }
+    }
+
+    /**
+     * حماية CSRF مع السماح لطلبات تطبيق Android المصادَقة برمز Bearer فقط.
+     * هجمات CSRF تعتمد على إرسال الكوكي تلقائيًا من المتصفح؛ وبما أن طلبات التطبيق
+     * لا تحمل كوكي جلسة (تعتمد رأس Authorization فقط) فإنها غير عرضة لها ولا تحتاج رمز CSRF.
+     * أما طلبات الويب القائمة على الجلسة فتبقى محمية كما هي.
+     */
+    public static function assertCsrfOrBearer(): void
+    {
+        if (empty($_SESSION['user_id']) && self::hasBearerToken()) {
+            return;
+        }
+        self::assertCsrf();
+    }
+
+    public static function hasBearerToken(): bool
+    {
+        return preg_match('/^Bearer\s+\S+/i', (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? '')) === 1;
     }
 
     public static function escape(string|null $value): string

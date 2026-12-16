@@ -64,6 +64,19 @@ use App\Includes\CmsMenuService;
 use App\Includes\ContactBranchService;
 use App\Includes\CmsSettingsService;
 use App\Includes\CompanyGovernanceService;
+use App\Includes\RegistrationSettingsService;
+use App\Includes\VisaTypeService;
+use App\Includes\PassportRuleService;
+use App\Includes\PassengerFieldService;
+use App\Includes\SavedPassengerService;
+use App\Includes\SecureDocumentService;
+use App\Includes\TrustedDeviceService;
+use App\Includes\TicketTemplateService;
+use App\Includes\AndroidAppSettingsService;
+use App\Includes\AndroidAppVersionService;
+use App\Includes\AndroidAppSectionService;
+use App\Includes\AndroidErrorReportService;
+use App\Includes\TimezoneService;
 
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: SAMEORIGIN');
@@ -111,6 +124,20 @@ $cmsMenus = new CmsMenuService($database);
 $contactBranches = new ContactBranchService($database);
 $cmsSettings = new CmsSettingsService($database);
 $companyGovernance = new CompanyGovernanceService($database);
+// خدمات التطوير الجديدة (المرحلة 3): حقول المسافرين/التأشيرات/الجواز/التسجيل/الوثائق/الأجهزة/التذاكر/Android.
+$registrationSettings = new RegistrationSettingsService($database);
+$visaTypes = new VisaTypeService($database);
+$passportRules = new PassportRuleService($database);
+$passengerFields = new PassengerFieldService($database);
+$savedPassengers = new SavedPassengerService($database);
+$secureDocuments = new SecureDocumentService($database);
+$trustedDevices = new TrustedDeviceService($database);
+$ticketTemplates = new TicketTemplateService($database);
+$androidSettings = new AndroidAppSettingsService($database);
+$androidVersions = new AndroidAppVersionService($database);
+$androidSections = new AndroidAppSectionService($database);
+$androidErrors = new AndroidErrorReportService($database);
+$timezones = new TimezoneService($database);
 
 if ($method === 'OPTIONS') {
     http_response_code(204);
@@ -2157,6 +2184,454 @@ if (preg_match('#^notifications/(\d+)/read$#', $route, $matches) === 1 && $metho
         Response::error('الإشعار المطلوب غير موجود.', 'NOT_FOUND', 404);
     }
     Response::success('تم تعليم الإشعار كمقروء.');
+}
+
+// ===================== إعدادات عامة يستهلكها الموقع وتطبيق Android (المرحلة 5) =====================
+
+if ($route === 'settings/registration' && $method === 'GET') {
+    Response::success('تم جلب إعدادات التسجيل.', ['settings' => $registrationSettings->publicSettings()]);
+}
+
+if ($route === 'settings/passenger-fields' && $method === 'GET') {
+    $context = [
+        'nationality_code' => (string) ($_GET['nationality_code'] ?? $_GET['nationality'] ?? ''),
+        'visa_type_id' => (int) ($_GET['visa_type_id'] ?? 0),
+    ];
+    $channel = (string) ($_GET['channel'] ?? 'app') === 'site' ? 'site' : 'app';
+    Response::success('تم جلب حقول المسافرين.', ['items' => $passengerFields->publicDefinitions($channel, $context)]);
+}
+
+if ($route === 'settings/visa-types' && $method === 'GET') {
+    Response::success('تم جلب أنواع التأشيرات.', ['items' => $visaTypes->publicList()]);
+}
+
+if ($route === 'settings/passport-rules' && $method === 'GET') {
+    Response::success('تم جلب قواعد رقم الجواز.', ['rules' => $passportRules->publicRules()]);
+}
+
+if ($route === 'settings/ticket-template' && $method === 'GET') {
+    $channel = (string) ($_GET['channel'] ?? 'app') === 'site' ? 'site' : 'app';
+    Response::success('تم جلب إعدادات قالب التذكرة.', ['template' => $ticketTemplates->publicTemplate($channel)]);
+}
+
+if ($route === 'settings/android-app' && $method === 'GET') {
+    Response::success('تم جلب إعدادات تطبيق Android.', ['settings' => $androidSettings->publicSettings()]);
+}
+
+if ($route === 'settings/android-app/sections' && $method === 'GET') {
+    Response::success('تم جلب أقسام التطبيق.', ['items' => $androidSections->publicSections()]);
+}
+
+if ($route === 'settings/android-app/home' && $method === 'GET') {
+    Response::success('تم جلب محتوى الصفحة الرئيسية.', ['items' => $androidSections->publicElements()]);
+}
+
+// حالة التطبيق: وضع الصيانة + سياسة الأجهزة الموثوقة + الوقت الحالي للتحقق من اتصال الشبكة.
+if ($route === 'app/status' && $method === 'GET') {
+    $settings = $androidSettings->publicSettings();
+    Response::success('تم جلب حالة التطبيق.', [
+        'maintenance_mode' => $settings['maintenance_mode'],
+        'maintenance_message' => $settings['maintenance_message'],
+        'app_name' => $settings['app_name'],
+        'server_time_utc' => (new DateTimeImmutable('now', new DateTimeZone('UTC')))->format('c'),
+        'trusted_device_policy' => $trustedDevices->publicPolicy(),
+    ]);
+}
+
+// فحص إصدار التطبيق: يقارن نسخة التطبيق الحالية مع أحدث إصدار وأقل إصدار مدعوم.
+if ($route === 'app/version' && $method === 'GET') {
+    $current = preg_replace('/[^0-9.]/', '', (string) ($_GET['current'] ?? $_GET['current_version'] ?? '0.0.0')) ?: '0.0.0';
+    Response::success('تم تقييم حالة الإصدار.', ['version' => $androidVersions->evaluate($current)]);
+}
+
+// استقبال تقارير أخطاء تطبيق Android (مصادقة اختيارية: يربط التقرير بالمستخدم إن كان مسجّلًا).
+if ($route === 'app/error-reports' && $method === 'POST') {
+    $actor = $auth->currentUser();
+    Response::success('تم استلام تقرير الخطأ.', ['report' => $androidErrors->report($actor, Security::jsonInput())], 201);
+}
+
+if ($route === 'timezones' && $method === 'GET') {
+    Response::success('تم جلب المناطق الزمنية.', ['items' => $timezones->list()]);
+}
+
+// ===================== حساب العميل: المنطقة الزمنية =====================
+
+if ($route === 'me/timezone' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    Response::success('تم جلب المنطقة الزمنية.', $timezones->get($actor));
+}
+
+if ($route === 'me/timezone' && $method === 'PUT') {
+    Security::assertCsrfOrBearer();
+    $actor = $auth->requireUser();
+    Response::success('تم حفظ المنطقة الزمنية.', $timezones->update($actor, Security::jsonInput()));
+}
+
+// ===================== المسافرون المحفوظون (حساب العميل) =====================
+
+if ($route === 'me/passengers' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    Response::success('تم جلب المسافرين المحفوظين.', ['items' => $savedPassengers->listForCustomer($actor)]);
+}
+
+if ($route === 'me/passengers' && $method === 'POST') {
+    Security::assertCsrfOrBearer();
+    $actor = $auth->requireUser();
+    Response::success('تم حفظ المسافر.', ['passenger' => $savedPassengers->create($actor, Security::jsonInput())], 201);
+}
+
+if (preg_match('#^me/passengers/(\d+)$#', $route, $matches) === 1 && $method === 'GET') {
+    $actor = $auth->requireUser();
+    Response::success('تم جلب بيانات المسافر.', ['passenger' => $savedPassengers->get($actor, (int) $matches[1])]);
+}
+
+if (preg_match('#^me/passengers/(\d+)$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrfOrBearer();
+    $actor = $auth->requireUser();
+    Response::success('تم تعديل بيانات المسافر.', ['passenger' => $savedPassengers->update($actor, (int) $matches[1], Security::jsonInput())]);
+}
+
+if (preg_match('#^me/passengers/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
+    Security::assertCsrfOrBearer();
+    $actor = $auth->requireUser();
+    $savedPassengers->delete($actor, (int) $matches[1]);
+    Response::success('تم حذف المسافر المحفوظ.');
+}
+
+// ===================== رفع صورة الجواز (رفع آمن غير قابل للتنفيذ المباشر) =====================
+
+if ($route === 'documents/passport' && $method === 'POST') {
+    Security::assertCsrfOrBearer();
+    $actor = $auth->requireUser();
+    $passengerId = filter_var($_POST['passenger_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
+    $bookingId = filter_var($_POST['booking_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
+    $document = $secureDocuments->storePassportImage($actor, $_FILES['file'] ?? [], $passengerId, $bookingId);
+    Response::success('تم رفع صورة الجواز بأمان.', ['document' => $document], 201);
+}
+
+// ===================== الأجهزة الموثوقة (العميل) =====================
+
+if ($route === 'me/devices' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    Response::success('تم جلب أجهزة الحساب.', ['items' => $trustedDevices->listForUser($actor)]);
+}
+
+if ($route === 'me/devices/status' && $method === 'POST') {
+    Security::assertCsrfOrBearer();
+    $actor = $auth->requireUser();
+    $input = Security::jsonInput();
+    $identifier = (string) ($input['device_identifier'] ?? '');
+    Response::success('تم جلب حالة الجهاز.', ['status' => $trustedDevices->statusForUser($actor, $identifier)]);
+}
+
+// يُستدعى بعد نجاح التحقق من OTP لتوثيق الجهاز وإصدار رمز ثقة.
+if ($route === 'me/devices/trust' && $method === 'POST') {
+    Security::assertCsrfOrBearer();
+    $actor = $auth->requireUser();
+    $input = Security::jsonInput();
+    $identifier = (string) ($input['device_identifier'] ?? '');
+    Response::success('تم توثيق الجهاز.', ['device' => $trustedDevices->trustDevice($actor, $identifier, $input)], 201);
+}
+
+if ($route === 'me/devices/untrust' && $method === 'POST') {
+    Security::assertCsrfOrBearer();
+    $actor = $auth->requireUser();
+    $input = Security::jsonInput();
+    $trustedDevices->untrust($actor, (string) ($input['device_identifier'] ?? ''));
+    Response::success('تم إلغاء توثيق الجهاز.');
+}
+
+// ===================== الإدارة: الأجهزة الموثوقة =====================
+
+if ($route === 'admin/trusted-devices' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_trusted_devices']);
+    Response::success('تم جلب الأجهزة الموثوقة.', ['items' => $trustedDevices->listAll($actor, $_GET)]);
+}
+
+if ($route === 'admin/trusted-devices/policy' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_trusted_devices']);
+    Response::success('تم جلب سياسة الأجهزة الموثوقة.', ['policy' => $trustedDevices->policy($actor)]);
+}
+
+if (preg_match('#^admin/trusted-devices/(\d+)/([A-Za-z0-9._-]{1,64})/untrust$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_trusted_devices']);
+    $trustedDevices->adminUntrust($actor, (int) $matches[1], $matches[2]);
+    Response::success('تم إلغاء توثيق الجهاز من قبل الإدارة.');
+}
+
+// ===================== الإدارة: إعدادات التسجيل =====================
+
+if ($route === 'admin/settings/registration' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_registration_settings']);
+    Response::success('تم جلب إعدادات التسجيل.', ['settings' => $registrationSettings->get($actor)]);
+}
+
+if ($route === 'admin/settings/registration' && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_registration_settings']);
+    Response::success('تم حفظ إعدادات التسجيل.', ['settings' => $registrationSettings->update($actor, Security::jsonInput())]);
+}
+
+// ===================== الإدارة: حقول المسافرين الديناميكية =====================
+
+if ($route === 'admin/passenger-fields' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_passenger_fields']);
+    Response::success('تم جلب حقول المسافرين.', ['items' => $passengerFields->definitions($actor)]);
+}
+
+if ($route === 'admin/passenger-fields' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_passenger_fields']);
+    Response::success('تمت إضافة الحقل.', ['field' => $passengerFields->create($actor, Security::jsonInput())], 201);
+}
+
+if ($route === 'admin/passenger-fields/reorder' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_passenger_fields']);
+    $input = Security::jsonInput();
+    Response::success('تم إعادة ترتيب الحقول.', ['items' => $passengerFields->reorder($actor, $input['order'] ?? [])]);
+}
+
+if (preg_match('#^admin/passenger-fields/(\d+)/toggle$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_passenger_fields']);
+    Response::success('تم تحديث حالة الحقل.', ['field' => $passengerFields->toggle($actor, (int) $matches[1])]);
+}
+
+if (preg_match('#^admin/passenger-fields/(\d+)$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_passenger_fields']);
+    Response::success('تم تعديل الحقل.', ['field' => $passengerFields->update($actor, (int) $matches[1], Security::jsonInput())]);
+}
+
+if (preg_match('#^admin/passenger-fields/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_passenger_fields']);
+    $passengerFields->delete($actor, (int) $matches[1]);
+    Response::success('تم حذف الحقل.');
+}
+
+// ===================== الإدارة: أنواع التأشيرات =====================
+
+if ($route === 'admin/visa-types' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_visa_types']);
+    Response::success('تم جلب أنواع التأشيرات.', ['items' => $visaTypes->list($actor, (string) ($_GET['active_only'] ?? '') === '1')]);
+}
+
+if ($route === 'admin/visa-types' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_visa_types']);
+    Response::success('تمت إضافة نوع التأشيرة.', ['visa_type' => $visaTypes->create($actor, Security::jsonInput())], 201);
+}
+
+if (preg_match('#^admin/visa-types/(\d+)/toggle$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_visa_types']);
+    Response::success('تم تحديث حالة نوع التأشيرة.', ['visa_type' => $visaTypes->toggle($actor, (int) $matches[1])]);
+}
+
+if (preg_match('#^admin/visa-types/(\d+)$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_visa_types']);
+    Response::success('تم تعديل نوع التأشيرة.', ['visa_type' => $visaTypes->update($actor, (int) $matches[1], Security::jsonInput())]);
+}
+
+// ===================== الإدارة: قواعد رقم الجواز =====================
+
+if ($route === 'admin/passport-rules' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_passport_rules']);
+    Response::success('تم جلب قواعد رقم الجواز.', ['rules' => $passportRules->list($actor), 'general' => $passportRules->general($actor)]);
+}
+
+if ($route === 'admin/passport-rules/general' && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_passport_rules']);
+    Response::success('تم حفظ القاعدة العامة.', ['general' => $passportRules->updateGeneral($actor, Security::jsonInput())]);
+}
+
+if (preg_match('#^admin/passport-rules/countries/(\d+)$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_passport_rules']);
+    Response::success('تم حفظ قاعدة الجواز للدولة.', ['rule' => $passportRules->upsertForCountry($actor, (int) $matches[1], Security::jsonInput())]);
+}
+
+if (preg_match('#^admin/passport-rules/countries/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_passport_rules']);
+    $passportRules->deleteForCountry($actor, (int) $matches[1]);
+    Response::success('تم حذف قاعدة الجواز للدولة.');
+}
+
+// ===================== الإدارة: قوالب تصميم التذاكر =====================
+
+if ($route === 'admin/ticket-templates' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_ticket_templates']);
+    Response::success('تم جلب قوالب التذاكر.', ['items' => $ticketTemplates->list($actor)]);
+}
+
+if ($route === 'admin/ticket-templates' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_ticket_templates']);
+    Response::success('تم إنشاء القالب.', ['template' => $ticketTemplates->create($actor, Security::jsonInput())], 201);
+}
+
+if (preg_match('#^admin/ticket-templates/(\d+)/duplicate$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_ticket_templates']);
+    Response::success('تم نسخ القالب.', ['template' => $ticketTemplates->duplicate($actor, (int) $matches[1])], 201);
+}
+
+if (preg_match('#^admin/ticket-templates/(\d+)/default$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_ticket_templates']);
+    Response::success('تم تعيين القالب الافتراضي.', ['template' => $ticketTemplates->setDefault($actor, (int) $matches[1])]);
+}
+
+if (preg_match('#^admin/ticket-templates/(\d+)/toggle$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_ticket_templates']);
+    Response::success('تم تحديث حالة القالب.', ['template' => $ticketTemplates->toggle($actor, (int) $matches[1])]);
+}
+
+if (preg_match('#^admin/ticket-templates/(\d+)$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_ticket_templates']);
+    Response::success('تم تعديل القالب.', ['template' => $ticketTemplates->update($actor, (int) $matches[1], Security::jsonInput())]);
+}
+
+if (preg_match('#^admin/ticket-templates/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_ticket_templates']);
+    $ticketTemplates->delete($actor, (int) $matches[1]);
+    Response::success('تم حذف القالب.');
+}
+
+// ===================== الإدارة: إعدادات تطبيق Android =====================
+
+if ($route === 'admin/android-app' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تم جلب إعدادات تطبيق Android.', ['settings' => $androidSettings->get($actor)]);
+}
+
+if ($route === 'admin/android-app' && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تم حفظ إعدادات تطبيق Android.', ['settings' => $androidSettings->update($actor, Security::jsonInput())]);
+}
+
+if ($route === 'admin/android-app/test-connection' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_connection']);
+    Response::success('تم تنفيذ اختبار الاتصال.', ['result' => $androidSettings->testConnection($actor, Security::jsonInput())]);
+}
+
+if ($route === 'admin/android-app/versions' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_app_versions']);
+    Response::success('تم جلب إصدارات التطبيق.', ['version' => $androidVersions->get($actor)]);
+}
+
+if ($route === 'admin/android-app/versions' && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_app_versions']);
+    Response::success('تم حفظ إصدارات التطبيق.', ['version' => $androidVersions->update($actor, Security::jsonInput())]);
+}
+
+// ===================== الإدارة: أقسام التطبيق =====================
+
+if ($route === 'admin/android-app/sections' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تم جلب أقسام التطبيق.', ['items' => $androidSections->listSections($actor)]);
+}
+
+if ($route === 'admin/android-app/sections' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تمت إضافة القسم.', ['section' => $androidSections->createSection($actor, Security::jsonInput())], 201);
+}
+
+if ($route === 'admin/android-app/sections/reorder' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    $input = Security::jsonInput();
+    Response::success('تم إعادة ترتيب الأقسام.', ['items' => $androidSections->reorderSections($actor, $input['order'] ?? [])]);
+}
+
+if (preg_match('#^admin/android-app/sections/(\d+)/toggle$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تم تحديث حالة القسم.', ['section' => $androidSections->toggleSection($actor, (int) $matches[1])]);
+}
+
+if (preg_match('#^admin/android-app/sections/(\d+)$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تم تعديل القسم.', ['section' => $androidSections->updateSection($actor, (int) $matches[1], Security::jsonInput())]);
+}
+
+if (preg_match('#^admin/android-app/sections/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    $androidSections->deleteSection($actor, (int) $matches[1]);
+    Response::success('تم حذف القسم.');
+}
+
+// ===================== الإدارة: عناصر الصفحة الرئيسية =====================
+
+if ($route === 'admin/android-app/home-elements' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تم جلب عناصر الصفحة الرئيسية.', ['items' => $androidSections->listElements($actor)]);
+}
+
+if ($route === 'admin/android-app/home-elements' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تمت إضافة العنصر.', ['element' => $androidSections->createElement($actor, Security::jsonInput())], 201);
+}
+
+if ($route === 'admin/android-app/home-elements/reorder' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    $input = Security::jsonInput();
+    Response::success('تم إعادة ترتيب العناصر.', ['items' => $androidSections->reorderElements($actor, $input['order'] ?? [])]);
+}
+
+if (preg_match('#^admin/android-app/home-elements/(\d+)/toggle$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تم تحديث حالة العنصر.', ['element' => $androidSections->toggleElement($actor, (int) $matches[1])]);
+}
+
+if (preg_match('#^admin/android-app/home-elements/(\d+)$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تم تعديل العنصر.', ['element' => $androidSections->updateElement($actor, (int) $matches[1], Security::jsonInput())]);
+}
+
+if (preg_match('#^admin/android-app/home-elements/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    $androidSections->deleteElement($actor, (int) $matches[1]);
+    Response::success('تم حذف العنصر.');
+}
+
+// ===================== الإدارة: سجل أخطاء التطبيق =====================
+
+if ($route === 'admin/error-reports' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_error_reports']);
+    Response::success('تم جلب تقارير الأخطاء.', $androidErrors->list($actor, $_GET));
+}
+
+if ($route === 'admin/error-reports/stats' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_error_reports']);
+    Response::success('تم جلب إحصائيات الأخطاء.', ['stats' => $androidErrors->stats($actor)]);
+}
+
+if (preg_match('#^admin/error-reports/(\d+)/status$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_error_reports']);
+    $input = Security::jsonInput();
+    Response::success('تم تحديث حالة التقرير.', ['report' => $androidErrors->updateStatus($actor, (int) $matches[1], (string) ($input['status'] ?? ''))]);
 }
 
 Response::error('المسار المطلوب غير موجود.', 'NOT_FOUND', 404);
