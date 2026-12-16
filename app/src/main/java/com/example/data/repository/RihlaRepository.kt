@@ -23,6 +23,7 @@ import com.example.data.remote.dto.CustomerProfileUpdateDto
 import com.example.data.remote.dto.EmptyEnvelopeDto
 import com.example.data.remote.dto.LanguageSetRequestDto
 import com.example.data.remote.dto.LoginRequestDto
+import com.example.data.remote.dto.OtpChannelsPayloadDto
 import com.example.data.remote.dto.OtpRequestDto
 import com.example.data.remote.dto.OtpResendDto
 import com.example.data.remote.dto.OtpVerifyDto
@@ -306,12 +307,45 @@ class RihlaRepositoryImpl(
         password: String,
         otpMode: String?,
     ): ApiResult<LoginOutcome> = safeApiCall {
-        val response = api.login(LoginRequestDto(identifier.trim(), password, otpMode))
-        val auth = unwrapResponse(response)
+        val trimmedIdentifier = identifier.trim()
+        val otpConfig = fetchOtpConfigSafely(
+            email = if (trimmedIdentifier.contains("@")) trimmedIdentifier else null,
+            phone = if (!trimmedIdentifier.contains("@")) trimmedIdentifier else null,
+        )
+        val otpEnabledOnServer = otpConfig?.settings?.enabled == true
+        val preferredChannel = preferredOtpChannel(otpConfig)
+        val effectiveOtpMode = otpMode?.takeIf { it.isNotBlank() }
+            ?: if (otpEnabledOnServer) (preferredChannel ?: "1") else null
+
+        val response = api.login(LoginRequestDto(trimmedIdentifier, password, effectiveOtpMode))
+        val (envelope, auth) = unwrapAuthEnvelope(response)
         persistAuthTokens(auth.token ?: auth.accessToken, auth.csrfToken)
         val challengeDto = auth.extractChallenge()
-        if ((response.code() == 202 || auth.otpRequired == true) && challengeDto != null) {
-            LoginOutcome.OtpRequired(challengeDto.toDomain(OtpPurpose.LOGIN))
+        val otpFlagged = response.code() == 202 ||
+            auth.otpRequired == true ||
+            auth.requiresOtp == true ||
+            envelope?.otpRequired == true ||
+            envelope?.requiresOtp == true ||
+            challengeDto != null
+
+        if (otpFlagged) {
+            val challenge = if (challengeDto != null && !challengeDto.challengeId.isNullOrBlank()) {
+                challengeDto.toDomain(OtpPurpose.LOGIN)
+            } else {
+                unwrapResponse(
+                    api.requestLoginOtp(
+                        OtpRequestDto(identifier = trimmedIdentifier, channel = preferredChannel),
+                    ),
+                ).toDomain(OtpPurpose.LOGIN)
+            }
+            LoginOutcome.OtpRequired(mergeOtpChannels(challenge, otpConfig))
+        } else if (otpEnabledOnServer && auth.token.isNullOrBlank() && auth.accessToken.isNullOrBlank() && auth.user == null) {
+            val challenge = unwrapResponse(
+                api.requestLoginOtp(
+                    OtpRequestDto(identifier = trimmedIdentifier, channel = preferredChannel),
+                ),
+            ).toDomain(OtpPurpose.LOGIN)
+            LoginOutcome.OtpRequired(mergeOtpChannels(challenge, otpConfig))
         } else {
             ensureBearerTokenAfterAuth(auth)
             LoginOutcome.Authenticated(auth.user?.toDomain())
@@ -338,11 +372,37 @@ class RihlaRepositoryImpl(
                 password = password,
             ),
         )
-        val auth = unwrapResponse(response)
+        val (envelope, auth) = unwrapAuthEnvelope(response)
         persistAuthTokens(auth.token ?: auth.accessToken, auth.csrfToken)
         val challengeDto = auth.extractChallenge()
-        if ((response.code() == 202 || auth.otpRequired == true) && challengeDto != null) {
-            LoginOutcome.OtpRequired(challengeDto.toDomain(OtpPurpose.REGISTRATION))
+        val otpFlagged = response.code() == 202 ||
+            auth.otpRequired == true ||
+            auth.requiresOtp == true ||
+            envelope?.otpRequired == true ||
+            envelope?.requiresOtp == true ||
+            challengeDto != null
+
+        if (otpFlagged) {
+            val otpConfig = fetchOtpConfigSafely(email = email, phone = phone)
+            val challenge = if (challengeDto != null && !challengeDto.challengeId.isNullOrBlank()) {
+                challengeDto.toDomain(OtpPurpose.REGISTRATION)
+            } else {
+                unwrapResponse(
+                    api.requestRegistrationOtp(
+                        RegistrationOtpRequestDto(
+                            fullName = fullName.trim(),
+                            email = email.trim(),
+                            phoneCountryCode = phoneCountryCode.trim(),
+                            phone = phone.trim(),
+                            password = password,
+                            countryId = countryId.trim().takeIf { it.isNotEmpty() },
+                            cityId = cityId.trim().takeIf { it.isNotEmpty() },
+                            channel = preferredOtpChannel(otpConfig),
+                        ),
+                    ),
+                ).toDomain(OtpPurpose.REGISTRATION)
+            }
+            LoginOutcome.OtpRequired(mergeOtpChannels(challenge, otpConfig))
         } else {
             ensureBearerTokenAfterAuth(auth)
             LoginOutcome.Authenticated(auth.user?.toDomain())
@@ -995,6 +1055,63 @@ class RihlaRepositoryImpl(
         } catch (t: Throwable) {
             ApiResult.Error(ApiErrorMapper.fromException(t))
         }
+    }
+
+    private suspend fun fetchOtpConfigSafely(
+        email: String? = null,
+        phone: String? = null,
+    ): OtpChannelsPayloadDto? = runCatching {
+        unwrapResponse(
+            api.getOtpChannels(
+                email = email?.trim()?.takeIf { it.isNotEmpty() },
+                phone = phone?.trim()?.takeIf { it.isNotEmpty() },
+            ),
+        )
+    }.getOrNull()
+
+    private fun preferredOtpChannel(config: OtpChannelsPayloadDto?): String? {
+        val enabledChannel = config?.channels.orEmpty()
+            .firstOrNull { (it.enabled ?: true) && !(it.channel ?: it.id).isNullOrBlank() }
+            ?.let { it.channel ?: it.id }
+        return enabledChannel ?: config?.settings?.defaultChannel?.takeIf { it.isNotBlank() }
+    }
+
+    private fun mergeOtpChannels(challenge: OtpChallenge, config: OtpChannelsPayloadDto?): OtpChallenge {
+        val available = if (challenge.availableChannels.isNotEmpty()) {
+            challenge.availableChannels
+        } else {
+            config?.channels.orEmpty().map { it.toDomain() }.filter { it.id.isNotBlank() }
+        }
+        val channel = challenge.channel.ifBlank { preferredOtpChannel(config).orEmpty() }
+        return challenge.copy(
+            channel = channel,
+            availableChannels = available,
+        )
+    }
+
+    private fun unwrapAuthEnvelope(
+        response: Response<ApiEnvelope<AuthResponseDto>>,
+    ): Pair<ApiEnvelope<AuthResponseDto>?, AuthResponseDto> {
+        if (!response.isSuccessful) {
+            val rawError = response.errorBody()?.string()
+            throw ApiHttpException(ApiErrorMapper.fromHttp(response.code(), rawError))
+        }
+        val body = response.body()
+        val data = body?.data
+        if (data != null) return body to data
+        if (response.code() == 202 || body?.otpRequired == true || body?.requiresOtp == true) {
+            return body to AuthResponseDto(
+                otpRequired = body?.otpRequired,
+                requiresOtp = body?.requiresOtp,
+                message = body?.message,
+            )
+        }
+        throw ApiHttpException(
+            ApiError.ServerError(
+                httpCode = response.code(),
+                userMessage = body?.message ?: "استجابة الخادم فارغة أو غير مكتملة.",
+            ),
+        )
     }
 
     private fun <T> unwrapResponse(response: Response<ApiEnvelope<T>>): T {

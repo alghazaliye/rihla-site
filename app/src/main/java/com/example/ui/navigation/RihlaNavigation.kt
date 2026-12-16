@@ -153,10 +153,19 @@ fun RihlaRootNav(
         if (!resumeRoute.isNullOrBlank()) {
             navController.navigate(resumeRoute) {
                 popUpTo(RihlaRoute.LOGIN) { inclusive = true }
+                launchSingleTop = true
             }
         } else {
+            val hasHomeInBackStack = navController.currentBackStack.value.any {
+                it.destination.route == RihlaRoute.HOME_SEARCH
+            }
             navController.navigate(RihlaRoute.HOME_SEARCH) {
-                popUpTo(RihlaRoute.SPLASH) { inclusive = true }
+                if (hasHomeInBackStack) {
+                    popUpTo(RihlaRoute.HOME_SEARCH) { inclusive = false }
+                } else {
+                    popUpTo(navController.graph.id) { inclusive = true }
+                }
+                launchSingleTop = true
             }
         }
     }

@@ -161,21 +161,26 @@ data class AuthResponseDto(
     @Json(name = "expires_at") val expiresAt: String? = null,
     val user: UserDto? = null,
     @Json(name = "otp_required") val otpRequired: Boolean? = null,
+    @Json(name = "requires_otp") val requiresOtp: Boolean? = null,
     @Json(name = "challenge") val challenge: OtpChallengeDto? = null,
+    @Json(name = "otp_challenge") val otpChallenge: OtpChallengeDto? = null,
     @Json(name = "challenge_id") val challengeId: String? = null,
     val channel: String? = null,
     val destination: String? = null,
     @Json(name = "masked_destination") val maskedDestination: String? = null,
     @Json(name = "resend_after_seconds") val resendAfterSeconds: Int? = null,
+    @Json(name = "code_min_length") val codeMinLength: Int? = null,
+    @Json(name = "code_max_length") val codeMaxLength: Int? = null,
     @Json(name = "available_channels") val availableChannels: List<OtpChannelDto>? = null,
     val message: String? = null,
 ) {
     fun extractChallenge(): OtpChallengeDto? {
-        if (challenge != null) {
-            return if (challenge.availableChannels == null && !availableChannels.isNullOrEmpty()) {
-                challenge.copy(availableChannels = availableChannels)
+        val nested = challenge ?: otpChallenge
+        if (nested != null) {
+            return if (nested.availableChannels == null && !availableChannels.isNullOrEmpty()) {
+                nested.copy(availableChannels = availableChannels)
             } else {
-                challenge
+                nested
             }
         }
         if (!challengeId.isNullOrBlank()) {
@@ -185,6 +190,8 @@ data class AuthResponseDto(
                 maskedDestination = maskedDestination,
                 channel = channel,
                 resendAfterSeconds = resendAfterSeconds,
+                codeMinLength = codeMinLength,
+                codeMaxLength = codeMaxLength,
                 availableChannels = availableChannels,
                 expiresAt = expiresAt,
             )
@@ -260,9 +267,11 @@ data class OtpChannelDto(
 
 @JsonClass(generateAdapter = true)
 data class OtpSettingsDto(
+    val enabled: Boolean? = null,
     @Json(name = "code_length") val codeLength: Int? = null,
     @Json(name = "ttl_minutes") val ttlMinutes: Int? = null,
     @Json(name = "resend_after_seconds") val resendAfterSeconds: Int? = null,
+    @Json(name = "max_attempts") val maxAttempts: Int? = null,
     @Json(name = "default_channel") val defaultChannel: String? = null,
 )
 
@@ -802,6 +811,9 @@ data class BusSeatDto(
             "R2", "RIGHT_2" -> 4
             "M", "MID", "MIDDLE", "CENTER" -> 5
             else -> {
+                val colNum = Regex("^(?:COL|C)_?(\\d+)$").matchEntire(trimmed)
+                    ?.groupValues?.getOrNull(1)?.toIntOrNull()
+                if (colNum != null) return colNum.coerceAtLeast(1)
                 val ch = trimmed.firstOrNull() ?: return 1
                 if (ch in 'A'..'Z') (ch - 'A' + 1) else 1
             }
@@ -1173,6 +1185,8 @@ data class ApiEnvelope<T>(
     val success: Boolean? = null,
     val data: T? = null,
     val message: String? = null,
+    @Json(name = "otp_required") val otpRequired: Boolean? = null,
+    @Json(name = "requires_otp") val requiresOtp: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
