@@ -186,7 +186,7 @@ function adminForbidden(array $user, string $title): never
         <link rel="stylesheet" href="<?= Security::escape($bootstrapCss) ?>">
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
         <link rel="stylesheet" href="assets.php?asset=main-routes-css&v=20260825-13">
-        <link rel="stylesheet" href="../assets/css/app.css?v=20261216-04">
+        <link rel="stylesheet" href="../assets/css/app.css?v=20261216-05">
         <link rel="stylesheet" href="../assets/css/admin-seats.css?v=20261213-02">
         <link rel="stylesheet" href="../assets/css/admin-modal-theme.css?v=20261209-01">
         <link rel="stylesheet" href="../assets/css/design-system.css?v=20261209-01"><?= $page['page'] === 'translations' ? '<link rel="stylesheet" href="../assets/css/admin-translations.css?v=20261129-02">' : '' ?>
@@ -215,7 +215,7 @@ function adminForbidden(array $user, string $title): never
         <script src="../assets/js/qrcode.min.js?v=1" defer></script>
         <script src="../assets/js/qrcode-compat.js?v=1" defer></script>
         <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
-<script src="../assets/js/i18n.js?v=20261212-01" defer></script><?= $page['page'] === 'translations' ? '<script src="../assets/js/admin-translations.js?v=20261129-02" defer></script>' : '' ?><script src="../assets/js/app.js?v=20261216-05" defer></script><?= $page['page'] === 'otp_settings' ? '<script src="../assets/js/admin-otp-settings.js?v=20261216-04" defer></script>' : '' ?><?= $page['page'] === 'settings' ? '<script src="../assets/js/admin-settings-extra.js?v=20261216-01" defer></script>' : '' ?><?= $page['page'] === 'android_app' ? '<script src="../assets/js/admin-android-app.js?v=20261216-01" defer></script>' : '' ?><?= $loadSubroutesModule ? '<script src="assets.php?asset=subroutes-js&v=20260825-10" defer></script>' : '' ?><script src="assets.php?asset=stations-js&v=20260827-03" defer></script>
+<script src="../assets/js/i18n.js?v=20261212-01" defer></script><?= $page['page'] === 'translations' ? '<script src="../assets/js/admin-translations.js?v=20261129-02" defer></script>' : '' ?><script src="../assets/js/app.js?v=20261216-05" defer></script><?= $page['page'] === 'otp_settings' ? '<script src="../assets/js/admin-otp-settings.js?v=20261216-04" defer></script>' : '' ?><?= $page['page'] === 'settings' ? '<script src="../assets/js/admin-settings-extra.js?v=20261216-01" defer></script>' : '' ?><?= $page['page'] === 'android_app' ? '<script src="../assets/js/admin-android-app.js?v=20261216-02" defer></script>' : '' ?><?= $loadSubroutesModule ? '<script src="assets.php?asset=subroutes-js&v=20260825-10" defer></script>' : '' ?><script src="assets.php?asset=stations-js&v=20260827-03" defer></script>
         <script src="assets.php?asset=main-routes-js&v=20260825-16" defer></script>
 
     </body>

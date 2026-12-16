@@ -10,25 +10,27 @@ error_reporting(E_ALL);
 set_exception_handler(function (\Throwable $e) use ($appConfig) {
     error_log(sprintf('Rihla API exception: %s in %s:%d', $e->getMessage(), $e->getFile(), $e->getLine()));
     $isLocal = (string) ($appConfig['environment'] ?? '') === 'local';
+    // ملاحظة: هذا المعالج يُعرَّف قبل أسطر use؛ لذا نستخدم الاسم الكامل للصنف (FQCN)
+    // لضمان توفر App\Includes\Response أثناء معالجة الاستثناء بدل انهيار المعالج نفسه.
     // أخطاء قاعدة البيانات: ترجَمها إلى رسائل واضحة قابلة للتنفيذ بدل الرسالة العامة.
     if ($e instanceof \PDOException) {
         $sqlState = (string) $e->getCode();
         $raw = $e->getMessage();
         if (str_starts_with($sqlState, '23')) {
             if (stripos($raw, 'Duplicate entry') !== false) {
-                Response::error('البيانات مُسجّلة مسبقًا (قيمة مكرّرة). تحقّق من الحقول الفريدة مثل الرمز أو الكود ثم أعد المحاولة.', 'DUPLICATE_ENTRY', 409, ['hint' => 'استخدم رمزًا مختلفًا أو عدّل السجل القائم بدل إضافة سجل مكرر.']);
+                \App\Includes\Response::error('البيانات مُسجّلة مسبقًا (قيمة مكرّرة). تحقّق من الحقول الفريدة مثل الرمز أو الكود ثم أعد المحاولة.', 'DUPLICATE_ENTRY', 409, ['hint' => 'استخدم رمزًا مختلفًا أو عدّل السجل القائم بدل إضافة سجل مكرر.']);
             }
             if (stripos($raw, 'foreign key') !== false) {
-                Response::error('لا يمكن إتمام العملية لوجود سجلات مرتبطة بهذا العنصر.', 'DEPENDENCY_EXISTS', 409, ['hint' => 'أزل الارتباطات أو أوقف العنصر بدلًا من حذفه.']);
+                \App\Includes\Response::error('لا يمكن إتمام العملية لوجود سجلات مرتبطة بهذا العنصر.', 'DEPENDENCY_EXISTS', 409, ['hint' => 'أزل الارتباطات أو أوقف العنصر بدلًا من حذفه.']);
             }
-            Response::error('البيانات المدخلة تتعارض مع قيود قاعدة البيانات.', 'DATA_INTEGRITY_VIOLATION', 409, ['hint' => 'راجع الحقول المطلوبة والقيم الفريدة ثم أعد المحاولة.']);
+            \App\Includes\Response::error('البيانات المدخلة تتعارض مع قيود قاعدة البيانات.', 'DATA_INTEGRITY_VIOLATION', 409, ['hint' => 'راجع الحقول المطلوبة والقيم الفريدة ثم أعد المحاولة.']);
         }
-        Response::error('تعذّر تنفيذ العملية على قاعدة البيانات.', 'DATABASE_ERROR', 500, ['hint' => 'تحقّق من اتصال قاعدة البيانات أو بنية الجداول، وإذا تكرّر الخطأ راجع سجل الخادم.']);
+        \App\Includes\Response::error('تعذّر تنفيذ العملية على قاعدة البيانات.', 'DATABASE_ERROR', 500, ['hint' => 'تحقّق من اتصال قاعدة البيانات أو بنية الجداول، وإذا تكرّر الخطأ راجع سجل الخادم.']);
     }
     if ($e instanceof \JsonException) {
-        Response::error('تعذّر تحليل بيانات الطلب. تأكّد من إرسال JSON صالح.', 'INVALID_JSON', 400, ['hint' => 'أعد تحميل الصفحة ثم كرّر العملية.']);
+        \App\Includes\Response::error('تعذّر تحليل بيانات الطلب. تأكّد من إرسال JSON صالح.', 'INVALID_JSON', 400, ['hint' => 'أعد تحميل الصفحة ثم كرّر العملية.']);
     }
-    Response::error(
+    \App\Includes\Response::error(
         $isLocal ? ('خطأ غير متوقع: ' . $e->getMessage()) : 'حدث خطأ غير متوقع في الخادم.',
         'INTERNAL_SERVER_ERROR',
         500,

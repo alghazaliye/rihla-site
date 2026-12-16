@@ -49,11 +49,14 @@
 
   /* ------------------------------ حقول النماذج ------------------------------ */
 
-  const textField = (label, name, value = '', type = 'text', extra = '') =>
-    `<div class="field"><label>${esc(label)}</label><input name="${name}" type="${type}" value="${esc(value ?? '')}" ${extra}></div>`;
+  /* سطر توضيحي أسفل الحقل لشرح معناه للمستخدم. */
+  const fieldHint = (text) => (text ? `<small class="field-hint">${esc(text)}</small>` : '');
 
-  const areaField = (label, name, value = '', rows = 3, extra = '') =>
-    `<div class="field"><label>${esc(label)}</label><textarea name="${name}" rows="${rows}" ${extra}>${esc(value ?? '')}</textarea></div>`;
+  const textField = (label, name, value = '', type = 'text', extra = '', hint = '') =>
+    `<div class="field"><label>${esc(label)}</label><input name="${name}" type="${type}" value="${esc(value ?? '')}" ${extra}>${fieldHint(hint)}</div>`;
+
+  const areaField = (label, name, value = '', rows = 3, extra = '', hint = '') =>
+    `<div class="field"><label>${esc(label)}</label><textarea name="${name}" rows="${rows}" ${extra}>${esc(value ?? '')}</textarea>${fieldHint(hint)}</div>`;
 
   const selectField = (label, name, options, selected = '') =>
     `<div class="field"><label>${esc(label)}</label><select name="${name}">${options.map(([value, text]) => `<option value="${esc(value)}" ${String(selected) === String(value) ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></div>`;
@@ -94,24 +97,24 @@
     const s = data.settings || {};
     panel.innerHTML = `
       <section class="panel">
-        <div class="panel-head"><div><h3>الهوية والإعدادات</h3><span class="muted">اسم التطبيق والألوان والنصوص التعريفية ووضع الصيانة.</span></div></div>
+        <div class="panel-head"><div><h3>الهوية والإعدادات</h3><span class="muted">هوية التطبيق (الاسم والشعار والألوان) والنصوص التعريفية ووضع الصيانة ومهل الاتصال. تُطبق هذه القيم في تطبيق العميل عبر واجهة <b dir="ltr">settings/android-app</b>.</span></div></div>
         <div class="panel-body">
           <form data-identity-form class="form-grid">
-            ${textField('اسم التطبيق', 'app_name', s.app_name)}
-            ${textField('إصدار الـ API', 'api_version', s.api_version, 'text', 'dir="ltr"')}
-            ${textField('مسار الشعار', 'logo_path', s.logo_path, 'text', 'dir="ltr"')}
-            ${textField('مسار شعار شاشة البداية', 'splash_logo_path', s.splash_logo_path, 'text', 'dir="ltr"')}
-            ${textField('مسار صورة شاشة البداية', 'splash_image_path', s.splash_image_path, 'text', 'dir="ltr"')}
-            <div class="field"><label>اللون الأساسي</label><input name="primary_color" type="color" value="${esc(s.primary_color || '#0b6e4f')}"></div>
-            <div class="field"><label>اللون الثانوي</label><input name="secondary_color" type="color" value="${esc(s.secondary_color || '#111111')}"></div>
-            <div class="field"><label>لون الخلفية</label><input name="background_color" type="color" value="${esc(s.background_color || '#ffffff')}"></div>
-            ${textField('مهلة الاتصال (ثوانٍ)', 'connect_timeout_seconds', toInt(s.connect_timeout_seconds, 15), 'number', 'min="5" max="120"')}
-            ${textField('مهلة الاستجابة (ثوانٍ)', 'response_timeout_seconds', toInt(s.response_timeout_seconds, 30), 'number', 'min="5" max="300"')}
-            ${areaField('النص التعريفي', 'intro_text', s.intro_text, 3, 'maxlength="600"')}
-            <div class="field"><label>آخر اتصال مُختبر</label><input type="text" value="${esc(s.last_connection_test_at || '—')}" disabled></div>
-            <div class="field"><label>حالة آخر اختبار</label><input type="text" value="${esc(s.last_connection_test_status || '—')}" disabled></div>
-            <div class="field"><label>وضع الصيانة</label><label><input type="checkbox" name="maintenance_mode" value="1" ${toInt(s.maintenance_mode) === 1 ? 'checked' : ''}> تفعيل وضع الصيانة</label></div>
-            ${areaField('رسالة الصيانة', 'maintenance_message', s.maintenance_message, 2, 'maxlength="600"')}
+            ${textField('اسم التطبيق', 'app_name', s.app_name, 'text', '', 'الاسم الظاهر داخل التطبيق وعلى شاشة البداية.')}
+            ${textField('إصدار الـ API', 'api_version', s.api_version, 'text', 'dir="ltr"', 'إصدار واجهة الـ API التي يستدعيها التطبيق (مثال: v1).')}
+            ${textField('مسار الشعار', 'logo_path', s.logo_path, 'text', 'dir="ltr"', 'رابط أو مسار صورة شعار التطبيق.')}
+            ${textField('مسار شعار شاشة البداية', 'splash_logo_path', s.splash_logo_path, 'text', 'dir="ltr"', 'شعار يظهر وسط شاشة البداية (Splash).')}
+            ${textField('مسار صورة شاشة البداية', 'splash_image_path', s.splash_image_path, 'text', 'dir="ltr"', 'صورة الخلفية الكاملة لشاشة البداية.')}
+            <div class="field"><label>اللون الأساسي</label><input name="primary_color" type="color" value="${esc(s.primary_color || '#0b6e4f')}">${fieldHint('اللون الرئيسي للأزرار والعناوين في التطبيق.')}</div>
+            <div class="field"><label>اللون الثانوي</label><input name="secondary_color" type="color" value="${esc(s.secondary_color || '#111111')}">${fieldHint('لون النصوص الثانوية والعناصر المساندة.')}</div>
+            <div class="field"><label>لون الخلفية</label><input name="background_color" type="color" value="${esc(s.background_color || '#ffffff')}">${fieldHint('لون خلفية شاشات التطبيق.')}</div>
+            ${textField('مهلة الاتصال (ثوانٍ)', 'connect_timeout_seconds', toInt(s.connect_timeout_seconds, 15), 'number', 'min="5" max="120"', 'أقصى مدة انتظار لإنشاء الاتصال بالخادم.')}
+            ${textField('مهلة الاستجابة (ثوانٍ)', 'response_timeout_seconds', toInt(s.response_timeout_seconds, 30), 'number', 'min="5" max="300"', 'أقصى مدة انتظار لرد الخادم قبل اعتبار الطلب فاشلًا.')}
+            ${areaField('النص التعريفي', 'intro_text', s.intro_text, 3, 'maxlength="600"', 'نص تعريفي قصير يظهر للمستخدم داخل التطبيق.')}
+            <div class="field"><label>آخر اتصال مُختبر</label><input type="text" value="${esc(s.last_connection_test_at || '—')}" disabled>${fieldHint('وقت آخر اختبار اتصال من تبويب «الاتصال بالخادم».')}</div>
+            <div class="field"><label>حالة آخر اختبار</label><input type="text" value="${esc(s.last_connection_test_status || '—')}" disabled>${fieldHint('نتيجة آخر اختبار اتصال (نجح/فشل).')}</div>
+            <div class="field"><label>وضع الصيانة</label><label><input type="checkbox" name="maintenance_mode" value="1" ${toInt(s.maintenance_mode) === 1 ? 'checked' : ''}> تفعيل وضع الصيانة</label>${fieldHint('عند التفعيل يرى المستخدمون رسالة الصيانة بدل استخدام التطبيق.')}</div>
+            ${areaField('رسالة الصيانة', 'maintenance_message', s.maintenance_message, 2, 'maxlength="600"', 'الرسالة التي تظهر للمستخدمين أثناء وضع الصيانة.')}
             <div class="field"><button class="btn btn-primary" type="submit"><i class="bi bi-save2" aria-hidden="true"></i> حفظ الإعدادات</button><span class="settings-save-status" data-status></span></div>
           </form>
         </div>
@@ -184,7 +187,7 @@
     const items = Array.isArray(data.items) ? data.items : [];
     panel.innerHTML = `
       <section class="panel">
-        <div class="panel-head"><div><h3>أقسام التطبيق</h3><span class="muted">ترتيب وإظهار وإخفاء أقسام واجهة التطبيق.</span></div>
+        <div class="panel-head"><div><h3>أقسام التطبيق</h3><span class="muted">أقسام واجهة التطبيق (مثل: الرئيسية، الرحلات). اضبط كل قسم: الاسم والأيقونة والترتيب، وهل يظهر في الصفحة الرئيسية وشريط التنقّل.</span></div>
           <button type="button" class="btn btn-primary btn-sm" data-new><i class="bi bi-plus-lg" aria-hidden="true"></i> إضافة قسم</button></div>
         <div class="panel-body">
           <div data-editor hidden></div>
@@ -302,7 +305,7 @@
     const items = Array.isArray(data.items) ? data.items : [];
     panel.innerHTML = `
       <section class="panel">
-        <div class="panel-head"><div><h3>عناصر الصفحة الرئيسية</h3><span class="muted">بنرات ونصوص وروابط سريعة تظهر في الصفحة الرئيسية للتطبيق.</span></div>
+        <div class="panel-head"><div><h3>عناصر الصفحة الرئيسية</h3><span class="muted">عناصر (بنرات ونصوص وروابط سريعة) تُرتَّب وتُعرض في الصفحة الرئيسية للتطبيق.</span></div>
           <button type="button" class="btn btn-primary btn-sm" data-new><i class="bi bi-plus-lg" aria-hidden="true"></i> إضافة عنصر</button></div>
         <div class="panel-body">
           <div data-editor hidden></div>
@@ -382,15 +385,15 @@
     const s = data.settings || {};
     panel.innerHTML = `
       <section class="panel">
-        <div class="panel-head"><div><h3>إعدادات الاتصال بالخادم</h3><span class="muted">عناوين الـ API لكل بيئة وقائمة المضيفين الموثوقة لاختبار الاتصال بأمان.</span></div></div>
+        <div class="panel-head"><div><h3>إعدادات الاتصال بالخادم</h3><span class="muted">عناوين الـ API لكل بيئة (تطوير/اختبار/إنتاج) ومهل الاتصال، وقائمة المضيفين المسموح باختبار الاتصال بهم لمنع الوصول غير الآمن.</span></div></div>
         <div class="panel-body">
           <form data-connection-form class="form-grid">
-            ${textField('عنوان API للتطوير', 'api_url_development', s.api_url_development, 'text', 'dir="ltr" placeholder="https://..."')}
-            ${textField('عنوان API للاختبار (Staging)', 'api_url_staging', s.api_url_staging, 'text', 'dir="ltr" placeholder="https://..."')}
-            ${textField('عنوان API للإنتاج', 'api_url_production', s.api_url_production, 'text', 'dir="ltr" placeholder="https://..."')}
+            ${textField('عنوان API للتطوير', 'api_url_development', s.api_url_development, 'text', 'dir="ltr" placeholder="https://..."', 'العنوان المستخدم أثناء التطوير.')}
+            ${textField('عنوان API للاختبار (Staging)', 'api_url_staging', s.api_url_staging, 'text', 'dir="ltr" placeholder="https://..."', 'عنوان بيئة الاختبار قبل النشر.')}
+            ${textField('عنوان API للإنتاج', 'api_url_production', s.api_url_production, 'text', 'dir="ltr" placeholder="https://..."', 'العنوان الرسمي الذي يستخدمه التطبيق للنشر.')}
             ${textField('مهلة الاتصال (ثوانٍ)', 'connect_timeout_seconds', toInt(s.connect_timeout_seconds, 15), 'number', 'min="5" max="120"')}
             ${textField('مهلة الاستجابة (ثوانٍ)', 'response_timeout_seconds', toInt(s.response_timeout_seconds, 30), 'number', 'min="5" max="300"')}
-            ${areaField('المضيفون الموثوقون (مفصولون بفواصل)', 'trusted_api_hosts', (Array.isArray(s.trusted_api_hosts) ? s.trusted_api_hosts.join(', ') : ''), 2, 'dir="ltr"')}
+            ${areaField('المضيفون الموثوقون (مفصولون بفواصل)', 'trusted_api_hosts', (Array.isArray(s.trusted_api_hosts) ? s.trusted_api_hosts.join(', ') : ''), 2, 'dir="ltr"', 'أسماء المضيفين المسموح باختبار الاتصال بهم فقط (مثال: example.com).')}
             <div class="field"><button class="btn btn-primary" type="submit"><i class="bi bi-save2" aria-hidden="true"></i> حفظ إعدادات الاتصال</button><span class="settings-save-status" data-status></span></div>
           </form>
           <hr>
@@ -448,7 +451,7 @@
     const v = data.version || {};
     panel.innerHTML = `
       <section class="panel">
-        <div class="panel-head"><div><h3>إصدارات التطبيق وسياسة التحديث</h3><span class="muted">إبلاغ التطبيق بأحدث إصدار والحد الأدنى المدعوم وسياسة التحديث الإجباري/الاختياري.</span></div></div>
+        <div class="panel-head"><div><h3>إصدارات التطبيق وسياسة التحديث</h3><span class="muted">أحدث إصدار متاح والحد الأدنى المدعوم، مع تحديد هل التحديث إجباري أم اختياري ورسالة التحديث التي تظهر للمستخدم.</span></div></div>
         <div class="panel-body">
           <form data-versions-form class="form-grid">
             ${textField('أحدث إصدار', 'latest_version', v.latest_version, 'text', 'dir="ltr" placeholder="1.0.0"')}
