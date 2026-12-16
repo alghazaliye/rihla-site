@@ -342,6 +342,15 @@ data class PassengerForm(
     val birthPlace: String = "",
     val passportIssueDate: String = "",
     val passportIssuePlace: String = "",
+    val savedPassengerId: String? = null,
+    val maskedPassportHint: String? = null,
+    val nationalityCode: String = "",
+    val nationalityName: String = "",
+    val visaTypeId: String = "",
+    val visaNumber: String = "",
+    val passportImagePath: String? = null,
+    val consentSave: Boolean = false,
+    val dynamicFields: Map<String, String> = emptyMap(),
 )
 
 data class PassengerFieldErrors(
@@ -354,6 +363,7 @@ data class PassengerFieldErrors(
     val birthPlace: String? = null,
     val passportIssueDate: String? = null,
     val passportIssuePlace: String? = null,
+    val dynamicErrors: Map<String, String> = emptyMap(),
 ) {
     val hasErrors: Boolean
         get() = listOf(
@@ -366,7 +376,7 @@ data class PassengerFieldErrors(
             birthPlace,
             passportIssueDate,
             passportIssuePlace,
-        ).any { it != null }
+        ).any { it != null } || dynamicErrors.isNotEmpty()
 }
 
 data class BankAccountOption(
@@ -491,6 +501,13 @@ data class TicketRecord(
     val issuedAt: String,
     val status: String = "active",
     val amount: Double? = null,
+    val companyName: String = "",
+    val bookingNumber: String = "",
+    val bookingStatus: String = "",
+    val paymentStatus: String = "",
+    val paymentChannel: String = "",
+    val currencyCode: String = "",
+    val gender: String? = null,
 )
 
 data class FeePolicy(
@@ -555,6 +572,7 @@ data class PendingBookingDraft(
 
 data class RegisterDraft(
     val fullName: String = "",
+    val username: String = "",
     val phoneCountryCode: String = "+967",
     val phone: String = "",
     val countryId: String = "",

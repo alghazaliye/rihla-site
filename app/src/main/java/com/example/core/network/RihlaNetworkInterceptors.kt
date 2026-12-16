@@ -103,7 +103,12 @@ class RihlaAuthCsrfInterceptor(
             csrfToken = csrf,
             deviceIdentifier = deviceIdentifier,
         )
-        val response = chain.proceed(built)
+        val configuredChain = chain
+            .withConnectTimeout(NetworkConfig.connectTimeoutSeconds.toInt(), TimeUnit.SECONDS)
+            .withReadTimeout(NetworkConfig.responseTimeoutSeconds.toInt(), TimeUnit.SECONDS)
+            .withWriteTimeout(NetworkConfig.responseTimeoutSeconds.toInt(), TimeUnit.SECONDS)
+
+        val response = configuredChain.proceed(built)
         captureCsrfFromResponse(response)
 
         val route = requestUrl.queryParameter("route").orEmpty()

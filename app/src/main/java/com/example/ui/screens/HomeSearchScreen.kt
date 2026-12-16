@@ -49,6 +49,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ElevatedAssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -83,10 +84,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.R
+import com.example.domain.model.AppSectionItem
 import com.example.domain.model.BackendConfigStatus
 import com.example.domain.model.BookingRecord
 import com.example.domain.model.CityOption
+import com.example.domain.model.HomeBannerElement
+import com.example.domain.model.HomeElementType
 import com.example.domain.model.TripSummary
 import com.example.ui.components.BackendStatusNoticeBanner
 import com.example.ui.components.BookingStatusChip
@@ -131,6 +136,10 @@ fun HomeSearchScreen(
     onOpenLogin: () -> Unit,
     onOpenDrawer: () -> Unit = {},
     unreadNotificationsCount: Int = 0,
+    appSections: List<AppSectionItem> = emptyList(),
+    homeElements: List<HomeBannerElement> = emptyList(),
+    onOpenSection: (String) -> Unit = {},
+    onOpenExternalUrl: (String) -> Unit = {},
 ) {
     var pickingOrigin by remember { mutableStateOf<Boolean?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -517,6 +526,61 @@ fun HomeSearchScreen(
                 }
             }
 
+            // Dynamic home sections quick chips (Sections 12)
+            val homeVisibleSections = remember(appSections, sessionState) {
+                appSections.filter { sec ->
+                    sec.isVisible &&
+                        sec.showOnHome &&
+                        (!sec.requiresLogin || sessionState is SessionState.Authenticated)
+                }.sortedBy { it.sortOrder }
+            }
+            if (homeVisibleSections.isNotEmpty()) {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = RihlaSpacing.lg),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(homeVisibleSections, key = { it.id }) { section ->
+                        ElevatedAssistChip(
+                            onClick = { onOpenSection(section.sectionKey) },
+                            label = { Text(section.localizedTitle(isArabic)) },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("home_section_chip_${section.sectionKey}"),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(RihlaSpacing.sm))
+            }
+
+            // Dynamic CMS Banners, Notices & Quick Links (Section 12)
+            val visibleElements = remember(homeElements) {
+                homeElements.filter { it.isVisible }.sortedBy { it.sortOrder }
+            }
+            if (visibleElements.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = RihlaSpacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(RihlaSpacing.sm),
+                ) {
+                    visibleElements.forEach { el ->
+                        DynamicHomeElementCard(
+                            element = el,
+                            isArabic = isArabic,
+                            onClick = {
+                                when {
+                                    !el.linkTarget.isNullOrBlank() -> onOpenSection(el.linkTarget)
+                                    !el.linkUrl.isNullOrBlank() -> onOpenExternalUrl(el.linkUrl)
+                                }
+                            },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(RihlaSpacing.md))
+            }
+
             // Upcoming Bookings quick section ONLY when signed in and real bookings exist
             if (sessionState is SessionState.Authenticated && upcomingBookings.isNotEmpty()) {
                 Column(
@@ -898,6 +962,67 @@ private fun CitySelectorRow(
                     color = if (selectedCity != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = if (selectedCity != null) FontWeight.Bold else FontWeight.Normal,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DynamicHomeElementCard(
+    element: HomeBannerElement,
+    isArabic: Boolean,
+    onClick: () -> Unit,
+) {
+    val clickable = !element.linkTarget.isNullOrBlank() || !element.linkUrl.isNullOrBlank()
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (clickable) Modifier.clickable(onClick = onClick) else Modifier)
+            .testTag("home_dynamic_element_${element.id}"),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = if (element.elementType == HomeElementType.TEXT) {
+                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            },
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (!element.imageUrl.isNullOrBlank() && element.elementType == HomeElementType.BANNER) {
+                AsyncImage(
+                    model = element.imageUrl,
+                    contentDescription = element.localizedTitle(isArabic),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(132.dp),
+                )
+            }
+            val title = element.localizedTitle(isArabic)
+            val body = element.localizedBody(isArabic)
+            if (title.isNotBlank() || body.isNotBlank()) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (title.isNotBlank()) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    if (body.isNotBlank()) {
+                        Text(
+                            text = body,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
     }

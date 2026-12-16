@@ -88,6 +88,8 @@ fun CustomerSecurityScreen(
     onRevokeOtherSessions: () -> Unit,
     onRequestFieldVerification: (field: String, value: String) -> Unit,
     onBack: () -> Unit,
+    onTrustCurrentDevice: () -> Unit = {},
+    onUntrustDevice: (String) -> Unit = {},
 ) {
     val semantic = LocalRihlaSemanticColors.current
     val profile = securityState.customerProfile
@@ -411,6 +413,119 @@ fun CustomerSecurityScreen(
                                             text = if (isArabic) "تسجيل الخروج من جميع الأجهزة الأخرى" else "Sign Out Other Devices",
                                             color = MaterialTheme.colorScheme.error,
                                         )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Trusted Devices (`me/devices`)
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Icons.Filled.VerifiedUser, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    text = stringResource(R.string.trusted_devices_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onTrustCurrentDevice,
+                                enabled = securityState.deviceActionId == null,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("trust_current_device_button"),
+                            ) {
+                                Text(if (isArabic) "توثيق هذا الجهاز" else "Trust Device")
+                            }
+                        }
+                        InlineErrorBanner(message = securityState.devicesError)
+                        securityState.devicesMessage?.let { msg ->
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = semantic.successContainer,
+                            ) {
+                                Text(msg, color = semantic.success, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+                            }
+                        }
+                        when {
+                            securityState.isLoadingDevices -> LoadingSkeletonList(count = 1)
+                            securityState.devices.isEmpty() -> Text(
+                                text = if (isArabic) "لا توجد أجهزة مسجلة حتى الآن." else "No registered devices yet.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            else -> {
+                                securityState.devices.forEach { device ->
+                                    Surface(
+                                        shape = MaterialTheme.shapes.small,
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(10.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    text = device.deviceName.ifBlank { device.deviceIdentifier },
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                                Text(
+                                                    text = listOfNotNull(
+                                                        device.platform.takeIf { it.isNotBlank() },
+                                                        device.lastSeenAt?.takeIf { it.isNotBlank() },
+                                                    ).joinToString(" • ").ifBlank { device.lastIpAddress },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                                val statusText = when {
+                                                    device.blocked -> if (isArabic) "محظور" else "Blocked"
+                                                    device.expired -> if (isArabic) "منتهي الصلاحية" else "Expired"
+                                                    device.isTrusted -> if (isArabic) "موثوق" else "Trusted"
+                                                    else -> if (isArabic) "غير موثوق" else "Untrusted"
+                                                }
+                                                Text(
+                                                    text = statusText,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (device.isTrusted && !device.blocked && !device.expired) semantic.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            }
+                                            if (device.isTrusted && !device.blocked) {
+                                                TextButton(
+                                                    onClick = { onUntrustDevice(device.deviceIdentifier) },
+                                                    enabled = securityState.deviceActionId == null,
+                                                    modifier = Modifier.testTag("untrust_device_${device.deviceIdentifier}"),
+                                                ) {
+                                                    Text(
+                                                        if (isArabic) "إلغاء الوثوق" else "Untrust",
+                                                        color = MaterialTheme.colorScheme.error,
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

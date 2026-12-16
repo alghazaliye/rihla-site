@@ -3,14 +3,24 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.core.config.NetworkConfig
 import com.example.core.network.ApiResult
+import com.example.core.network.ErrorReportQueueManager
 import com.example.data.repository.RihlaRepository
+import com.example.domain.model.AndroidAppSettings
 import com.example.domain.model.AppLanguage
+import com.example.domain.model.AppSectionItem
+import com.example.domain.model.AppStatusInfo
+import com.example.domain.model.AppVersionInfo
 import com.example.domain.model.BackendConfigStatus
+import com.example.domain.model.HomeBannerElement
 import com.example.domain.model.PendingBookingDraft
 import com.example.domain.model.ThemeMode
+import com.example.domain.model.TimezoneOption
 import com.example.domain.model.UserProfile
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +36,7 @@ sealed interface SessionState {
 
 class RihlaAppViewModel(
     private val repository: RihlaRepository,
+    private val errorReportQueue: ErrorReportQueueManager? = null,
 ) : ViewModel() {
 
     val language: StateFlow<AppLanguage> = repository.languageFlow
@@ -34,11 +45,44 @@ class RihlaAppViewModel(
     val themeMode: StateFlow<ThemeMode> = repository.themeModeFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeMode.DARK)
 
+    val onboardingSeen: StateFlow<Boolean> = repository.onboardingSeenFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    val currentTimezone: StateFlow<String> = repository.timezoneFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "Asia/Riyadh")
+
     private val _sessionState = MutableStateFlow<SessionState>(SessionState.Checking)
     val sessionState: StateFlow<SessionState> = _sessionState.asStateFlow()
 
     private val _splashError = MutableStateFlow<String?>(null)
     val splashError: StateFlow<String?> = _splashError.asStateFlow()
+
+    private val _appStatus = MutableStateFlow(AppStatusInfo())
+    val appStatus: StateFlow<AppStatusInfo> = _appStatus.asStateFlow()
+
+    private val _appSettings = MutableStateFlow(AndroidAppSettings())
+    val appSettings: StateFlow<AndroidAppSettings> = _appSettings.asStateFlow()
+
+    private val _appVersion = MutableStateFlow(AppVersionInfo())
+    val appVersion: StateFlow<AppVersionInfo> = _appVersion.asStateFlow()
+
+    private val _appSections = MutableStateFlow<List<AppSectionItem>>(emptyList())
+    val appSections: StateFlow<List<AppSectionItem>> = _appSections.asStateFlow()
+
+    private val _homeElements = MutableStateFlow<List<HomeBannerElement>>(emptyList())
+    val homeElements: StateFlow<List<HomeBannerElement>> = _homeElements.asStateFlow()
+
+    private val _availableTimezones = MutableStateFlow<List<TimezoneOption>>(emptyList())
+    val availableTimezones: StateFlow<List<TimezoneOption>> = _availableTimezones.asStateFlow()
+
+    private val _timezoneSaving = MutableStateFlow(false)
+    val timezoneSaving: StateFlow<Boolean> = _timezoneSaving.asStateFlow()
+
+    private val _timezoneMessage = MutableStateFlow<String?>(null)
+    val timezoneMessage: StateFlow<String?> = _timezoneMessage.asStateFlow()
+
+    private val _optionalUpdateDismissed = MutableStateFlow(false)
+    val optionalUpdateDismissed: StateFlow<Boolean> = _optionalUpdateDismissed.asStateFlow()
 
     private val _pendingReturnRoute = MutableStateFlow<String?>(null)
     val pendingReturnRoute: StateFlow<String?> = _pendingReturnRoute.asStateFlow()
@@ -72,8 +116,56 @@ class RihlaAppViewModel(
                 }
                 is ApiResult.Success -> Unit
             }
+
+            coroutineScope {
+                val statusDef = async { repository.getAppStatus() }
+                val settingsDef = async { repository.getAndroidAppSettings() }
+                val versionDef = async { repository.checkAppVersion(BuildConfig.VERSION_NAME) }
+                val sectionsDef = async { repository.getAndroidAppSections() }
+                val homeDef = async { repository.getAndroidAppHomeElements() }
+
+                val loadedSettings = (settingsDef.await() as? ApiResult.Success)?.data
+                if (loadedSettings != null) {
+                    _appSettings.value = loadedSettings
+                }
+                val loadedStatus = (statusDef.await() as? ApiResult.Success)?.data
+                if (loadedStatus != null) {
+                    _appStatus.value = loadedStatus.copy(
+                        maintenanceMode = loadedStatus.maintenanceMode || (loadedSettings?.maintenanceMode == true),
+                        maintenanceMessage = loadedStatus.maintenanceMessage.ifBlank {
+                            loadedSettings?.maintenanceMessage.orEmpty()
+                        },
+                    )
+                } else if (loadedSettings?.maintenanceMode == true) {
+                    _appStatus.value = _appStatus.value.copy(
+                        maintenanceMode = true,
+                        maintenanceMessage = loadedSettings.maintenanceMessage,
+                    )
+                }
+
+                (versionDef.await() as? ApiResult.Success)?.data?.let {
+                    _appVersion.value = it
+                }
+                (sectionsDef.await() as? ApiResult.Success)?.data?.let { list ->
+                    _appSections.value = list.sortedBy { it.sortOrder }
+                }
+                (homeDef.await() as? ApiResult.Success)?.data?.let { list ->
+                    _homeElements.value = list.filter { it.isVisible }.sortedBy { it.sortOrder }
+                }
+            }
+
+            // Flush any previously queued deferred error reports once connectivity is up
+            runCatching {
+                errorReportQueue?.flushPending { report ->
+                    repository.submitErrorReport(report) is ApiResult.Success
+                }
+            }
+
             when (val me = repository.getCurrentUser()) {
-                is ApiResult.Success -> _sessionState.value = SessionState.Authenticated(me.data)
+                is ApiResult.Success -> {
+                    _sessionState.value = SessionState.Authenticated(me.data)
+                    repository.getMyTimezone()
+                }
                 is ApiResult.Error -> _sessionState.value = SessionState.Guest
             }
         }
@@ -83,12 +175,85 @@ class RihlaAppViewModel(
         _sessionExpiredMessage.value = null
         if (user != null) {
             _sessionState.value = SessionState.Authenticated(user)
+            viewModelScope.launch { repository.getMyTimezone() }
         } else {
             viewModelScope.launch {
                 when (val me = repository.getCurrentUser()) {
-                    is ApiResult.Success -> _sessionState.value = SessionState.Authenticated(me.data)
+                    is ApiResult.Success -> {
+                        _sessionState.value = SessionState.Authenticated(me.data)
+                        repository.getMyTimezone()
+                    }
                     is ApiResult.Error -> _sessionState.value = SessionState.Guest
                 }
+            }
+        }
+    }
+
+    fun markOnboardingSeen() {
+        viewModelScope.launch {
+            repository.setOnboardingSeen(true)
+        }
+    }
+
+    fun dismissOptionalUpdate() {
+        _optionalUpdateDismissed.value = true
+    }
+
+    fun loadTimezones() {
+        viewModelScope.launch {
+            when (val res = repository.getTimezones()) {
+                is ApiResult.Success -> _availableTimezones.value = res.data
+                is ApiResult.Error -> Unit
+            }
+            if (_sessionState.value is SessionState.Authenticated) {
+                repository.getMyTimezone()
+            }
+        }
+    }
+
+    fun updateTimezone(timezone: String, isArabic: Boolean) {
+        if (_timezoneSaving.value) return
+        viewModelScope.launch {
+            _timezoneSaving.value = true
+            _timezoneMessage.value = null
+            when (val res = repository.updateMyTimezone(timezone)) {
+                is ApiResult.Success -> {
+                    _timezoneMessage.value = if (isArabic) {
+                        "تم تحديث المنطقة الزمنية إلى ${res.data.timezone}"
+                    } else {
+                        "Timezone updated to ${res.data.timezone}"
+                    }
+                }
+                is ApiResult.Error -> {
+                    _timezoneMessage.value = res.error.userMessage
+                }
+            }
+            _timezoneSaving.value = false
+        }
+    }
+
+    fun clearTimezoneMessage() {
+        _timezoneMessage.value = null
+    }
+
+    fun reportError(
+        screen: String,
+        operation: String,
+        errorCode: String,
+        message: String,
+        details: Map<String, String> = emptyMap(),
+    ) {
+        val queue = errorReportQueue ?: return
+        viewModelScope.launch {
+            queue.enqueue(
+                message = message,
+                screen = screen,
+                operation = operation,
+                errorCode = errorCode,
+                details = details,
+            )
+            queue.flushPending { report ->
+                repository.submitErrorReport(report) is ApiResult.Success
             }
         }
     }
@@ -137,10 +302,13 @@ class RihlaAppViewModel(
         }
     }
 
-    class Factory(private val repository: RihlaRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val repository: RihlaRepository,
+        private val errorReportQueue: ErrorReportQueueManager? = null,
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return RihlaAppViewModel(repository) as T
+            return RihlaAppViewModel(repository, errorReportQueue) as T
         }
     }
 }

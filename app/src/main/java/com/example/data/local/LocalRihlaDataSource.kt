@@ -3,19 +3,34 @@ package com.example.data.local
 import com.example.core.network.ApiError
 import com.example.core.network.ApiResult
 import com.example.data.repository.LoginOutcome
+import com.example.domain.model.AndroidAppSettings
 import com.example.domain.model.AppNotification
+import com.example.domain.model.AppSectionItem
+import com.example.domain.model.AppStatusInfo
+import com.example.domain.model.AppUpdateType
+import com.example.domain.model.AppVersionInfo
 import com.example.domain.model.BankAccountOption
 import com.example.domain.model.BookingRecord
 import com.example.domain.model.BookingStatus
 import com.example.domain.model.BusSeat
 import com.example.domain.model.CityOption
 import com.example.domain.model.CountryOption
+import com.example.domain.model.HomeBannerElement
+import com.example.domain.model.HomeElementType
 import com.example.domain.model.OtpChallenge
 import com.example.domain.model.OtpChannel
 import com.example.domain.model.OtpPurpose
+import com.example.domain.model.PassengerFieldDef
+import com.example.domain.model.PassengerFieldType
 import com.example.domain.model.PassengerForm
 import com.example.domain.model.PassengerGender
+import com.example.domain.model.PassportDocument
+import com.example.domain.model.PassportRule
+import com.example.domain.model.PassportRulesConfig
 import com.example.domain.model.PaymentChannelOption
+import com.example.domain.model.RegistrationSettings
+import com.example.domain.model.SavedPassenger
+import com.example.domain.model.SavedPassengerUpsert
 import com.example.domain.model.SeatLayoutType
 import com.example.domain.model.SeatMap
 import com.example.domain.model.SeatNumberingMode
@@ -23,11 +38,19 @@ import com.example.domain.model.SeatOccupantGender
 import com.example.domain.model.SeatStatus
 import com.example.domain.model.SeatType
 import com.example.domain.model.TicketRecord
+import com.example.domain.model.TicketTemplate
+import com.example.domain.model.TimezoneOption
 import com.example.domain.model.TripDetail
 import com.example.domain.model.TripSegment
 import com.example.domain.model.TripStop
 import com.example.domain.model.TripSummary
+import com.example.domain.model.TrustedDeviceItem
+import com.example.domain.model.TrustedDevicePolicy
+import com.example.domain.model.TrustedDeviceStatus
+import com.example.domain.model.TrustedDeviceTrustResult
 import com.example.domain.model.UserProfile
+import com.example.domain.model.UserTimezoneInfo
+import com.example.domain.model.VisaTypeOption
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -157,6 +180,45 @@ class LocalRihlaDataSource {
     private val bookings = mutableListOf<BookingRecord>()
     private val tickets = mutableMapOf<String, TicketRecord>()
     private val notifications = mutableListOf<AppNotification>()
+    private val savedPassengers = mutableListOf(
+        SavedPassenger(
+            id = "sp-101",
+            customerId = "u-demo-1",
+            nationalityCountryId = "1",
+            nationalityName = "اليمن",
+            nationalityCode = "YE",
+            fullNameAr = "عمر الغزالي",
+            gender = PassengerGender.MALE,
+            phoneCountryCode = "+967",
+            phone = "771234567",
+            birthDate = "1994-05-12",
+            birthPlace = "صنعاء",
+            passportIssueDate = "2023-02-15",
+            passportIssuePlace = "صنعاء",
+            visaTypeId = "vt-visit",
+            visaTypeName = "تأشيرة زيارة",
+            visaNumber = "V994412",
+            passportNumberMasked = "09••••71",
+            hasPassportImage = false,
+            consentSave = true,
+        ),
+    )
+    private val trustedDevices = mutableListOf(
+        TrustedDeviceItem(
+            id = "dev-1",
+            deviceIdentifier = "local-android-demo",
+            deviceName = "Android Device (هذا الجهاز)",
+            deviceType = "mobile",
+            platform = "android",
+            operatingSystem = "Android",
+            lastIpAddress = "100.88.166.4",
+            isTrusted = true,
+            trustedAt = "${dateOffset(0)} 08:00:00",
+            lastSeenAt = "${dateOffset(0)} 09:00:00",
+        ),
+    )
+    private var currentTimezone = "Asia/Riyadh"
+    private var savedPassengerSeq = 102
     private var bookingSequence = 103
 
     private val seedTrips: List<SeedTrip> = buildSeedTrips()
@@ -767,9 +829,27 @@ class LocalRihlaDataSource {
         ApiResult.Success(updated)
     }
 
-    fun getTickets(): ApiResult<List<TicketRecord>> = synchronized(lock) {
+    fun getTickets(
+        bookingId: String? = null,
+        status: String? = null,
+        bookingDateFrom: String? = null,
+        bookingDateTo: String? = null,
+        travelDateFrom: String? = null,
+        travelDateTo: String? = null,
+    ): ApiResult<List<TicketRecord>> = synchronized(lock) {
         if (activeUserId == null) return ApiResult.Error(ApiError.SessionExpired())
-        ApiResult.Success(tickets.values.toList())
+        val normalizedStatus = status?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != "all" }
+        val filtered = tickets.values.filter { ticket ->
+            val matchBooking = bookingId.isNullOrBlank() || ticket.bookingId == bookingId
+            val matchStatus = normalizedStatus == null || ticket.status.equals(normalizedStatus, ignoreCase = true)
+            val issuedDate = ticket.issuedAt.take(10)
+            val matchBookingFrom = bookingDateFrom.isNullOrBlank() || (issuedDate.isNotBlank() && issuedDate >= bookingDateFrom)
+            val matchBookingTo = bookingDateTo.isNullOrBlank() || (issuedDate.isNotBlank() && issuedDate <= bookingDateTo)
+            val matchTravelFrom = travelDateFrom.isNullOrBlank() || ticket.departureTime.take(10) >= travelDateFrom
+            val matchTravelTo = travelDateTo.isNullOrBlank() || ticket.departureTime.take(10) <= travelDateTo
+            matchBooking && matchStatus && matchBookingFrom && matchBookingTo && matchTravelFrom && matchTravelTo
+        }
+        ApiResult.Success(filtered)
     }
 
     fun getTicketDetail(ticketId: String): ApiResult<TicketRecord> = synchronized(lock) {
@@ -777,6 +857,243 @@ class LocalRihlaDataSource {
         val found = tickets[ticketId]
             ?: return ApiResult.Error(ApiError.NotFound("التذكرة غير موجودة."))
         ApiResult.Success(found)
+    }
+
+    fun getAppStatus(): ApiResult<AppStatusInfo> = ApiResult.Success(
+        AppStatusInfo(
+            maintenanceMode = false,
+            appName = "رِحلة",
+            trustedDevicePolicy = TrustedDevicePolicy(
+                trustedDevicesEnabled = true,
+                trustDays = 30,
+                sessionDays = 30,
+                requireOtpNewDevice = false,
+            ),
+        ),
+    )
+
+    fun getAppVersion(): ApiResult<AppVersionInfo> = ApiResult.Success(
+        AppVersionInfo(updateType = AppUpdateType.NONE, forceUpdate = false),
+    )
+
+    fun getAndroidAppSettings(): ApiResult<AndroidAppSettings> = ApiResult.Success(
+        AndroidAppSettings(
+            appName = "رِحلة",
+            introText = "سافر براحة عبر شبكة خطوط النقل الدولي والداخلي، مع حجز مقاعد فوري وتذاكر إلكترونية موثوقة.",
+            connectTimeoutSeconds = 20,
+            responseTimeoutSeconds = 30,
+        ),
+    )
+
+    fun getAndroidAppSections(): ApiResult<List<AppSectionItem>> = ApiResult.Success(
+        listOf(
+            AppSectionItem(id = "sec-trips", sectionKey = "trips", titleAr = "الرحلات", titleEn = "Trips", showOnHome = true, showInNav = true, sortOrder = 1),
+            AppSectionItem(id = "sec-bookings", sectionKey = "bookings", titleAr = "حجوزاتي", titleEn = "My Bookings", showOnHome = true, showInNav = true, requiresLogin = true, sortOrder = 2),
+            AppSectionItem(id = "sec-tickets", sectionKey = "tickets", titleAr = "التذاكر", titleEn = "Tickets", showOnHome = true, showInNav = true, requiresLogin = true, sortOrder = 3),
+            AppSectionItem(id = "sec-passengers", sectionKey = "passengers", titleAr = "المسافرون المحفوظون", titleEn = "Saved Passengers", showOnHome = false, showInNav = true, requiresLogin = true, sortOrder = 4),
+        ),
+    )
+
+    fun getAndroidAppHomeElements(): ApiResult<List<HomeBannerElement>> = ApiResult.Success(
+        listOf(
+            HomeBannerElement(
+                id = "home-1",
+                elementType = HomeElementType.BANNER,
+                titleAr = "احجز مقعدك بسهولة من أي مدينة",
+                titleEn = "Book your seat easily",
+                bodyAr = "رحلات يومية مباشرة وغير مباشرة بحافلات VIP وسياحي",
+                bodyEn = "Daily direct and indirect trips with VIP & Tourist coaches",
+                sortOrder = 1,
+            ),
+            HomeBannerElement(
+                id = "home-2",
+                elementType = HomeElementType.TEXT,
+                titleAr = "تنبيه المسافرين",
+                titleEn = "Traveler Notice",
+                bodyAr = "يرجى التأكد من صلاحية جواز السفر والتواجد قبل موعد الانطلاق بـ 30 دقيقة.",
+                bodyEn = "Ensure passport validity and arrive 30 minutes before departure.",
+                sortOrder = 2,
+            ),
+        ),
+    )
+
+    fun getRegistrationSettings(): ApiResult<RegistrationSettings> = ApiResult.Success(RegistrationSettings())
+
+    fun getPassengerFields(): ApiResult<List<PassengerFieldDef>> = ApiResult.Success(
+        listOf(
+            PassengerFieldDef(id = "pf-name", fieldKey = "full_name_ar", nameAr = "الاسم الكامل", nameEn = "Full Name", fieldType = PassengerFieldType.TEXT, isRequired = true, minLength = 3, sortOrder = 1),
+            PassengerFieldDef(id = "pf-gender", fieldKey = "gender", nameAr = "الجنس", nameEn = "Gender", fieldType = PassengerFieldType.SELECT, isRequired = true, sortOrder = 2),
+            PassengerFieldDef(id = "pf-bplace", fieldKey = "birth_place", nameAr = "مكان الميلاد", nameEn = "Birth Place", fieldType = PassengerFieldType.TEXT, isRequired = true, minLength = 2, sortOrder = 3),
+            PassengerFieldDef(id = "pf-bdate", fieldKey = "birth_date", nameAr = "تاريخ الميلاد", nameEn = "Birth Date", fieldType = PassengerFieldType.DATE, isRequired = true, sortOrder = 4),
+            PassengerFieldDef(id = "pf-passport", fieldKey = "passport_number", nameAr = "رقم الجواز", nameEn = "Passport Number", fieldType = PassengerFieldType.PASSPORT_NUMBER, isRequired = true, sortOrder = 5),
+            PassengerFieldDef(id = "pf-iplace", fieldKey = "passport_issue_place", nameAr = "مكان إصدار الجواز", nameEn = "Passport Issue Place", fieldType = PassengerFieldType.TEXT, isRequired = true, minLength = 2, sortOrder = 6),
+            PassengerFieldDef(id = "pf-idate", fieldKey = "passport_issue_date", nameAr = "تاريخ إصدار الجواز", nameEn = "Passport Issue Date", fieldType = PassengerFieldType.DATE, isRequired = true, sortOrder = 7),
+            PassengerFieldDef(id = "pf-pcode", fieldKey = "phone_country_code", nameAr = "رمز الدولة", nameEn = "Country Code", fieldType = PassengerFieldType.PHONE, isRequired = true, sortOrder = 8),
+            PassengerFieldDef(id = "pf-phone", fieldKey = "phone", nameAr = "رقم الهاتف", nameEn = "Phone Number", fieldType = PassengerFieldType.PHONE, isRequired = true, sortOrder = 9),
+            PassengerFieldDef(id = "pf-nat", fieldKey = "nationality", nameAr = "الجنسية", nameEn = "Nationality", fieldType = PassengerFieldType.SELECT, isRequired = false, sortOrder = 10),
+            PassengerFieldDef(id = "pf-vtype", fieldKey = "visa_type", nameAr = "نوع التأشيرة", nameEn = "Visa Type", fieldType = PassengerFieldType.SELECT, isRequired = false, sortOrder = 11),
+            PassengerFieldDef(id = "pf-visa", fieldKey = "visa_number", nameAr = "رقم التأشيرة", nameEn = "Visa Number", fieldType = PassengerFieldType.VISA_NUMBER, isRequired = false, sortOrder = 12),
+            PassengerFieldDef(id = "pf-pimg", fieldKey = "passport_image", nameAr = "صورة الجواز", nameEn = "Passport Image", fieldType = PassengerFieldType.IMAGE, isRequired = false, sortOrder = 13),
+            PassengerFieldDef(id = "pf-save", fieldKey = "consent_save", nameAr = "حفظ بيانات المسافر للحجوزات القادمة", nameEn = "Save passenger for future bookings", fieldType = PassengerFieldType.SELECT, isRequired = false, sortOrder = 14),
+        ),
+    )
+
+    fun getVisaTypes(): ApiResult<List<VisaTypeOption>> = ApiResult.Success(
+        listOf(
+            VisaTypeOption(id = "vt-visit", code = "visit", nameAr = "تأشيرة زيارة", nameEn = "Visit Visa", requiresVisaNumber = true),
+            VisaTypeOption(id = "vt-work", code = "work", nameAr = "تأشيرة عمل", nameEn = "Work Visa", requiresVisaNumber = true),
+            VisaTypeOption(id = "vt-resident", code = "resident", nameAr = "إقامة نظامية", nameEn = "Resident", requiresVisaNumber = true, isResident = true),
+            VisaTypeOption(id = "vt-citizen", code = "citizen", nameAr = "مواطن / عبور", nameEn = "Citizen / Transit", requiresVisaNumber = false),
+        ),
+    )
+
+    fun getPassportRules(): ApiResult<PassportRulesConfig> = ApiResult.Success(
+        PassportRulesConfig(
+            general = PassportRule(minLength = 5, maxLength = 20),
+        ),
+    )
+
+    fun getTicketTemplate(): ApiResult<TicketTemplate> = ApiResult.Success(
+        TicketTemplate(
+            titleAr = "تذكرة سفر إلكترونية",
+            titleEn = "Electronic Boarding Pass",
+            footerText = "تُبرز التذكرة ورمز QR مع جواز السفر عند الصعود.",
+        ),
+    )
+
+    fun getTimezones(): ApiResult<List<TimezoneOption>> = ApiResult.Success(
+        listOf(
+            TimezoneOption("tz-riyadh", "Asia/Riyadh", "+03:00"),
+            TimezoneOption("tz-aden", "Asia/Aden", "+03:00"),
+            TimezoneOption("tz-dubai", "Asia/Dubai", "+04:00"),
+            TimezoneOption("tz-cairo", "Africa/Cairo", "+02:00"),
+            TimezoneOption("tz-utc", "UTC", "+00:00"),
+        ),
+    )
+
+    fun getMyTimezone(): ApiResult<UserTimezoneInfo> = synchronized(lock) {
+        if (activeUserId == null) return ApiResult.Error(ApiError.SessionExpired())
+        ApiResult.Success(UserTimezoneInfo(timezone = currentTimezone, source = "account"))
+    }
+
+    fun updateMyTimezone(timezone: String): ApiResult<UserTimezoneInfo> = synchronized(lock) {
+        if (activeUserId == null) return ApiResult.Error(ApiError.SessionExpired())
+        currentTimezone = timezone.trim().ifBlank { "Asia/Riyadh" }
+        ApiResult.Success(UserTimezoneInfo(timezone = currentTimezone, source = "account"))
+    }
+
+    fun getSavedPassengers(): ApiResult<List<SavedPassenger>> = synchronized(lock) {
+        if (activeUserId == null) return ApiResult.Error(ApiError.SessionExpired())
+        ApiResult.Success(savedPassengers.filter { it.isActive })
+    }
+
+    fun createSavedPassenger(input: SavedPassengerUpsert): ApiResult<SavedPassenger> = synchronized(lock) {
+        if (activeUserId == null) return ApiResult.Error(ApiError.SessionExpired())
+        val rawPassport = input.passportNumber.orEmpty().trim()
+        val masked = if (rawPassport.length >= 4) {
+            "${rawPassport.take(2)}••••${rawPassport.takeLast(2)}"
+        } else if (rawPassport.isNotEmpty()) {
+            "••${rawPassport.takeLast(2)}"
+        } else ""
+        val created = SavedPassenger(
+            id = "sp-${savedPassengerSeq++}",
+            customerId = activeUserId.orEmpty(),
+            nationalityName = input.nationalityCode,
+            nationalityCode = input.nationalityCode,
+            fullNameAr = input.fullNameAr.trim(),
+            gender = input.gender,
+            phoneCountryCode = input.phoneCountryCode.trim(),
+            phone = input.phone.trim(),
+            birthDate = input.birthDate.trim(),
+            birthPlace = input.birthPlace.trim(),
+            passportIssueDate = input.passportIssueDate.trim(),
+            passportIssuePlace = input.passportIssuePlace.trim(),
+            visaTypeId = input.visaTypeId.takeIf { it.isNotBlank() },
+            visaNumber = input.visaNumber.trim(),
+            passportNumberMasked = masked,
+            hasPassportImage = !input.passportImagePath.isNullOrBlank(),
+            consentSave = input.consentSave,
+            dynamicFields = input.dynamicFields,
+        )
+        savedPassengers.add(0, created)
+        ApiResult.Success(created)
+    }
+
+    fun updateSavedPassenger(id: String, input: SavedPassengerUpsert): ApiResult<SavedPassenger> = synchronized(lock) {
+        if (activeUserId == null) return ApiResult.Error(ApiError.SessionExpired())
+        val idx = savedPassengers.indexOfFirst { it.id == id }
+        if (idx < 0) return ApiResult.Error(ApiError.NotFound("المسافر غير موجود."))
+        val old = savedPassengers[idx]
+        val rawPassport = input.passportNumber.orEmpty().trim()
+        val masked = if (rawPassport.length >= 4) {
+            "${rawPassport.take(2)}••••${rawPassport.takeLast(2)}"
+        } else old.passportNumberMasked
+        val updated = old.copy(
+            nationalityCode = input.nationalityCode.ifBlank { old.nationalityCode },
+            nationalityName = input.nationalityCode.ifBlank { old.nationalityName },
+            fullNameAr = input.fullNameAr.trim(),
+            gender = input.gender,
+            phoneCountryCode = input.phoneCountryCode.trim(),
+            phone = input.phone.trim(),
+            birthDate = input.birthDate.trim(),
+            birthPlace = input.birthPlace.trim(),
+            passportIssueDate = input.passportIssueDate.trim(),
+            passportIssuePlace = input.passportIssuePlace.trim(),
+            visaTypeId = input.visaTypeId.takeIf { it.isNotBlank() } ?: old.visaTypeId,
+            visaNumber = input.visaNumber.trim(),
+            passportNumberMasked = masked,
+            hasPassportImage = old.hasPassportImage || !input.passportImagePath.isNullOrBlank(),
+            consentSave = input.consentSave,
+            dynamicFields = input.dynamicFields,
+        )
+        savedPassengers[idx] = updated
+        ApiResult.Success(updated)
+    }
+
+    fun deleteSavedPassenger(id: String): ApiResult<Unit> = synchronized(lock) {
+        if (activeUserId == null) return ApiResult.Error(ApiError.SessionExpired())
+        val idx = savedPassengers.indexOfFirst { it.id == id }
+        if (idx < 0) return ApiResult.Error(ApiError.NotFound("المسافر غير موجود."))
+        savedPassengers.removeAt(idx)
+        ApiResult.Success(Unit)
+    }
+
+    fun uploadPassportDocument(sizeBytes: Long, mimeType: String): ApiResult<PassportDocument> = synchronized(lock) {
+        if (activeUserId == null) return ApiResult.Error(ApiError.SessionExpired())
+        ApiResult.Success(
+            PassportDocument(
+                path = "uploads/documents/demo_passport_${System.currentTimeMillis()}.jpg",
+                mimeType = mimeType,
+                sizeBytes = sizeBytes,
+            ),
+        )
+    }
+
+    fun getMyDevices(): ApiResult<List<TrustedDeviceItem>> = synchronized(lock) {
+        if (activeUserId == null) return ApiResult.Error(ApiError.SessionExpired())
+        ApiResult.Success(trustedDevices.toList())
+    }
+
+    fun checkDeviceStatus(deviceIdentifier: String): ApiResult<TrustedDeviceStatus> = ApiResult.Success(
+        TrustedDeviceStatus(
+            deviceIdentifier = deviceIdentifier,
+            known = true,
+            trusted = true,
+            requiresOtp = false,
+        ),
+    )
+
+    fun trustDevice(deviceIdentifier: String): ApiResult<TrustedDeviceTrustResult> = ApiResult.Success(
+        TrustedDeviceTrustResult(deviceIdentifier = deviceIdentifier, trustToken = "demo-trust-token"),
+    )
+
+    fun untrustDevice(deviceIdentifier: String): ApiResult<Unit> = synchronized(lock) {
+        for (i in trustedDevices.indices) {
+            if (trustedDevices[i].deviceIdentifier == deviceIdentifier) {
+                trustedDevices[i] = trustedDevices[i].copy(isTrusted = false)
+            }
+        }
+        ApiResult.Success(Unit)
     }
 
     fun getNotifications(): ApiResult<List<AppNotification>> = synchronized(lock) {

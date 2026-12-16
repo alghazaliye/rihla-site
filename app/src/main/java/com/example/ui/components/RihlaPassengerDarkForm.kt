@@ -1,5 +1,9 @@
 package com.example.ui.components
 
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import com.example.core.validation.SeatLayoutCalculator
 import androidx.compose.animation.expandVertically
@@ -61,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -79,9 +84,11 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.domain.model.BankAccountOption
 import com.example.domain.model.PassengerFieldErrors
+import com.example.domain.model.PassengerFieldType
 import com.example.domain.model.PassengerForm
 import com.example.domain.model.PassengerGender
 import com.example.domain.model.PaymentChannelOption
+import com.example.domain.model.SavedPassenger
 import com.example.domain.model.UserProfile
 import com.example.ui.theme.LocalRihlaSemanticColors
 import com.example.ui.viewmodel.BookingFlowUiState
@@ -121,12 +128,35 @@ fun InlinePassengerBookingCard(
     onClearReceiptImage: () -> Unit,
     onSubmitBookingRequest: () -> Unit,
     onEditSeats: () -> Unit = {},
+    onApplySavedPassenger: (Int, SavedPassenger) -> Unit = { _, _ -> },
+    onUploadPassportDocument: (Int, ByteArray, String, String) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val semantic = LocalRihlaSemanticColors.current
     val hasSelectedSeats = state.selectedSeats.isNotEmpty()
     var activePassengerIndex by remember(state.passengers.size) { mutableIntStateOf(0) }
     var dateDialogTarget by remember { mutableStateOf<Pair<Int, InlineDateTarget>?>(null) }
+
+    val handlePassportDocUri: (android.net.Uri) -> Unit = { uri ->
+        val safeIdx = activePassengerIndex.coerceIn(0, (state.passengers.size - 1).coerceAtLeast(0))
+        val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+        var fileName = "passport.jpg"
+        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val col = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (cursor.moveToFirst() && col >= 0) fileName = cursor.getString(col) ?: fileName
+        }
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        if (bytes != null) onUploadPassportDocument(safeIdx, bytes, fileName, mime)
+    }
+
+    val passportPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri -> if (uri != null) handlePassportDocUri(uri) }
+
+    val passportPdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) handlePassportDocUri(uri) }
 
     LaunchedEffect(state.passengerErrors) {
         val firstInvalid = state.passengerErrors.entries.firstOrNull { it.value.hasErrors }?.key
@@ -271,7 +301,7 @@ fun InlinePassengerBookingCard(
                                     shape = RoundedCornerShape(50),
                                     color = when {
                                         selected -> semantic.tripCardElectricBlue
-                                        hasErr -> Color(0xFF451A1A)
+                                        hasErr -> if (semantic.isDarkPalette) Color(0xFF451A1A) else Color(0xFFFEE2E2)
                                         else -> semantic.formFieldBg
                                     },
                                     border = BorderStroke(
@@ -294,7 +324,7 @@ fun InlinePassengerBookingCard(
                                             } else {
                                                 "Passenger ${idx + 1} (${pForm.seatNumber})"
                                             },
-                                            color = Color.White,
+                                            color = if (selected) Color.White else semantic.tripCardTextPrimary,
                                             fontSize = 12.5.sp,
                                             fontWeight = FontWeight.SemiBold,
                                         )
@@ -317,6 +347,47 @@ fun InlinePassengerBookingCard(
                     val errors = state.passengerErrors[safeIdx] ?: PassengerFieldErrors()
 
                     if (form != null) {
+                        // Saved passengers quick-fill chips
+                        if (state.savedPassengers.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = if (isArabic) "تعبئة من المسافرين المحفوظين" else "Fill from Saved Passengers",
+                                    color = semantic.tripCardCyanAccent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    state.savedPassengers.forEach { saved ->
+                                        val isPicked = form.savedPassengerId == saved.id
+                                        Surface(
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .clip(RoundedCornerShape(50))
+                                                .clickable { onApplySavedPassenger(safeIdx, saved) }
+                                                .testTag("inline_saved_passenger_${safeIdx}_${saved.id}"),
+                                            shape = RoundedCornerShape(50),
+                                            color = if (isPicked) semantic.tripCardElectricBlue else semantic.formFieldBg,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (isPicked) semantic.tripCardCyanAccent else semantic.formFieldBorder,
+                                            ),
+                                        ) {
+                                            Text(
+                                                text = saved.fullNameAr,
+                                                color = if (isPicked) Color.White else semantic.tripCardTextPrimary,
+                                                fontSize = 12.sp,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // 1. الاسم الكامل *
                         DarkFormTextField(
                             label = if (isArabic) "الاسم الكامل" else "Full Name",
@@ -359,7 +430,11 @@ fun InlinePassengerBookingCard(
 
                         // 5. رقم الجواز *
                         DarkFormTextField(
-                            label = if (isArabic) "رقم الجواز" else "Passport Number",
+                            label = if (!form.maskedPassportHint.isNullOrBlank()) {
+                                if (isArabic) "رقم الجواز (${form.maskedPassportHint})" else "Passport (${form.maskedPassportHint})"
+                            } else {
+                                if (isArabic) "رقم الجواز" else "Passport Number"
+                            },
                             value = form.passportNumber,
                             placeholder = "",
                             error = errors.passportNumber,
@@ -403,6 +478,228 @@ fun InlinePassengerBookingCard(
                             codeTestTag = "passenger_${safeIdx}_phone_code",
                             phoneTestTag = "passenger_${safeIdx}_phone",
                         )
+
+                        // 9. الجنسية ونوع التأشيرة (عند توفرها من الخادم)
+                        if (state.countries.isNotEmpty()) {
+                            var natMenu by remember { mutableStateOf(false) }
+                            Box {
+                                DarkDateSelectorField(
+                                    label = if (isArabic) "الجنسية" else "Nationality",
+                                    value = form.nationalityName.ifBlank { form.nationalityCode },
+                                    placeholder = if (isArabic) "اختر الجنسية" else "Select nationality",
+                                    error = null,
+                                    onClick = { natMenu = true },
+                                    testTag = "passenger_${safeIdx}_nationality",
+                                )
+                                DropdownMenu(
+                                    expanded = natMenu,
+                                    onDismissRequest = { natMenu = false },
+                                    containerColor = semantic.tripCardSurface,
+                                ) {
+                                    state.countries.forEach { country ->
+                                        DropdownMenuItem(
+                                            text = { Text(country.name, color = semantic.tripCardTextPrimary) },
+                                            onClick = {
+                                                onUpdatePassenger(safeIdx) {
+                                                    it.copy(nationalityCode = country.id, nationalityName = country.name)
+                                                }
+                                                natMenu = false
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (state.visaTypes.isNotEmpty()) {
+                            var visaMenu by remember { mutableStateOf(false) }
+                            val selectedVisa = state.visaTypes.firstOrNull { it.id == form.visaTypeId }
+                            Box {
+                                DarkDateSelectorField(
+                                    label = if (isArabic) "نوع التأشيرة" else "Visa Type",
+                                    value = selectedVisa?.localizedName(isArabic).orEmpty(),
+                                    placeholder = if (isArabic) "اختر نوع التأشيرة" else "Select visa type",
+                                    error = null,
+                                    onClick = { visaMenu = true },
+                                    testTag = "passenger_${safeIdx}_visa_type",
+                                )
+                                DropdownMenu(
+                                    expanded = visaMenu,
+                                    onDismissRequest = { visaMenu = false },
+                                    containerColor = semantic.tripCardSurface,
+                                ) {
+                                    state.visaTypes.forEach { visa ->
+                                        DropdownMenuItem(
+                                            text = { Text(visa.localizedName(isArabic), color = semantic.tripCardTextPrimary) },
+                                            onClick = {
+                                                onUpdatePassenger(safeIdx) { it.copy(visaTypeId = visa.id) }
+                                                visaMenu = false
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            if (selectedVisa?.requiresVisaNumber == true || form.visaNumber.isNotBlank()) {
+                                DarkFormTextField(
+                                    label = if (isArabic) "رقم التأشيرة" else "Visa Number",
+                                    value = form.visaNumber,
+                                    placeholder = "",
+                                    error = errors.dynamicErrors["visa_number"],
+                                    forceLtr = true,
+                                    onValueChange = { v -> onUpdatePassenger(safeIdx) { it.copy(visaNumber = v) } },
+                                    testTag = "passenger_${safeIdx}_visa_number",
+                                )
+                            }
+                        }
+
+                        // Dynamic server passenger fields
+                        state.passengerFields
+                            .filter { it.isActive && it.showOnApp }
+                            .sortedBy { it.sortOrder }
+                            .forEach { def ->
+                                val valStr = form.dynamicFields[def.fieldKey].orEmpty()
+                                val dynErr = errors.dynamicErrors[def.fieldKey]
+                                if (def.fieldType == PassengerFieldType.SELECT && def.options.isNotEmpty()) {
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        def.options.forEach { opt ->
+                                            val chosen = valStr == opt.value
+                                            Surface(
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .clip(RoundedCornerShape(50))
+                                                    .clickable {
+                                                        onUpdatePassenger(safeIdx) {
+                                                            it.copy(dynamicFields = it.dynamicFields + (def.fieldKey to opt.value))
+                                                        }
+                                                    },
+                                                shape = RoundedCornerShape(50),
+                                                color = if (chosen) semantic.tripCardElectricBlue else semantic.formFieldBg,
+                                                border = BorderStroke(1.dp, if (chosen) semantic.tripCardCyanAccent else semantic.formFieldBorder),
+                                            ) {
+                                                Text(
+                                                    opt.localizedLabel(isArabic),
+                                                    color = if (chosen) Color.White else semantic.tripCardTextPrimary,
+                                                    fontSize = 12.sp,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    DarkFormTextField(
+                                        label = def.localizedName(isArabic),
+                                        value = valStr,
+                                        placeholder = def.localizedDescription(isArabic),
+                                        error = dynErr,
+                                        onValueChange = { v ->
+                                            onUpdatePassenger(safeIdx) {
+                                                it.copy(dynamicFields = it.dynamicFields + (def.fieldKey to v))
+                                            }
+                                        },
+                                        testTag = "passenger_${safeIdx}_dynamic_${def.fieldKey}",
+                                    )
+                                }
+                            }
+
+                        // Passport document upload + save consent
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable(enabled = state.uploadingPassportForIndex != safeIdx) {
+                                        passportPhotoLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                        )
+                                    }
+                                    .testTag("inline_upload_passport_photo_$safeIdx"),
+                                shape = RoundedCornerShape(14.dp),
+                                color = semantic.formFieldBg,
+                                border = BorderStroke(1.dp, semantic.formFieldBorder),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Filled.CloudUpload, contentDescription = null, tint = semantic.tripCardCyanAccent, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = if (!form.passportImagePath.isNullOrBlank()) {
+                                            if (isArabic) "✓ تم إرفاق الجواز" else "✓ Passport Uploaded"
+                                        } else if (isArabic) {
+                                            "صورة الجواز"
+                                        } else {
+                                            "Passport Photo"
+                                        },
+                                        color = semantic.tripCardTextPrimary,
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .weight(0.55f)
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable(enabled = state.uploadingPassportForIndex != safeIdx) {
+                                        passportPdfLauncher.launch(arrayOf("image/*", "application/pdf"))
+                                    }
+                                    .testTag("inline_upload_passport_pdf_$safeIdx"),
+                                shape = RoundedCornerShape(14.dp),
+                                color = semantic.formFieldBg,
+                                border = BorderStroke(1.dp, semantic.formFieldBorder),
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(if (isArabic) "ملف PDF" else "PDF", color = semantic.tripCardTextPrimary, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                        state.passportUploadError?.let { uploadErr ->
+                            Text(text = uploadErr, color = semantic.formRequiredRed, fontSize = 12.sp)
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    onUpdatePassenger(safeIdx) { it.copy(consentSave = !it.consentSave) }
+                                }
+                                .testTag("inline_consent_save_$safeIdx"),
+                            shape = RoundedCornerShape(12.dp),
+                            color = semantic.formFieldBg,
+                            border = BorderStroke(1.dp, if (form.consentSave) semantic.tripCardCyanAccent else semantic.formFieldBorder),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (isArabic) "حفظ بيانات المسافر للحجوزات القادمة" else "Save passenger for future bookings",
+                                    color = semantic.tripCardTextPrimary,
+                                    fontSize = 12.5.sp,
+                                )
+                                Text(
+                                    text = if (form.consentSave) "✓" else "○",
+                                    color = if (form.consentSave) semantic.tripCardCyanAccent else semantic.tripCardTextMuted,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
                     }
 
                     // Compact Payment Details (when server returns payment channels)
@@ -422,12 +719,12 @@ fun InlinePassengerBookingCard(
                     if (!state.bookingSubmitError.isNullOrBlank()) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFF3E1818),
+                            color = semantic.errorContainer,
                             border = BorderStroke(1.dp, semantic.formRequiredRed.copy(alpha = 0.6f)),
                         ) {
                             Text(
                                 text = state.bookingSubmitError,
-                                color = Color(0xFFFCA5A5),
+                                color = if (semantic.isDarkPalette) Color(0xFFFCA5A5) else semantic.error,
                                 fontSize = 13.sp,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -523,7 +820,7 @@ fun InlinePassengerBookingCard(
             initialDate = initialDate,
             mode = mode,
             isArabic = isArabic,
-            darkWebsiteStyle = true,
+            darkWebsiteStyle = semantic.isDarkPalette,
             onDismiss = { dateDialogTarget = null },
             onConfirm = { formatted ->
                 onUpdatePassenger(idx) { f ->
@@ -582,7 +879,7 @@ private fun DarkFormTextField(
                 },
                 singleLine = true,
                 isError = error != null,
-                textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                textStyle = TextStyle(color = semantic.tripCardTextPrimary, fontSize = 14.sp),
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = semantic.formFieldBg,
@@ -650,7 +947,7 @@ private fun DarkGenderDropdown(
                 ) {
                     Text(
                         text = displayText,
-                        color = Color.White,
+                        color = semantic.tripCardTextPrimary,
                         fontSize = 14.sp,
                         fontWeight = if (selectedGender == null) FontWeight.Medium else FontWeight.SemiBold,
                     )
@@ -668,14 +965,14 @@ private fun DarkGenderDropdown(
                 containerColor = semantic.tripCardSurface,
             ) {
                 DropdownMenuItem(
-                    text = { Text(if (isArabic) "ذكر" else "Male", color = Color.White) },
+                    text = { Text(if (isArabic) "ذكر" else "Male", color = semantic.tripCardTextPrimary) },
                     onClick = {
                         onSelect(PassengerGender.MALE)
                         expanded = false
                     },
                 )
                 DropdownMenuItem(
-                    text = { Text(if (isArabic) "أنثى" else "Female", color = Color.White) },
+                    text = { Text(if (isArabic) "أنثى" else "Female", color = semantic.tripCardTextPrimary) },
                     onClick = {
                         onSelect(PassengerGender.FEMALE)
                         expanded = false
@@ -729,7 +1026,7 @@ private fun DarkDateSelectorField(
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Text(
                             text = value,
-                            color = Color.White,
+                            color = semantic.tripCardTextPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -794,7 +1091,7 @@ private fun DarkPhoneRowField(
                     ) {
                         Text(
                             text = "${activeDial.flag} \u200E${activeDial.dialCode}",
-                            color = Color.White,
+                            color = semantic.tripCardTextPrimary,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -815,7 +1112,7 @@ private fun DarkPhoneRowField(
                 ) {
                     dialCountries.forEach { choice ->
                         DropdownMenuItem(
-                            text = { Text("${choice.flag} ${choice.dialCode} (${choice.labelAr})", color = Color.White) },
+                            text = { Text("${choice.flag} ${choice.dialCode} (${choice.labelAr})", color = semantic.tripCardTextPrimary) },
                             onClick = {
                                 onCountryCodeChange(choice.dialCode)
                                 codeMenuOpen = false
@@ -842,7 +1139,7 @@ private fun DarkPhoneRowField(
                         singleLine = true,
                         isError = error != null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        textStyle = TextStyle(color = Color.White, fontSize = 14.sp, textAlign = TextAlign.End),
+                        textStyle = TextStyle(color = semantic.tripCardTextPrimary, fontSize = 14.sp, textAlign = TextAlign.End),
                         shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = semantic.formFieldBg,
@@ -910,7 +1207,7 @@ private fun DarkCompactPaymentSection(
                 ) {
                     Text(
                         text = channel.name,
-                        color = if (isSelected) semantic.tripCardCyanAccent else Color.White,
+                        color = if (isSelected) semantic.tripCardCyanAccent else semantic.tripCardTextPrimary,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -953,7 +1250,7 @@ private fun DarkCompactPaymentSection(
                             )
                             Text(
                                 text = "${currentBank.bankName} - ${currentBank.accountNumber}",
-                                color = Color.White,
+                                color = semantic.tripCardTextPrimary,
                                 fontSize = 13.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -973,7 +1270,7 @@ private fun DarkCompactPaymentSection(
                 ) {
                     selectedChannel.bankAccounts.forEach { bank ->
                         DropdownMenuItem(
-                            text = { Text("${bank.bankName} (${bank.accountNumber})", color = Color.White) },
+                            text = { Text("${bank.bankName} (${bank.accountNumber})", color = semantic.tripCardTextPrimary) },
                             onClick = {
                                 onSelectBankAccount(bank)
                                 bankExpanded = false
@@ -1027,7 +1324,7 @@ private fun DarkCompactPaymentSection(
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = state.receiptFileName ?: if (isArabic) "إرفاق صورة إشعار التحويل" else "Attach Receipt",
-                            color = Color.White,
+                            color = semantic.tripCardTextPrimary,
                             fontSize = 13.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1042,7 +1339,7 @@ private fun DarkCompactPaymentSection(
                             .clickable(onClick = onClearReceiptImage)
                             .testTag("delete_receipt_button"),
                         shape = RoundedCornerShape(14.dp),
-                        color = Color(0xFF3E1818),
+                        color = semantic.errorContainer,
                     ) {
                         Icon(
                             imageVector = Icons.Filled.DeleteOutline,

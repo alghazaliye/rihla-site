@@ -36,9 +36,13 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.DirectionsBus
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.SupportAgent
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.AlertDialog
@@ -103,6 +107,8 @@ fun RihlaUserSideDrawerSheet(
     onLogout: () -> Unit,
     onNavigateSecurity: () -> Unit = {},
     onNavigateSupport: () -> Unit = {},
+    onNavigateSavedPassengers: () -> Unit = {},
+    onNavigateTickets: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val semantic = LocalRihlaSemanticColors.current
@@ -154,7 +160,7 @@ fun RihlaUserSideDrawerSheet(
                     }
                     Text(
                         text = stringResource(R.string.app_name),
-                        color = Color.White,
+                        color = semantic.tripCardTextPrimary,
                         fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold,
                     )
@@ -240,6 +246,28 @@ fun RihlaUserSideDrawerSheet(
                     testTag = "drawer_nav_account",
                 )
                 if (sessionState is SessionState.Authenticated) {
+                    DrawerNavItem(
+                        label = stringResource(R.string.my_tickets_title),
+                        selected = currentRoute == "tickets",
+                        icon = Icons.Outlined.QrCode2,
+                        selectedIcon = Icons.Filled.QrCode2,
+                        onClick = {
+                            onCloseDrawer()
+                            onNavigateTickets()
+                        },
+                        testTag = "drawer_nav_tickets",
+                    )
+                    DrawerNavItem(
+                        label = stringResource(R.string.saved_passengers_title),
+                        selected = currentRoute == "saved_passengers",
+                        icon = Icons.Outlined.People,
+                        selectedIcon = Icons.Filled.People,
+                        onClick = {
+                            onCloseDrawer()
+                            onNavigateSavedPassengers()
+                        },
+                        testTag = "drawer_nav_saved_passengers",
+                    )
                     DrawerNavItem(
                         label = stringResource(R.string.security_profile_title),
                         selected = currentRoute == "customer_security",
@@ -394,7 +422,7 @@ private fun UserDrawerHeaderCard(
                         ) {
                             Text(
                                 text = user.fullName.ifBlank { if (isArabic) "عميل رحلة" else "Rihla User" },
-                                color = Color.White,
+                                color = semantic.tripCardTextPrimary,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -450,7 +478,7 @@ private fun UserDrawerHeaderCard(
                                 )
                                 Text(
                                     text = stringResource(R.string.edit_profile_title),
-                                    color = Color.White,
+                                    color = semantic.tripCardTextPrimary,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
@@ -491,7 +519,7 @@ private fun UserDrawerHeaderCard(
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = if (isArabic) "مرحبًا بك يا ضيف" else "Welcome, Guest",
-                                color = Color.White,
+                                color = semantic.tripCardTextPrimary,
                                 fontSize = 15.5.sp,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -537,7 +565,7 @@ private fun UserDrawerHeaderCard(
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             border = BorderStroke(1.dp, semantic.tripCardBorder),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = semantic.tripCardTextPrimary),
                         ) {
                             Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -638,7 +666,7 @@ private fun DrawerNavItem(
                 )
                 Text(
                     text = label,
-                    color = if (selected) Color.White else Color(0xFFE2E8F0),
+                    color = if (selected) semantic.tripCardTextPrimary else semantic.tripCardTextPrimary.copy(alpha = 0.86f),
                     fontSize = 14.5.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 )

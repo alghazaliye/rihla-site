@@ -33,7 +33,10 @@ import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.AlertDialog
@@ -107,10 +110,19 @@ fun AccountScreen(
     onOpenSecurity: () -> Unit = {},
     onOpenSupport: () -> Unit = {},
     unreadNotificationsCount: Int = 0,
+    onOpenSavedPassengers: () -> Unit = {},
+    onOpenTickets: () -> Unit = {},
+    currentTimezone: String = "Asia/Riyadh",
+    availableTimezones: List<com.example.domain.model.TimezoneOption> = emptyList(),
+    isSavingTimezone: Boolean = false,
+    timezoneMessage: String? = null,
+    onLoadTimezones: () -> Unit = {},
+    onUpdateTimezone: (String) -> Unit = {},
 ) {
     val isArabic = language == AppLanguage.ARABIC
     val semantic = LocalRihlaSemanticColors.current
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var showTimezoneDialog by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -176,7 +188,7 @@ fun AccountScreen(
                                 ) {
                                     Text(
                                         text = user.fullName.ifBlank { if (isArabic) "عميل رحلة" else "Rihla User" },
-                                        color = Color.White,
+                                        color = semantic.tripCardTextPrimary,
                                         style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.Bold,
                                     )
@@ -221,7 +233,7 @@ fun AccountScreen(
                                         )
                                         Text(
                                             text = if (isArabic) "تعديل" else "Edit",
-                                            color = Color.White,
+                                            color = semantic.tripCardTextPrimary,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
                                         )
@@ -261,6 +273,20 @@ fun AccountScreen(
                             )
                             HorizontalDivider()
                             AccountMenuRow(
+                                icon = Icons.Filled.QrCode2,
+                                title = stringResource(R.string.my_tickets_title),
+                                onClick = onOpenTickets,
+                                testTag = "account_tickets_row",
+                            )
+                            HorizontalDivider()
+                            AccountMenuRow(
+                                icon = Icons.Filled.People,
+                                title = stringResource(R.string.saved_passengers_title),
+                                onClick = onOpenSavedPassengers,
+                                testTag = "account_passengers_row",
+                            )
+                            HorizontalDivider()
+                            AccountMenuRow(
                                 icon = Icons.Filled.Security,
                                 title = stringResource(R.string.security_profile_title),
                                 onClick = onOpenSecurity,
@@ -288,7 +314,7 @@ fun AccountScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
                                         text = if (isArabic) "أنت تتصفح كزائر" else "Browsing as Guest",
-                                        color = Color.White,
+                                        color = semantic.tripCardTextPrimary,
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                     )
@@ -320,13 +346,13 @@ fun AccountScreen(
                                 Icon(
                                     imageVector = Icons.Filled.PersonAdd,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = semantic.tripCardTextPrimary,
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = stringResource(R.string.action_register),
-                                    color = Color.White,
+                                    color = semantic.tripCardTextPrimary,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
@@ -362,6 +388,34 @@ fun AccountScreen(
                     onSelectLanguage = onSetLanguage,
                     modifier = Modifier.padding(16.dp),
                 )
+            }
+
+            // Timezone preference
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column {
+                    AccountMenuRow(
+                        icon = Icons.Filled.Public,
+                        title = "${stringResource(R.string.timezone_setting)}: $currentTimezone",
+                        onClick = {
+                            onLoadTimezones()
+                            showTimezoneDialog = true
+                        },
+                        testTag = "account_timezone_row",
+                    )
+                    timezoneMessage?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                }
             }
 
             // Help, CMS Policies & Support
@@ -428,6 +482,65 @@ fun AccountScreen(
             dismissButton = {
                 TextButton(onClick = { showLogoutDialog = false }) {
                     Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+
+    if (showTimezoneDialog) {
+        val options = availableTimezones.ifEmpty {
+            listOf(
+                com.example.domain.model.TimezoneOption("Asia/Riyadh", "الرياض (Asia/Riyadh)", "+03:00"),
+                com.example.domain.model.TimezoneOption("Asia/Aden", "عدن / صنعاء (Asia/Aden)", "+03:00"),
+                com.example.domain.model.TimezoneOption("Asia/Dubai", "دبي (Asia/Dubai)", "+04:00"),
+                com.example.domain.model.TimezoneOption("Africa/Cairo", "القاهرة (Africa/Cairo)", "+02:00"),
+                com.example.domain.model.TimezoneOption("UTC", "UTC", "+00:00"),
+            )
+        }
+        AlertDialog(
+            onDismissRequest = { showTimezoneDialog = false },
+            title = { Text(stringResource(R.string.timezone_setting)) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    options.forEach { tz ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .clickable(enabled = !isSavingTimezone) {
+                                    onUpdateTimezone(tz.id)
+                                    showTimezoneDialog = false
+                                }
+                                .padding(horizontal = 8.dp, vertical = 10.dp)
+                                .testTag("timezone_option_${tz.id}"),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = tz.name.ifBlank { tz.id },
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (tz.id == currentTimezone) FontWeight.Bold else FontWeight.Normal,
+                                color = if (tz.id == currentTimezone) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (tz.offsetNow.isNotBlank()) {
+                                Text(
+                                    text = tz.offsetNow,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTimezoneDialog = false }) {
+                    Text(stringResource(R.string.close))
                 }
             },
         )
@@ -637,7 +750,12 @@ fun EditProfileScreen(
                     isVisible = state.showNewPassword,
                     onToggleVisibility = onTogglePasswordVisibility,
                     isError = state.fieldErrors["password"] != null,
-                    supportingText = state.fieldErrors["password"],
+                    supportingText = state.fieldErrors["password"]
+                        ?: if (state.registrationSettings.isPolicyLoadedFromServer) {
+                            state.registrationSettings.resolvedPasswordPolicyDescription(isArabic)
+                        } else {
+                            null
+                        },
                     onDone = onSave,
                     testTag = "edit_profile_password_input",
                 )

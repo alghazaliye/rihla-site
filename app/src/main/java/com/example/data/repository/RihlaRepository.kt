@@ -4,6 +4,7 @@ import com.example.core.config.NetworkConfig
 import com.example.core.network.ApiError
 import com.example.core.network.ApiErrorMapper
 import com.example.core.network.ApiResult
+import com.example.core.network.QueuedErrorReport
 import com.example.core.network.RetrofitProvider
 import com.example.core.network.RihlaCookieJar
 import com.example.core.security.SessionStorage
@@ -35,8 +36,12 @@ import com.example.data.remote.dto.ResetPasswordRequestDto
 import com.example.data.remote.dto.TokenExchangeRequestDto
 import com.example.data.remote.dto.UpdateProfileRequestDto
 import com.example.data.remote.dto.VerificationRequestDto
+import com.example.domain.model.AndroidAppSettings
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.AppNotification
+import com.example.domain.model.AppSectionItem
+import com.example.domain.model.AppStatusInfo
+import com.example.domain.model.AppVersionInfo
 import com.example.domain.model.BankAccountOption
 import com.example.domain.model.BookingRecord
 import com.example.domain.model.BookingRequestRecord
@@ -47,31 +52,47 @@ import com.example.domain.model.ContactChannelOption
 import com.example.domain.model.CountryOption
 import com.example.domain.model.CurrencyOption
 import com.example.domain.model.CustomerSavedProfile
+import com.example.domain.model.ErrorReportResult
 import com.example.domain.model.FeePolicy
 import com.example.domain.model.GatewayProviderOption
+import com.example.domain.model.HomeBannerElement
 import com.example.domain.model.HostedPaymentAttempt
 import com.example.domain.model.OtpChallenge
 import com.example.domain.model.OtpChannel
 import com.example.domain.model.OtpPurpose
+import com.example.domain.model.PassengerFieldDef
 import com.example.domain.model.PassengerForm
+import com.example.domain.model.PassportDocument
+import com.example.domain.model.PassportRulesConfig
 import com.example.domain.model.PaymentChannelOption
+import com.example.domain.model.RegistrationSettings
 import com.example.domain.model.RouteSummary
+import com.example.domain.model.SavedPassenger
+import com.example.domain.model.SavedPassengerUpsert
 import com.example.domain.model.SeatMap
 import com.example.domain.model.StationOption
 import com.example.domain.model.TaxSettings
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.TicketRecord
+import com.example.domain.model.TicketTemplate
+import com.example.domain.model.TimezoneOption
 import com.example.domain.model.TripDetail
 import com.example.domain.model.TripSummary
+import com.example.domain.model.TrustedDeviceItem
+import com.example.domain.model.TrustedDeviceStatus
+import com.example.domain.model.TrustedDeviceTrustResult
 import com.example.domain.model.UserActivityItem
 import com.example.domain.model.UserProfile
 import com.example.domain.model.UserSessionItem
+import com.example.domain.model.UserTimezoneInfo
+import com.example.domain.model.VisaTypeOption
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -87,6 +108,11 @@ interface RihlaRepository {
     suspend fun setLanguage(language: AppLanguage)
     val themeModeFlow: Flow<ThemeMode>
     suspend fun setThemeMode(mode: ThemeMode)
+    val timezoneFlow: Flow<String> get() = flowOf("Asia/Riyadh")
+    val onboardingSeenFlow: Flow<Boolean> get() = flowOf(true)
+    suspend fun setOnboardingSeen(seen: Boolean) {}
+    suspend fun getLocalDeviceIdentifier(): String = ""
+    suspend fun isLocalTrustValid(): Boolean = true
     suspend fun checkHealth(): ApiResult<Boolean>
     suspend fun getCurrentUser(): ApiResult<UserProfile>
     suspend fun login(identifier: String, password: String): ApiResult<LoginOutcome>
@@ -102,6 +128,17 @@ interface RihlaRepository {
         email: String,
         password: String,
     ): ApiResult<LoginOutcome>
+
+    suspend fun registerWithUsername(
+        fullName: String,
+        username: String?,
+        phoneCountryCode: String,
+        phone: String,
+        countryId: String,
+        cityId: String,
+        email: String,
+        password: String,
+    ): ApiResult<LoginOutcome> = register(fullName, phoneCountryCode, phone, countryId, cityId, email, password)
 
     suspend fun requestRegistrationOtp(
         fullName: String,
@@ -240,6 +277,15 @@ interface RihlaRepository {
     suspend fun getTicketsFiltered(bookingId: String? = null, status: String? = null): ApiResult<List<TicketRecord>> =
         getTickets()
 
+    suspend fun getTicketsFiltered(
+        bookingId: String? = null,
+        status: String? = null,
+        bookingDateFrom: String? = null,
+        bookingDateTo: String? = null,
+        travelDateFrom: String? = null,
+        travelDateTo: String? = null,
+    ): ApiResult<List<TicketRecord>> = getTicketsFiltered(bookingId, status)
+
     suspend fun getTicketDetail(ticketId: String): ApiResult<TicketRecord>
     suspend fun verifyTicketQr(qrToken: String): ApiResult<TicketRecord> =
         ApiResult.Error(ApiError.UnsupportedEndpoint("غير متاح في الوضع المحلي."))
@@ -259,6 +305,60 @@ interface RihlaRepository {
         subject: String,
         message: String,
     ): ApiResult<Unit> = ApiResult.Error(ApiError.UnsupportedEndpoint("غير متاح في الوضع المحلي."))
+
+    // Sections 12-16: App Lifecycle, Settings, Passenger Config, Saved Passengers, Documents & Trusted Devices
+    suspend fun getAppStatus(): ApiResult<AppStatusInfo> = ApiResult.Success(AppStatusInfo())
+    suspend fun checkAppVersion(currentVersion: String): ApiResult<AppVersionInfo> = ApiResult.Success(AppVersionInfo())
+    suspend fun submitErrorReport(report: QueuedErrorReport): ApiResult<ErrorReportResult> =
+        ApiResult.Error(ApiError.UnsupportedEndpoint("غير متاح في الوضع المحلي."))
+
+    suspend fun getAndroidAppSettings(): ApiResult<AndroidAppSettings> = ApiResult.Success(AndroidAppSettings())
+    suspend fun getAndroidAppSections(): ApiResult<List<AppSectionItem>> = ApiResult.Success(emptyList())
+    suspend fun getAndroidAppHomeElements(): ApiResult<List<HomeBannerElement>> = ApiResult.Success(emptyList())
+    suspend fun getRegistrationSettings(): ApiResult<RegistrationSettings> = ApiResult.Success(RegistrationSettings())
+    suspend fun getPassengerFields(
+        nationalityCode: String? = null,
+        visaTypeId: String? = null,
+        channel: String = "app",
+    ): ApiResult<List<PassengerFieldDef>> = ApiResult.Success(emptyList())
+
+    suspend fun getVisaTypes(): ApiResult<List<VisaTypeOption>> = ApiResult.Success(emptyList())
+    suspend fun getPassportRules(): ApiResult<PassportRulesConfig> = ApiResult.Success(PassportRulesConfig())
+    suspend fun getTicketTemplate(channel: String = "app"): ApiResult<TicketTemplate> = ApiResult.Success(TicketTemplate())
+    suspend fun getTimezones(): ApiResult<List<TimezoneOption>> = ApiResult.Success(emptyList())
+    suspend fun getMyTimezone(): ApiResult<UserTimezoneInfo> = ApiResult.Success(UserTimezoneInfo())
+    suspend fun updateMyTimezone(timezone: String): ApiResult<UserTimezoneInfo> =
+        ApiResult.Success(UserTimezoneInfo(timezone = timezone))
+
+    suspend fun getSavedPassengers(): ApiResult<List<SavedPassenger>> = ApiResult.Success(emptyList())
+    suspend fun getSavedPassenger(passengerId: String): ApiResult<SavedPassenger> =
+        ApiResult.Error(ApiError.UnsupportedEndpoint("غير متاح في الوضع المحلي."))
+
+    suspend fun createSavedPassenger(input: SavedPassengerUpsert): ApiResult<SavedPassenger> =
+        ApiResult.Error(ApiError.UnsupportedEndpoint("غير متاح في الوضع المحلي."))
+
+    suspend fun updateSavedPassenger(passengerId: String, input: SavedPassengerUpsert): ApiResult<SavedPassenger> =
+        ApiResult.Error(ApiError.UnsupportedEndpoint("غير متاح في الوضع المحلي."))
+
+    suspend fun deleteSavedPassenger(passengerId: String): ApiResult<Unit> =
+        ApiResult.Error(ApiError.UnsupportedEndpoint("غير متاح في الوضع المحلي."))
+
+    suspend fun uploadPassportDocument(
+        bytes: ByteArray,
+        fileName: String,
+        mimeType: String,
+        passengerId: String? = null,
+        bookingId: String? = null,
+    ): ApiResult<PassportDocument> = ApiResult.Error(ApiError.UnsupportedEndpoint("غير متاح في الوضع المحلي."))
+
+    suspend fun getMyDevices(): ApiResult<List<TrustedDeviceItem>> = ApiResult.Success(emptyList())
+    suspend fun checkDeviceStatus(): ApiResult<TrustedDeviceStatus> =
+        ApiResult.Success(TrustedDeviceStatus(deviceIdentifier = "", known = true, trusted = true, requiresOtp = false))
+
+    suspend fun trustCurrentDevice(): ApiResult<TrustedDeviceTrustResult> =
+        ApiResult.Success(TrustedDeviceTrustResult(deviceIdentifier = ""))
+
+    suspend fun untrustDevice(deviceIdentifier: String): ApiResult<Unit> = ApiResult.Success(Unit)
 }
 
 class RihlaRepositoryImpl(
@@ -267,6 +367,13 @@ class RihlaRepositoryImpl(
     private val cookieJar: RihlaCookieJar,
     private val isConfiguredProvider: () -> Boolean = { NetworkConfig.isConfigured },
 ) : RihlaRepository {
+
+    private val configSupport = CustomerConfigRepositorySupport(
+        api = api,
+        sessionStorage = sessionStorage,
+        cookieJar = cookieJar,
+        isConfiguredProvider = isConfiguredProvider,
+    )
 
     @Volatile
     private var cachedCompanies: List<CompanyDto>? = null
@@ -284,6 +391,23 @@ class RihlaRepositoryImpl(
 
     override suspend fun setThemeMode(mode: ThemeMode) {
         sessionStorage.setThemeMode(mode)
+    }
+
+    override val timezoneFlow: Flow<String> = sessionStorage.timezoneFlow
+
+    override val onboardingSeenFlow: Flow<Boolean> = sessionStorage.onboardingSeenFlow
+
+    override suspend fun setOnboardingSeen(seen: Boolean) {
+        sessionStorage.setOnboardingSeen(seen)
+    }
+
+    override suspend fun getLocalDeviceIdentifier(): String = sessionStorage.getDeviceIdentifier()
+
+    override suspend fun isLocalTrustValid(): Boolean {
+        val token = sessionStorage.getTrustToken() ?: return false
+        if (token.isBlank()) return false
+        val expiresAt = sessionStorage.getTrustExpiresAt() ?: return true
+        return !Validators.isExpiredTimestamp(expiresAt)
     }
 
     override suspend fun checkHealth(): ApiResult<Boolean> = safeApiCall {
@@ -360,6 +484,26 @@ class RihlaRepositoryImpl(
         cityId: String,
         email: String,
         password: String,
+    ): ApiResult<LoginOutcome> = registerWithUsername(
+        fullName = fullName,
+        username = null,
+        phoneCountryCode = phoneCountryCode,
+        phone = phone,
+        countryId = countryId,
+        cityId = cityId,
+        email = email,
+        password = password,
+    )
+
+    override suspend fun registerWithUsername(
+        fullName: String,
+        username: String?,
+        phoneCountryCode: String,
+        phone: String,
+        countryId: String,
+        cityId: String,
+        email: String,
+        password: String,
     ): ApiResult<LoginOutcome> = safeApiCall {
         val response = api.register(
             RegisterRequestDto(
@@ -370,6 +514,7 @@ class RihlaRepositoryImpl(
                 cityId = cityId.trim().takeIf { it.isNotEmpty() },
                 email = email.trim(),
                 password = password,
+                username = username?.trim()?.takeIf { it.isNotEmpty() },
             ),
         )
         val (envelope, auth) = unwrapAuthEnvelope(response)
@@ -764,15 +909,22 @@ class RihlaRepositoryImpl(
             passengers = passengers.map { p ->
                 PassengerRequestDto(
                     seatId = p.seatId,
-                    fullNameAr = p.fullNameAr.trim(),
-                    gender = p.gender?.apiValue.orEmpty(),
-                    phoneCountryCode = p.phoneCountryCode.trim(),
-                    phone = p.phone.trim(),
-                    passportNumber = p.passportNumber.trim(),
-                    birthDate = Validators.normalizeAsciiDate(p.birthDate),
-                    birthPlace = p.birthPlace.trim(),
-                    passportIssueDate = Validators.normalizeAsciiDate(p.passportIssueDate),
-                    passportIssuePlace = p.passportIssuePlace.trim(),
+                    fullNameAr = p.fullNameAr.trim().takeIf { it.isNotEmpty() },
+                    gender = p.gender?.apiValue,
+                    phoneCountryCode = p.phoneCountryCode.trim().takeIf { it.isNotEmpty() },
+                    phone = p.phone.trim().takeIf { it.isNotEmpty() },
+                    passportNumber = p.passportNumber.trim().takeIf { it.isNotEmpty() },
+                    birthDate = Validators.normalizeAsciiDate(p.birthDate).takeIf { it.isNotEmpty() },
+                    birthPlace = p.birthPlace.trim().takeIf { it.isNotEmpty() },
+                    passportIssueDate = Validators.normalizeAsciiDate(p.passportIssueDate).takeIf { it.isNotEmpty() },
+                    passportIssuePlace = p.passportIssuePlace.trim().takeIf { it.isNotEmpty() },
+                    savedPassengerId = p.savedPassengerId?.takeIf { it.isNotBlank() },
+                    nationality = p.nationalityCode.trim().takeIf { it.isNotEmpty() },
+                    visaType = p.visaTypeId.trim().takeIf { it.isNotEmpty() },
+                    visaNumber = p.visaNumber.trim().takeIf { it.isNotEmpty() },
+                    passportImage = p.passportImagePath?.trim()?.takeIf { it.isNotEmpty() },
+                    consentSave = if (p.consentSave) true else null,
+                    dynamicFields = p.dynamicFields.filterValues { it.isNotBlank() }.takeIf { it.isNotEmpty() },
                 )
             },
             paymentChannel = paymentChannelCode,
@@ -910,14 +1062,34 @@ class RihlaRepositoryImpl(
 
     override suspend fun getTickets(): ApiResult<List<TicketRecord>> = getTicketsFiltered(null, null)
 
-    override suspend fun getTicketsFiltered(bookingId: String?, status: String?): ApiResult<List<TicketRecord>> = safeApiCall {
+    override suspend fun getTicketsFiltered(bookingId: String?, status: String?): ApiResult<List<TicketRecord>> =
+        getTicketsFiltered(bookingId, status, null, null, null, null)
+
+    override suspend fun getTicketsFiltered(
+        bookingId: String?,
+        status: String?,
+        bookingDateFrom: String?,
+        bookingDateTo: String?,
+        travelDateFrom: String?,
+        travelDateTo: String?,
+    ): ApiResult<List<TicketRecord>> = safeApiCall {
+        val cleanBookingId = bookingId?.trim()?.takeIf { it.isNotEmpty() }
         val payload = unwrapResponse(
             api.getTickets(
-                bookingId = bookingId?.takeIf { it.isNotBlank() },
-                status = status?.takeIf { it.isNotBlank() },
+                bookingId = cleanBookingId,
+                ticketStatus = status?.trim()?.takeIf { it.isNotEmpty() && !it.equals("all", ignoreCase = true) },
+                bookingDateFrom = bookingDateFrom?.trim()?.takeIf { it.isNotEmpty() },
+                bookingDateTo = bookingDateTo?.trim()?.takeIf { it.isNotEmpty() },
+                travelDateFrom = travelDateFrom?.trim()?.takeIf { it.isNotEmpty() },
+                travelDateTo = travelDateTo?.trim()?.takeIf { it.isNotEmpty() },
             ),
         )
-        (payload.items ?: payload.tickets).orEmpty().map { it.toDomain() }
+        val items = (payload.items ?: payload.tickets).orEmpty().map { it.toDomain() }
+        if (cleanBookingId != null) {
+            items.filter { it.bookingId == cleanBookingId || it.bookingId.isBlank() }
+        } else {
+            items
+        }
     }
 
     override suspend fun getTicketDetail(ticketId: String): ApiResult<TicketRecord> = safeApiCall {
@@ -974,6 +1146,81 @@ class RihlaRepositoryImpl(
             ),
         )
     }
+
+    override suspend fun getAppStatus(): ApiResult<AppStatusInfo> = configSupport.getAppStatus()
+
+    override suspend fun checkAppVersion(currentVersion: String): ApiResult<AppVersionInfo> =
+        configSupport.checkAppVersion(currentVersion)
+
+    override suspend fun submitErrorReport(report: QueuedErrorReport): ApiResult<ErrorReportResult> =
+        configSupport.submitErrorReport(report)
+
+    override suspend fun getAndroidAppSettings(): ApiResult<AndroidAppSettings> =
+        configSupport.getAndroidAppSettings()
+
+    override suspend fun getAndroidAppSections(): ApiResult<List<AppSectionItem>> =
+        configSupport.getAndroidAppSections()
+
+    override suspend fun getAndroidAppHomeElements(): ApiResult<List<HomeBannerElement>> =
+        configSupport.getAndroidAppHomeElements()
+
+    override suspend fun getRegistrationSettings(): ApiResult<RegistrationSettings> =
+        configSupport.getRegistrationSettings()
+
+    override suspend fun getPassengerFields(
+        nationalityCode: String?,
+        visaTypeId: String?,
+        channel: String,
+    ): ApiResult<List<PassengerFieldDef>> = configSupport.getPassengerFields(nationalityCode, visaTypeId, channel)
+
+    override suspend fun getVisaTypes(): ApiResult<List<VisaTypeOption>> = configSupport.getVisaTypes()
+
+    override suspend fun getPassportRules(): ApiResult<PassportRulesConfig> = configSupport.getPassportRules()
+
+    override suspend fun getTicketTemplate(channel: String): ApiResult<TicketTemplate> =
+        configSupport.getTicketTemplate(channel)
+
+    override suspend fun getTimezones(): ApiResult<List<TimezoneOption>> = configSupport.getTimezones()
+
+    override suspend fun getMyTimezone(): ApiResult<UserTimezoneInfo> = configSupport.getMyTimezone()
+
+    override suspend fun updateMyTimezone(timezone: String): ApiResult<UserTimezoneInfo> =
+        configSupport.updateMyTimezone(timezone)
+
+    override suspend fun getSavedPassengers(): ApiResult<List<SavedPassenger>> =
+        configSupport.getSavedPassengers()
+
+    override suspend fun getSavedPassenger(passengerId: String): ApiResult<SavedPassenger> =
+        configSupport.getSavedPassenger(passengerId)
+
+    override suspend fun createSavedPassenger(input: SavedPassengerUpsert): ApiResult<SavedPassenger> =
+        configSupport.createSavedPassenger(input)
+
+    override suspend fun updateSavedPassenger(
+        passengerId: String,
+        input: SavedPassengerUpsert,
+    ): ApiResult<SavedPassenger> = configSupport.updateSavedPassenger(passengerId, input)
+
+    override suspend fun deleteSavedPassenger(passengerId: String): ApiResult<Unit> =
+        configSupport.deleteSavedPassenger(passengerId)
+
+    override suspend fun uploadPassportDocument(
+        bytes: ByteArray,
+        fileName: String,
+        mimeType: String,
+        passengerId: String?,
+        bookingId: String?,
+    ): ApiResult<PassportDocument> = configSupport.uploadPassportDocument(bytes, fileName, mimeType, passengerId, bookingId)
+
+    override suspend fun getMyDevices(): ApiResult<List<TrustedDeviceItem>> = configSupport.getMyDevices()
+
+    override suspend fun checkDeviceStatus(): ApiResult<TrustedDeviceStatus> = configSupport.checkDeviceStatus()
+
+    override suspend fun trustCurrentDevice(): ApiResult<TrustedDeviceTrustResult> =
+        configSupport.trustCurrentDevice()
+
+    override suspend fun untrustDevice(deviceIdentifier: String): ApiResult<Unit> =
+        configSupport.untrustDevice(deviceIdentifier)
 
     private suspend fun enrichTripsWithCompanyMedia(trips: List<TripSummary>): List<TripSummary> {
         if (trips.isEmpty()) return trips

@@ -54,14 +54,19 @@ import com.example.ui.screens.ForgotPasswordScreen
 import com.example.ui.screens.HomeSearchScreen
 import com.example.ui.screens.LoginScreen
 import com.example.ui.screens.NotificationsScreen
+import com.example.ui.screens.OnboardingScreen
+import com.example.ui.screens.OptionalUpdateDialog
 import com.example.ui.screens.OtpVerificationScreen
 import com.example.ui.screens.PassengersScreen
 import com.example.ui.screens.PaymentProofScreen
 import com.example.ui.screens.RegisterScreen
 import com.example.ui.screens.ResetPasswordScreen
+import com.example.ui.screens.SavedPassengersScreen
 import com.example.ui.screens.SeatSelectionScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.SupportHelpScreen
+import com.example.ui.screens.TicketDetailScreen
+import com.example.ui.screens.TicketsScreen
 import com.example.ui.screens.TripDetailsScreen
 import com.example.ui.screens.TripResultsScreen
 import com.example.ui.theme.LocalRihlaSemanticColors
@@ -70,10 +75,12 @@ import com.example.ui.viewmodel.AuthViewModel
 import com.example.ui.viewmodel.BookingFlowViewModel
 import com.example.ui.viewmodel.BookingsTicketsViewModel
 import com.example.ui.viewmodel.RihlaAppViewModel
+import com.example.ui.viewmodel.SavedPassengersViewModel
 import com.example.ui.viewmodel.SessionState
 
 object RihlaRoute {
     const val SPLASH = "splash"
+    const val ONBOARDING = "onboarding"
     const val LOGIN = "login"
     const val REGISTER = "register"
     const val FORGOT_PASSWORD = "forgot_password"
@@ -90,16 +97,20 @@ object RihlaRoute {
 
     const val BOOKINGS = "bookings"
     const val BOOKING_DETAIL = "booking_detail/{bookingId}"
+    const val TICKETS = "tickets"
+    const val TICKET_DETAIL = "ticket_detail/{ticketId}"
 
     const val ACCOUNT = "account"
     const val EDIT_PROFILE = "edit_profile"
     const val CUSTOMER_SECURITY = "customer_security"
+    const val SAVED_PASSENGERS = "saved_passengers"
     const val SUPPORT_HELP = "support_help"
     const val NOTIFICATIONS = "notifications"
 
     fun tripDetails(tripId: String): String = "trip_details/$tripId"
     fun bookingDetail(bookingId: String): String = "booking_detail/$bookingId"
     fun paymentProof(bookingId: String): String = "payment_proof/$bookingId"
+    fun ticketDetail(ticketId: String): String = "ticket_detail/$ticketId"
 }
 
 @Composable
@@ -113,12 +124,24 @@ fun RihlaRootNav(
     val bookingViewModel: BookingFlowViewModel = viewModel(factory = BookingFlowViewModel.Factory(container.repository))
     val bookingsTicketsViewModel: BookingsTicketsViewModel = viewModel(factory = BookingsTicketsViewModel.Factory(container.repository))
     val accountSupportViewModel: AccountSupportViewModel = viewModel(factory = AccountSupportViewModel.Factory(container.repository))
+    val savedPassengersViewModel: SavedPassengersViewModel = viewModel(factory = SavedPassengersViewModel.Factory(container.repository))
 
     val language by appViewModel.language.collectAsStateWithLifecycle()
     val themeMode by appViewModel.themeMode.collectAsStateWithLifecycle()
     val sessionState by appViewModel.sessionState.collectAsStateWithLifecycle()
     val splashError by appViewModel.splashError.collectAsStateWithLifecycle()
     val sessionExpiredNotice by appViewModel.sessionExpiredMessage.collectAsStateWithLifecycle()
+    val appStatus by appViewModel.appStatus.collectAsStateWithLifecycle()
+    val appSettings by appViewModel.appSettings.collectAsStateWithLifecycle()
+    val appVersion by appViewModel.appVersion.collectAsStateWithLifecycle()
+    val onboardingSeen by appViewModel.onboardingSeen.collectAsStateWithLifecycle()
+    val appSections by appViewModel.appSections.collectAsStateWithLifecycle()
+    val homeElements by appViewModel.homeElements.collectAsStateWithLifecycle()
+    val optionalUpdateDismissed by appViewModel.optionalUpdateDismissed.collectAsStateWithLifecycle()
+    val currentTimezone by appViewModel.currentTimezone.collectAsStateWithLifecycle()
+    val availableTimezones by appViewModel.availableTimezones.collectAsStateWithLifecycle()
+    val timezoneSaving by appViewModel.timezoneSaving.collectAsStateWithLifecycle()
+    val timezoneMessage by appViewModel.timezoneMessage.collectAsStateWithLifecycle()
     val isArabic = language == AppLanguage.ARABIC
 
     val loginState by authViewModel.loginState.collectAsStateWithLifecycle()
@@ -132,6 +155,7 @@ fun RihlaRootNav(
     val notificationsState by bookingsTicketsViewModel.notificationsState.collectAsStateWithLifecycle()
     val securityState by accountSupportViewModel.securityState.collectAsStateWithLifecycle()
     val supportState by accountSupportViewModel.supportState.collectAsStateWithLifecycle()
+    val savedPassengersState by savedPassengersViewModel.uiState.collectAsStateWithLifecycle()
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
@@ -188,6 +212,25 @@ fun RihlaRootNav(
         }
     }
 
+    val openExternalUrl: (String) -> Unit = { rawUrl ->
+        runCatching {
+            val parsed = Uri.parse(rawUrl.trim())
+            val scheme = parsed.scheme?.lowercase()
+            if (scheme == "http" || scheme == "https") {
+                context.startActivity(Intent(Intent.ACTION_VIEW, parsed))
+            }
+        }
+    }
+
+    val navigateAuthenticatedRoute: (String) -> Unit = { route ->
+        if (sessionState is SessionState.Authenticated) {
+            navController.navigate(route)
+        } else {
+            appViewModel.setPendingReturnRoute(route)
+            navController.navigate(RihlaRoute.LOGIN)
+        }
+    }
+
     BackHandler(enabled = drawerState.isOpen) {
         drawerScope.launch { drawerState.close() }
     }
@@ -213,8 +256,10 @@ fun RihlaRootNav(
                 onSetThemeMode = appViewModel::setThemeMode,
                 onSetLanguage = appViewModel::setLanguage,
                 onLogout = appViewModel::logout,
-                onNavigateSecurity = { navController.navigate(RihlaRoute.CUSTOMER_SECURITY) },
+                onNavigateSecurity = { navigateAuthenticatedRoute(RihlaRoute.CUSTOMER_SECURITY) },
                 onNavigateSupport = { navController.navigate(RihlaRoute.SUPPORT_HELP) },
+                onNavigateSavedPassengers = { navigateAuthenticatedRoute(RihlaRoute.SAVED_PASSENGERS) },
+                onNavigateTickets = { navigateAuthenticatedRoute(RihlaRoute.TICKETS) },
             )
         },
     ) {
@@ -287,13 +332,37 @@ fun RihlaRootNav(
                     sessionState = sessionState,
                     splashError = splashError,
                     isArabic = isArabic,
+                    appStatus = appStatus,
+                    appSettings = appSettings,
+                    appVersion = appVersion,
+                    onboardingSeen = onboardingSeen,
                     onRetry = {
                         appViewModel.bootstrapSession()
                         bookingViewModel.refreshHomeData()
                     },
+                    onOpenUpdateUrl = openExternalUrl,
+                    onNavigateToOnboarding = {
+                        navController.navigate(RihlaRoute.ONBOARDING) {
+                            popUpTo(RihlaRoute.SPLASH) { inclusive = true }
+                        }
+                    },
                     onNavigateToHome = {
                         navController.navigate(RihlaRoute.HOME_SEARCH) {
                             popUpTo(RihlaRoute.SPLASH) { inclusive = true }
+                        }
+                    },
+                )
+            }
+
+            composable(RihlaRoute.ONBOARDING) {
+                OnboardingScreen(
+                    appSettings = appSettings,
+                    homeElements = homeElements,
+                    isArabic = isArabic,
+                    onFinish = {
+                        appViewModel.markOnboardingSeen()
+                        navController.navigate(RihlaRoute.HOME_SEARCH) {
+                            popUpTo(RihlaRoute.ONBOARDING) { inclusive = true }
                         }
                     },
                 )
@@ -402,6 +471,7 @@ fun RihlaRootNav(
                             popUpTo(RihlaRoute.LOGIN) { inclusive = true }
                         }
                     },
+                    onLoadPolicy = authViewModel::loadRegistrationSettings,
                 )
             }
 
@@ -447,7 +517,34 @@ fun RihlaRootNav(
                     onOpenLogin = { navController.navigate(RihlaRoute.LOGIN) },
                     onOpenDrawer = { drawerScope.launch { drawerState.open() } },
                     unreadNotificationsCount = unreadNotificationsCount,
+                    appSections = appSections,
+                    homeElements = homeElements,
+                    onOpenSection = { key ->
+                        when (key.trim().lowercase()) {
+                            "bookings", "my_bookings" -> navigatePrimaryTab(RihlaRoute.BOOKINGS)
+                            "tickets", "my_tickets" -> navigateAuthenticatedRoute(RihlaRoute.TICKETS)
+                            "passengers", "saved_passengers" -> navigateAuthenticatedRoute(RihlaRoute.SAVED_PASSENGERS)
+                            "security", "devices" -> navigateAuthenticatedRoute(RihlaRoute.CUSTOMER_SECURITY)
+                            "support", "help", "contact" -> navController.navigate(RihlaRoute.SUPPORT_HELP)
+                            "notifications" -> navController.navigate(RihlaRoute.NOTIFICATIONS)
+                            "account", "profile" -> navigatePrimaryTab(RihlaRoute.ACCOUNT)
+                            "trips", "home", "search" -> Unit
+                            else -> Unit
+                        }
+                    },
+                    onOpenExternalUrl = openExternalUrl,
                 )
+                if (appVersion.isOptional && !optionalUpdateDismissed) {
+                    OptionalUpdateDialog(
+                        versionInfo = appVersion,
+                        isArabic = isArabic,
+                        onUpdateClick = {
+                            appVersion.updateUrl?.let(openExternalUrl)
+                            appViewModel.dismissOptionalUpdate()
+                        },
+                        onDismiss = appViewModel::dismissOptionalUpdate,
+                    )
+                }
             }
 
             composable(RihlaRoute.TRIP_RESULTS) {
@@ -494,7 +591,9 @@ fun RihlaRootNav(
                     },
                     onToggleSeat = bookingViewModel::toggleSeat,
                     onContinueToPassengers = {
-                        bookingViewModel.preparePassengerForms()
+                        bookingViewModel.preparePassengerForms(
+                            isAuthenticated = sessionState is SessionState.Authenticated,
+                        )
                         navController.navigate(RihlaRoute.PASSENGERS)
                     },
                     onBack = { navController.popBackStack() },
@@ -531,6 +630,17 @@ fun RihlaRootNav(
                             }
                         }
                     },
+                    onApplySavedPassenger = bookingViewModel::applySavedPassenger,
+                    onUploadPassportDocument = { idx, bytes, name, mime ->
+                        bookingViewModel.uploadPassengerPassportDoc(
+                            index = idx,
+                            bytes = bytes,
+                            fileName = name,
+                            mimeType = mime,
+                            isArabic = isArabic,
+                            onSessionExpired = handleSessionExpired,
+                        )
+                    },
                 )
             }
 
@@ -556,6 +666,17 @@ fun RihlaRootNav(
                         }
                     },
                     onBack = { navController.popBackStack() },
+                    onApplySavedPassenger = bookingViewModel::applySavedPassenger,
+                    onUploadPassportDocument = { idx, bytes, name, mime ->
+                        bookingViewModel.uploadPassengerPassportDoc(
+                            index = idx,
+                            bytes = bytes,
+                            fileName = name,
+                            mimeType = mime,
+                            isArabic = isArabic,
+                            onSessionExpired = handleSessionExpired,
+                        )
+                    },
                 )
             }
 
@@ -739,9 +860,17 @@ fun RihlaRootNav(
                     onOpenDrawer = { drawerScope.launch { drawerState.open() } },
                     onOpenRegister = { navController.navigate(RihlaRoute.REGISTER) },
                     onOpenBookings = { navigatePrimaryTab(RihlaRoute.BOOKINGS) },
-                    onOpenSecurity = { navController.navigate(RihlaRoute.CUSTOMER_SECURITY) },
+                    onOpenSecurity = { navigateAuthenticatedRoute(RihlaRoute.CUSTOMER_SECURITY) },
                     onOpenSupport = { navController.navigate(RihlaRoute.SUPPORT_HELP) },
                     unreadNotificationsCount = unreadNotificationsCount,
+                    onOpenSavedPassengers = { navigateAuthenticatedRoute(RihlaRoute.SAVED_PASSENGERS) },
+                    onOpenTickets = { navigateAuthenticatedRoute(RihlaRoute.TICKETS) },
+                    currentTimezone = currentTimezone,
+                    availableTimezones = availableTimezones,
+                    isSavingTimezone = timezoneSaving,
+                    timezoneMessage = timezoneMessage,
+                    onLoadTimezones = appViewModel::loadTimezones,
+                    onUpdateTimezone = { tz -> appViewModel.updateTimezone(tz, isArabic) },
                 )
             }
 
@@ -770,6 +899,76 @@ fun RihlaRootNav(
                             onError = {},
                         )
                     },
+                    onBack = { navController.popBackStack() },
+                    onTrustCurrentDevice = {
+                        accountSupportViewModel.trustCurrentDevice(isArabic, handleSessionExpired)
+                    },
+                    onUntrustDevice = { deviceId ->
+                        accountSupportViewModel.untrustDevice(deviceId, isArabic, handleSessionExpired)
+                    },
+                )
+            }
+
+            composable(RihlaRoute.SAVED_PASSENGERS) {
+                SavedPassengersScreen(
+                    state = savedPassengersState,
+                    isArabic = isArabic,
+                    onLoadAll = { savedPassengersViewModel.loadAll(handleSessionExpired) },
+                    onOpenAdd = savedPassengersViewModel::openAddEditor,
+                    onOpenEdit = savedPassengersViewModel::openEditEditor,
+                    onCloseEditor = savedPassengersViewModel::closeEditor,
+                    onUpdateEditor = savedPassengersViewModel::updateEditor,
+                    onSaveEditor = { savedPassengersViewModel.saveEditor(isArabic, handleSessionExpired) },
+                    onDeletePassenger = { id ->
+                        savedPassengersViewModel.deletePassenger(id, isArabic, handleSessionExpired)
+                    },
+                    onUploadPassportDocument = { bytes, name, mime ->
+                        savedPassengersViewModel.uploadPassportDocument(
+                            bytes = bytes,
+                            fileName = name,
+                            mimeType = mime,
+                            isArabic = isArabic,
+                            onSessionExpired = handleSessionExpired,
+                        )
+                    },
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable(RihlaRoute.TICKETS) {
+                TicketsScreen(
+                    state = bookingsState,
+                    isArabic = isArabic,
+                    onLoadTickets = { status, bFrom, bTo, tFrom, tTo ->
+                        bookingsTicketsViewModel.loadFilteredTickets(
+                            status = status,
+                            bookingDateFrom = bFrom,
+                            bookingDateTo = bTo,
+                            travelDateFrom = tFrom,
+                            travelDateTo = tTo,
+                            onSessionExpired = handleSessionExpired,
+                        )
+                    },
+                    onOpenTicketDetail = { ticketId ->
+                        navController.navigate(RihlaRoute.ticketDetail(ticketId))
+                    },
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable(
+                route = RihlaRoute.TICKET_DETAIL,
+                arguments = listOf(navArgument("ticketId") { type = NavType.StringType }),
+            ) { backStack ->
+                val ticketId = backStack.arguments?.getString("ticketId").orEmpty()
+                TicketDetailScreen(
+                    ticketId = ticketId,
+                    state = bookingsState,
+                    isArabic = isArabic,
+                    onLoadTicket = { id ->
+                        bookingsTicketsViewModel.loadTicketDetailById(id, handleSessionExpired)
+                    },
+                    onVerifyQr = bookingsTicketsViewModel::verifyTicketByQr,
                     onBack = { navController.popBackStack() },
                 )
             }

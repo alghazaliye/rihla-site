@@ -740,7 +740,7 @@ private fun SeatCell(
         else -> Triple(
             semantic.seatUnavailableFill,
             semantic.seatUnavailableBorder,
-            Color(0xFF94A3B8),
+            semantic.tripCardTextMuted,
         )
     }
 

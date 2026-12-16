@@ -2,6 +2,10 @@ package com.example.ui.screens
 
 import com.example.core.validation.SeatLayoutCalculator
 
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,10 +32,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -55,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -62,10 +72,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.validation.Validators
+import com.example.domain.model.CountryOption
+import com.example.domain.model.PassengerFieldDef
 import com.example.domain.model.PassengerFieldErrors
+import com.example.domain.model.PassengerFieldType
 import com.example.domain.model.PassengerForm
 import com.example.domain.model.PassengerGender
+import com.example.domain.model.SavedPassenger
 import com.example.domain.model.UserProfile
+import com.example.domain.model.VisaTypeOption
+import com.example.ui.components.InlineErrorBanner
 import com.example.ui.components.LtrOutlinedTextField
 import com.example.ui.components.RihlaDatePickerDialog
 import com.example.ui.components.RihlaDatePickerMode
@@ -85,6 +101,8 @@ fun PassengersScreen(
     onPrefillFromAccount: () -> Unit,
     onReviewBooking: () -> Unit,
     onBack: () -> Unit,
+    onApplySavedPassenger: (Int, SavedPassenger) -> Unit = { _, _ -> },
+    onUploadPassportDocument: (Int, ByteArray, String, String) -> Unit = { _, _, _, _ -> },
 ) {
     var dateDialogTarget by remember { mutableStateOf<Pair<Int, DateTargetField>?>(null) }
     var activePassengerIndex by remember(state.passengers.size) { mutableIntStateOf(0) }
@@ -249,8 +267,18 @@ fun PassengersScreen(
                         index = safeIndex,
                         form = form,
                         errors = state.passengerErrors[safeIndex] ?: PassengerFieldErrors(),
+                        savedPassengers = state.savedPassengers,
+                        countries = state.countries,
+                        visaTypes = state.visaTypes,
+                        dynamicFieldDefs = state.passengerFields,
+                        isUploadingPassport = state.uploadingPassportForIndex == safeIndex,
+                        passportUploadError = state.passportUploadError,
                         isArabic = isArabic,
                         onUpdate = { transform -> onUpdatePassenger(safeIndex, transform) },
+                        onApplySavedPassenger = { saved -> onApplySavedPassenger(safeIndex, saved) },
+                        onUploadPassportDocument = { bytes, name, mime ->
+                            onUploadPassportDocument(safeIndex, bytes, name, mime)
+                        },
                         onPickBirthDate = { dateDialogTarget = safeIndex to DateTargetField.BIRTH_DATE },
                         onPickPassportIssueDate = { dateDialogTarget = safeIndex to DateTargetField.PASSPORT_ISSUE_DATE },
                     )
@@ -296,16 +324,49 @@ fun PassengersScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PassengerFormCard(
     index: Int,
     form: PassengerForm,
     errors: PassengerFieldErrors,
+    savedPassengers: List<SavedPassenger>,
+    countries: List<CountryOption>,
+    visaTypes: List<VisaTypeOption>,
+    dynamicFieldDefs: List<PassengerFieldDef>,
+    isUploadingPassport: Boolean,
+    passportUploadError: String?,
     isArabic: Boolean,
     onUpdate: ((PassengerForm) -> PassengerForm) -> Unit,
+    onApplySavedPassenger: (SavedPassenger) -> Unit,
+    onUploadPassportDocument: (ByteArray, String, String) -> Unit,
     onPickBirthDate: () -> Unit,
     onPickPassportIssueDate: () -> Unit,
 ) {
+    val context = LocalContext.current
+    var showNationalityMenu by remember { mutableStateOf(false) }
+    var showVisaMenu by remember { mutableStateOf(false) }
+
+    val handleDocUri: (android.net.Uri) -> Unit = { uri ->
+        val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+        var fileName = "passport.jpg"
+        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (cursor.moveToFirst() && idx >= 0) {
+                fileName = cursor.getString(idx) ?: fileName
+            }
+        }
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        if (bytes != null) onUploadPassportDocument(bytes, fileName, mime)
+    }
+
+    val passportImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri -> if (uri != null) handleDocUri(uri) }
+
+    val passportDocLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) handleDocUri(uri) }
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -340,6 +401,31 @@ private fun PassengerFormCard(
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
+                }
+            }
+
+            // Saved Passengers quick prefill
+            if (savedPassengers.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = if (isArabic) "تعبئة من المسافرين المحفوظين" else "Prefill from Saved Passengers",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        savedPassengers.forEach { saved ->
+                            FilterChip(
+                                selected = form.savedPassengerId == saved.id,
+                                onClick = { onApplySavedPassenger(saved) },
+                                label = { Text(saved.fullNameAr) },
+                                modifier = Modifier.testTag("passenger_${index}_saved_${saved.id}"),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -475,7 +561,11 @@ private fun PassengerFormCard(
             LtrOutlinedTextField(
                 value = form.passportNumber,
                 onValueChange = { v -> onUpdate { it.copy(passportNumber = v) } },
-                label = if (isArabic) "رقم الجواز *" else "Passport Number *",
+                label = if (!form.maskedPassportHint.isNullOrBlank()) {
+                    if (isArabic) "رقم الجواز (${form.maskedPassportHint})" else "Passport (${form.maskedPassportHint})"
+                } else {
+                    if (isArabic) "رقم الجواز *" else "Passport Number *"
+                },
                 isError = errors.passportNumber != null,
                 supportingText = errors.passportNumber,
                 testTag = "passenger_${index}_passport",
@@ -512,6 +602,186 @@ private fun PassengerFormCard(
                     .fillMaxWidth()
                     .testTag("passenger_${index}_passport_issue_place"),
             )
+
+            // Nationality & Visa selection
+            if (countries.isNotEmpty()) {
+                Box {
+                    OutlinedTextField(
+                        value = form.nationalityName.ifBlank { form.nationalityCode },
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text(if (isArabic) "الجنسية" else "Nationality") },
+                        trailingIcon = { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showNationalityMenu = true }
+                            .testTag("passenger_${index}_nationality"),
+                    )
+                    DropdownMenu(
+                        expanded = showNationalityMenu,
+                        onDismissRequest = { showNationalityMenu = false },
+                    ) {
+                        countries.forEach { country ->
+                            DropdownMenuItem(
+                                text = { Text(country.name) },
+                                onClick = {
+                                    onUpdate { it.copy(nationalityCode = country.id, nationalityName = country.name) }
+                                    showNationalityMenu = false
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (visaTypes.isNotEmpty()) {
+                val activeVisa = visaTypes.firstOrNull { it.id == form.visaTypeId }
+                Box {
+                    OutlinedTextField(
+                        value = activeVisa?.localizedName(isArabic) ?: "",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text(if (isArabic) "نوع التأشيرة" else "Visa Type") },
+                        trailingIcon = { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showVisaMenu = true }
+                            .testTag("passenger_${index}_visa_type"),
+                    )
+                    DropdownMenu(
+                        expanded = showVisaMenu,
+                        onDismissRequest = { showVisaMenu = false },
+                    ) {
+                        visaTypes.forEach { visa ->
+                            DropdownMenuItem(
+                                text = { Text(visa.localizedName(isArabic)) },
+                                onClick = {
+                                    onUpdate { it.copy(visaTypeId = visa.id) }
+                                    showVisaMenu = false
+                                },
+                            )
+                        }
+                    }
+                }
+                if (activeVisa?.requiresVisaNumber == true || form.visaNumber.isNotBlank()) {
+                    LtrOutlinedTextField(
+                        value = form.visaNumber,
+                        onValueChange = { v -> onUpdate { it.copy(visaNumber = v) } },
+                        label = if (isArabic) "رقم التأشيرة" else "Visa Number",
+                        isError = errors.dynamicErrors["visa_number"] != null,
+                        supportingText = errors.dynamicErrors["visa_number"],
+                        testTag = "passenger_${index}_visa_number",
+                    )
+                }
+            }
+
+            // Dynamic passenger fields
+            dynamicFieldDefs
+                .filter { it.isActive && it.showOnApp }
+                .sortedBy { it.sortOrder }
+                .forEach { def ->
+                    val currentVal = form.dynamicFields[def.fieldKey].orEmpty()
+                    val dynErr = errors.dynamicErrors[def.fieldKey]
+                    if (def.fieldType == PassengerFieldType.SELECT && def.options.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = def.localizedName(isArabic) + if (def.isRequired) " *" else "",
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                def.options.forEach { opt ->
+                                    FilterChip(
+                                        selected = currentVal == opt.value,
+                                        onClick = {
+                                            onUpdate { it.copy(dynamicFields = it.dynamicFields + (def.fieldKey to opt.value)) }
+                                        },
+                                        label = { Text(opt.localizedLabel(isArabic)) },
+                                    )
+                                }
+                            }
+                            if (dynErr != null) {
+                                Text(dynErr, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = currentVal,
+                            onValueChange = { v ->
+                                onUpdate { it.copy(dynamicFields = it.dynamicFields + (def.fieldKey to v)) }
+                            },
+                            label = { Text(def.localizedName(isArabic) + if (def.isRequired) " *" else "") },
+                            isError = dynErr != null,
+                            supportingText = dynErr?.let { e -> { Text(e) } },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("passenger_${index}_dynamic_${def.fieldKey}"),
+                        )
+                    }
+                }
+
+            // Passport document attachment (zero-permission photo/document picker)
+            InlineErrorBanner(message = passportUploadError)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        passportImageLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    },
+                    enabled = !isUploadingPassport,
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("passenger_${index}_upload_passport_photo"),
+                ) {
+                    Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (isArabic) "صورة الجواز" else "Passport Photo")
+                }
+                OutlinedButton(
+                    onClick = { passportDocLauncher.launch(arrayOf("image/*", "application/pdf")) },
+                    enabled = !isUploadingPassport,
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("passenger_${index}_upload_passport_pdf"),
+                ) {
+                    Text(if (isArabic) "ملف PDF" else "PDF File")
+                }
+            }
+            if (!form.passportImagePath.isNullOrBlank()) {
+                Text(
+                    text = if (isArabic) "✓ تم رفع وثيقة الجواز" else "✓ Passport document uploaded",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            // Consent save passenger
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clickable { onUpdate { it.copy(consentSave = !it.consentSave) } }
+                    .testTag("passenger_${index}_consent_save"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = form.consentSave,
+                    onCheckedChange = { checked -> onUpdate { it.copy(consentSave = checked) } },
+                )
+                Text(
+                    text = if (isArabic) "حفظ بيانات المسافر للحجوزات القادمة" else "Save passenger for future bookings",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
         }
     }
 }

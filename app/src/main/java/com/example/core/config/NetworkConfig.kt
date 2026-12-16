@@ -8,6 +8,17 @@ object NetworkConfig {
     const val READ_TIMEOUT_SECONDS = 30L
     const val WRITE_TIMEOUT_SECONDS = 30L
 
+    @Volatile
+    var connectTimeoutSeconds: Long = CONNECT_TIMEOUT_SECONDS
+
+    @Volatile
+    var responseTimeoutSeconds: Long = READ_TIMEOUT_SECONDS
+
+    fun applyServerTimeouts(connectSec: Int?, responseSec: Int?) {
+        connectSec?.takeIf { it in 5..120 }?.let { connectTimeoutSeconds = it.toLong() }
+        responseSec?.takeIf { it in 5..180 }?.let { responseTimeoutSeconds = it.toLong() }
+    }
+
     val rawBaseUrl: String
         get() = BuildConfig.API_BASE_URL.trim()
 

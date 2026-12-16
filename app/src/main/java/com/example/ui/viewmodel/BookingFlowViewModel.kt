@@ -12,10 +12,15 @@ import com.example.domain.model.BankAccountOption
 import com.example.domain.model.BookingRecord
 import com.example.domain.model.BusSeat
 import com.example.domain.model.CityOption
+import com.example.domain.model.CountryOption
 import com.example.domain.model.HostedPaymentAttempt
+import com.example.domain.model.PassengerFieldDef
 import com.example.domain.model.PassengerFieldErrors
+import com.example.domain.model.PassengerFieldSchema
 import com.example.domain.model.PassengerForm
+import com.example.domain.model.PassportRulesConfig
 import com.example.domain.model.PaymentChannelOption
+import com.example.domain.model.SavedPassenger
 import com.example.domain.model.SeatMap
 import com.example.domain.model.TripDetail
 import com.example.domain.model.TripSearchQuery
@@ -23,6 +28,9 @@ import com.example.domain.model.TripSegment
 import com.example.domain.model.TripSortOption
 import com.example.domain.model.TripSummary
 import com.example.domain.model.UserProfile
+import com.example.domain.model.VisaTypeOption
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,6 +73,16 @@ data class BookingFlowUiState(
 
     val passengers: List<PassengerForm> = emptyList(),
     val passengerErrors: Map<Int, PassengerFieldErrors> = emptyMap(),
+    val savedPassengers: List<SavedPassenger> = emptyList(),
+    val passengerFields: List<PassengerFieldDef> = emptyList(),
+    val isLoadingPassengerFields: Boolean = false,
+    val passengerFieldsLoaded: Boolean = false,
+    val passengerFieldsError: String? = null,
+    val visaTypes: List<VisaTypeOption> = emptyList(),
+    val passportRules: PassportRulesConfig? = null,
+    val countries: List<CountryOption> = emptyList(),
+    val uploadingPassportForIndex: Int? = null,
+    val passportUploadError: String? = null,
 
     val paymentChannels: List<PaymentChannelOption> = emptyList(),
     val isLoadingPaymentChannels: Boolean = false,
@@ -407,6 +425,9 @@ class BookingFlowViewModel(
         if (_uiState.value.paymentChannels.isEmpty() && !_uiState.value.isLoadingPaymentChannels) {
             loadPaymentChannels()
         }
+        if (!_uiState.value.passengerFieldsLoaded || _uiState.value.visaTypes.isEmpty() || _uiState.value.countries.isEmpty()) {
+            loadPassengerBookingMetadata(isAuthenticated = true)
+        }
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -502,24 +523,188 @@ class BookingFlowViewModel(
         )
     }
 
-    fun preparePassengerForms() {
+    fun loadPassengerBookingMetadata(isAuthenticated: Boolean) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingPassengerFields = true, passengerFieldsError = null) }
+            coroutineScope {
+                val countriesDef = async { repository.getCountries() }
+                val visaDef = async { repository.getVisaTypes() }
+                val rulesDef = async { repository.getPassportRules() }
+                val fieldsDef = async {
+                    repository.getPassengerFields(channel = "app")
+                }
+                val savedDef = if (isAuthenticated) {
+                    async { repository.getSavedPassengers() }
+                } else {
+                    null
+                }
+
+                val countries = (countriesDef.await() as? ApiResult.Success)?.data ?: _uiState.value.countries
+                val visaTypes = (visaDef.await() as? ApiResult.Success)?.data ?: _uiState.value.visaTypes
+                val passportRules = (rulesDef.await() as? ApiResult.Success)?.data ?: _uiState.value.passportRules
+                val fieldsRes = fieldsDef.await()
+                val fields = (fieldsRes as? ApiResult.Success)?.data ?: _uiState.value.passengerFields
+                val fieldsLoaded = fieldsRes is ApiResult.Success || _uiState.value.passengerFieldsLoaded
+                val fieldsError = (fieldsRes as? ApiResult.Error)?.error?.userMessage
+                val savedPassengers = (savedDef?.await() as? ApiResult.Success)?.data ?: _uiState.value.savedPassengers
+
+                _uiState.update { state ->
+                    state.copy(
+                        countries = countries,
+                        visaTypes = visaTypes,
+                        passportRules = passportRules,
+                        passengerFields = fields,
+                        isLoadingPassengerFields = false,
+                        passengerFieldsLoaded = fieldsLoaded,
+                        passengerFieldsError = if (fieldsLoaded) null else fieldsError,
+                        savedPassengers = if (isAuthenticated) savedPassengers else emptyList(),
+                    )
+                }
+            }
+        }
+    }
+
+    fun retryPassengerFields(isAuthenticated: Boolean = true) {
+        loadPassengerBookingMetadata(isAuthenticated = isAuthenticated)
+    }
+
+    private fun reloadPassengerDynamicFields(nationalityCode: String?, visaTypeId: String?) {
+        viewModelScope.launch {
+            when (
+                val res = repository.getPassengerFields(
+                    nationalityCode = nationalityCode?.trim()?.takeIf { it.isNotEmpty() },
+                    visaTypeId = visaTypeId?.trim()?.takeIf { it.isNotEmpty() },
+                    channel = "app",
+                )
+            ) {
+                is ApiResult.Success -> _uiState.update {
+                    it.copy(
+                        passengerFields = res.data,
+                        passengerFieldsLoaded = true,
+                        passengerFieldsError = null,
+                    )
+                }
+                is ApiResult.Error -> Unit
+            }
+        }
+    }
+
+    fun preparePassengerForms(isAuthenticated: Boolean = true) {
         _uiState.update { state ->
             state.copy(
                 passengers = buildSyncedPassengerForms(state.selectedSeats, state.passengers),
                 passengerErrors = emptyMap(),
+                passportUploadError = null,
             )
+        }
+        val state = _uiState.value
+        if (!state.passengerFieldsLoaded ||
+            state.visaTypes.isEmpty() ||
+            state.countries.isEmpty() ||
+            (isAuthenticated && state.savedPassengers.isEmpty())
+        ) {
+            loadPassengerBookingMetadata(isAuthenticated = isAuthenticated)
         }
     }
 
     fun updatePassenger(index: Int, transform: (PassengerForm) -> PassengerForm) {
+        var nationalityOrVisaChanged = false
+        var newNationality: String? = null
+        var newVisaTypeId: String? = null
         _uiState.update { state ->
             val mutable = state.passengers.toMutableList()
             if (index !in mutable.indices) return@update state
-            mutable[index] = transform(mutable[index])
+            val prev = mutable[index]
+            val next = transform(prev)
+            mutable[index] = next
+            if (next.nationalityCode != prev.nationalityCode || next.visaTypeId != prev.visaTypeId) {
+                nationalityOrVisaChanged = true
+                newNationality = next.nationalityCode
+                newVisaTypeId = next.visaTypeId
+            }
             state.copy(
                 passengers = mutable,
                 passengerErrors = state.passengerErrors - index,
+                passportUploadError = null,
             )
+        }
+        if (nationalityOrVisaChanged) {
+            reloadPassengerDynamicFields(newNationality, newVisaTypeId)
+        }
+    }
+
+    fun applySavedPassenger(index: Int, saved: SavedPassenger) {
+        updatePassenger(index) { prev ->
+            prev.copy(
+                savedPassengerId = saved.id,
+                fullNameAr = saved.fullNameAr,
+                gender = saved.gender ?: prev.gender,
+                phoneCountryCode = saved.phoneCountryCode.ifBlank { prev.phoneCountryCode },
+                phone = saved.phone,
+                passportNumber = "",
+                maskedPassportHint = saved.passportNumberMasked.ifBlank { null },
+                birthDate = saved.birthDate,
+                birthPlace = saved.birthPlace,
+                passportIssueDate = saved.passportIssueDate,
+                passportIssuePlace = saved.passportIssuePlace,
+                nationalityCode = saved.nationalityCode.ifBlank { saved.nationalityName },
+                nationalityName = saved.nationalityName,
+                visaTypeId = saved.visaTypeId.orEmpty(),
+                visaNumber = saved.visaNumber,
+                consentSave = saved.consentSave,
+                dynamicFields = saved.dynamicFields,
+            )
+        }
+    }
+
+    fun uploadPassengerPassportDoc(
+        index: Int,
+        bytes: ByteArray,
+        fileName: String,
+        mimeType: String,
+        isArabic: Boolean,
+        onSessionExpired: (String) -> Unit = {},
+    ) {
+        val validationErr = Validators.validatePassportDocumentAttachment(
+            mimeType = mimeType,
+            sizeBytes = bytes.size.toLong(),
+            isArabic = isArabic,
+        )
+        if (validationErr != null) {
+            _uiState.update { it.copy(passportUploadError = validationErr) }
+            return
+        }
+        val passengerId = _uiState.value.passengers.getOrNull(index)?.savedPassengerId
+        viewModelScope.launch {
+            _uiState.update { it.copy(uploadingPassportForIndex = index, passportUploadError = null) }
+            when (val res = repository.uploadPassportDocument(bytes, fileName, mimeType, passengerId = passengerId)) {
+                is ApiResult.Success -> {
+                    _uiState.update { state ->
+                        val mutable = state.passengers.toMutableList()
+                        if (index in mutable.indices) {
+                            mutable[index] = mutable[index].copy(passportImagePath = res.data.path)
+                        }
+                        state.copy(
+                            passengers = mutable,
+                            uploadingPassportForIndex = null,
+                            passportUploadError = null,
+                        )
+                    }
+                }
+                is ApiResult.Error -> {
+                    if (res.error is ApiError.SessionExpired) {
+                        _uiState.update { it.copy(uploadingPassportForIndex = null) }
+                        onSessionExpired(res.error.userMessage)
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                uploadingPassportForIndex = null,
+                                passportUploadError = res.error.userMessage,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -547,6 +732,8 @@ class BookingFlowViewModel(
                             birthPlace = form.birthPlace.ifBlank { saved.birthPlace },
                             passportIssueDate = form.passportIssueDate.ifBlank { saved.passportIssueDate },
                             passportIssuePlace = form.passportIssuePlace.ifBlank { saved.passportIssuePlace },
+                            nationalityCode = form.nationalityCode.ifBlank { saved.nationality },
+                            nationalityName = form.nationalityName.ifBlank { saved.nationality },
                         )
                     }
                 }
@@ -562,16 +749,33 @@ class BookingFlowViewModel(
         } else {
             state.passengers
         }
+        if (!state.passengerFieldsLoaded && state.passengerFieldsError != null) {
+            _uiState.update {
+                it.copy(
+                    passengers = forms,
+                    bookingSubmitError = state.passengerFieldsError,
+                )
+            }
+            return false
+        }
+        val activeFields = PassengerFieldSchema.activeAppFields(state.passengerFields)
         val errors = mutableMapOf<Int, PassengerFieldErrors>()
         forms.forEachIndexed { idx, form ->
-            val err = Validators.validatePassengerForm(form, isArabic)
-            if (err.hasErrors) errors[idx] = err
+            val merged = Validators.validatePassengerWithServerFields(
+                form = form,
+                activeFields = activeFields,
+                allConfiguredFields = state.passengerFields,
+                passportRules = state.passportRules,
+                visaTypes = state.visaTypes,
+                isArabic = isArabic,
+            )
+            if (merged.hasErrors) errors[idx] = merged
         }
         if (errors.isNotEmpty()) {
             _uiState.update { it.copy(passengers = forms, passengerErrors = errors) }
             return false
         }
-        _uiState.update { it.copy(passengers = forms, passengerErrors = emptyMap()) }
+        _uiState.update { it.copy(passengers = forms, passengerErrors = emptyMap(), bookingSubmitError = null) }
         return true
     }
 

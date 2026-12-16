@@ -11,6 +11,7 @@ import com.example.domain.model.CmsPageDetail
 import com.example.domain.model.CmsPageSummary
 import com.example.domain.model.ContactChannelOption
 import com.example.domain.model.CustomerSavedProfile
+import com.example.domain.model.TrustedDeviceItem
 import com.example.domain.model.UserActivityItem
 import com.example.domain.model.UserSessionItem
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +37,12 @@ data class AccountSecurityUiState(
     val activity: List<UserActivityItem> = emptyList(),
     val isLoadingActivity: Boolean = false,
     val activityError: String? = null,
+
+    val devices: List<TrustedDeviceItem> = emptyList(),
+    val isLoadingDevices: Boolean = false,
+    val deviceActionId: String? = null,
+    val devicesMessage: String? = null,
+    val devicesError: String? = null,
 )
 
 data class SupportCmsUiState(
@@ -65,6 +72,7 @@ class AccountSupportViewModel(
     fun loadSecurityOverview(onSessionExpired: (String) -> Unit) {
         loadCustomerProfile(onSessionExpired)
         loadSessions(onSessionExpired)
+        loadDevices(onSessionExpired)
         loadActivity(onSessionExpired)
     }
 
@@ -208,6 +216,87 @@ class AccountSupportViewModel(
                         onSessionExpired(res.error.userMessage)
                     } else {
                         _securityState.update { it.copy(isLoadingActivity = false, activityError = res.error.userMessage) }
+                    }
+                }
+            }
+        }
+    }
+
+    fun loadDevices(onSessionExpired: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            _securityState.update { it.copy(isLoadingDevices = true, devicesError = null) }
+            when (val res = repository.getMyDevices()) {
+                is ApiResult.Success -> _securityState.update {
+                    it.copy(isLoadingDevices = false, devices = res.data)
+                }
+                is ApiResult.Error -> {
+                    if (res.error is ApiError.SessionExpired) {
+                        _securityState.update { it.copy(isLoadingDevices = false) }
+                        onSessionExpired(res.error.userMessage)
+                    } else {
+                        _securityState.update {
+                            it.copy(isLoadingDevices = false, devicesError = res.error.userMessage)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun trustCurrentDevice(isArabic: Boolean, onSessionExpired: (String) -> Unit = {}) {
+        if (_securityState.value.deviceActionId != null) return
+        viewModelScope.launch {
+            _securityState.update {
+                it.copy(deviceActionId = "_trust_current_", devicesError = null, devicesMessage = null)
+            }
+            when (val res = repository.trustCurrentDevice()) {
+                is ApiResult.Success -> {
+                    _securityState.update {
+                        it.copy(
+                            deviceActionId = null,
+                            devicesMessage = if (isArabic) "تم توثيق هذا الجهاز بنجاح" else "Current device trusted",
+                        )
+                    }
+                    loadDevices(onSessionExpired)
+                }
+                is ApiResult.Error -> {
+                    if (res.error is ApiError.SessionExpired) {
+                        _securityState.update { it.copy(deviceActionId = null) }
+                        onSessionExpired(res.error.userMessage)
+                    } else {
+                        _securityState.update {
+                            it.copy(deviceActionId = null, devicesError = res.error.userMessage)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun untrustDevice(deviceIdentifier: String, isArabic: Boolean, onSessionExpired: (String) -> Unit = {}) {
+        if (_securityState.value.deviceActionId != null) return
+        viewModelScope.launch {
+            _securityState.update {
+                it.copy(deviceActionId = deviceIdentifier, devicesError = null, devicesMessage = null)
+            }
+            when (val res = repository.untrustDevice(deviceIdentifier)) {
+                is ApiResult.Success -> _securityState.update { state ->
+                    state.copy(
+                        deviceActionId = null,
+                        devices = state.devices.map {
+                            if (it.deviceIdentifier == deviceIdentifier) it.copy(isTrusted = false) else it
+                        },
+                        devicesMessage = if (isArabic) "تم إلغاء توثيق الجهاز" else "Device untrusted",
+                    )
+                }
+                is ApiResult.Error -> {
+                    if (res.error is ApiError.SessionExpired) {
+                        _securityState.update { it.copy(deviceActionId = null) }
+                        onSessionExpired(res.error.userMessage)
+                    } else {
+                        _securityState.update {
+                            it.copy(deviceActionId = null, devicesError = res.error.userMessage)
+                        }
                     }
                 }
             }

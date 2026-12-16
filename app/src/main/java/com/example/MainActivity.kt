@@ -45,10 +45,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val appViewModel: RihlaAppViewModel = viewModel(
-                factory = RihlaAppViewModel.Factory(appContainer.repository),
+                factory = RihlaAppViewModel.Factory(appContainer.repository, appContainer.errorReportQueue),
             )
             val language by appViewModel.language.collectAsStateWithLifecycle()
             val themeMode by appViewModel.themeMode.collectAsStateWithLifecycle()
+            val appSettings by appViewModel.appSettings.collectAsStateWithLifecycle()
             val isSystemDark = isSystemInDarkTheme()
             val effectiveDark = when (themeMode) {
                 ThemeMode.LIGHT -> false
@@ -77,7 +78,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            RihlaTheme(language = language, themeMode = themeMode) {
+            RihlaTheme(
+                language = language,
+                themeMode = themeMode,
+                serverSettings = appSettings,
+            ) {
                 RihlaRootNav(
                     container = appContainer,
                     appViewModel = appViewModel,

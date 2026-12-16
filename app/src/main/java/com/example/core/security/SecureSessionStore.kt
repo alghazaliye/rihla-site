@@ -6,6 +6,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -13,6 +14,7 @@ import com.example.domain.model.AppLanguage
 import com.example.domain.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import java.security.KeyStore
 import java.util.UUID
@@ -31,6 +33,16 @@ interface SessionStorage {
     val themeModeFlow: Flow<ThemeMode>
     suspend fun setThemeMode(mode: ThemeMode)
 
+    val timezoneFlow: Flow<String>
+        get() = flowOf("Asia/Riyadh")
+    suspend fun getTimezone(): String = "Asia/Riyadh"
+    suspend fun setTimezone(timezone: String) {}
+
+    val onboardingSeenFlow: Flow<Boolean>
+        get() = flowOf(false)
+    suspend fun isOnboardingSeen(): Boolean = false
+    suspend fun setOnboardingSeen(seen: Boolean) {}
+
     suspend fun saveBearerToken(token: String?)
     suspend fun getBearerToken(): String?
 
@@ -39,6 +51,12 @@ interface SessionStorage {
 
     suspend fun saveCookieHeader(cookieHeader: String?)
     suspend fun getCookieHeader(): String?
+
+    suspend fun saveTrustToken(token: String?) {}
+    suspend fun getTrustToken(): String? = null
+
+    suspend fun saveTrustExpiresAt(expiresAt: String?) {}
+    suspend fun getTrustExpiresAt(): String? = null
 
     /** Stable per-installation identifier used by the server for trusted-device state. */
     suspend fun getDeviceIdentifier(): String
@@ -52,9 +70,13 @@ class EncryptedSessionStore(private val context: Context) : SessionStorage {
         val BEARER_TOKEN = stringPreferencesKey("enc_bearer_token")
         val CSRF_TOKEN = stringPreferencesKey("enc_csrf_token")
         val SESSION_COOKIES = stringPreferencesKey("enc_session_cookies")
+        val TRUST_TOKEN = stringPreferencesKey("enc_trust_token")
+        val TRUST_EXPIRES_AT = stringPreferencesKey("trust_expires_at")
         val DEVICE_IDENTIFIER = stringPreferencesKey("enc_device_identifier")
         val APP_LANGUAGE = stringPreferencesKey("app_language")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val TIMEZONE = stringPreferencesKey("user_timezone")
+        val ONBOARDING_SEEN = booleanPreferencesKey("onboarding_seen")
     }
 
     override val languageFlow: Flow<AppLanguage> = context.rihlaDataStore.data.map { prefs ->
@@ -85,6 +107,31 @@ class EncryptedSessionStore(private val context: Context) : SessionStorage {
         }
     }
 
+    override val timezoneFlow: Flow<String> = context.rihlaDataStore.data.map { prefs ->
+        prefs[Keys.TIMEZONE]?.takeIf { it.isNotBlank() } ?: "Asia/Riyadh"
+    }
+
+    override suspend fun getTimezone(): String = timezoneFlow.first()
+
+    override suspend fun setTimezone(timezone: String) {
+        val clean = timezone.trim().ifBlank { "Asia/Riyadh" }
+        context.rihlaDataStore.edit { prefs ->
+            prefs[Keys.TIMEZONE] = clean
+        }
+    }
+
+    override val onboardingSeenFlow: Flow<Boolean> = context.rihlaDataStore.data.map { prefs ->
+        prefs[Keys.ONBOARDING_SEEN] ?: false
+    }
+
+    override suspend fun isOnboardingSeen(): Boolean = onboardingSeenFlow.first()
+
+    override suspend fun setOnboardingSeen(seen: Boolean) {
+        context.rihlaDataStore.edit { prefs ->
+            prefs[Keys.ONBOARDING_SEEN] = seen
+        }
+    }
+
     override suspend fun saveBearerToken(token: String?) {
         saveEncryptedValue(Keys.BEARER_TOKEN, token)
     }
@@ -109,6 +156,28 @@ class EncryptedSessionStore(private val context: Context) : SessionStorage {
         return readEncryptedValue(Keys.SESSION_COOKIES)
     }
 
+    override suspend fun saveTrustToken(token: String?) {
+        saveEncryptedValue(Keys.TRUST_TOKEN, token)
+    }
+
+    override suspend fun getTrustToken(): String? {
+        return readEncryptedValue(Keys.TRUST_TOKEN)
+    }
+
+    override suspend fun saveTrustExpiresAt(expiresAt: String?) {
+        context.rihlaDataStore.edit { prefs ->
+            if (expiresAt.isNullOrBlank()) {
+                prefs.remove(Keys.TRUST_EXPIRES_AT)
+            } else {
+                prefs[Keys.TRUST_EXPIRES_AT] = expiresAt.trim()
+            }
+        }
+    }
+
+    override suspend fun getTrustExpiresAt(): String? {
+        return context.rihlaDataStore.data.first()[Keys.TRUST_EXPIRES_AT]
+    }
+
     override suspend fun getDeviceIdentifier(): String {
         val existing = readEncryptedValue(Keys.DEVICE_IDENTIFIER)
         if (!existing.isNullOrBlank()) return existing
@@ -122,6 +191,8 @@ class EncryptedSessionStore(private val context: Context) : SessionStorage {
             prefs.remove(Keys.BEARER_TOKEN)
             prefs.remove(Keys.CSRF_TOKEN)
             prefs.remove(Keys.SESSION_COOKIES)
+            prefs.remove(Keys.TRUST_TOKEN)
+            prefs.remove(Keys.TRUST_EXPIRES_AT)
         }
     }
 

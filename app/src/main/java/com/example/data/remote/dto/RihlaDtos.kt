@@ -142,6 +142,7 @@ data class RegisterRequestDto(
     @Json(name = "city_id") val cityId: String? = null,
     val email: String,
     val password: String,
+    val username: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -899,15 +900,22 @@ data class SeatMapDto(
 @JsonClass(generateAdapter = true)
 data class PassengerRequestDto(
     @Json(name = "seat_id") val seatId: String,
-    @Json(name = "full_name_ar") val fullNameAr: String,
-    val gender: String,
-    @Json(name = "phone_country_code") val phoneCountryCode: String,
-    val phone: String,
-    @Json(name = "passport_number") val passportNumber: String,
-    @Json(name = "birth_date") val birthDate: String,
-    @Json(name = "birth_place") val birthPlace: String,
-    @Json(name = "passport_issue_date") val passportIssueDate: String,
-    @Json(name = "passport_issue_place") val passportIssuePlace: String,
+    @Json(name = "full_name_ar") val fullNameAr: String? = null,
+    val gender: String? = null,
+    @Json(name = "phone_country_code") val phoneCountryCode: String? = null,
+    val phone: String? = null,
+    @Json(name = "passport_number") val passportNumber: String? = null,
+    @Json(name = "birth_date") val birthDate: String? = null,
+    @Json(name = "birth_place") val birthPlace: String? = null,
+    @Json(name = "passport_issue_date") val passportIssueDate: String? = null,
+    @Json(name = "passport_issue_place") val passportIssuePlace: String? = null,
+    @Json(name = "saved_passenger_id") val savedPassengerId: String? = null,
+    val nationality: String? = null,
+    @Json(name = "visa_type") val visaType: String? = null,
+    @Json(name = "visa_number") val visaNumber: String? = null,
+    @Json(name = "passport_image") val passportImage: String? = null,
+    @Json(name = "consent_save") val consentSave: Boolean? = null,
+    @Json(name = "dynamic_fields") val dynamicFields: Map<String, String>? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -1113,6 +1121,11 @@ data class TicketDto(
     val id: String? = null,
     @Json(name = "ticket_number") val ticketNumber: String? = null,
     @Json(name = "booking_id") val bookingId: String? = null,
+    @Json(name = "booking_number") val bookingNumber: String? = null,
+    @Json(name = "booking_status") val bookingStatus: String? = null,
+    @Json(name = "payment_status") val paymentStatus: String? = null,
+    @Json(name = "payment_channel") val paymentChannel: String? = null,
+    @Json(name = "company_name") val companyName: String? = null,
     @Json(name = "qr_token") val qrToken: String? = null,
     @Json(name = "qr_payload") val qrPayload: String? = null,
     @Json(name = "qr_image_url") val qrImageUrl: String? = null,
@@ -1127,6 +1140,9 @@ data class TicketDto(
     @Json(name = "issued_at") val issuedAt: String? = null,
     val status: String? = null,
     val amount: Double? = null,
+    @Json(name = "currency_code") val currencyCode: String? = null,
+    @Json(name = "currency_symbol") val currencySymbol: String? = null,
+    val gender: String? = null,
 ) {
     fun toDomain(): TicketRecord = TicketRecord(
         id = id.orEmpty(),
@@ -1141,6 +1157,13 @@ data class TicketDto(
         issuedAt = issuedAt.orEmpty(),
         status = status ?: "active",
         amount = amount,
+        companyName = companyName.orEmpty(),
+        bookingNumber = bookingNumber.orEmpty(),
+        bookingStatus = bookingStatus.orEmpty(),
+        paymentStatus = paymentStatus.orEmpty(),
+        paymentChannel = paymentChannel.orEmpty(),
+        currencyCode = currencySymbol ?: currencyCode.orEmpty(),
+        gender = gender,
     )
 }
 

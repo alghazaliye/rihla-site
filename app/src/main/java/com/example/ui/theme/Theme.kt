@@ -1,14 +1,18 @@
 package com.example.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.graphics.ColorUtils
+import com.example.domain.model.AndroidAppSettings
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.ThemeMode
 
@@ -66,6 +70,37 @@ private val RihlaDarkColorScheme = darkColorScheme(
     onErrorContainer = Color(0xFFFCA5A5),
 )
 
+private fun parseServerColor(hex: String?): Color? {
+    val cleaned = hex?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val normalized = if (cleaned.startsWith("#")) cleaned else "#$cleaned"
+    return runCatching { Color(android.graphics.Color.parseColor(normalized)) }.getOrNull()
+}
+
+private fun contrastingOnColor(bg: Color): Color {
+    val luminance = ColorUtils.calculateLuminance(bg.toArgb())
+    return if (luminance > 0.45) Color(0xFF0E1526) else Color.White
+}
+
+private fun applyServerBranding(
+    base: ColorScheme,
+    darkTheme: Boolean,
+    settings: AndroidAppSettings?,
+): ColorScheme {
+    if (settings == null) return base
+    val primary = parseServerColor(settings.primaryColorHex)
+    val secondary = parseServerColor(settings.secondaryColorHex)
+    val background = if (!darkTheme) parseServerColor(settings.backgroundColorHex) else null
+
+    return base.copy(
+        primary = primary ?: base.primary,
+        onPrimary = primary?.let(::contrastingOnColor) ?: base.onPrimary,
+        secondary = secondary ?: base.secondary,
+        onSecondary = secondary?.let(::contrastingOnColor) ?: base.onSecondary,
+        background = background ?: base.background,
+        onBackground = background?.let(::contrastingOnColor) ?: base.onBackground,
+    )
+}
+
 fun rihlaSemanticColorsForTheme(darkTheme: Boolean): RihlaSemanticColors {
     return if (darkTheme) {
         RihlaSemanticColors(
@@ -94,11 +129,36 @@ fun rihlaSemanticColorsForTheme(darkTheme: Boolean): RihlaSemanticColors {
             ambientGlowBlue = Color(0x330E84F5),
             navDockSurface = Color(0xFF0E1526),
             navDockBorder = Color(0xFF22304A),
+            isDarkPalette = true,
         )
     } else {
         RihlaSemanticColors(
             navDockSurface = Color(0xFFF8FBFE),
             navDockBorder = Color(0xFFD9E5EC),
+            tripCardSurface = Color(0xFFFFFFFF),
+            tripCardInnerSurface = Color(0xFFF3F7FA),
+            tripCardBorder = Color(0xFFD9E5EC),
+            tripCardTextPrimary = Color(0xFF102027),
+            tripCardTextMuted = Color(0xFF475B66),
+            tripCardAmberBadgeBg = Color(0xFFFEF3C7),
+            tripCardAmberBadgeBorder = Color(0xFFF59E0B),
+            tripCardAmberBadgeText = Color(0xFF92400E),
+            tripCardGoldStart = Color(0xFFD48C2E),
+            tripCardGoldEnd = Color(0xFFB46E14),
+            tripCardElectricBlue = Color(0xFF0875B9),
+            tripCardElectricBlueEnd = Color(0xFF075D66),
+            tripCardCyanAccent = Color(0xFF0284C7),
+            tripCardSeatsGreen = Color(0xFF16A34A),
+            tripCardSeatsTrack = Color(0xFFE2E8F0),
+            tripCardHeaderPillBg = Color(0xFFEAF2F8),
+            seatCanvasBg = Color(0xFFF3F7FA),
+            seatBusChassis = Color(0xFFFFFFFF),
+            seatBusBorder = Color(0xFFBFD0D9),
+            seatUnavailableFill = Color(0xFFE2E8F0),
+            seatUnavailableBorder = Color(0xFFCBD5E1),
+            formFieldBg = Color(0xFFF8FBFE),
+            formFieldBorder = Color(0xFFBFD0D9),
+            isDarkPalette = false,
         )
     }
 }
@@ -107,6 +167,7 @@ fun rihlaSemanticColorsForTheme(darkTheme: Boolean): RihlaSemanticColors {
 fun RihlaTheme(
     language: AppLanguage = AppLanguage.ARABIC,
     themeMode: ThemeMode = ThemeMode.DARK,
+    serverSettings: AndroidAppSettings? = null,
     content: @Composable () -> Unit,
 ) {
     val darkTheme = when (themeMode) {
@@ -114,7 +175,8 @@ fun RihlaTheme(
         ThemeMode.DARK -> true
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    val colorScheme = if (darkTheme) RihlaDarkColorScheme else RihlaLightColorScheme
+    val baseScheme = if (darkTheme) RihlaDarkColorScheme else RihlaLightColorScheme
+    val colorScheme = applyServerBranding(baseScheme, darkTheme, serverSettings)
     val layoutDirection = if (language == AppLanguage.ARABIC) {
         LayoutDirection.Rtl
     } else {
