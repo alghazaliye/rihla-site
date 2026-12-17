@@ -82,6 +82,7 @@ import com.example.ui.components.BackendStatusNoticeBanner
 import com.example.ui.components.InlineErrorBanner
 import com.example.ui.components.LtrOutlinedTextField
 import com.example.ui.components.PasswordOutlinedTextField
+import com.example.ui.components.PasswordPolicyRequirementsCard
 import com.example.ui.components.RihlaLanguageControl
 import com.example.ui.components.RihlaPrimaryButton
 import com.example.ui.components.RihlaThemeModeControl
@@ -743,6 +744,12 @@ fun EditProfileScreen(
                     )
                 }
 
+                val editPassKeyboardType = if (state.registrationSettings.effectivePolicyCode() == "numeric") {
+                    KeyboardType.NumberPassword
+                } else {
+                    KeyboardType.Password
+                }
+
                 PasswordOutlinedTextField(
                     value = state.newPassword,
                     onValueChange = { onFieldChange(null, null, null, null, it) },
@@ -750,15 +757,20 @@ fun EditProfileScreen(
                     isVisible = state.showNewPassword,
                     onToggleVisibility = onTogglePasswordVisibility,
                     isError = state.fieldErrors["password"] != null,
-                    supportingText = state.fieldErrors["password"]
-                        ?: if (state.registrationSettings.isPolicyLoadedFromServer) {
-                            state.registrationSettings.resolvedPasswordPolicyDescription(isArabic)
-                        } else {
-                            null
-                        },
+                    supportingText = state.fieldErrors["password"],
+                    keyboardType = editPassKeyboardType,
                     onDone = onSave,
                     testTag = "edit_profile_password_input",
                 )
+
+                if (state.newPassword.isNotEmpty() || state.registrationSettings.isPolicyLoadedFromServer) {
+                    PasswordPolicyRequirementsCard(
+                        settings = state.registrationSettings,
+                        password = state.newPassword,
+                        isArabic = isArabic,
+                        testTag = "edit_profile_password_policy_card",
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

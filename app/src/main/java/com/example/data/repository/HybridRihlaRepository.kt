@@ -96,11 +96,21 @@ class HybridRihlaRepository(
     override suspend fun isLocalTrustValid(): Boolean = remote.isLocalTrustValid()
 
     override suspend fun checkHealth(): ApiResult<Boolean> {
+        if (isConfiguredProvider()) {
+            _isLocalDemoMode.value = false
+            modeResolved = true
+            return remote.checkHealth()
+        }
         resolveBackendReachability()
         return ApiResult.Success(true)
     }
 
     private suspend fun resolveBackendReachability() {
+        if (isConfiguredProvider()) {
+            _isLocalDemoMode.value = false
+            modeResolved = true
+            return
+        }
         if (modeResolved) return
         modeMutex.withLock {
             if (modeResolved) return
@@ -124,35 +134,27 @@ class HybridRihlaRepository(
         crossinline remoteCall: suspend () -> ApiResult<T>,
         crossinline localCall: suspend () -> ApiResult<T>,
     ): ApiResult<T> {
+        if (isConfiguredProvider()) {
+            _isLocalDemoMode.value = false
+            modeResolved = true
+            return remoteCall()
+        }
         resolveBackendReachability()
-        if (_isLocalDemoMode.value) {
-            return localCall()
-        }
-        return when (val result = remoteCall()) {
-            is ApiResult.Success -> result
-            is ApiResult.Error -> {
-                if (result.error.isConnectivityFailure()) {
-                    _isLocalDemoMode.value = true
-                    localCall()
-                } else {
-                    result
-                }
-            }
-        }
+        return localCall()
     }
 
     private suspend inline fun <T> executeRemoteOnly(
         crossinline remoteCall: suspend () -> ApiResult<T>,
         crossinline unavailableWhenDemo: suspend () -> ApiResult<T>,
     ): ApiResult<T> {
+        if (isConfiguredProvider()) {
+            _isLocalDemoMode.value = false
+            modeResolved = true
+            return remoteCall()
+        }
         resolveBackendReachability()
-        return if (_isLocalDemoMode.value) unavailableWhenDemo() else remoteCall()
+        return unavailableWhenDemo()
     }
-
-    private fun ApiError.isConnectivityFailure(): Boolean =
-        this is ApiError.NetworkUnavailable ||
-            this is ApiError.Timeout ||
-            this is ApiError.UnconfiguredBackend
 
     override suspend fun getCurrentUser(): ApiResult<UserProfile> =
         execute(remoteCall = { remote.getCurrentUser() }, localCall = { local.getCurrentUser() })
@@ -429,12 +431,13 @@ class HybridRihlaRepository(
         bankAccountId: String?,
         transferReference: String?,
     ): ApiResult<BookingRecord> {
-        resolveBackendReachability()
-        if (_isLocalDemoMode.value) {
-            return local.createBooking(tripId, segmentId, seatIds, passengers, paymentChannelCode, bankAccountId, transferReference)
+        if (isConfiguredProvider()) {
+            _isLocalDemoMode.value = false
+            modeResolved = true
+            return remote.createBooking(tripId, segmentId, seatIds, passengers, paymentChannelCode, bankAccountId, transferReference)
         }
-        // Never silently swallow a live-mode timeout/network failure into local simulation!
-        return remote.createBooking(tripId, segmentId, seatIds, passengers, paymentChannelCode, bankAccountId, transferReference)
+        resolveBackendReachability()
+        return local.createBooking(tripId, segmentId, seatIds, passengers, paymentChannelCode, bankAccountId, transferReference)
     }
 
     override suspend fun getBookings(): ApiResult<List<BookingRecord>> =

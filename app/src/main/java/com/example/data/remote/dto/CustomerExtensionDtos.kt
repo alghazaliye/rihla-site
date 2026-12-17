@@ -12,6 +12,7 @@ import com.example.domain.model.HomeBannerElement
 import com.example.domain.model.HomeElementType
 import com.example.domain.model.PassengerFieldDef
 import com.example.domain.model.PassengerFieldOption
+import com.example.domain.model.PassengerFieldSchema
 import com.example.domain.model.PassengerFieldType
 import com.example.domain.model.PassengerGender
 import com.example.domain.model.PassportDocument
@@ -213,8 +214,15 @@ object CustomerExtensionParser {
             .lowercase()
         val policyLabel = asStr(policyMap?.get("label")).ifBlank { asStr(s["password_policy_label"]) }
         val policyDesc = asStr(policyMap?.get("description")).ifBlank { asStr(s["password_policy_description"]) }
-        val rawMin = asNullableInt(policyMap?.get("min_length")) ?: asNullableInt(s["password_min_length"])
-        val resolvedMin = (rawMin ?: defaultMinLengthForPolicy(policyCode)).coerceIn(0, 64)
+        val explicitPolicyMin = asNullableInt(policyMap?.get("min_length"))
+        val rawMin = explicitPolicyMin ?: asNullableInt(s["password_min_length"])
+        // PasswordPolicy.php ignores stale password_min_length for optional & numeric unless policy object itself specifies > 0
+        val resolvedMin = when {
+            policyCode == "optional" -> 0
+            policyCode == "numeric" -> (explicitPolicyMin ?: 0).coerceIn(0, 64)
+            else -> (rawMin ?: defaultMinLengthForPolicy(policyCode)).coerceIn(0, 64)
+        }
+        val policyPresent = policyCode.isNotBlank() || rawMin != null || policyLabel.isNotBlank() || policyDesc.isNotBlank()
         return RegistrationSettings(
             emailVisible = asBool(s["email_visible"], true),
             emailRequired = asBool(s["email_required"], true),
@@ -226,7 +234,7 @@ object CustomerExtensionParser {
             passwordPolicyCode = policyCode,
             passwordPolicyLabel = policyLabel,
             passwordPolicyDescription = policyDesc,
-            isPolicyLoadedFromServer = true,
+            isPolicyLoadedFromServer = policyPresent,
         )
     }
 
@@ -239,9 +247,14 @@ object CustomerExtensionParser {
             .ifBlank { asStr(s["password_policy_code"]) }
             .ifBlank { if (policyMap == null) asStr(s["password_policy"]) else "" }
             .lowercase()
-        val rawMin = asNullableInt(policyMap?.get("min_length")) ?: asNullableInt(s["password_min_length"])
+        val explicitPolicyMin = asNullableInt(policyMap?.get("min_length"))
+        val rawMin = explicitPolicyMin ?: asNullableInt(s["password_min_length"])
         if (policyCode.isBlank() && rawMin == null) return null
-        val resolvedMin = (rawMin ?: defaultMinLengthForPolicy(policyCode)).coerceIn(0, 64)
+        val resolvedMin = when {
+            policyCode == "optional" -> 0
+            policyCode == "numeric" -> (explicitPolicyMin ?: 0).coerceIn(0, 64)
+            else -> (rawMin ?: defaultMinLengthForPolicy(policyCode)).coerceIn(0, 64)
+        }
         return RegistrationSettings(
             passwordMinLength = resolvedMin,
             passwordPolicyCode = policyCode,
@@ -256,7 +269,7 @@ object CustomerExtensionParser {
         "medium" -> 10
         "complex" -> 12
         "numeric", "optional" -> 0
-        else -> 8
+        else -> 0
     }
 
     fun parsePassengerFields(rawJson: String): List<PassengerFieldDef> {
@@ -307,7 +320,7 @@ object CustomerExtensionParser {
                 options = parsedOptions,
                 column = asNullableStr(m["column"]),
             )
-        }.sortedBy { it.sortOrder }
+        }.let { PassengerFieldSchema.deduplicateAll(it) }
     }
 
     fun parseVisaTypes(rawJson: String): List<VisaTypeOption> {
@@ -404,7 +417,9 @@ object CustomerExtensionParser {
 
     fun parseSavedPassengers(rawJson: String): List<SavedPassenger> {
         val data = parseDataMap(rawJson)
-        return asMapList(data["items"]).mapNotNull { parseSavedPassengerMap(it) }
+        return asMapList(data["items"])
+            .mapNotNull { parseSavedPassengerMap(it) }
+            .distinctBy { it.id.ifBlank { "${it.fullNameAr}:${it.phone}:${it.passportNumberMasked}" } }
     }
 
     fun parseSavedPassengerEnvelope(rawJson: String): SavedPassenger? {
@@ -426,23 +441,34 @@ object CustomerExtensionParser {
 
         val knownKeys = setOf(
             "id", "customer_id", "nationality_country_id", "nationality_name", "nationality_code",
-            "full_name_ar", "gender", "phone_country_code", "phone", "birth_date", "birth_place",
-            "passport_issue_date", "passport_issue_place", "visa_type_id", "visa_type_name",
-            "visa_number", "passport_number_masked", "has_passport_image", "passport_image_path",
-            "consent_save", "is_saved", "is_active", "passport_number",
+            "nationality", "full_name_ar", "full_name", "name_ar", "name", "passenger_name",
+            "gender", "sex", "phone_country_code", "country_code", "dial_code",
+            "phone", "mobile", "phone_number", "passenger_phone",
+            "birth_date", "dob", "date_of_birth", "birth_place", "place_of_birth", "birth_city",
+            "passport_issue_date", "issue_date", "passport_issue_place", "issue_place",
+            "visa_type_id", "visa_type_name", "visa_type",
+            "visa_number", "visa_no", "passport_number_masked", "has_passport_image",
+            "passport_image_path", "passport_image", "passport_doc", "passport_file",
+            "consent_save", "save_passenger", "is_saved", "is_active",
+            "passport_number", "passport_no", "passport",
+            "created_at", "updated_at", "deleted_at", "is_default", "customer_name",
         )
-        val extraFields = mutableMapOf<String, String>()
+        fun isCanonicalOrMetadataKey(key: String): Boolean {
+            val lower = key.trim().lowercase()
+            return lower in knownKeys || PassengerFieldSchema.isCanonicalKey(lower)
+        }
+        val extraFields = linkedMapOf<String, String>()
         val rawCustom = m["dynamic_fields"] as? Map<*, *> ?: m["custom_fields"] as? Map<*, *>
         rawCustom?.forEach { (k, v) ->
             val keyStr = k?.toString()?.trim().orEmpty()
             val valStr = asNullableStr(v)
-            if (keyStr.isNotEmpty() && !valStr.isNullOrBlank()) {
+            if (keyStr.isNotEmpty() && !isCanonicalOrMetadataKey(keyStr) && !valStr.isNullOrBlank()) {
                 extraFields[keyStr] = valStr
             }
         }
         m.forEach { (k, v) ->
             val keyStr = k?.toString()?.trim().orEmpty()
-            if (keyStr.isNotEmpty() && keyStr !in knownKeys && v !is Map<*, *> && v !is List<*>) {
+            if (keyStr.isNotEmpty() && !isCanonicalOrMetadataKey(keyStr) && v !is Map<*, *> && v !is List<*>) {
                 val valStr = asNullableStr(v)
                 if (!valStr.isNullOrBlank()) {
                     extraFields[keyStr] = valStr

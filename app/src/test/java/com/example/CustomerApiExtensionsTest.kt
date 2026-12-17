@@ -23,14 +23,17 @@ import com.example.domain.model.BookingRecord
 import com.example.domain.model.BookingStatus
 import com.example.domain.model.CityOption
 import com.example.domain.model.CountryOption
+import com.example.domain.model.CanonicalPassengerField
 import com.example.domain.model.OtpChallenge
 import com.example.domain.model.OtpChannel
 import com.example.domain.model.OtpPurpose
 import com.example.domain.model.PassengerFieldDef
+import com.example.domain.model.PassengerFieldSchema
 import com.example.domain.model.PassengerFieldType
 import com.example.domain.model.PassengerForm
 import com.example.domain.model.PassengerGender
 import com.example.domain.model.PaymentChannelOption
+import com.example.domain.model.RegistrationSettings
 import com.example.domain.model.SavedPassengerUpsert
 import com.example.domain.model.SeatMap
 import com.example.domain.model.ThemeMode
@@ -420,6 +423,105 @@ class CustomerApiExtensionsTest {
         assertTrue(dark.tripCardTextPrimary.luminance() > 0.8f)
         assertTrue(light.seatCanvasBg.luminance() > 0.8f)
         assertTrue(light.formFieldBg.luminance() > 0.8f)
+    }
+
+    @Test
+    fun `server password policies optional numeric normal medium and complex ignore stale min lengths and generate requirements`() {
+        val optionalFromSite = CustomerExtensionParser.parseSiteSettingsPasswordPolicy(
+            """{"data":{"settings":{"password_policy":"optional","password_min_length":10}}}""",
+        )
+        assertNotNull(optionalFromSite)
+        assertEquals("optional", optionalFromSite!!.passwordPolicyCode)
+        assertEquals(0, optionalFromSite.effectiveMinLength())
+        assertTrue(optionalFromSite.isPolicyLoadedFromServer)
+        assertNull(Validators.validatePasswordWithPolicy("1", optionalFromSite, isArabic = true))
+        assertNull(Validators.validatePasswordWithPolicy("abc", optionalFromSite, isArabic = true))
+        assertNull(Validators.validatePasswordWithPolicy("س", optionalFromSite, isArabic = true))
+        assertNotNull(Validators.validatePasswordWithPolicy("", optionalFromSite, isArabic = true))
+        val optionalReqs = optionalFromSite.passwordPolicyRequirements("1", isArabic = true)
+        assertEquals(1, optionalReqs.size)
+        assertTrue(optionalReqs.first().isMet)
+
+        val numericFromReg = CustomerExtensionParser.parseRegistrationSettings(
+            """{"data":{"settings":{"password_policy":"numeric","password_min_length":10}}}""",
+        )
+        assertEquals("numeric", numericFromReg.passwordPolicyCode)
+        assertEquals(0, numericFromReg.effectiveMinLength())
+        assertNull(Validators.validatePasswordWithPolicy("12", numericFromReg, isArabic = true))
+        assertNotNull(Validators.validatePasswordWithPolicy("12a", numericFromReg, isArabic = true))
+
+        val normalPolicy = CustomerExtensionParser.parseRegistrationSettings(
+            """{"data":{"settings":{"password_policy":{"code":"normal","min_length":6}}}}""",
+        )
+        assertEquals(6, normalPolicy.effectiveMinLength())
+        assertNotNull(Validators.validatePasswordWithPolicy("12345", normalPolicy, isArabic = true))
+        assertNull(Validators.validatePasswordWithPolicy("123456", normalPolicy, isArabic = true))
+
+        val mediumPolicy = RegistrationSettings(passwordPolicyCode = "medium", passwordMinLength = 8, isPolicyLoadedFromServer = true)
+        assertNotNull(Validators.validatePasswordWithPolicy("12345678", mediumPolicy, isArabic = true))
+        assertNull(Validators.validatePasswordWithPolicy("abcd1234", mediumPolicy, isArabic = true))
+
+        val complexPolicy = RegistrationSettings(passwordPolicyCode = "complex", passwordMinLength = 10, isPolicyLoadedFromServer = true)
+        assertNotNull(Validators.validatePasswordWithPolicy("abcd123456", complexPolicy, isArabic = true))
+        assertNull(Validators.validatePasswordWithPolicy("Abcd1234!@", complexPolicy, isArabic = true))
+    }
+
+    @Test
+    fun `passenger field schema filters out duplicate canonical fields and saved passenger strips metadata keys`() {
+        val parsedFields = CustomerExtensionParser.parsePassengerFields(
+            """
+            {
+              "data": {
+                "items": [
+                  {"id":"1","field_key":"full_name_ar","name_ar":"الاسم الكامل","is_active":true,"show_on_app":true,"is_required":true,"sort_order":1},
+                  {"id":"2","field_key":"full_name","name_ar":"الاسم مكرر","is_active":true,"show_on_app":true,"is_required":false,"sort_order":2},
+                  {"id":"3","field_key":"phone","name_ar":"الهاتف","is_active":true,"show_on_app":true,"is_required":false,"sort_order":3},
+                  {"id":"4","field_key":"passport_number","name_ar":"رقم الجواز","is_active":false,"show_on_app":true,"is_required":false,"sort_order":4},
+                  {"id":"5","field_key":"nationality","name_ar":"الجنسية","is_active":true,"show_on_app":true,"is_required":true,"sort_order":5},
+                  {"id":"6","field_key":"visa_type","name_ar":"التأشيرة","is_active":true,"show_on_app":true,"is_required":false,"sort_order":6},
+                  {"id":"7","field_key":"passport_image","name_ar":"صورة الجواز","is_active":true,"show_on_app":false,"is_required":false,"sort_order":7},
+                  {"id":"8","field_key":"consent_save","name_ar":"حفظ","is_active":true,"show_on_app":true,"is_required":false,"sort_order":8},
+                  {"id":"9","field_key":"sponsor_code","name_ar":"رمز الكفيل","is_active":true,"show_on_app":true,"is_required":true,"sort_order":9}
+                ]
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val customOnly = PassengerFieldSchema.customAppFields(parsedFields)
+        assertEquals(listOf("sponsor_code"), customOnly.map { it.fieldKey })
+        assertTrue(PassengerFieldSchema.isCanonicalVisible(parsedFields, CanonicalPassengerField.FULL_NAME_AR))
+        assertFalse(PassengerFieldSchema.isCanonicalVisible(parsedFields, CanonicalPassengerField.PASSPORT_NUMBER))
+        assertFalse(PassengerFieldSchema.isCanonicalVisible(parsedFields, CanonicalPassengerField.PASSPORT_IMAGE))
+        assertFalse(PassengerFieldSchema.isCanonicalRequired(parsedFields, CanonicalPassengerField.PHONE, defaultRequired = true))
+
+        val saved = CustomerExtensionParser.parseSavedPassengers(
+            """
+            {
+              "data": {
+                "items": [
+                  {
+                    "id": "sp-99",
+                    "full_name_ar": "خالد سعيد",
+                    "gender": "male",
+                    "phone": "771234567",
+                    "nationality": "YE",
+                    "visa_type": "visit",
+                    "updated_at": "2026-12-10",
+                    "sponsor_code": "SP-100",
+                    "dynamic_fields": {
+                      "nationality": "YE",
+                      "visa_type": "visit",
+                      "sponsor_code": "SP-100"
+                    }
+                  }
+                ]
+              }
+            }
+            """.trimIndent(),
+        )
+        assertEquals(1, saved.size)
+        assertEquals(mapOf("sponsor_code" to "SP-100"), saved.first().dynamicFields)
     }
 
     private class AppLifecycleFakeRepo : RihlaRepository {

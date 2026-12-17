@@ -61,6 +61,7 @@ import com.example.domain.model.OtpChallenge
 import com.example.domain.model.OtpChannel
 import com.example.domain.model.OtpPurpose
 import com.example.domain.model.PassengerFieldDef
+import com.example.domain.model.PassengerFieldSchema
 import com.example.domain.model.PassengerForm
 import com.example.domain.model.PassportDocument
 import com.example.domain.model.PassportRulesConfig
@@ -924,7 +925,10 @@ class RihlaRepositoryImpl(
                     visaNumber = p.visaNumber.trim().takeIf { it.isNotEmpty() },
                     passportImage = p.passportImagePath?.trim()?.takeIf { it.isNotEmpty() },
                     consentSave = if (p.consentSave) true else null,
-                    dynamicFields = p.dynamicFields.filterValues { it.isNotBlank() }.takeIf { it.isNotEmpty() },
+                    dynamicFields = p.dynamicFields
+                        .filterKeys { !PassengerFieldSchema.isCanonicalKey(it) }
+                        .filterValues { it.isNotBlank() }
+                        .takeIf { it.isNotEmpty() },
                 )
             },
             paymentChannel = paymentChannelCode,

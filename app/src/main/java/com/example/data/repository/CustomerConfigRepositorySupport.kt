@@ -22,6 +22,7 @@ import com.example.domain.model.AppVersionInfo
 import com.example.domain.model.ErrorReportResult
 import com.example.domain.model.HomeBannerElement
 import com.example.domain.model.PassengerFieldDef
+import com.example.domain.model.PassengerFieldSchema
 import com.example.domain.model.PassportDocument
 import com.example.domain.model.PassportRulesConfig
 import com.example.domain.model.RegistrationSettings
@@ -34,6 +35,8 @@ import com.example.domain.model.TrustedDeviceStatus
 import com.example.domain.model.TrustedDeviceTrustResult
 import com.example.domain.model.UserTimezoneInfo
 import com.example.domain.model.VisaTypeOption
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -98,34 +101,43 @@ internal class CustomerConfigRepositorySupport(
         transform = { CustomerExtensionParser.parseHomeElements(it) },
     )
 
-    suspend fun getRegistrationSettings(): ApiResult<RegistrationSettings> {
-        val regResult = safeRawCall(
-            call = { api.getRegistrationSettings() },
-            transform = { CustomerExtensionParser.parseRegistrationSettings(it) },
-        )
-        val sitePolicyResult = safeRawCall(
-            call = { api.getSiteSettings() },
-            transform = { CustomerExtensionParser.parseSiteSettingsPasswordPolicy(it) },
-        )
+    suspend fun getRegistrationSettings(): ApiResult<RegistrationSettings> = coroutineScope {
+        val regDeferred = async {
+            safeRawCall(
+                call = { api.getRegistrationSettings() },
+                transform = { CustomerExtensionParser.parseRegistrationSettings(it) },
+            )
+        }
+        val sitePolicyDeferred = async {
+            safeRawCall(
+                call = { api.getSiteSettings() },
+                transform = { CustomerExtensionParser.parseSiteSettingsPasswordPolicy(it) },
+            )
+        }
+
+        val regResult = regDeferred.await()
+        val sitePolicyResult = sitePolicyDeferred.await()
 
         val reg = (regResult as? ApiResult.Success)?.data
         val sitePolicy = (sitePolicyResult as? ApiResult.Success)?.data
 
-        return when {
+        when {
             reg != null && sitePolicy != null -> {
-                val mergedPolicyCode = reg.passwordPolicyCode.ifBlank { sitePolicy.passwordPolicyCode }
+                val useRegPolicy = reg.passwordPolicyCode.isNotBlank()
+                val mergedPolicyCode = if (useRegPolicy) reg.passwordPolicyCode else sitePolicy.passwordPolicyCode
                 val mergedMinLen = when {
-                    reg.passwordPolicyCode.isNotBlank() -> reg.passwordMinLength
+                    useRegPolicy -> reg.passwordMinLength
                     sitePolicy.passwordPolicyCode.isNotBlank() -> sitePolicy.passwordMinLength
                     else -> reg.passwordMinLength
                 }
+                val mergedPolicyLoaded = useRegPolicy || sitePolicy.isPolicyLoadedFromServer || reg.isPolicyLoadedFromServer
                 ApiResult.Success(
                     reg.copy(
                         passwordMinLength = mergedMinLen,
                         passwordPolicyCode = mergedPolicyCode,
                         passwordPolicyLabel = reg.passwordPolicyLabel.ifBlank { sitePolicy.passwordPolicyLabel },
                         passwordPolicyDescription = reg.passwordPolicyDescription.ifBlank { sitePolicy.passwordPolicyDescription },
-                        isPolicyLoadedFromServer = true,
+                        isPolicyLoadedFromServer = mergedPolicyLoaded,
                     ),
                 )
             }
@@ -349,7 +361,11 @@ internal class CustomerConfigRepositorySupport(
         }
         input.dynamicFields.forEach { (key, value) ->
             val trimmedKey = key.trim()
-            if (trimmedKey.isNotEmpty() && !map.containsKey(trimmedKey) && value.isNotBlank()) {
+            if (trimmedKey.isNotEmpty() &&
+                !PassengerFieldSchema.isCanonicalKey(trimmedKey) &&
+                !map.containsKey(trimmedKey) &&
+                value.isNotBlank()
+            ) {
                 map[trimmedKey] = value.trim()
             }
         }

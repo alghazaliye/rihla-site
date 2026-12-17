@@ -114,6 +114,11 @@ data class HomeBannerElement(
         if (isArabic) bodyAr.ifBlank { bodyEn } else bodyEn.ifBlank { bodyAr }
 }
 
+data class PasswordPolicyRequirement(
+    val label: String,
+    val isMet: Boolean,
+)
+
 data class RegistrationSettings(
     val emailVisible: Boolean = true,
     val emailRequired: Boolean = true,
@@ -121,7 +126,7 @@ data class RegistrationSettings(
     val phoneRequired: Boolean = true,
     val fullNameRequired: Boolean = true,
     val usernameEnabled: Boolean = false,
-    val passwordMinLength: Int = 8,
+    val passwordMinLength: Int = 0,
     val passwordPolicyCode: String = "",
     val passwordPolicyLabel: String = "",
     val passwordPolicyDescription: String = "",
@@ -132,14 +137,30 @@ data class RegistrationSettings(
 
     fun effectiveMinLength(): Int {
         val code = effectivePolicyCode()
-        return when {
-            code == "optional" -> 0
-            code == "numeric" -> passwordMinLength.coerceAtLeast(0)
-            passwordMinLength > 0 -> passwordMinLength
-            code == "normal" -> 8
-            code == "medium" -> 10
-            code == "complex" -> 12
+        return when (code) {
+            "optional" -> 0
+            "numeric" -> passwordMinLength.coerceAtLeast(0)
+            "normal" -> if (passwordMinLength > 0) passwordMinLength else 8
+            "medium" -> if (passwordMinLength > 0) passwordMinLength else 10
+            "complex" -> if (passwordMinLength > 0) passwordMinLength else 12
             else -> passwordMinLength.coerceAtLeast(0)
+        }
+    }
+
+    fun resolvedPasswordPolicyLabel(isArabic: Boolean): String {
+        val serverLabel = passwordPolicyLabel.trim()
+        if (isArabic && serverLabel.isNotEmpty()) return serverLabel
+        return when (effectivePolicyCode()) {
+            "optional" -> if (isArabic) "اختياري — اختيار المستخدم" else "Optional — User Choice"
+            "numeric" -> if (isArabic) "أرقام فقط" else "Digits Only"
+            "normal" -> if (isArabic) "عادية" else "Normal"
+            "medium" -> if (isArabic) "متوسطة" else "Medium"
+            "complex" -> if (isArabic) "معقدة" else "Complex"
+            else -> if (isPolicyLoadedFromServer) {
+                if (isArabic) "سياسة الخادم" else "Server Policy"
+            } else {
+                if (isArabic) "سياسة كلمة المرور" else "Password Policy"
+            }
         }
     }
 
@@ -150,9 +171,9 @@ data class RegistrationSettings(
         val min = effectiveMinLength()
         return when (code) {
             "optional" -> if (isArabic) {
-                "أي كلمة مرور تُقبل: حروف أو أرقام أو رموز أو مزيج بينها، وبدون حد أدنى للطول."
+                "اختيار المستخدم: أي كلمة مرور غير فارغة تُقبل (حروف أو أرقام أو رموز) بدون حد أدنى."
             } else {
-                "Any non-empty password is accepted (letters, numbers, or symbols) with no minimum length."
+                "User choice: any non-empty password is accepted (letters, numbers, or symbols) with no minimum length."
             }
             "numeric" -> if (min > 0) {
                 if (isArabic) "أرقام فقط، بطول $min خانات على الأقل." else "Digits only, at least $min digits."
@@ -176,12 +197,100 @@ data class RegistrationSettings(
             }
             else -> {
                 if (!isPolicyLoadedFromServer) {
-                    if (isArabic) "أدخل الرمز السري المعتمد لحسابك." else "Enter your account password."
+                    if (isArabic) "يتم اعتماد كلمة المرور وفق سياسة الخادم." else "Password is validated against active server policy."
                 } else if (min > 0) {
                     if (isArabic) "$min أحرف على الأقل." else "At least $min characters."
                 } else {
-                    if (isArabic) "أدخل الرمز السري." else "Enter password."
+                    if (isArabic) "أدخل كلمة المرور." else "Enter password."
                 }
+            }
+        }
+    }
+
+    fun passwordPolicyRequirements(
+        password: String,
+        isArabic: Boolean,
+    ): List<PasswordPolicyRequirement> {
+        val code = effectivePolicyCode()
+        val min = effectiveMinLength()
+        return when (code) {
+            "optional" -> listOf(
+                PasswordPolicyRequirement(
+                    label = if (isArabic) {
+                        "أي كلمة مرور غير فارغة مقبولة (بدون اشتراط نوع محدد أو طول)"
+                    } else {
+                        "Any non-empty password accepted (no character or length limits)"
+                    },
+                    isMet = password.isNotEmpty(),
+                ),
+            )
+            "numeric" -> buildList {
+                add(
+                    PasswordPolicyRequirement(
+                        label = if (isArabic) "تحتوي على أرقام إنجليزية فقط (0-9)" else "Digits only (0-9)",
+                        isMet = password.isNotEmpty() && password.all { it in '0'..'9' },
+                    ),
+                )
+                if (min > 0) {
+                    add(
+                        PasswordPolicyRequirement(
+                            label = if (isArabic) "$min أرقام على الأقل" else "At least $min digits",
+                            isMet = password.length >= min,
+                        ),
+                    )
+                }
+            }
+            "normal" -> listOf(
+                PasswordPolicyRequirement(
+                    label = if (isArabic) "$min أحرف على الأقل" else "At least $min characters",
+                    isMet = password.length >= min,
+                ),
+            )
+            "medium" -> listOf(
+                PasswordPolicyRequirement(
+                    label = if (isArabic) "$min أحرف على الأقل" else "At least $min characters",
+                    isMet = password.length >= min,
+                ),
+                PasswordPolicyRequirement(
+                    label = if (isArabic) "حرف إنجليزي واحد على الأقل (A-Z أو a-z)" else "At least one Latin letter (A-Z or a-z)",
+                    isMet = password.any { it in 'a'..'z' || it in 'A'..'Z' },
+                ),
+                PasswordPolicyRequirement(
+                    label = if (isArabic) "رقم واحد على الأقل (0-9)" else "At least one digit (0-9)",
+                    isMet = password.any { it in '0'..'9' },
+                ),
+            )
+            "complex" -> listOf(
+                PasswordPolicyRequirement(
+                    label = if (isArabic) "$min حرفًا على الأقل" else "At least $min characters",
+                    isMet = password.length >= min,
+                ),
+                PasswordPolicyRequirement(
+                    label = if (isArabic) "حرف إنجليزي كبير (A-Z)" else "One uppercase letter (A-Z)",
+                    isMet = password.any { it in 'A'..'Z' },
+                ),
+                PasswordPolicyRequirement(
+                    label = if (isArabic) "حرف إنجليزي صغير (a-z)" else "One lowercase letter (a-z)",
+                    isMet = password.any { it in 'a'..'z' },
+                ),
+                PasswordPolicyRequirement(
+                    label = if (isArabic) "رقم واحد على الأقل (0-9)" else "One digit (0-9)",
+                    isMet = password.any { it in '0'..'9' },
+                ),
+                PasswordPolicyRequirement(
+                    label = if (isArabic) "رمز خاص واحد على الأقل (!@#...)" else "One special character (!@#...)",
+                    isMet = password.any { it !in 'a'..'z' && it !in 'A'..'Z' && it !in '0'..'9' },
+                ),
+            )
+            else -> if (isPolicyLoadedFromServer && min > 0) {
+                listOf(
+                    PasswordPolicyRequirement(
+                        label = if (isArabic) "$min أحرف على الأقل" else "At least $min characters",
+                        isMet = password.length >= min,
+                    ),
+                )
+            } else {
+                emptyList()
             }
         }
     }
@@ -206,30 +315,35 @@ enum class CanonicalPassengerField {
 }
 
 object PassengerFieldSchema {
-    fun resolveCanonical(def: PassengerFieldDef): CanonicalPassengerField {
-        val candidates = listOfNotNull(
-            def.fieldKey.trim().lowercase().takeIf { it.isNotEmpty() },
-            def.column?.trim()?.lowercase()?.takeIf { it.isNotEmpty() },
-        )
-        for (raw in candidates) {
-            when (raw) {
-                "full_name_ar", "full_name", "name_ar", "name", "passenger_name" -> return CanonicalPassengerField.FULL_NAME_AR
-                "gender", "sex" -> return CanonicalPassengerField.GENDER
-                "phone_country_code", "country_code", "dial_code" -> return CanonicalPassengerField.PHONE_COUNTRY_CODE
-                "phone", "mobile", "phone_number" -> return CanonicalPassengerField.PHONE
-                "passport_number", "passport_no", "passport" -> return CanonicalPassengerField.PASSPORT_NUMBER
-                "birth_date", "dob", "date_of_birth" -> return CanonicalPassengerField.BIRTH_DATE
-                "birth_place", "place_of_birth", "birth_city" -> return CanonicalPassengerField.BIRTH_PLACE
-                "passport_issue_date", "issue_date" -> return CanonicalPassengerField.PASSPORT_ISSUE_DATE
-                "passport_issue_place", "issue_place" -> return CanonicalPassengerField.PASSPORT_ISSUE_PLACE
-                "nationality", "nationality_code", "nationality_country_id", "country_id" -> return CanonicalPassengerField.NATIONALITY
-                "visa_type", "visa_type_id" -> return CanonicalPassengerField.VISA_TYPE
-                "visa_number", "visa_no" -> return CanonicalPassengerField.VISA_NUMBER
-                "passport_image", "passport_image_path", "passport_doc", "passport_file" -> return CanonicalPassengerField.PASSPORT_IMAGE
-                "consent_save", "save_passenger" -> return CanonicalPassengerField.CONSENT_SAVE
-            }
+    fun resolveCanonicalKey(rawKey: String?): CanonicalPassengerField {
+        val raw = rawKey?.trim()?.lowercase().orEmpty()
+        if (raw.isEmpty()) return CanonicalPassengerField.CUSTOM
+        return when (raw) {
+            "full_name_ar", "full_name", "name_ar", "name", "passenger_name" -> CanonicalPassengerField.FULL_NAME_AR
+            "gender", "sex" -> CanonicalPassengerField.GENDER
+            "phone_country_code", "country_code", "dial_code" -> CanonicalPassengerField.PHONE_COUNTRY_CODE
+            "phone", "mobile", "phone_number", "passenger_phone" -> CanonicalPassengerField.PHONE
+            "passport_number", "passport_no", "passport" -> CanonicalPassengerField.PASSPORT_NUMBER
+            "birth_date", "dob", "date_of_birth" -> CanonicalPassengerField.BIRTH_DATE
+            "birth_place", "place_of_birth", "birth_city" -> CanonicalPassengerField.BIRTH_PLACE
+            "passport_issue_date", "issue_date" -> CanonicalPassengerField.PASSPORT_ISSUE_DATE
+            "passport_issue_place", "issue_place" -> CanonicalPassengerField.PASSPORT_ISSUE_PLACE
+            "nationality", "nationality_code", "nationality_country_id", "nationality_name", "country_id" -> CanonicalPassengerField.NATIONALITY
+            "visa_type", "visa_type_id", "visa_type_name" -> CanonicalPassengerField.VISA_TYPE
+            "visa_number", "visa_no" -> CanonicalPassengerField.VISA_NUMBER
+            "passport_image", "passport_image_path", "passport_doc", "passport_file", "has_passport_image" -> CanonicalPassengerField.PASSPORT_IMAGE
+            "consent_save", "save_passenger", "is_saved" -> CanonicalPassengerField.CONSENT_SAVE
+            else -> CanonicalPassengerField.CUSTOM
         }
-        return CanonicalPassengerField.CUSTOM
+    }
+
+    fun isCanonicalKey(rawKey: String?): Boolean =
+        resolveCanonicalKey(rawKey) != CanonicalPassengerField.CUSTOM
+
+    fun resolveCanonical(def: PassengerFieldDef): CanonicalPassengerField {
+        val fromKey = resolveCanonicalKey(def.fieldKey)
+        if (fromKey != CanonicalPassengerField.CUSTOM) return fromKey
+        return resolveCanonicalKey(def.column)
     }
 
     fun deduplicationKey(def: PassengerFieldDef): String {
@@ -241,6 +355,17 @@ object PassengerFieldSchema {
         }
     }
 
+    fun deduplicateAll(fields: List<PassengerFieldDef>): List<PassengerFieldDef> {
+        val seen = HashSet<String>(fields.size)
+        return fields
+            .sortedWith(
+                compareByDescending<PassengerFieldDef> { it.isActive && it.showOnApp }
+                    .thenBy { it.sortOrder }
+                    .thenBy { it.id },
+            )
+            .filter { def -> seen.add(deduplicationKey(def)) }
+    }
+
     fun activeAppFields(fields: List<PassengerFieldDef>): List<PassengerFieldDef> {
         val seen = HashSet<String>(fields.size)
         return fields
@@ -249,8 +374,37 @@ object PassengerFieldSchema {
             .filter { def -> seen.add(deduplicationKey(def)) }
     }
 
+    fun customAppFields(fields: List<PassengerFieldDef>): List<PassengerFieldDef> =
+        activeAppFields(fields).filter { resolveCanonical(it) == CanonicalPassengerField.CUSTOM }
+
+    fun canonicalDef(
+        fields: List<PassengerFieldDef>,
+        canonical: CanonicalPassengerField,
+    ): PassengerFieldDef? =
+        fields
+            .filter { resolveCanonical(it) == canonical }
+            .sortedWith(
+                compareByDescending<PassengerFieldDef> { it.isActive && it.showOnApp }
+                    .thenBy { it.sortOrder },
+            )
+            .firstOrNull()
+
+    fun isCanonicalVisible(
+        fields: List<PassengerFieldDef>,
+        canonical: CanonicalPassengerField,
+    ): Boolean {
+        val def = canonicalDef(fields, canonical)
+        return def?.let { it.isActive && it.showOnApp } ?: true
+    }
+
+    fun isCanonicalRequired(
+        fields: List<PassengerFieldDef>,
+        canonical: CanonicalPassengerField,
+        defaultRequired: Boolean,
+    ): Boolean = canonicalDef(fields, canonical)?.isRequired ?: defaultRequired
+
     fun isExplicitlyDisabled(fields: List<PassengerFieldDef>, canonical: CanonicalPassengerField): Boolean =
-        fields.any { resolveCanonical(it) == canonical && (!it.isActive || !it.showOnApp) }
+        !isCanonicalVisible(fields, canonical) && canonicalDef(fields, canonical) != null
 }
 
 enum class PassengerFieldType(val apiValue: String) {

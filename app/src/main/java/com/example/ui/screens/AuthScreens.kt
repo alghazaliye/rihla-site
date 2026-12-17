@@ -59,6 +59,7 @@ import com.example.ui.components.BackendStatusNoticeBanner
 import com.example.ui.components.InlineErrorBanner
 import com.example.ui.components.LtrOutlinedTextField
 import com.example.ui.components.PasswordOutlinedTextField
+import com.example.ui.components.PasswordPolicyRequirementsCard
 import com.example.ui.components.RihlaBrandMark
 import com.example.ui.components.RihlaPrimaryButton
 import com.example.ui.components.RihlaTopAppBar
@@ -439,6 +440,12 @@ fun RegisterScreen(
                     }
                 }
 
+                val passwordKeyboardType = if (regSettings.effectivePolicyCode() == "numeric") {
+                    KeyboardType.NumberPassword
+                } else {
+                    KeyboardType.Password
+                }
+
                 PasswordOutlinedTextField(
                     value = state.draft.password,
                     onValueChange = { v -> authViewModel.updateRegisterDraft { it.copy(password = v) } },
@@ -446,14 +453,17 @@ fun RegisterScreen(
                     isVisible = state.isPasswordVisible,
                     onToggleVisibility = { authViewModel.toggleRegisterPasswordVisibility() },
                     isError = state.fieldErrors["password"] != null,
-                    supportingText = state.fieldErrors["password"]
-                        ?: if (regSettings.isPolicyLoadedFromServer) {
-                            regSettings.resolvedPasswordPolicyDescription(isArabic)
-                        } else {
-                            null
-                        },
+                    supportingText = state.fieldErrors["password"],
+                    keyboardType = passwordKeyboardType,
                     imeAction = ImeAction.Next,
                     testTag = "register_password_input",
+                )
+
+                PasswordPolicyRequirementsCard(
+                    settings = regSettings,
+                    password = state.draft.password,
+                    isArabic = isArabic,
+                    testTag = "register_password_policy_card",
                 )
 
                 PasswordOutlinedTextField(
@@ -464,6 +474,7 @@ fun RegisterScreen(
                     onToggleVisibility = { authViewModel.toggleRegisterConfirmPasswordVisibility() },
                     isError = state.fieldErrors["confirm_password"] != null,
                     supportingText = state.fieldErrors["confirm_password"],
+                    keyboardType = passwordKeyboardType,
                     imeAction = ImeAction.Done,
                     onDone = {
                         authViewModel.submitRegister(isArabic, onAuthenticated, onOtpRequired)
@@ -799,11 +810,11 @@ fun ResetPasswordScreen(
                         }
                     }
                 } else {
-                    Text(
-                        text = state.registrationSettings.resolvedPasswordPolicyDescription(isArabic),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    val resetKeyboardType = if (state.registrationSettings.effectivePolicyCode() == "numeric") {
+                        KeyboardType.NumberPassword
+                    } else {
+                        KeyboardType.Password
+                    }
 
                     InlineErrorBanner(message = state.bannerError)
 
@@ -815,8 +826,16 @@ fun ResetPasswordScreen(
                         onToggleVisibility = onToggleNewVisibility,
                         isError = state.newPasswordError != null,
                         supportingText = state.newPasswordError,
+                        keyboardType = resetKeyboardType,
                         imeAction = ImeAction.Next,
                         testTag = "reset_new_password_input",
+                    )
+
+                    PasswordPolicyRequirementsCard(
+                        settings = state.registrationSettings,
+                        password = state.newPassword,
+                        isArabic = isArabic,
+                        testTag = "reset_password_policy_card",
                     )
 
                     PasswordOutlinedTextField(
@@ -827,6 +846,7 @@ fun ResetPasswordScreen(
                         onToggleVisibility = onToggleConfirmVisibility,
                         isError = state.confirmPasswordError != null,
                         supportingText = state.confirmPasswordError,
+                        keyboardType = resetKeyboardType,
                         onDone = onSubmit,
                         testTag = "reset_confirm_password_input",
                     )

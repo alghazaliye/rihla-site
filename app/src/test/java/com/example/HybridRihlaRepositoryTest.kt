@@ -42,7 +42,7 @@ class HybridRihlaRepositoryTest {
             remote = UnreachableRemoteRepository(),
             local = LocalRihlaDataSource(),
             probeTimeoutMs = 200L,
-            isConfiguredProvider = { true },
+            isConfiguredProvider = { false },
         )
 
         val health = repo.checkHealth()
@@ -138,12 +138,38 @@ class HybridRihlaRepositoryTest {
     }
 
     @Test
-    fun `52-seat and 32-seat trips preserve exact capacities, seat 15 consistency, and prevent double booking`() = runTest {
+    fun `configured backend never falls back to dummy local trips or cities when remote fails`() = runTest {
         val repo = HybridRihlaRepository(
             remote = UnreachableRemoteRepository(),
             local = LocalRihlaDataSource(),
             probeTimeoutMs = 200L,
             isConfiguredProvider = { true },
+        )
+
+        val health = repo.checkHealth()
+        assertTrue(health is ApiResult.Error)
+        assertFalse(repo.isLocalDemoMode.value)
+
+        val citiesRes = repo.getCities()
+        assertTrue(citiesRes is ApiResult.Error)
+        assertFalse(repo.isLocalDemoMode.value)
+
+        val upcomingRes = repo.getUpcomingTrips(10)
+        assertTrue(upcomingRes is ApiResult.Error)
+        assertFalse(repo.isLocalDemoMode.value)
+
+        val searchRes = repo.searchTrips("1", "3", "2026-12-20", 1)
+        assertTrue(searchRes is ApiResult.Error)
+        assertFalse(repo.isLocalDemoMode.value)
+    }
+
+    @Test
+    fun `52-seat and 32-seat trips preserve exact capacities, seat 15 consistency, and prevent double booking`() = runTest {
+        val repo = HybridRihlaRepository(
+            remote = UnreachableRemoteRepository(),
+            local = LocalRihlaDataSource(),
+            probeTimeoutMs = 200L,
+            isConfiguredProvider = { false },
         )
         repo.checkHealth()
         repo.login("traveler@rihla.app", "12345678")

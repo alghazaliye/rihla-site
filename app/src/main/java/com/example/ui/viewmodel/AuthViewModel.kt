@@ -122,6 +122,10 @@ class AuthViewModel(
 
     private var otpTimerJob: Job? = null
 
+    init {
+        loadRegistrationSettings()
+    }
+
     fun onLoginIdentifierChange(value: String) {
         _loginState.update { it.copy(identifier = value, identifierError = null, bannerError = null) }
     }
@@ -392,6 +396,35 @@ class AuthViewModel(
         }
     }
 
+    private suspend fun ensureRegistrationSettingsLoaded(): RegistrationSettings {
+        val current = _registerState.value.registrationSettings
+        if (current.isPolicyLoadedFromServer) return current
+        when (val res = repository.getRegistrationSettings()) {
+            is ApiResult.Success -> {
+                _registerState.update { it.copy(registrationSettings = res.data) }
+                _resetState.update { it.copy(registrationSettings = res.data) }
+                _editProfileState.update { it.copy(registrationSettings = res.data) }
+                return res.data
+            }
+            is ApiResult.Error -> return current
+        }
+    }
+
+    private fun extractPasswordAwareFieldErrors(err: ApiError): Map<String, String> {
+        val fields = (err as? ApiError.ValidationError)?.fieldErrors?.toMutableMap() ?: mutableMapOf()
+        val code = (err as? ApiError.ValidationError)?.serverCode.orEmpty()
+        val msg = err.userMessage
+        if (!fields.containsKey("password") &&
+            (code.equals("PASSWORD_POLICY_ERROR", ignoreCase = true) ||
+                msg.contains("كلمة المرور") ||
+                msg.contains("الرمز السري") ||
+                msg.contains("password", ignoreCase = true))
+        ) {
+            fields["password"] = msg
+        }
+        return fields
+    }
+
     fun submitRegisterWithOtp(
         isArabic: Boolean,
         channel: String? = null,
@@ -400,14 +433,15 @@ class AuthViewModel(
         val state = _registerState.value
         if (state.isSubmitting) return
         val draft = state.draft
-        val errors = validateRegisterDraft(draft, isArabic)
-        if (errors.isNotEmpty()) {
-            _registerState.update { it.copy(fieldErrors = errors) }
-            return
-        }
 
         viewModelScope.launch {
-            _registerState.update { it.copy(isSubmitting = true, bannerError = null) }
+            _registerState.update { it.copy(isSubmitting = true, bannerError = null, fieldErrors = emptyMap()) }
+            val settings = ensureRegistrationSettingsLoaded()
+            val errors = validateRegisterDraft(draft, settings, isArabic)
+            if (errors.isNotEmpty()) {
+                _registerState.update { it.copy(isSubmitting = false, fieldErrors = errors) }
+                return@launch
+            }
             when (
                 val res = repository.requestRegistrationOtp(
                     fullName = draft.fullName,
@@ -427,7 +461,7 @@ class AuthViewModel(
                 }
                 is ApiResult.Error -> {
                     val err = res.error
-                    val serverFields = (err as? ApiError.ValidationError)?.fieldErrors.orEmpty()
+                    val serverFields = extractPasswordAwareFieldErrors(err)
                     _registerState.update {
                         it.copy(
                             isSubmitting = false,
@@ -440,8 +474,11 @@ class AuthViewModel(
         }
     }
 
-    private fun validateRegisterDraft(draft: RegisterDraft, isArabic: Boolean): Map<String, String> {
-        val settings = _registerState.value.registrationSettings
+    private fun validateRegisterDraft(
+        draft: RegisterDraft,
+        settings: RegistrationSettings = _registerState.value.registrationSettings,
+        isArabic: Boolean,
+    ): Map<String, String> {
         val errors = mutableMapOf<String, String>()
         if (settings.fullNameRequired && draft.fullName.trim().length < 3) {
             errors["full_name"] = if (isArabic) "أدخل الاسم الكامل (3 أحرف على الأقل)" else "Enter full name (min 3 chars)"
@@ -471,15 +508,15 @@ class AuthViewModel(
         val state = _registerState.value
         if (state.isSubmitting) return
         val draft = state.draft
-        val errors = validateRegisterDraft(draft, isArabic)
-
-        if (errors.isNotEmpty()) {
-            _registerState.update { it.copy(fieldErrors = errors) }
-            return
-        }
 
         viewModelScope.launch {
-            _registerState.update { it.copy(isSubmitting = true, bannerError = null) }
+            _registerState.update { it.copy(isSubmitting = true, bannerError = null, fieldErrors = emptyMap()) }
+            val settings = ensureRegistrationSettingsLoaded()
+            val errors = validateRegisterDraft(draft, settings, isArabic)
+            if (errors.isNotEmpty()) {
+                _registerState.update { it.copy(isSubmitting = false, fieldErrors = errors) }
+                return@launch
+            }
             val result = if (draft.username.isNotBlank()) {
                 repository.registerWithUsername(
                     fullName = draft.fullName,
@@ -535,7 +572,7 @@ class AuthViewModel(
                 }
                 is ApiResult.Error -> {
                     val err = result.error
-                    val serverFields = (err as? ApiError.ValidationError)?.fieldErrors.orEmpty()
+                    val serverFields = extractPasswordAwareFieldErrors(err)
                     _registerState.update {
                         it.copy(
                             isSubmitting = false,
@@ -764,26 +801,35 @@ class AuthViewModel(
         val state = _resetState.value
         if (state.isSubmitting) return
 
-        val policySettings = if (state.registrationSettings.isPolicyLoadedFromServer) {
-            state.registrationSettings
-        } else {
-            _registerState.value.registrationSettings
-        }
-        val passErr = Validators.validatePasswordWithPolicy(state.newPassword, policySettings, isArabic)
-        val confirmErr = if (state.newPassword != state.confirmPassword) {
-            if (isArabic) "كلمتا المرور غير متطابقتين" else "Passwords do not match"
-        } else null
-
-        if (passErr != null || confirmErr != null) {
-            _resetState.update { it.copy(newPasswordError = passErr, confirmPasswordError = confirmErr) }
-            return
-        }
-
         viewModelScope.launch {
-            _resetState.update { it.copy(isSubmitting = true, bannerError = null) }
+            _resetState.update { it.copy(isSubmitting = true, bannerError = null, newPasswordError = null, confirmPasswordError = null) }
+            val policySettings = if (state.registrationSettings.isPolicyLoadedFromServer) {
+                state.registrationSettings
+            } else {
+                ensureRegistrationSettingsLoaded()
+            }
+            val passErr = Validators.validatePasswordWithPolicy(state.newPassword, policySettings, isArabic)
+            val confirmErr = if (state.newPassword != state.confirmPassword) {
+                if (isArabic) "كلمتا المرور غير متطابقتين" else "Passwords do not match"
+            } else null
+
+            if (passErr != null || confirmErr != null) {
+                _resetState.update { it.copy(isSubmitting = false, newPasswordError = passErr, confirmPasswordError = confirmErr) }
+                return@launch
+            }
+
             when (val res = repository.resetPassword(state.challengeId, state.newPassword)) {
                 is ApiResult.Success -> _resetState.update { it.copy(isSubmitting = false, isSuccess = true) }
-                is ApiResult.Error -> _resetState.update { it.copy(isSubmitting = false, bannerError = res.error.userMessage) }
+                is ApiResult.Error -> {
+                    val fields = extractPasswordAwareFieldErrors(res.error)
+                    _resetState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            newPasswordError = fields["password"],
+                            bannerError = res.error.userMessage,
+                        )
+                    }
+                }
             }
         }
     }
@@ -829,34 +875,34 @@ class AuthViewModel(
     fun saveProfile(isArabic: Boolean, onUpdated: (UserProfile) -> Unit) {
         val state = _editProfileState.value
         if (state.isSaving) return
-        val errors = mutableMapOf<String, String>()
-        if (state.fullName.trim().length < 3) {
-            errors["full_name"] = if (isArabic) "الاسم الكامل مطلوب" else "Full name is required"
-        }
-        if (!Validators.isValidEmail(state.email)) {
-            errors["email"] = if (isArabic) "البريد الإلكتروني غير صحيح" else "Invalid email"
-        }
-        if (!Validators.isValidPhone(state.phone)) {
-            errors["phone"] = if (isArabic) "رقم الهاتف غير صحيح" else "Invalid phone number"
-        }
-        if (state.newPassword.isNotEmpty()) {
-            val policySettings = if (state.registrationSettings.isPolicyLoadedFromServer) {
-                state.registrationSettings
-            } else {
-                _registerState.value.registrationSettings
-            }
-            Validators.validatePasswordWithPolicy(state.newPassword, policySettings, isArabic)?.let {
-                errors["password"] = it
-            }
-        }
-
-        if (errors.isNotEmpty()) {
-            _editProfileState.update { it.copy(fieldErrors = errors) }
-            return
-        }
-
         viewModelScope.launch {
-            _editProfileState.update { it.copy(isSaving = true, bannerError = null, successMessage = null) }
+            _editProfileState.update { it.copy(isSaving = true, bannerError = null, successMessage = null, fieldErrors = emptyMap()) }
+            val errors = mutableMapOf<String, String>()
+            if (state.fullName.trim().length < 3) {
+                errors["full_name"] = if (isArabic) "الاسم الكامل مطلوب" else "Full name is required"
+            }
+            if (!Validators.isValidEmail(state.email)) {
+                errors["email"] = if (isArabic) "البريد الإلكتروني غير صحيح" else "Invalid email"
+            }
+            if (!Validators.isValidPhone(state.phone)) {
+                errors["phone"] = if (isArabic) "رقم الهاتف غير صحيح" else "Invalid phone number"
+            }
+            if (state.newPassword.isNotEmpty()) {
+                val policySettings = if (state.registrationSettings.isPolicyLoadedFromServer) {
+                    state.registrationSettings
+                } else {
+                    ensureRegistrationSettingsLoaded()
+                }
+                Validators.validatePasswordWithPolicy(state.newPassword, policySettings, isArabic)?.let {
+                    errors["password"] = it
+                }
+            }
+
+            if (errors.isNotEmpty()) {
+                _editProfileState.update { it.copy(isSaving = false, fieldErrors = errors) }
+                return@launch
+            }
+
             when (
                 val res = repository.updateProfile(
                     fullName = state.fullName,
@@ -877,7 +923,7 @@ class AuthViewModel(
                     onUpdated(res.data)
                 }
                 is ApiResult.Error -> {
-                    val fieldErrors = (res.error as? ApiError.ValidationError)?.fieldErrors.orEmpty()
+                    val fieldErrors = extractPasswordAwareFieldErrors(res.error)
                     _editProfileState.update {
                         it.copy(isSaving = false, fieldErrors = fieldErrors, bannerError = res.error.userMessage)
                     }

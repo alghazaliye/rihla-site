@@ -543,10 +543,12 @@ class BookingFlowViewModel(
                 val visaTypes = (visaDef.await() as? ApiResult.Success)?.data ?: _uiState.value.visaTypes
                 val passportRules = (rulesDef.await() as? ApiResult.Success)?.data ?: _uiState.value.passportRules
                 val fieldsRes = fieldsDef.await()
-                val fields = (fieldsRes as? ApiResult.Success)?.data ?: _uiState.value.passengerFields
+                val fields = ((fieldsRes as? ApiResult.Success)?.data ?: _uiState.value.passengerFields)
+                    .let { PassengerFieldSchema.deduplicateAll(it) }
                 val fieldsLoaded = fieldsRes is ApiResult.Success || _uiState.value.passengerFieldsLoaded
                 val fieldsError = (fieldsRes as? ApiResult.Error)?.error?.userMessage
-                val savedPassengers = (savedDef?.await() as? ApiResult.Success)?.data ?: _uiState.value.savedPassengers
+                val savedPassengers = ((savedDef?.await() as? ApiResult.Success)?.data ?: _uiState.value.savedPassengers)
+                    .distinctBy { it.id.ifBlank { "${it.fullNameAr}:${it.phone}" } }
 
                 _uiState.update { state ->
                     state.copy(
@@ -579,7 +581,7 @@ class BookingFlowViewModel(
             ) {
                 is ApiResult.Success -> _uiState.update {
                     it.copy(
-                        passengerFields = res.data,
+                        passengerFields = PassengerFieldSchema.deduplicateAll(res.data),
                         passengerFieldsLoaded = true,
                         passengerFieldsError = null,
                     )
@@ -652,7 +654,7 @@ class BookingFlowViewModel(
                 visaTypeId = saved.visaTypeId.orEmpty(),
                 visaNumber = saved.visaNumber,
                 consentSave = saved.consentSave,
-                dynamicFields = saved.dynamicFields,
+                dynamicFields = saved.dynamicFields.filterKeys { !PassengerFieldSchema.isCanonicalKey(it) },
             )
         }
     }

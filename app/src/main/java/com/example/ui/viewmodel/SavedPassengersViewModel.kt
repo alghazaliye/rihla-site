@@ -88,7 +88,8 @@ class SavedPassengersViewModel(
                 val visaTypes = (visaDef.await() as? ApiResult.Success)?.data ?: _uiState.value.visaTypes
                 val rules = (rulesDef.await() as? ApiResult.Success)?.data ?: _uiState.value.passportRules
                 val fieldsRes = fieldsDef.await()
-                val fields = (fieldsRes as? ApiResult.Success)?.data ?: _uiState.value.dynamicFieldDefs
+                val fields = ((fieldsRes as? ApiResult.Success)?.data ?: _uiState.value.dynamicFieldDefs)
+                    .let { PassengerFieldSchema.deduplicateAll(it) }
                 val fieldsLoaded = fieldsRes is ApiResult.Success || _uiState.value.fieldsLoaded
 
                 when (listRes) {
@@ -97,7 +98,7 @@ class SavedPassengersViewModel(
                             isLoading = false,
                             isLoadingFields = false,
                             fieldsLoaded = fieldsLoaded,
-                            passengers = listRes.data,
+                            passengers = listRes.data.distinctBy { p -> p.id.ifBlank { "${p.fullNameAr}:${p.phone}" } },
                             countries = countries,
                             visaTypes = visaTypes,
                             passportRules = rules,
@@ -161,7 +162,7 @@ class SavedPassengersViewModel(
                     visaNumber = saved.visaNumber,
                     hasPassportImage = saved.hasPassportImage,
                     consentSave = saved.consentSave,
-                    dynamicFields = saved.dynamicFields,
+                    dynamicFields = saved.dynamicFields.filterKeys { !PassengerFieldSchema.isCanonicalKey(it) },
                 ),
             )
         }
@@ -194,7 +195,11 @@ class SavedPassengersViewModel(
                 )
             ) {
                 is ApiResult.Success -> _uiState.update {
-                    it.copy(dynamicFieldDefs = res.data, isLoadingFields = false, fieldsLoaded = true)
+                    it.copy(
+                        dynamicFieldDefs = PassengerFieldSchema.deduplicateAll(res.data),
+                        isLoadingFields = false,
+                        fieldsLoaded = true,
+                    )
                 }
                 is ApiResult.Error -> _uiState.update { it.copy(isLoadingFields = false) }
             }
@@ -320,7 +325,7 @@ class SavedPassengersViewModel(
             visaNumber = ed.visaNumber.trim(),
             passportImagePath = ed.passportImagePath,
             consentSave = ed.consentSave,
-            dynamicFields = ed.dynamicFields,
+            dynamicFields = ed.dynamicFields.filterKeys { !PassengerFieldSchema.isCanonicalKey(it) },
         )
 
         viewModelScope.launch {
