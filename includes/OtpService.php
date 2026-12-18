@@ -643,48 +643,44 @@ final class OtpService
 
     /**
      * هل مزوّد Ertiqa Soft جاهز للإرسال الفعلي على القناة المطلوبة؟
-     * يشترط المصادقة، وتوفّر قيمة Id المؤكدة، ولقناة واتساب: ارتباط الجلسة وتحديد DestType.
+     * يشترط المصادقة، ولقناة واتساب: ارتباط الجلسة (DestType يعود افتراضيًا إلى رقم الهاتف).
      * @param array<string,mixed> $provider
      */
     private function ertiqasoftProviderReady(array $provider, string $channel): bool
     {
         if (trim((string) ($provider['ertiqasoft_token'] ?? '')) === '') return false;
         if (strtolower(trim((string) ($provider['ertiqasoft_auth_state'] ?? ''))) !== 'authenticated') return false;
-        if ($this->intOrNull($provider['ertiqasoft_send_id'] ?? null) === null) return false;
         if ($channel === 'whatsapp') {
-            return (int) ($provider['ertiqasoft_whatsapp_linked'] ?? 0) === 1
-                && $this->intOrNull($provider['ertiqasoft_dest_type'] ?? null) !== null;
+            return (int) ($provider['ertiqasoft_whatsapp_linked'] ?? 0) === 1;
         }
         return true;
     }
 
     /**
      * إرسال رمز OTP فعليًا عبر مزوّد Ertiqa Soft.
-     * لا يُعاد الإرسال تلقائيًا عند غموض النتيجة؛ يُرمى استثناء ليُسجَّل الطلب كفاشل.
+     * يُولَّد Id فريد لكل رسالة، ويُعاد تسجيل الدخول تلقائيًا عند انتهاء صلاحية الـ Token.
+     * لا يُعاد الإرسال عند غموض النتيجة؛ يُرمى استثناء ليُسجَّل الطلب كفاشل.
      * @param array<string,mixed> $provider
      */
     private function sendViaErtiqasoft(string $channel, string $destination, string $message, array $provider): void
     {
-        $token = $this->decryptSecret((string) ($provider['ertiqasoft_token'] ?? ''));
-        if ($token === '') throw new RuntimeException('جلسة Ertiqa Soft غير مصادقة.');
-        $sendId = $this->intOrNull($provider['ertiqasoft_send_id'] ?? null);
-        if ($sendId === null) throw new RuntimeException('لم تُحدَّد قيمة Id للإرسال لدى Ertiqa Soft بعد تأكيدها من المزود.');
+        if ($this->decryptSecret((string) ($provider['ertiqasoft_token'] ?? '')) === '') {
+            throw new RuntimeException('جلسة Ertiqa Soft غير مصادقة.');
+        }
         $number = (string) preg_replace('/\D+/', '', $destination);
         if ($number === '') throw new RuntimeException('رقم المستلم غير صالح للإرسال عبر Ertiqa Soft.');
-        $client = new ErtiqaSoftClient(
-            trim((string) ($provider['api_url'] ?? '')) ?: ErtiqaSoftClient::DEFAULT_BASE_URL,
-            max(5, min(60, (int) ($provider['connection_timeout'] ?? 20)))
-        );
-        if ($channel === 'whatsapp') {
-            $destType = $this->intOrNull($provider['ertiqasoft_dest_type'] ?? null);
-            if ($destType === null) throw new RuntimeException('لم تُحدَّد قيمة DestType للإرسال عبر واتساب.');
-            $result = $client->sendWhatsApp($token, $sendId, [$number], $destType, $message);
-        } else {
-            $result = $client->sendSms($token, $sendId, [$number], $message);
-        }
+        $client = $this->ertiqasoftClient($provider);
+        // الإرسال عبر واتساب يكون إلى رقم هاتف دائمًا (DestType=1)؛ المجموعات (DestType=2) من واجهة الاختبار فقط.
+        $destType = ErtiqaSoftClient::DEST_TYPE_PHONE;
+        $result = $this->ertiqasoftSendWithToken($provider, $channel, function (string $token) use ($client, $channel, $number, $message, $destType): array {
+            return $channel === 'whatsapp'
+                ? $client->sendWhatsApp($token, null, [$number], $destType, $message)
+                : $client->sendSms($token, null, [$number], $message);
+        });
         $row = ['id' => (int) ($provider['id'] ?? 0), 'name' => (string) ($provider['name'] ?? 'Ertiqa Soft')];
         $status = !empty($result['ok']) ? 'success' : (!empty($result['duplicate']) ? 'duplicate' : 'failed');
         $this->logProviderEvent($row, $channel, $channel === 'whatsapp' ? 'send_whatsapp' : 'send_sms', $number, $status, (int) ($result['http'] ?? 0) ?: null, (string) ($result['message'] ?? ''), null);
+        $this->ertiqasoftSyncProviderSignals($provider, $channel, $result, []);
         if (empty($result['ok'])) {
             throw new RuntimeException('فشل إرسال رمز التحقق عبر Ertiqa Soft: ' . (string) ($result['message'] ?? ''));
         }
@@ -1224,7 +1220,7 @@ HTML;
                 'login' => 'POST login',
                 'reset_password' => 'POST resetPassword',
                 'authenticator' => 'POST authenticator',
-                'qr' => 'GET getQrCode',
+                'qr' => 'GET GetQrCode',
                 'groups' => 'GET getGroups',
                 'delete_session' => 'POST deleteSession',
                 'whatsapp' => 'POST sendWhatsAppMsg',
@@ -1236,15 +1232,27 @@ HTML;
                 'pending_verification' => 'بانتظار رمز التحقق من المزود',
                 'authenticated' => 'مصادق بنجاح',
             ],
-            // بيانات يجب تأكيدها من المزود قبل تفعيل الإرسال الفعلي (لم تُخمَّن).
+            // قيم أكّدها المزود: DestType=1 لرقم و2 لمجموعة، وId فريد لكل رسالة، وQR بصيغة base64.
+            // المتبقّي: رابط API الرصيد الذي أكّد المزود وجوده دون تسميته في الوثائق.
             'pending_confirmation' => [
-                'القيم الرقمية الفعلية لـ DestType في sendWhatsAppMsg وما يقابلها (رقم/مجموعة).',
-                'المعنى الدقيق لقيمة Id في sendWhatsAppMsg (رسالة أم جهاز أم باقة).',
-                'المعنى الدقيق لقيمة Id في sendSMSMsg.',
-                'الترميز الفعلي لقيمة QR (byte[]) في استجابة getQrCode بصيغة JSON (base64/نص).',
+                'اسم رابط API لجلب رصيد الرسائل (أكّد المزود وجوده دون تسميته في الوثائق).',
             ],
             'secret_storage_configured' => SecretVault::isConfigured(),
         ];
+    }
+
+    /**
+     * تجهيز كلمة مرور Ertiqa Soft بالصيغة التي يطلبها المزود: SHA-512 ثم أحرف صغيرة (lowercase hex).
+     * - القيمة المُجزّأة مسبقًا بـ SHA-512 (128 حرفًا hex) تُترك كما هي لتجنّب التجزئة المزدوجة.
+     * - أي قيمة أخرى (نص عادي) تُجزّأ بـ SHA-512 — مطابقةً لوصف المزود في ملف الـ Postman.
+     */
+    private function ertiqasoftNormalizePassword(string $password): string
+    {
+        $password = trim($password);
+        if ($password === '') return '';
+        if (preg_match('/^[0-9a-f]{128}$/', $password) === 1) return $password;
+        if (preg_match('/^[0-9A-F]{128}$/', $password) === 1) return strtolower($password);
+        return hash('sha512', $password);
     }
 
     /** @param array<string,mixed> $input @param array<string,mixed> $actor @return array<string,mixed> */
@@ -1259,19 +1267,23 @@ HTML;
         $baseName = trim((string) preg_replace('/\s*[—\-]\s*(واتساب|SMS)\s*$/u', '', $name));
         $baseName = $baseName !== '' ? $baseName : 'Ertiqa Soft';
         $username = $this->nullableText($input['username'] ?? null, 190);
+        $deviceId = $this->nullableText($input['device_id'] ?? null, 190);
         $baseUrl = $this->optionalUrl($input['base_url'] ?? null, 'عنوان API الأساسي') ?? ErtiqaSoftClient::DEFAULT_BASE_URL;
-        $password = trim((string) ($input['password'] ?? ''));
+        $password = $this->ertiqasoftNormalizePassword((string) ($input['password'] ?? ''));
         $timeout = max(5, min(60, (int) ($input['connection_timeout'] ?? 20)));
-        $waSendId = $this->intOrNull($input['whatsapp_send_id'] ?? null);
-        $waDestType = $this->intOrNull($input['whatsapp_dest_type'] ?? null);
         $waInstance = $this->intOrNull($input['whatsapp_instance_id'] ?? null);
-        $smsSendId = $this->intOrNull($input['sms_send_id'] ?? null);
 
-        $this->database->transaction(function (PDO $tx) use ($baseName, $username, $baseUrl, $password, $timeout, $waSendId, $waDestType, $waInstance, $smsSendId, $actorId): void {
+        $this->database->transaction(function (PDO $tx) use ($baseName, $username, $deviceId, $baseUrl, $password, $timeout, $waInstance, $actorId): void {
             foreach (['whatsapp', 'sms'] as $channel) {
                 $existing = $this->one($tx, 'SELECT * FROM otp_providers WHERE api_scheme = :s AND provider_type = :t LIMIT 1', ['s' => self::ERTIQA_SCHEME, 't' => $channel]);
                 $label = mb_substr($channel === 'whatsapp' ? $baseName . ' — واتساب' : $baseName . ' — SMS', 0, 160);
                 $storedPassword = $password !== '' ? SecretVault::encrypt($password) : (string) ($existing['ertiqasoft_password'] ?? '');
+                // تغيّر بيانات الاعتماد يعني أن التوكن وحالة المصادقة السابقين لم يعودا صالحين.
+                $credentialsChanged = $existing !== null && (
+                    (string) ($existing['ertiqasoft_username'] ?? '') !== (string) ($username ?? '')
+                    || (string) ($existing['ertiqasoft_device_id'] ?? '') !== (string) ($deviceId ?? '')
+                    || ($password !== '' && $this->decryptSecret((string) ($existing['ertiqasoft_password'] ?? '')) !== $password)
+                );
                 $params = [
                     'name' => $label,
                     'api_url' => mb_substr($baseUrl, 0, 500),
@@ -1280,9 +1292,8 @@ HTML;
                     'auth_type' => 'token',
                     'api_scheme' => self::ERTIQA_SCHEME,
                     'ertiqasoft_username' => $username,
+                    'ertiqasoft_device_id' => $deviceId,
                     'ertiqasoft_password' => $storedPassword !== '' ? $storedPassword : null,
-                    'ertiqasoft_send_id' => $channel === 'whatsapp' ? $waSendId : $smsSendId,
-                    'ertiqasoft_dest_type' => $channel === 'whatsapp' ? $waDestType : null,
                     'ertiqasoft_instance_id' => $channel === 'whatsapp' ? $waInstance : null,
                     'updated_by_user_id' => $actorId,
                 ];
@@ -1292,10 +1303,16 @@ HTML;
                     $params['is_enabled'] = 1;
                     $params['is_default'] = $hasDefault ? 0 : 1;
                     $params['sort_order'] = 0;
-                    $tx->prepare('INSERT INTO otp_providers (provider_type, name, is_enabled, is_default, sort_order, connection_timeout, http_method, auth_type, api_scheme, api_url, ertiqasoft_username, ertiqasoft_password, ertiqasoft_send_id, ertiqasoft_dest_type, ertiqasoft_instance_id, updated_by_user_id) VALUES (:provider_type, :name, :is_enabled, :is_default, :sort_order, :connection_timeout, :http_method, :auth_type, :api_scheme, :api_url, :ertiqasoft_username, :ertiqasoft_password, :ertiqasoft_send_id, :ertiqasoft_dest_type, :ertiqasoft_instance_id, :updated_by_user_id)')->execute($params);
+                    $tx->prepare('INSERT INTO otp_providers (provider_type, name, is_enabled, is_default, sort_order, connection_timeout, http_method, auth_type, api_scheme, api_url, ertiqasoft_username, ertiqasoft_device_id, ertiqasoft_password, ertiqasoft_instance_id, updated_by_user_id) VALUES (:provider_type, :name, :is_enabled, :is_default, :sort_order, :connection_timeout, :http_method, :auth_type, :api_scheme, :api_url, :ertiqasoft_username, :ertiqasoft_device_id, :ertiqasoft_password, :ertiqasoft_instance_id, :updated_by_user_id)')->execute($params);
                 } else {
                     $params['id'] = (int) $existing['id'];
-                    $tx->prepare('UPDATE otp_providers SET name = :name, api_url = :api_url, connection_timeout = :connection_timeout, http_method = :http_method, auth_type = :auth_type, api_scheme = :api_scheme, ertiqasoft_username = :ertiqasoft_username, ertiqasoft_password = :ertiqasoft_password, ertiqasoft_send_id = :ertiqasoft_send_id, ertiqasoft_dest_type = :ertiqasoft_dest_type, ertiqasoft_instance_id = :ertiqasoft_instance_id, updated_by_user_id = :updated_by_user_id WHERE id = :id')->execute($params);
+                    $resetAuthSql = '';
+                    if ($credentialsChanged) {
+                        $params['ertiqasoft_auth_state'] = 'unauthenticated';
+                        $params['ertiqasoft_token'] = null;
+                        $resetAuthSql = ', ertiqasoft_auth_state = :ertiqasoft_auth_state, ertiqasoft_token = :ertiqasoft_token';
+                    }
+                    $tx->prepare('UPDATE otp_providers SET name = :name, api_url = :api_url, connection_timeout = :connection_timeout, http_method = :http_method, auth_type = :auth_type, api_scheme = :api_scheme, ertiqasoft_username = :ertiqasoft_username, ertiqasoft_device_id = :ertiqasoft_device_id, ertiqasoft_password = :ertiqasoft_password, ertiqasoft_instance_id = :ertiqasoft_instance_id, updated_by_user_id = :updated_by_user_id' . $resetAuthSql . ' WHERE id = :id')->execute($params);
                 }
             }
         });
@@ -1309,14 +1326,16 @@ HTML;
         $row = $this->ertiqasoftRow();
         if ($row === null) Response::error('لم يتم تجهيز مزوّد Ertiqa Soft بعد. احفظ الإعدادات أولًا.', 'ERTIQA_NOT_CONFIGURED', 409);
         $username = trim((string) ($input['username'] ?? '')) !== '' ? trim((string) $input['username']) : (string) ($row['ertiqasoft_username'] ?? '');
-        $password = (string) ($input['password'] ?? '');
-        if ($password === '') {
+        $providedPassword = trim((string) ($input['password'] ?? '')) !== '';
+        if ($providedPassword) {
+            $password = $this->ertiqasoftNormalizePassword((string) $input['password']);
+        } else {
             $password = $this->decryptSecret((string) ($row['ertiqasoft_password'] ?? ''));
         }
         if ($username === '' || $password === '') {
             Response::error('اسم المستخدم وكلمة المرور مطلوبان لتسجيل الدخول إلى Ertiqa Soft.', 'VALIDATION_ERROR', 422);
         }
-        if (trim((string) ($input['password'] ?? '')) !== '') {
+        if ($providedPassword) {
             if (!SecretVault::isConfigured()) Response::error('يجب إعداد مفتاح تشفير الخادم قبل حفظ بيانات الدخول.', 'SECRET_STORAGE_UNAVAILABLE', 503);
             $this->ertiqasoftStoreCredentials($username, $password, $actor);
         }
@@ -1334,20 +1353,22 @@ HTML;
         $confirm = (string) ($input['confirm_password'] ?? '');
         if (mb_strlen($new) < 6) Response::error('كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل.', 'VALIDATION_ERROR', 422);
         if ($new !== $confirm) Response::error('كلمتا المرور الجديدتان غير متطابقتين.', 'VALIDATION_ERROR', 422);
+        // المزود يطلب إرسال كلمة المرور الجديدة مُجزّأة بـ SHA-512 (lowercase hex).
+        $newHashed = $this->ertiqasoftNormalizePassword($new);
         $actorId = (int) ($actor['id'] ?? 0) ?: null;
-        $result = $this->ertiqasoftClient($row)->resetPassword($token, $new, $confirm);
+        $result = $this->ertiqasoftClient($row)->resetPassword($token, $newHashed, $newHashed);
         if (!$result['ok']) {
             $this->logProviderEvent($row, 'whatsapp', 'reset_password', null, 'failed', $result['http'], $result['message'], $actorId);
             Response::error($result['message'] !== '' ? $result['message'] : 'فشل تعيين كلمة المرور الجديدة.', 'ERTIQA_RESET_FAILED', 422);
         }
         $username = (string) ($row['ertiqasoft_username'] ?? '');
         if ($username !== '' && SecretVault::isConfigured()) {
-            $this->ertiqasoftStoreCredentials($username, $new, $actor);
+            $this->ertiqasoftStoreCredentials($username, $newHashed, $actor);
         }
         $this->logProviderEvent($row, 'whatsapp', 'reset_password', null, 'success', $result['http'], null, $actorId);
         $this->audit->log($actorId, null, 'otp_ertiqasoft_reset_password', 'otp_provider', (int) $row['id']);
         // متابعة خطوة المصادقة التالية حسب استجابة المزود (بدون اعتبار العملية نجاحًا نهائيًا).
-        $followup = $this->ertiqasoftPerformLogin($row, $username, $new, $actor, false);
+        $followup = $this->ertiqasoftPerformLogin($row, $username, $newHashed, $actor, false);
         return $followup + ['message' => 'تم تعيين كلمة المرور (' . $followup['message'] . ')'];
     }
 
@@ -1396,11 +1417,8 @@ HTML;
     {
         $row = $this->ertiqasoftRow('whatsapp');
         if ($row === null) Response::error('لم يتم تجهيز مزوّد واتساب Ertiqa بعد.', 'ERTIQA_NOT_CONFIGURED', 409);
-        if (!$this->ertiqasoftAuthenticated($row)) Response::error('يجب إكمال مصادقة Ertiqa Soft قبل جلب حالة واتساب.', 'ERTIQA_NOT_AUTHENTICATED', 409);
-        $token = $this->decryptSecret((string) ($row['ertiqasoft_token'] ?? ''));
-        if ($token === '') Response::error('لا يوجد Token صالح؛ أعد تسجيل الدخول أولًا.', 'ERTIQA_TOKEN_MISSING', 409);
         $actorId = (int) ($actor['id'] ?? 0) ?: null;
-        $result = $this->ertiqasoftClient($row)->getQrCode($token);
+        $result = $this->ertiqasoftWithToken($row, 'whatsapp', fn (string $token): array => $this->ertiqasoftClient($row)->getQrCode($token));
         if (!$result['ok']) {
             $this->logProviderEvent($row, 'whatsapp', 'get_qr', null, 'failed', $result['http'], $result['message'], $actorId);
             Response::error($result['message'] !== '' ? $result['message'] : 'تعذّر جلب حالة واتساب.', 'ERTIQA_QR_FAILED', 502);
@@ -1422,12 +1440,9 @@ HTML;
     {
         $row = $this->ertiqasoftRow('whatsapp');
         if ($row === null) Response::error('لم يتم تجهيز مزوّد واتساب Ertiqa بعد.', 'ERTIQA_NOT_CONFIGURED', 409);
-        if (!$this->ertiqasoftAuthenticated($row)) Response::error('يجب إكمال مصادقة Ertiqa Soft قبل عرض المجموعات.', 'ERTIQA_NOT_AUTHENTICATED', 409);
         if ((int) ($row['ertiqasoft_whatsapp_linked'] ?? 0) !== 1) Response::error('لا يمكن عرض المجموعات قبل التأكد من ارتباط جلسة واتساب.', 'ERTIQA_NOT_LINKED', 409);
-        $token = $this->decryptSecret((string) ($row['ertiqasoft_token'] ?? ''));
-        if ($token === '') Response::error('لا يوجد Token صالح؛ أعد تسجيل الدخول أولًا.', 'ERTIQA_TOKEN_MISSING', 409);
         $actorId = (int) ($actor['id'] ?? 0) ?: null;
-        $result = $this->ertiqasoftClient($row)->getGroups($token);
+        $result = $this->ertiqasoftWithToken($row, 'whatsapp', fn (string $token): array => $this->ertiqasoftClient($row)->getGroups($token));
         if (!$result['ok']) {
             $this->logProviderEvent($row, 'whatsapp', 'get_groups', null, 'failed', $result['http'], $result['message'], $actorId);
             Response::error($result['message'] !== '' ? $result['message'] : 'تعذّر جلب مجموعات واتساب.', 'ERTIQA_GROUPS_FAILED', 502);
@@ -1446,10 +1461,8 @@ HTML;
         $instanceId = $this->intOrNull($input['instance_id'] ?? null);
         if ($instanceId === null) $instanceId = $this->intOrNull($row['ertiqasoft_instance_id'] ?? null);
         if ($instanceId === null || $instanceId <= 0) Response::error('معرّف الجلسة (instanceId) مطلوب لحذف الجلسة.', 'VALIDATION_ERROR', 422);
-        $token = $this->decryptSecret((string) ($row['ertiqasoft_token'] ?? ''));
-        if ($token === '') Response::error('لا يوجد Token صالح؛ أعد تسجيل الدخول أولًا.', 'ERTIQA_TOKEN_MISSING', 409);
         $actorId = (int) ($actor['id'] ?? 0) ?: null;
-        $result = $this->ertiqasoftClient($row)->deleteSession($token, $instanceId);
+        $result = $this->ertiqasoftWithToken($row, 'whatsapp', fn (string $token): array => $this->ertiqasoftClient($row)->deleteSession($token, $instanceId));
         $status = $result['ok'] ? 'success' : 'failed';
         $this->logProviderEvent($row, 'whatsapp', 'delete_session', null, $status, $result['http'], $result['message'], $actorId);
         if (!$result['ok']) Response::error($result['message'] !== '' ? $result['message'] : 'تعذّر حذف جلسة واتساب.', 'ERTIQA_DELETE_FAILED', 502);
@@ -1492,22 +1505,15 @@ HTML;
         $row = $this->ertiqasoftRow($channel);
         if ($row === null) return ['ok' => false, 'message' => 'لم يتم تجهيز مزوّد ' . ($channel === 'whatsapp' ? 'واتساب' : 'SMS') . ' الخاص بـ Ertiqa بعد.'];
         if (!$this->ertiqasoftAuthenticated($row)) return ['ok' => false, 'message' => 'يجب إكمال مصادقة Ertiqa Soft قبل الإرسال.'];
-        $sendId = $this->intOrNull($input['send_id'] ?? null);
-        if ($sendId === null) $sendId = $this->intOrNull($row['ertiqasoft_send_id'] ?? null);
-        if ($sendId === null) return ['ok' => false, 'message' => 'حدّد قيمة Id للإرسال بعد تأكيدها من المزود.'];
+        // Id يُولَّد فريدًا لكل رسالة داخل المحوّل؛ لا حاجة لتحديده من الواجهة.
         $destType = null;
         if ($channel === 'whatsapp') {
             $destType = $this->intOrNull($input['dest_type'] ?? null);
-            if ($destType === null) $destType = $this->intOrNull($row['ertiqasoft_dest_type'] ?? null);
-            if ($destType === null) return ['ok' => false, 'message' => 'حدّد قيمة DestType الصحيحة (غير مؤكدة في الوثائق) قبل الإرسال.'];
+            if ($destType === null || $destType <= 0) $destType = ErtiqaSoftClient::DEST_TYPE_PHONE;
         }
         $raw = trim((string) ($input['destination'] ?? ''));
         if ($raw === '') return ['ok' => false, 'message' => 'أدخل رقمًا واحدًا أو أكثر (أو معرّف مجموعة) للاختبار.'];
         $dest = array_values(array_filter(array_map('trim', preg_split('/[\s,;]+/', $raw) ?: []), static fn(string $item): bool => $item !== ''));
-        // توحيد الأرقام إلى الصيغة الدولية عند كونها أرقامًا.
-        if ($channel === 'sms' || ($channel === 'whatsapp' && ($input['dest_type'] ?? null) === '0')) {
-            // لا تُعدَّل معرّفات المجموعات؛ تُطبَّع الأرقام فقط عندما تكون مماثلة لصيغة الهاتف.
-        }
         $text = trim((string) ($input['text'] ?? ''));
         if ($text === '') $text = 'رسالة اختبار من منصة رِحلة عبر Ertiqa Soft.';
         // وسائط واتساب (صورة/مستند): المحتوى يُمرَّر مُرمَّزًا base64 من الواجهة.
@@ -1525,32 +1531,101 @@ HTML;
                 $mediaBinary = $binary;
             }
         }
-        $result = $this->ertiqasoftSend($row, $channel, $dest, $destType, $sendId, $text, $actor, $mediaType, $mediaBinary);
+        $result = $this->ertiqasoftSend($row, $channel, $dest, $destType, $text, $actor, $mediaType, $mediaBinary);
         return $result + ['message' => $result['message'] !== '' ? $result['message'] : ($result['ok'] ? 'تم إرسال رسالة الاختبار.' : 'فشل إرسال رسالة الاختبار.')];
     }
 
     /** @param array<string,mixed> $row @param list<string> $dest @param array<string,mixed> $actor @return array<string,mixed> */
-    private function ertiqasoftSend(array $row, string $channel, array $dest, ?int $destType, int $sendId, string $text, array $actor, ?string $mediaType = null, ?string $mediaBinary = null): array
+    private function ertiqasoftSend(array $row, string $channel, array $dest, ?int $destType, string $text, array $actor, ?string $mediaType = null, ?string $mediaBinary = null): array
     {
-        $token = $this->decryptSecret((string) ($row['ertiqasoft_token'] ?? ''));
-        if ($token === '') {
-            return ['ok' => false, 'status' => false, 'duplicate' => false, 'http' => 0, 'message' => 'لا يوجد Token صالح؛ أكمل تسجيل الدخول أولًا.'];
-        }
         $client = $this->ertiqasoftClient($row);
-        if ($channel === 'whatsapp') {
-            if ($mediaType === 'image' && $mediaBinary !== null) {
-                $result = $client->sendWhatsAppImage($token, $sendId, $dest, (int) ($destType ?? 0), $mediaBinary);
-            } elseif ($mediaType === 'document' && $mediaBinary !== null) {
-                $result = $client->sendWhatsAppDocument($token, $sendId, $dest, (int) ($destType ?? 0), $mediaBinary);
-            } else {
-                $result = $client->sendWhatsApp($token, $sendId, $dest, (int) ($destType ?? 0), $text);
+        $destType = $destType !== null && $destType > 0 ? $destType : ErtiqaSoftClient::DEST_TYPE_PHONE;
+        $result = $this->ertiqasoftSendWithToken($row, $channel, function (string $token) use ($client, $channel, $dest, $destType, $text, $mediaType, $mediaBinary): array {
+            if ($channel === 'whatsapp') {
+                if ($mediaType === 'image' && $mediaBinary !== null) {
+                    return $client->sendWhatsAppImage($token, null, $dest, $destType, $mediaBinary);
+                }
+                if ($mediaType === 'document' && $mediaBinary !== null) {
+                    return $client->sendWhatsAppDocument($token, null, $dest, $destType, $mediaBinary);
+                }
+                return $client->sendWhatsApp($token, null, $dest, $destType, $text);
             }
-        } else {
-            $result = $client->sendSms($token, $sendId, $dest, $text);
-        }
+            return $client->sendSms($token, null, $dest, $text);
+        });
         $status = !empty($result['ok']) ? 'success' : (!empty($result['duplicate']) ? 'duplicate' : 'failed');
         $this->logProviderEvent($row, $channel, $channel === 'whatsapp' ? 'send_whatsapp' : 'send_sms', implode(', ', $dest), $status, (int) ($result['http'] ?? 0) ?: null, (string) ($result['message'] ?? ''), (int) ($actor['id'] ?? 0) ?: null);
+        $this->ertiqasoftSyncProviderSignals($row, $channel, $result, $actor);
         return ['ok' => !empty($result['ok']), 'status' => !empty($result['status']), 'duplicate' => !empty($result['duplicate']), 'http' => (int) ($result['http'] ?? 0), 'message' => (string) ($result['message'] ?? '')];
+    }
+
+    /**
+     * اشتقاق حالة «اشتراك المزود» و«رصيد SMS» من نتيجة آخر إرسال، لأن وثائق المزود لا توفر
+     * نقطة وصول مباشرة للرصيد/الاشتراك؛ فهما يظهران فقط ضمن ردّ الإرسال (نجاح أو خطأ محدّد).
+     * - نجاح الإرسال: الاشتراك نشط والرصيد (لـ SMS) متاح.
+     * - فشل يحمل إشارة باقة/اشتراك: يُسجَّل اشتراك غير مُفعّل مع سبب المزود.
+     * - فشل يحمل إشارة رصيد على قناة SMS: يُسجَّل رصيد منتهٍ/غير كافٍ مع سبب المزود.
+     * @param array<string,mixed> $row @param array<string,mixed> $result @param array<string,mixed> $actor
+     */
+    private function ertiqasoftSyncProviderSignals(array $row, string $channel, array $result, array $actor): void
+    {
+        $message = trim((string) ($result['message'] ?? ''));
+        $lower = mb_strtolower($message);
+        $has = static fn(string $needle): bool => $needle !== '' && str_contains($lower, $needle);
+        $subscriptionIssue = $has('اشتراك') || $has('باقة') || $has('subscription') || $has('package');
+        $balanceIssue = $has('رصيد') || $has('credit') || $has('balance') || $has('not enough');
+        $updates = [];
+        if (!empty($result['ok'])) {
+            $updates['subscription'] = 'اشتراك نشط — آخر إرسال ناجح (' . date('Y-m-d H:i') . ')';
+            if ($channel === 'sms') $updates['sms_balance'] = 'الرصيد متاح — آخر إرسال ناجح';
+        } elseif ($subscriptionIssue) {
+            $updates['subscription'] = 'غير مُفعّل — ' . mb_substr($message, 0, 120);
+        } elseif ($channel === 'sms' && $balanceIssue) {
+            $updates['sms_balance'] = 'منتهٍ — ' . mb_substr($message, 0, 45);
+        }
+        if ($updates === []) return;
+        $this->updateErtiqasoftState($updates, $actor, $channel);
+    }
+
+    /**
+     * تنفيذ عملية تتطلب Token مع إعادة تسجيل دخول تلقائية مرة واحدة عند انتهاء صلاحيته.
+     * صلاحية الـ Token قصيرة (~5 دقائق كما أفاد المزود)، وعند انتهائه يرجع المزود 401 (Invalid token)؛
+     * فتُعاد المحاولة بعد تسجيل دخول جديد بالبيانات المحفوظة دون تدخل المستخدم.
+     * @param array<string,mixed> $row
+     * @param callable(string):array<string,mixed> $invoke يستقبل الـ Token ويعيد نتيجة العملية
+     * @return array<string,mixed>
+     */
+    private function ertiqasoftWithToken(array $row, string $channel, callable $invoke): array
+    {
+        $token = $this->decryptSecret((string) ($row['ertiqasoft_token'] ?? ''));
+        $result = $token !== ''
+            ? $invoke($token)
+            : ['ok' => false, 'http' => 0, 'message' => 'لا يوجد Token صالح؛ أكمل تسجيل الدخول أولًا.', 'token_expired' => true, 'raw' => null];
+        if (empty($result['token_expired'])) {
+            return $result;
+        }
+        $username = trim((string) ($row['ertiqasoft_username'] ?? ''));
+        $password = $this->decryptSecret((string) ($row['ertiqasoft_password'] ?? ''));
+        if ($username === '' || $password === '') {
+            return $result;
+        }
+        $login = $this->ertiqasoftClient($row)->login($username, $password, (string) ($row['ertiqasoft_device_id'] ?? ''));
+        $newToken = (string) ($login['token'] ?? '');
+        if (empty($login['ok']) || $newToken === '') {
+            return $result;
+        }
+        $this->updateErtiqasoftState(['token' => SecretVault::encrypt($newToken), 'auth_state' => 'authenticated', 'last_test_at' => date('Y-m-d H:i:s')], ['id' => 0], $channel);
+        return $invoke($newToken);
+    }
+
+    /**
+     * تنفيذ إرسال مع إعادة تسجيل دخول تلقائية عند انتهاء صلاحية الـ Token، مع ضمان مفاتيح نتيجة الإرسال.
+     * @param array<string,mixed> $row
+     * @param callable(string):array<string,mixed> $send
+     * @return array<string,mixed>
+     */
+    private function ertiqasoftSendWithToken(array $row, string $channel, callable $send): array
+    {
+        return $this->ertiqasoftWithToken($row, $channel, $send) + ['status' => false, 'duplicate' => false];
     }
 
     /** @param array<string,mixed> $row @param array<string,mixed> $actor @return array<string,mixed> */
@@ -1558,7 +1633,7 @@ HTML;
     {
         $actorId = (int) ($actor['id'] ?? 0) ?: null;
         try {
-            $result = $this->ertiqasoftClient($row)->login($username, $password);
+            $result = $this->ertiqasoftClient($row)->login($username, $password, (string) ($row['ertiqasoft_device_id'] ?? ''));
         } catch (\Throwable) {
             $this->logProviderEvent($row, 'whatsapp', 'login', null, 'failed', null, 'خطأ اتصال بخدمة المزود', $actorId);
             if ($throwOnFail) Response::error('تعذّر الاتصال بخدمة Ertiqa Soft.', 'ERTIQA_UNREACHABLE', 502);
@@ -1602,6 +1677,7 @@ HTML;
             'last_test_at' => 'ertiqasoft_last_test_at',
             'instance_id' => 'ertiqasoft_instance_id',
             'username' => 'ertiqasoft_username',
+            'device_id' => 'ertiqasoft_device_id',
             'password' => 'ertiqasoft_password',
         ];
         $sets = [];
@@ -1658,11 +1734,11 @@ HTML;
     {
         if ($row === null) {
             return [
-                'provider_id' => 0, 'provider_type' => '', 'name' => 'Ertiqa Soft', 'username' => '',
+                'provider_id' => 0, 'provider_type' => '', 'name' => 'Ertiqa Soft', 'username' => '', 'device_id' => '',
                 'base_url' => ErtiqaSoftClient::DEFAULT_BASE_URL, 'connection_timeout' => 20, 'has_password' => false, 'has_token' => false,
                 'auth_state' => '', 'auth_state_label' => $this->authStateLabel(''), 'authenticated' => false,
                 'whatsapp_linked' => 0, 'sms_balance' => '', 'subscription' => '',
-                'send_id' => null, 'dest_type' => null, 'instance_id' => null,
+                'instance_id' => null,
                 'last_check_at' => '', 'last_test_at' => '', 'is_enabled' => 0, 'is_default' => 0, 'sort_order' => 0, 'configured' => 0,
             ];
         }
@@ -1672,6 +1748,7 @@ HTML;
             'provider_type' => (string) ($row['provider_type'] ?? ''),
             'name' => (string) ($row['name'] ?? 'Ertiqa Soft'),
             'username' => (string) ($row['ertiqasoft_username'] ?? ''),
+            'device_id' => (string) ($row['ertiqasoft_device_id'] ?? ''),
             'base_url' => trim((string) ($row['api_url'] ?? '')) !== '' ? (string) $row['api_url'] : ErtiqaSoftClient::DEFAULT_BASE_URL,
             'connection_timeout' => max(5, min(60, (int) ($row['connection_timeout'] ?? 20))),
             'has_password' => trim((string) ($row['ertiqasoft_password'] ?? '')) !== '',
@@ -1682,8 +1759,6 @@ HTML;
             'whatsapp_linked' => (int) ($row['ertiqasoft_whatsapp_linked'] ?? 0),
             'sms_balance' => (string) ($row['ertiqasoft_sms_balance'] ?? ''),
             'subscription' => (string) ($row['ertiqasoft_subscription'] ?? ''),
-            'send_id' => $this->intOrNull($row['ertiqasoft_send_id'] ?? null),
-            'dest_type' => $this->intOrNull($row['ertiqasoft_dest_type'] ?? null),
             'instance_id' => $this->intOrNull($row['ertiqasoft_instance_id'] ?? null),
             'last_check_at' => (string) ($row['ertiqasoft_last_check_at'] ?? ''),
             'last_test_at' => (string) ($row['ertiqasoft_last_test_at'] ?? ''),
@@ -1911,6 +1986,7 @@ HTML;
         if ($row === null) Response::error('المزود المطلوب غير موجود.', 'NOT_FOUND', 404);
         $type = (string) $row['provider_type'];
         if ($type === 'email') return $this->testSmtp($row);
+        if (strtolower((string) ($row['api_scheme'] ?? '')) === self::ERTIQA_SCHEME) return $this->ertiqasoftTestProviderRow($row);
         $isMeta = $type === 'whatsapp' && strtolower((string) ($row['api_scheme'] ?? '')) === 'meta';
         $url = trim((string) ($row['api_url'] ?? ''));
         if ($url === '' && $isMeta) {
@@ -1929,6 +2005,35 @@ HTML;
         curl_close($handle);
         if ($error !== '') return ['ok' => false, 'message' => 'تعذر الوصول إلى المزود: ' . $error];
         return ['ok' => $status > 0 && $status < 500, 'http_status' => $status, 'message' => $status > 0 && $status < 500 ? 'تم الوصول إلى عنوان المزود (رمز ' . $status . ').' : 'أعاد المزود استجابة غير متوقعة (رمز ' . $status . ').'];
+    }
+
+    /**
+     * اختبار اتصال مزوّد Ertiqa Soft من بطاقة المزوّد داخل اللوحة.
+     * يعتمد على البيانات المحفوظة (اسم المستخدم + كلمة المرور) ويعيد نتيجة تسجيل الدخول.
+     *
+     * @param array<string,mixed> $row @return array<string,mixed>
+     */
+    private function ertiqasoftTestProviderRow(array $row): array
+    {
+        $username = trim((string) ($row['ertiqasoft_username'] ?? ''));
+        $password = $this->decryptSecret((string) ($row['ertiqasoft_password'] ?? ''));
+        if ($username === '' || $password === '') {
+            return ['ok' => false, 'message' => 'لم تُحفظ بيانات دخول Ertiqa Soft بعد؛ احفظ اسم المستخدم وكلمة المرور ثم أعد الاختبار.'];
+        }
+        $result = $this->ertiqasoftPerformLogin($row, $username, $password, ['id' => (int) ($row['updated_by_user_id'] ?? 0)], false);
+        $authenticated = (bool) ($result['authenticated'] ?? false);
+        $message = (string) ($result['message'] ?? '');
+        // رسائل المزوّد بالإنكليزية؛ نعرّب أشهر أخطاء تسجيل الدخول لتكون واضحة للمستخدم.
+        if (!$authenticated && str_contains($message, 'UserName Or Password Invalid')) {
+            $message = 'اسم المستخدم أو كلمة المرور غير صحيحة لدى المزوّد؛ حدّث البيانات المحفوظة ثم أعد الاختبار.';
+        }
+        return [
+            'ok' => $authenticated,
+            'http_status' => (int) ($result['http'] ?? 0),
+            'auth_state' => (string) ($result['auth_state'] ?? ''),
+            'auth_state_label' => (string) ($result['auth_state_label'] ?? ''),
+            'message' => $message,
+        ];
     }
 
     /** @param array<string,mixed> $row @return array<string,mixed> */
@@ -2001,6 +2106,13 @@ HTML;
             'configured' => $this->providerReady($row) ? 1 : 0,
             'updated_at' => (string) ($row['updated_at'] ?? ''),
         ];
+        $isErtiqasoft = strtolower(trim((string) ($row['api_scheme'] ?? ''))) === self::ERTIQA_SCHEME;
+        $view['is_ertiqasoft'] = $isErtiqasoft;
+        if ($isErtiqasoft) {
+            // سرّ Ertiqa محفوظ في ertiqasoft_password/Token، فنُعرّض العلمين ليُعرضا في بطاقة المزوّد بدل api_key.
+            $view['ertiqasoft_authenticated'] = strtolower(trim((string) ($row['ertiqasoft_auth_state'] ?? ''))) === 'authenticated';
+            $view['has_ertiqasoft_password'] = trim((string) ($row['ertiqasoft_password'] ?? '')) !== '';
+        }
         foreach (self::PROVIDER_SECRETS[$type] ?? [] as $secret) {
             $view['has_' . $secret] = trim((string) ($row[$secret] ?? '')) !== '';
             $view[$secret . '_masked'] = SecretVault::mask($this->decryptSecret((string) ($row[$secret] ?? '')));
@@ -2012,6 +2124,10 @@ HTML;
     private function providerReady(array $row): bool
     {
         $type = (string) $row['provider_type'];
+        // مزوّد Ertiqa Soft يخزّن السر في ertiqasoft_password/Token لا في api_key، ولكل قناة شرط جهوزية خاص.
+        if (strtolower(trim((string) ($row['api_scheme'] ?? ''))) === self::ERTIQA_SCHEME) {
+            return $this->ertiqasoftProviderReady($row, $type);
+        }
         if ($type === 'email') {
             $from = filter_var((string) ($row['from_email'] ?? ''), FILTER_VALIDATE_EMAIL);
             $host = trim((string) ($row['smtp_host'] ?? ''));
@@ -2036,8 +2152,6 @@ HTML;
             'api_scheme' => strtolower(trim((string) ($row['api_scheme'] ?? ''))),
             'ertiqasoft_auth_state' => strtolower(trim((string) ($row['ertiqasoft_auth_state'] ?? ''))),
             'ertiqasoft_whatsapp_linked' => (int) ($row['ertiqasoft_whatsapp_linked'] ?? 0),
-            'ertiqasoft_send_id' => $row['ertiqasoft_send_id'] ?? null,
-            'ertiqasoft_dest_type' => $row['ertiqasoft_dest_type'] ?? null,
             'ertiqasoft_token' => (string) ($row['ertiqasoft_token'] ?? ''),
         ];
         $type = (string) $row['provider_type'];
@@ -2201,14 +2315,13 @@ HTML;
         // أعمدة تكامل Ertiqa Soft على جدول المزودين (تُضاف مرة واحدة لكل تثبيت).
         $providerColumns = [
             'ertiqasoft_username VARCHAR(190) NULL',
+            'ertiqasoft_device_id VARCHAR(190) NULL',
             'ertiqasoft_password TEXT NULL',
             'ertiqasoft_token TEXT NULL',
             "ertiqasoft_auth_state VARCHAR(40) NOT NULL DEFAULT ''",
             'ertiqasoft_whatsapp_linked TINYINT(1) NOT NULL DEFAULT 0',
             'ertiqasoft_sms_balance VARCHAR(60) NULL',
             'ertiqasoft_subscription VARCHAR(160) NULL',
-            'ertiqasoft_send_id BIGINT UNSIGNED NULL',
-            'ertiqasoft_dest_type TINYINT UNSIGNED NULL',
             'ertiqasoft_instance_id BIGINT UNSIGNED NULL',
             'ertiqasoft_last_check_at DATETIME NULL',
             'ertiqasoft_last_test_at DATETIME NULL',

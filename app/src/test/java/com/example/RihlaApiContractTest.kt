@@ -660,3 +660,4 @@ class RihlaApiContractTest {
         assertTrue(calls.none { it.route == "cities" && it.countryIdQuery.isNullOrBlank() })
     }
 }
+

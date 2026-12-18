@@ -22,7 +22,7 @@
 
 طرق استدعاء المسار (كلتاهما مدعومة):
 
-```
+```http
 GET  {base}/index.php?route=settings/registration
 GET  {base}/settings/registration          ← بفضل إعادة كتابة الروابط في .htaccess
 ```
@@ -71,11 +71,13 @@ GET  {base}/settings/registration          ← بفضل إعادة كتابة ا
 النظام يدعم **طريقتين** للمصادقة، ومصدر الحقيقة للجلسة هو الخادم:
 
 ### أ) جلسة الويب (Cookie + CSRF)
+
 - تُنشأ عند `auth/login` أو `auth/register` وتُعاد معها `csrf_token` في `data`.
 - المشرف (لوحة الإدارة) والموقع يعتمدان عليها.
 - الطلبات المُعدِّلة تتطلب ترويسة `X-CSRF-Token` مساوية لـ `csrf_token`.
 
 ### ب) رمز Bearer (لتطبيق Android)
+
 - يُصدَر عبر `POST auth/token` (يتطلب جلسة ويب + CSRF مرة واحدة).
 - يُستخدم في الترويسة: `Authorization: Bearer <token>`.
 - مدة الصلاحية 30 يوماً، ويُخزَّن مُجزَّأً (SHA-256) في جدول `api_tokens`.
@@ -84,6 +86,7 @@ GET  {base}/settings/registration          ← بفضل إعادة كتابة ا
 > عملياً: واجهات العميل (`me/*`, `documents/*`, `app/*`) تعمل بالـ Bearer وحده. واجهات كتابة الإدارة تحتاج جلسة ويب + CSRF. واجهات قراءة الإدارة (GET) تعمل بالـ Bearer إذا كان التابع لرمز Bearer يملك الصلاحية.
 
 ### معرّف الجهاز (Device Identifier)
+
 - يولّد التطبيق قيمة عشوائية قوية مرة واحدة ويخزّنها بشكل آمن (UUID أو ما شابه).
 - يرسلها في كل طلب عبر ترويسة `X-Device-Id` (أو كوكي `rihla_device_id`).
 - يقبل الخادم القيم المطابقة للنمط `[A-Za-z0-9._:-]` حتى 128 حرفاً، ثم يحسب `hash('sha256', token)` لتخزين `device_identifier` (64 خانة سداسية عشرية).
@@ -109,6 +112,7 @@ GET  {base}/settings/registration          ← بفضل إعادة كتابة ا
 ## 5. دليل مسارات API المنفَّذة (فهرس)
 
 ### أ) إعدادات عامة (بلا مصادقة) — يستهلكها الموقع والتطبيق
+
 | الوظيفة | Method | المسار |
 | --- | --- | --- |
 | إعدادات التسجيل | GET | `settings/registration` |
@@ -126,21 +130,27 @@ GET  {base}/settings/registration          ← بفضل إعادة كتابة ا
 | قنوات OTP | GET | `auth/otp/channels` |
 
 ### ب) مصادقة/OTP
+
 `auth/otp/registration/request`, `auth/otp/login/request`, `auth/otp/password-reset/request`, `auth/otp/verify`, `auth/otp/resend`, `auth/otp/status`, `auth/password/reset`, `auth/register`, `auth/login`, `auth/logout`, `auth/me` (GET/PUT), `auth/me/verification/request`, `auth/token`, `auth/refresh`.
 
 ### ج) حساب العميل
+
 `auth/me/sessions`, `auth/me/sessions/{id}/revoke`, `auth/me/sessions/revoke-others`, `auth/me/activity`, `auth/me/customer-profile` (GET/PUT), `auth/me/profile-image` (POST multipart).
 
 ### د) الأجهزة الموثوقة (العميل)
+
 `me/devices`, `me/devices/status`, `me/devices/trust`, `me/devices/untrust`.
 
 ### هـ) المسافرون المحفوظون والوثائق
+
 `me/passengers` (GET/POST), `me/passengers/{id}` (GET/PUT/DELETE), `documents/passport` (POST multipart).
 
 ### و) المنطقة الزمنية
+
 `me/timezone` (GET/PUT).
 
 راجع الملفات المتخصصة لكل مجموعة:
+
 - [ANDROID_DYNAMIC_FORMS_API.md](./ANDROID_DYNAMIC_FORMS_API.md)
 - [ANDROID_TRUSTED_DEVICES_API.md](./ANDROID_TRUSTED_DEVICES_API.md)
 - [ANDROID_SESSION_MANAGEMENT_API.md](./ANDROID_SESSION_MANAGEMENT_API.md)

@@ -254,7 +254,7 @@ final class AgentService
     /** @return list<array<string, mixed>> */
     private function wallets(int $agentId): array
     {
-        // يُطابق حساب الرصيد المتاح نفس قواعد محرك الحجز في BookingService::chargeAgentWallet:
+        // يُطابق حساب الرصيد المتاح نفس قواعد محرّك المحفظة في الإجراء sp_agent_wallet_charge:
         // لا يُحتسب حد الائتمان إلا عند تفعيل credit_enabled، ويُستبعد الحد المحجوز (minimum_balance)
         // عند تفعيل block_at_minimum_balance، بدل جمع حد الائتمان دائمًا.
         $statement = $this->database->pdo()->prepare(

@@ -252,16 +252,7 @@ i.bi.has-apple-icon::before {
 }
 
 /* Subtle Card Entrance Animation */
-@keyframes appleFadeRise {
-  from {
-    opacity: 0;
-    transform: translateY(10px) scale(0.99);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
+
 
 .apple-reveal {
   animation: appleFadeRise 0.42s var(--apple-ease) both;
@@ -1222,16 +1213,7 @@ html .modal-backdrop,
   color: var(--apple-red) !important;
 }
 
-@keyframes appleModalIn {
-  from {
-    opacity: 0;
-    transform: translateY(14px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
+
 
 body.dashboard-page .modal,
 html .modal,
@@ -2012,7 +1994,7 @@ body.login-page .login-content {
 }
 
 body.login-page .login-visual {
-  background: linear-gradient(145deg, color-mix(in srgb, var(--apple-blue-deep) 78%, #071523), var(--apple-blue) 58%, var(--apple-teal)) !important;
+  background: linear-gradient(145deg, var(--apple-blue-deep), var(--apple-blue) 58%, var(--apple-teal)) !important;
 }
 
 body.login-page .login-brand b,
@@ -2957,9 +2939,9 @@ body.dashboard-page .login-gate .muted {
   height: 40px !important;
   margin-top: 1px;
   border: 1px solid currentColor;
-  border-color: color-mix(in srgb, currentColor 16%, transparent);
+  border-color: currentColor;
   border-radius: 14px !important;
-  background: color-mix(in srgb, var(--toast-accent) 12%, transparent) !important;
+  background: var(--toast-accent) !important;
   color: var(--toast-accent) !important;
   font-size: 1.05rem !important;
 }
@@ -3003,7 +2985,7 @@ body.dashboard-page .login-gate .muted {
 
 .toast .toast-close:hover,
 .toast .toast-close:focus-visible {
-  background: color-mix(in srgb, var(--toast-accent) 12%, transparent) !important;
+  background: var(--toast-accent) !important;
   color: var(--toast-accent) !important;
   transform: scale(1.04);
 }
@@ -3041,10 +3023,7 @@ html[data-theme="dark"] .toast .toast-close {
   color: #d6e3ef !important;
 }
 
-@keyframes rihla-toast-in {
-  from { opacity: 0; transform: translateY(-8px) scale(.985); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
+
 
 @media (max-width: 640px) {
   .toast-wrap {

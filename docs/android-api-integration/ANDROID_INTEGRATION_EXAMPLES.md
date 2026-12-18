@@ -15,7 +15,7 @@ val DEVICE_ID = "d7f3a1c9-…"   // يخزَّن محلياً بشكل آمن م
 
 كل الطلبات بعد تسجيل الدخول تُرسل الترويسات:
 
-```
+```http
 Content-Type: application/json
 Accept: application/json
 X-Device-Id: <DEVICE_ID>
@@ -30,7 +30,7 @@ Authorization: Bearer <token>
 
 ### 1.1 فحص الصيانة والإصدار
 
-```
+```http
 GET {BASE}/app/status
 GET {BASE}/app/version?current=1.0.3
 ```
@@ -40,7 +40,7 @@ GET {BASE}/app/version?current=1.0.3
 
 ### 1.2 جلب الإعدادات العامة
 
-```
+```http
 GET {BASE}/settings/android-app
 GET {BASE}/settings/registration
 GET {BASE}/settings/visa-types
@@ -55,13 +55,13 @@ GET {BASE}/timezones
 
 ### 2.1 معرفة القنوات المتاحة
 
-```
+```http
 GET {BASE}/auth/otp/channels?email=user@example.com&phone=966500000000
 ```
 
 ### 2.2 محاولة تسجيل الدخول
 
-```
+```http
 POST {BASE}/auth/login
 X-CSRF-Token: <csrf>   ← مطلوب لأول طلب فقط عند وجود جلسة
 
@@ -69,11 +69,13 @@ X-CSRF-Token: <csrf>   ← مطلوب لأول طلب فقط عند وجود ج�
 ```
 
 **الحالة أ — الجهاز موثوق:**
+
 ```json
 { "success": true, "message": "تم تسجيل الدخول بنجاح.", "data": { "user": { "id": 29 }, "csrf_token": "…" } }
 ```
 
 **الحالة ب — جهاز جديد:**
+
 ```json
 {
   "success": false,
@@ -81,14 +83,16 @@ X-CSRF-Token: <csrf>   ← مطلوب لأول طلب فقط عند وجود ج�
   "error_code": "OTP_REQUIRED", "details": { }
 }
 ```
+
 أو يُعاد `202` مع بيانات الـ OTP. كذلك قد يظهر في المستخدم:
+
 ```json
 { "otp_required": true, "otp_reason": "new_device", "user_id": 29 }
 ```
 
 ### 2.3 طلب رمز الدخول ثم التحقق
 
-```
+```http
 POST {BASE}/auth/otp/login/request
 { "identifier": "user@example.com" }
 → { "challenge_id": "…" }
@@ -100,7 +104,7 @@ POST {BASE}/auth/otp/verify
 
 ### 2.4 توثيق الجهاز بعد نجاح OTP
 
-```
+```http
 POST {BASE}/me/devices/trust
 Authorization: Bearer <token>   (أو جلسة + CSRF)
 { "device_identifier": "<DEVICE_ID>", "device_name": "Pixel 8", "platform": "android", "operating_system": "Android 15" }
@@ -111,7 +115,7 @@ Authorization: Bearer <token>   (أو جلسة + CSRF)
 
 ### 2.5 فحص حالة الجهاز قبل الدخول لاحقاً
 
-```
+```http
 POST {BASE}/me/devices/status
 { "device_identifier": "<DEVICE_ID>" }
 → data.status.requires_otp == false  ⇒ يمكن الدخول مباشرة
@@ -121,7 +125,7 @@ POST {BASE}/me/devices/status
 
 ## 3. إصدار رمز Bearer دائم (بعد تسجيل دخول بجلسة)
 
-```
+```http
 POST {BASE}/auth/token
 X-CSRF-Token: <csrf>
 { "name": "جهاز Pixel 8" }
@@ -136,7 +140,7 @@ X-CSRF-Token: <csrf>
 
 ### 4.1 حفظ مسافر
 
-```
+```http
 POST {BASE}/me/passengers
 Authorization: Bearer <token>
 
@@ -159,6 +163,7 @@ Authorization: Bearer <token>
 ```
 
 عند الخطأ:
+
 ```json
 { "success": false, "message": "تحقق من بيانات المسافر المطلوبة.", "error_code": "VALIDATION_ERROR",
   "details": { "fields": { "passport_number": "رقم الجواز غير مطابق لقواعد الجنسية المختارة." } } }
@@ -166,7 +171,7 @@ Authorization: Bearer <token>
 
 ### 4.2 رفع صورة الجواز (multipart)
 
-```
+```http
 POST {BASE}/documents/passport
 Authorization: Bearer <token>
 Content-Type: multipart/form-data
@@ -181,7 +186,7 @@ file=<صورة>  passenger_id=6
 
 ## 5. إرسال تقرير خطأ
 
-```
+```http
 POST {BASE}/app/error-reports
 (مصادقة اختيارية)
 
@@ -202,7 +207,7 @@ POST {BASE}/app/error-reports
 
 ## 6. إدارة الجلسات
 
-```
+```http
 GET  {BASE}/auth/me/sessions            → قائمة جلسات الحساب
 POST {BASE}/auth/me/sessions/{id}/revoke
 POST {BASE}/auth/me/sessions/revoke-others
@@ -215,7 +220,7 @@ GET  {BASE}/auth/me/activity            → سجل النشاط
 
 ## 7. المنطقة الزمنية
 
-```
+```http
 GET {BASE}/timezones                     → كل المناطق المتاحة
 GET {BASE}/me/timezone                   → منطقة الحساب الحالية
 PUT {BASE}/me/timezone  { "timezone": "Asia/Shanghai" }
@@ -243,6 +248,7 @@ suspend fun apiCall(request: Request): Result<JSONObject> {
 ```
 
 **قواعد عامة:**
+
 - اقرأ `message` لعرضه للمستخدم مباشرة (عربي).
 - اعتمد على `error_code` للفرع البرمجي (مثل `UNAUTHORIZED` → إعادة تسجيل الدخول، `OTP_REQUIRED` → شاشة OTP).
 - لا تفترض نجاح الطلب من رمز HTTP فقط؛ افحص `success`.

@@ -67,6 +67,8 @@ final class TestRunner
         $this->testDuplicateMessage();
         $this->testDeleteSession();
         $this->testWhatsAppMediaSend();
+        $this->testSendTokenExpired();
+        $this->testUniqueMessageId();
         $this->testConnectionError();
 
         echo "\n== الملخّص ==\n";
@@ -262,6 +264,45 @@ final class TestRunner
         $document = $client->sendWhatsAppDocument('TK', 1, ['966500000000'], 0, 'PDFDATA');
         $this->assert('إرسال المستند ناجح', $document['ok'] === true && $document['status'] === true);
         $this->assert('حقل Document مُرمَّز base64', str_contains($captured[1] ?? '', '"Document":"' . base64_encode('PDFDATA') . '"'), (string) ($captured[1] ?? ''));
+    }
+
+    /** 17) كشف انتهاء الـ Token عند الإرسال (لا يُعتبر فشلًا عاديًا). */
+    private function testSendTokenExpired(): void
+    {
+        echo "17) انتهاء الـ Token عند الإرسال\n";
+        $client = $this->client(['sendWhatsAppMsg' => [401, '{"Status":false,"Message":"The token is expired"}']]);
+        $result = $client->sendWhatsApp('TK', null, ['966500000000'], ErtiqaSoftClient::DEST_TYPE_PHONE, 'رمز');
+        $this->assert('فشل الإرسال', $result['ok'] === false);
+        $this->assert('كُشِف انتهاء الـ Token', $result['token_expired'] === true, var_export($result['token_expired'], true));
+        $this->assert('ليست مكرّرة', $result['duplicate'] === false);
+
+        $sms = $this->client(['sendSMSMsg' => [401, '{"error":"Invalid token."}']]);
+        $this->assert('كشف الانتهاء في SMS أيضًا', $sms->sendSms('TK', null, ['966500000000'], 'رمز')['token_expired'] === true);
+    }
+
+    /** 18) توليد Id فريد تلقائيًا لكل رسالة + ثابت DestType. */
+    private function testUniqueMessageId(): void
+    {
+        echo "18) توليد Id فريد وDestType\n";
+        $captured = [];
+        $transport = static function (string $method, string $url, array $headers, ?string $payload, int $timeout) use (&$captured): array {
+            $captured[] = (string) $payload;
+            return ['status' => 200, 'body' => '{"Status":true,"Message":"Done!"}', 'error' => ''];
+        };
+        $client = new ErtiqaSoftClient(ErtiqaSoftClient::DEFAULT_BASE_URL, 10, $transport);
+
+        // تمرير null يجبر المحوّل على توليد Id فريد.
+        $client->sendWhatsApp('TK', null, ['966500000000'], ErtiqaSoftClient::DEST_TYPE_PHONE, 'أ');
+        $client->sendWhatsApp('TK', null, ['966500000000'], ErtiqaSoftClient::DEST_TYPE_PHONE, 'ب');
+        $first = json_decode($captured[0] ?? '{}', true) ?: [];
+        $second = json_decode($captured[1] ?? '{}', true) ?: [];
+        $this->assert('كلا الطلبين يحملان Id موجبًا', (int) ($first['Id'] ?? 0) > 0 && (int) ($second['Id'] ?? 0) > 0);
+        $this->assert('الـ Id فريد بين الرسالتين', (int) ($first['Id'] ?? 0) !== (int) ($second['Id'] ?? 0), $first['Id'] . ' vs ' . $second['Id']);
+        $this->assert('DestType = 1 يُرسَل فعلًا', (int) ($first['DestType'] ?? 0) === ErtiqaSoftClient::DEST_TYPE_PHONE);
+
+        // تمرير قيمة صريحة موجبة يُبقيها كما هي.
+        $client->sendSms('TK', 424242, ['966500000000'], 'ج');
+        $this->assert('القيمة الصريحة الموجبة تُحترم', (int) ((json_decode($captured[2] ?? '{}', true) ?: [])['Id'] ?? 0) === 424242);
     }
 
     /** إضافي: خطأ اتصال شبكي. */
