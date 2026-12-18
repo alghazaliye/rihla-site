@@ -57,6 +57,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.example.R
 import com.example.core.validation.SeatLayoutCalculator
+import com.example.domain.model.AndroidAppSettings
 import com.example.domain.model.BankAccountOption
 import com.example.domain.model.BusSeat
 import com.example.domain.model.PassengerForm
@@ -94,6 +95,8 @@ fun SeatSelectionScreen(
     onSubmitBookingRequest: (ByteArray?, String?) -> Unit = { _, _ -> onContinueToPassengers() },
     onApplySavedPassenger: (Int, SavedPassenger) -> Unit = { _, _ -> },
     onUploadPassportDocument: (Int, ByteArray, String, String) -> Unit = { _, _, _, _ -> },
+    onRetryPassengerFields: () -> Unit = {},
+    appSettings: AndroidAppSettings = AndroidAppSettings(),
 ) {
     val context = LocalContext.current
     val semantic = LocalRihlaSemanticColors.current
@@ -269,7 +272,7 @@ fun SeatSelectionScreen(
                             val subPrompt = if (state.selectedSeats.isEmpty()) {
                                 if (isArabic) "اختر مقعدًا من المخطط" else "Select a seat from the map"
                             } else {
-                                val priceText = if (serverEstimatedSubtotal > 0.0) {
+                                val priceText = if (appSettings.seatMapShowPrices && serverEstimatedSubtotal > 0.0) {
                                     " • ${TripCardFormatters.formatPrice(serverEstimatedSubtotal, currency)}"
                                 } else {
                                     ""
@@ -304,14 +307,18 @@ fun SeatSelectionScreen(
                             selectedSeatIds = selectedIds,
                             onSeatClick = onToggleSeat,
                             isArabic = isArabic,
+                            appSettings = appSettings,
                         )
 
-                        SeatLegendBar(
-                            hasVip = seatMap.seats.any { it.type == SeatType.VIP },
-                            hasLadies = seatMap.seats.any { it.type == SeatType.LADIES },
-                            hasAccessible = seatMap.seats.any { it.type == SeatType.ACCESSIBLE },
-                            isArabic = isArabic,
-                        )
+                        if (appSettings.seatMapShowLegend) {
+                            SeatLegendBar(
+                                hasVip = seatMap.seats.any { it.type == SeatType.VIP },
+                                hasLadies = seatMap.seats.any { it.type == SeatType.LADIES },
+                                hasAccessible = seatMap.seats.any { it.type == SeatType.ACCESSIBLE },
+                                showGender = appSettings.seatMapShowGender,
+                                isArabic = isArabic,
+                            )
+                        }
 
                         InlinePassengerBookingCard(
                             state = state,
@@ -333,6 +340,7 @@ fun SeatSelectionScreen(
                             },
                             onApplySavedPassenger = onApplySavedPassenger,
                             onUploadPassportDocument = onUploadPassportDocument,
+                            onRetryPassengerFields = onRetryPassengerFields,
                             modifier = Modifier.onGloballyPositioned { coords ->
                                 passengerFormOffsetY = coords.positionInParent().y.toInt()
                             },

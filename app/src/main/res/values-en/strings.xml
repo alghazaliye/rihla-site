@@ -145,5 +145,6 @@
     <string name="ticket_detail_title">Ticket Details</string>
     <string name="trusted_devices_title">Trusted Devices</string>
     <string name="timezone_setting">Timezone</string>
+    <string name="settings_title">Settings</string>
     <string name="action_logout">Sign Out</string>
 </resources>

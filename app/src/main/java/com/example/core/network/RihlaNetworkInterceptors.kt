@@ -115,7 +115,7 @@ class RihlaAuthCsrfInterceptor(
         if (response.code == 403 && route != "health") {
             val bodySnippet = runCatching { response.peekBody(4096).string() }.getOrDefault("")
             if (bodySnippet.contains("CSRF_VALIDATION_FAILED", ignoreCase = true)) {
-                val refreshedCsrf = refreshCsrfFromHealth(chain, bearerToken)
+                val refreshedCsrf = refreshCsrfFromHealth(configuredChain, bearerToken, deviceIdentifier)
                 // NEVER automatically retry high-risk payment or booking creation mutations.
                 if (!refreshedCsrf.isNullOrBlank() && isSafeForCsrfRetry(original.method, route)) {
                     response.close()
@@ -126,7 +126,7 @@ class RihlaAuthCsrfInterceptor(
                         csrfToken = refreshedCsrf,
                         deviceIdentifier = deviceIdentifier,
                     )
-                    val retryResponse = chain.proceed(retried)
+                    val retryResponse = configuredChain.proceed(retried)
                     captureCsrfFromResponse(retryResponse)
                     return retryResponse
                 }
@@ -180,7 +180,11 @@ class RihlaAuthCsrfInterceptor(
         }
     }
 
-    private fun refreshCsrfFromHealth(chain: Interceptor.Chain, bearerToken: String?): String? {
+    private fun refreshCsrfFromHealth(
+        chain: Interceptor.Chain,
+        bearerToken: String?,
+        deviceIdentifier: String,
+    ): String? {
         val healthBase = normalizedBaseProvider().toHttpUrlOrNull() ?: return null
         val healthUrl = healthBase.newBuilder()
             .addPathSegment("index.php")
@@ -193,6 +197,9 @@ class RihlaAuthCsrfInterceptor(
             .header("Accept", "application/json")
         if (!bearerToken.isNullOrBlank()) {
             reqBuilder.header("Authorization", "Bearer $bearerToken")
+        }
+        if (deviceIdentifier.isNotBlank()) {
+            reqBuilder.header("X-Device-ID", deviceIdentifier)
         }
         return runCatching {
             val healthResp = chain.proceed(reqBuilder.build())

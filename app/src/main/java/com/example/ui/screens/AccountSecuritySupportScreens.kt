@@ -62,6 +62,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.validation.Validators
+import com.example.domain.model.AndroidAppSettings
 import com.example.domain.model.CustomerSavedProfile
 import com.example.domain.model.PassengerGender
 import com.example.domain.model.UserProfile
@@ -641,6 +642,8 @@ fun SupportHelpScreen(
     onCloseCmsPage: () -> Unit,
     onSendMessage: (name: String, email: String, phone: String?, subject: String, message: String) -> Unit,
     onBack: () -> Unit,
+    appSettings: AndroidAppSettings = AndroidAppSettings(),
+    onOpenUrl: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val semantic = LocalRihlaSemanticColors.current
@@ -677,10 +680,18 @@ fun SupportHelpScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // Contact channels (`contact-channels`)
-                if (supportState.contactChannels.isNotEmpty()) {
+                // Contact channels (`contact-channels` + `settings/android-app` support contact)
+                val showSupportEmail = appSettings.supportEmail.isNotBlank() &&
+                    supportState.contactChannels.none { it.value.equals(appSettings.supportEmail, ignoreCase = true) }
+                val showSupportPhone = appSettings.supportPhone.isNotBlank() &&
+                    supportState.contactChannels.none { it.value.equals(appSettings.supportPhone, ignoreCase = true) }
+                if (appSettings.showSupportContact &&
+                    (supportState.contactChannels.isNotEmpty() || showSupportEmail || showSupportPhone)
+                ) {
                     Card(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("support_contact_channels_card"),
                         shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -699,6 +710,58 @@ fun SupportHelpScreen(
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                 )
+                            }
+                            if (showSupportPhone) {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("tel:${appSettings.supportPhone}")))
+                                            }
+                                        }
+                                        .testTag("support_settings_phone"),
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column {
+                                            Text(if (isArabic) "هاتف الدعم" else "Support Phone", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                            Text(appSettings.supportPhone, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                                    }
+                                }
+                            }
+                            if (showSupportEmail) {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("mailto:${appSettings.supportEmail}")))
+                                            }
+                                        }
+                                        .testTag("support_settings_email"),
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column {
+                                            Text(if (isArabic) "البريد الإلكتروني للدعم" else "Support Email", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                            Text(appSettings.supportEmail, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                                    }
+                                }
                             }
                             supportState.contactChannels.forEach { ch ->
                                 Surface(
@@ -725,6 +788,66 @@ fun SupportHelpScreen(
                                             Text(ch.value, style = MaterialTheme.typography.bodySmall)
                                         }
                                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // CMS Contact Branches (`cms/contact-branches`)
+                if (supportState.contactBranches.isNotEmpty()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth().testTag("support_branches_card"),
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = if (isArabic) "فروعنا ومكاتب الخدمة" else "Service Branches",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            supportState.contactBranches.forEach { branch ->
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(
+                                            when {
+                                                branch.phone.isNotBlank() -> Modifier.clickable {
+                                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("tel:${branch.phone}"))) }
+                                                }
+                                                !branch.mapUrl.isNullOrBlank() -> Modifier.clickable {
+                                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(branch.mapUrl))) }
+                                                }
+                                                else -> Modifier
+                                            },
+                                        ),
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = listOf(branch.name, branch.city).filter { it.isNotBlank() }.joinToString(" • "),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        if (branch.address.isNotBlank()) {
+                                            Text(branch.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        if (branch.phone.isNotBlank()) {
+                                            Text(branch.phone, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                        }
+                                        if (branch.workingHours.isNotBlank()) {
+                                            Text(branch.workingHours, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
                                     }
                                 }
                             }
@@ -823,9 +946,51 @@ fun SupportHelpScreen(
                                 fontWeight = FontWeight.Bold,
                             )
                         }
+                        val privacyUrl = appSettings.privacyUrl?.takeIf { it.isNotBlank() }
+                        val termsUrl = appSettings.termsUrl?.takeIf { it.isNotBlank() }
+                        if (privacyUrl != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { onOpenUrl(privacyUrl) }
+                                    .padding(vertical = 8.dp)
+                                    .testTag("support_privacy_url_link"),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (isArabic) "سياسة الخصوصية" else "Privacy Policy",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                            }
+                            HorizontalDivider()
+                        }
+                        if (termsUrl != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { onOpenUrl(termsUrl) }
+                                    .padding(vertical = 8.dp)
+                                    .testTag("support_terms_url_link"),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (isArabic) "الشروط والأحكام" else "Terms of Service",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                            }
+                            HorizontalDivider()
+                        }
                         when {
                             supportState.isLoadingPages -> LoadingSkeletonList(count = 2)
-                            supportState.cmsPages.isEmpty() -> Text(
+                            supportState.cmsPages.isEmpty() && privacyUrl == null && termsUrl == null -> Text(
                                 text = if (isArabic) "لا توجد صفحات معلومات متاحة حاليًا." else "No information pages available.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

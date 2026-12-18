@@ -29,7 +29,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
 import com.example.R
 import com.example.domain.model.AndroidAppSettings
 import com.example.domain.model.AppStatusInfo
@@ -88,37 +88,81 @@ fun SplashScreen(
                         MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.25f),
                     ),
                 ),
-            )
-            .systemBarsPadding()
-            .padding(24.dp),
+            ),
         contentAlignment = Alignment.Center,
     ) {
+        if (!appSettings.splashImageUrl.isNullOrBlank()) {
+            SubcomposeAsyncImage(
+                model = appSettings.splashImageUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+                error = {},
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.background.copy(alpha = 0.55f),
+                                MaterialTheme.colorScheme.background.copy(alpha = 0.85f),
+                                MaterialTheme.colorScheme.background.copy(alpha = 0.92f),
+                            ),
+                        ),
+                    ),
+            )
+        }
         Column(
-            modifier = Modifier.widthIn(max = 480.dp),
+            modifier = Modifier
+                .systemBarsPadding()
+                .padding(24.dp)
+                .widthIn(max = 480.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
             val remoteLogo = appSettings.splashLogoUrl?.takeIf { it.isNotBlank() } ?: appSettings.logoUrl
             if (!remoteLogo.isNullOrBlank()) {
-                AsyncImage(
+                SubcomposeAsyncImage(
                     model = remoteLogo,
                     contentDescription = appSettings.appName.ifBlank { stringResource(R.string.app_name) },
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .size(88.dp)
                         .clip(RoundedCornerShape(20.dp)),
+                    error = {
+                        RihlaBrandMark(
+                            compact = true,
+                            appNameOverride = appSettings.appName.takeIf { it.isNotBlank() },
+                        )
+                    },
                 )
                 Spacer(Modifier.height(10.dp))
-                if (appSettings.appName.isNotBlank()) {
-                    Text(
-                        text = appSettings.appName,
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                }
+                Text(
+                    text = appSettings.appName.ifBlank { stringResource(R.string.app_name) },
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
             } else {
-                RihlaBrandMark(compact = false)
+                RihlaBrandMark(
+                    compact = false,
+                    appNameOverride = appSettings.appName.takeIf { it.isNotBlank() },
+                )
+            }
+            if (appSettings.introText.isNotBlank() &&
+                !isBlockedByMaintenance &&
+                !isBlockedByForceUpdate
+            ) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = appSettings.introText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    maxLines = 3,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
             }
             Spacer(modifier = Modifier.height(28.dp))
 
@@ -135,8 +179,10 @@ fun SplashScreen(
                     ForceUpdateView(
                         versionInfo = appVersion,
                         isArabic = isArabic,
+                        fallbackUpdateUrl = appSettings.playStoreUrl,
                         onUpdateClick = {
-                            appVersion.updateUrl?.let(onOpenUpdateUrl)
+                            val target = appVersion.updateUrl?.takeIf { it.isNotBlank() } ?: appSettings.playStoreUrl
+                            target?.let(onOpenUpdateUrl)
                         },
                         onRetry = onRetry,
                     )

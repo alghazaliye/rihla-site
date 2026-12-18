@@ -108,7 +108,9 @@ interface RihlaApiService {
     suspend fun updateCustomerProfile(@Body body: CustomerProfileUpdateDto): Response<ApiEnvelope<CustomerProfileEnvelopeDto>>
 
     @GET("auth/me/sessions")
-    suspend fun getSessions(): Response<ApiEnvelope<ItemsPayloadDto<UserSessionDto>>>
+    suspend fun getSessions(
+        @Query("scope") scope: String? = null,
+    ): Response<ApiEnvelope<ItemsPayloadDto<UserSessionDto>>>
 
     @POST("auth/me/sessions/{id}/revoke")
     suspend fun revokeSession(@Path("id") sessionId: String): Response<EmptyEnvelopeDto>
@@ -117,7 +119,11 @@ interface RihlaApiService {
     suspend fun revokeOtherSessions(): Response<EmptyEnvelopeDto>
 
     @GET("auth/me/activity")
-    suspend fun getActivity(): Response<ApiEnvelope<ItemsPayloadDto<UserActivityDto>>>
+    suspend fun getActivity(
+        @Query("action") action: String? = null,
+        @Query("from") from: String? = null,
+        @Query("to") to: String? = null,
+    ): Response<ApiEnvelope<ItemsPayloadDto<UserActivityDto>>>
 
     @Multipart
     @POST("auth/me/profile-image")
@@ -191,6 +197,9 @@ interface RihlaApiService {
         @Query("bus_type") busType: String? = null,
     ): Response<ApiEnvelope<ItemsPayloadDto<TripSummaryDto>>>
 
+    @GET("trip-display-public")
+    suspend fun getTripDisplayPublic(): Response<ResponseBody>
+
     @GET("trips/{id}")
     suspend fun getTripDetail(@Path("id") tripId: String): Response<ApiEnvelope<TripDetailDto>>
 
@@ -245,7 +254,9 @@ interface RihlaApiService {
     suspend fun getPaymentReturn(@Query("key") key: String): Response<ApiEnvelope<HostedPaymentEnvelopeDto>>
 
     @GET("fee-policy")
-    suspend fun getFeePolicy(): Response<ApiEnvelope<FeePolicyDto>>
+    suspend fun getFeePolicy(
+        @Query("company_id") companyId: String? = null,
+    ): Response<ApiEnvelope<FeePolicyDto>>
 
     @POST("booking-requests")
     suspend fun createBookingRequest(@Body body: CreateBookingRequestItemDto): Response<ApiEnvelope<BookingRequestEnvelopeDto>>
@@ -286,6 +297,12 @@ interface RihlaApiService {
 
     @GET("cms/pages/{slug}")
     suspend fun getCmsPage(@Path("slug") slug: String): Response<ApiEnvelope<CmsPageEnvelopeDto>>
+
+    @GET("cms/menus")
+    suspend fun getCmsMenus(): Response<ResponseBody>
+
+    @GET("cms/contact-branches")
+    suspend fun getCmsContactBranches(): Response<ResponseBody>
 
     @GET("cms/settings")
     suspend fun getCmsSettings(): Response<ResponseBody>

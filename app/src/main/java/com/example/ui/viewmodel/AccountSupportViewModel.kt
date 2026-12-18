@@ -7,6 +7,8 @@ import com.example.core.network.ApiError
 import com.example.core.network.ApiResult
 import com.example.core.validation.Validators
 import com.example.data.repository.RihlaRepository
+import com.example.domain.model.CmsContactBranch
+import com.example.domain.model.CmsMenuItem
 import com.example.domain.model.CmsPageDetail
 import com.example.domain.model.CmsPageSummary
 import com.example.domain.model.ContactChannelOption
@@ -53,6 +55,8 @@ data class SupportCmsUiState(
     val cmsError: String? = null,
 
     val contactChannels: List<ContactChannelOption> = emptyList(),
+    val contactBranches: List<CmsContactBranch> = emptyList(),
+    val cmsMenus: List<CmsMenuItem> = emptyList(),
     val isLoadingContactChannels: Boolean = false,
     val isSendingContactMessage: Boolean = false,
     val contactError: String? = null,
@@ -306,6 +310,26 @@ class AccountSupportViewModel(
     fun loadSupportOverview() {
         loadCmsPages()
         loadContactChannels()
+        loadContactBranches()
+        loadCmsMenus()
+    }
+
+    fun loadContactBranches() {
+        viewModelScope.launch {
+            when (val res = repository.getCmsContactBranches()) {
+                is ApiResult.Success -> _supportState.update { it.copy(contactBranches = res.data) }
+                is ApiResult.Error -> Unit
+            }
+        }
+    }
+
+    fun loadCmsMenus() {
+        viewModelScope.launch {
+            when (val res = repository.getCmsMenus()) {
+                is ApiResult.Success -> _supportState.update { it.copy(cmsMenus = res.data) }
+                is ApiResult.Error -> Unit
+            }
+        }
     }
 
     fun loadCmsPages() {

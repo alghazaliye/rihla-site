@@ -45,6 +45,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -175,14 +176,11 @@ fun SavedPassengersScreen(
                         onAction = onOpenAdd,
                     )
                     else -> {
-                        val uniqueSavedList = remember(state.passengers) {
-                            state.passengers.distinctBy { it.id.ifBlank { "${it.fullNameAr}:${it.phone}:${it.passportNumberMasked}" } }
-                        }
                         LazyColumn(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             contentPadding = PaddingValues(bottom = 84.dp),
                         ) {
-                            items(uniqueSavedList, key = { it.id }) { passenger ->
+                            items(state.passengers, key = { it.id }) { passenger ->
                                 SavedPassengerCard(
                                     passenger = passenger,
                                     isArabic = isArabic,
@@ -202,6 +200,7 @@ fun SavedPassengersScreen(
         SavedPassengerEditorDialog(
             editor = state.editor,
             isSaving = state.isSaving,
+            isLoadingFields = state.isLoadingFields,
             countries = state.countries,
             visaTypes = state.visaTypes,
             dynamicFieldDefs = state.dynamicFieldDefs,
@@ -376,6 +375,7 @@ private fun SavedPassengerCard(
 private fun SavedPassengerEditorDialog(
     editor: SavedPassengerEditorState,
     isSaving: Boolean,
+    isLoadingFields: Boolean,
     countries: List<CountryOption>,
     visaTypes: List<VisaTypeOption>,
     dynamicFieldDefs: List<PassengerFieldDef>,
@@ -432,347 +432,449 @@ private fun SavedPassengerEditorDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                fun isFieldVisible(canonical: CanonicalPassengerField): Boolean =
-                    PassengerFieldSchema.isCanonicalVisible(dynamicFieldDefs, canonical)
-                fun isFieldRequired(canonical: CanonicalPassengerField, defaultRequired: Boolean = true): Boolean =
-                    PassengerFieldSchema.isCanonicalRequired(dynamicFieldDefs, canonical, defaultRequired)
-                fun canonicalLabel(
-                    canonical: CanonicalPassengerField,
-                    defaultAr: String,
-                    defaultEn: String,
-                    defaultRequired: Boolean = true,
-                ): String {
-                    val base = PassengerFieldSchema.canonicalDef(dynamicFieldDefs, canonical)
-                        ?.localizedName(isArabic)
-                        ?.takeIf { it.isNotBlank() }
-                        ?: if (isArabic) defaultAr else defaultEn
-                    return if (isFieldRequired(canonical, defaultRequired)) "$base *" else base
-                }
-                val customDynamicFields = remember(dynamicFieldDefs) {
-                    PassengerFieldSchema.customAppFields(dynamicFieldDefs)
-                }
+                InlineErrorBanner(message = editor.uploadError)
 
-                InlineErrorBanner(message = editor.uploadError ?: editor.fieldErrors["passport_image"])
-
-                if (isFieldVisible(CanonicalPassengerField.FULL_NAME_AR)) {
-                    OutlinedTextField(
-                        value = editor.fullNameAr,
-                        onValueChange = { v -> onUpdateEditor { it.copy(fullNameAr = v) } },
-                        label = { Text(canonicalLabel(CanonicalPassengerField.FULL_NAME_AR, "الاسم الكامل", "Full Name")) },
-                        isError = editor.fieldErrors["full_name_ar"] != null,
-                        supportingText = editor.fieldErrors["full_name_ar"]?.let { e -> { Text(e) } },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("saved_editor_fullname"),
+                val activeFields = remember(dynamicFieldDefs) {
+                    PassengerFieldSchema.activeAppFields(dynamicFieldDefs)
+                }
+                val hasPhoneCodeActive = activeFields.any {
+                    PassengerFieldSchema.resolveCanonical(it) == CanonicalPassengerField.PHONE_COUNTRY_CODE
+                }
+                val hasPhoneActive = activeFields.any {
+                    PassengerFieldSchema.resolveCanonical(it) == CanonicalPassengerField.PHONE
+                }
+                val hasVisaNumberActive = activeFields.any {
+                    PassengerFieldSchema.resolveCanonical(it) == CanonicalPassengerField.VISA_NUMBER
+                }
+                val visaNumberDisabled = remember(dynamicFieldDefs) {
+                    PassengerFieldSchema.isExplicitlyDisabled(
+                        dynamicFieldDefs,
+                        CanonicalPassengerField.VISA_NUMBER,
                     )
                 }
 
-                if (isFieldVisible(CanonicalPassengerField.GENDER)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = editor.gender == PassengerGender.MALE,
-                            onClick = { onUpdateEditor { it.copy(gender = PassengerGender.MALE) } },
-                            label = { Text(if (isArabic) "ذكر" else "Male") },
-                        )
-                        FilterChip(
-                            selected = editor.gender == PassengerGender.FEMALE,
-                            onClick = { onUpdateEditor { it.copy(gender = PassengerGender.FEMALE) } },
-                            label = { Text(if (isArabic) "أنثى" else "Female") },
-                        )
-                    }
-                    editor.fieldErrors["gender"]?.let { err ->
-                        Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    }
-                }
-
-                val showPhoneCode = isFieldVisible(CanonicalPassengerField.PHONE_COUNTRY_CODE)
-                val showPhone = isFieldVisible(CanonicalPassengerField.PHONE)
-                if (showPhoneCode || showPhone) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (showPhoneCode) {
-                            LtrOutlinedTextField(
-                                value = editor.phoneCountryCode,
-                                onValueChange = { v -> onUpdateEditor { it.copy(phoneCountryCode = v) } },
-                                label = canonicalLabel(CanonicalPassengerField.PHONE_COUNTRY_CODE, "الرمز", "Code", defaultRequired = false),
-                                isError = editor.fieldErrors["phone_country_code"] != null,
-                                supportingText = editor.fieldErrors["phone_country_code"],
-                                keyboardType = KeyboardType.Phone,
-                                modifier = if (showPhone) Modifier.weight(0.32f) else Modifier.fillMaxWidth(),
-                                testTag = "saved_editor_phone_code",
-                            )
-                        }
-                        if (showPhone) {
-                            LtrOutlinedTextField(
-                                value = editor.phone,
-                                onValueChange = { v -> onUpdateEditor { it.copy(phone = v) } },
-                                label = canonicalLabel(CanonicalPassengerField.PHONE, "رقم الهاتف", "Phone"),
-                                isError = editor.fieldErrors["phone"] != null,
-                                supportingText = editor.fieldErrors["phone"],
-                                keyboardType = KeyboardType.Phone,
-                                modifier = if (showPhoneCode) Modifier.weight(0.68f) else Modifier.fillMaxWidth(),
-                                testTag = "saved_editor_phone",
-                            )
-                        }
-                    }
-                }
-
-                if (isFieldVisible(CanonicalPassengerField.PASSPORT_NUMBER)) {
-                    LtrOutlinedTextField(
-                        value = editor.passportNumber,
-                        onValueChange = { v -> onUpdateEditor { it.copy(passportNumber = v) } },
-                        label = if (editor.maskedPassportHint.isNotBlank()) {
-                            if (isArabic) "رقم الجواز (الحالي: ${editor.maskedPassportHint})" else "Passport (${editor.maskedPassportHint})"
-                        } else {
-                            canonicalLabel(CanonicalPassengerField.PASSPORT_NUMBER, "رقم الجواز", "Passport Number")
-                        },
-                        isError = editor.fieldErrors["passport_number"] != null,
-                        supportingText = editor.fieldErrors["passport_number"],
-                        testTag = "saved_editor_passport",
-                    )
-                }
-
-                if (isFieldVisible(CanonicalPassengerField.BIRTH_DATE)) {
-                    LtrOutlinedTextField(
-                        value = editor.birthDate,
-                        onValueChange = { v ->
-                            onUpdateEditor { it.copy(birthDate = Validators.normalizeAsciiDigits(v).replace('/', '-')) }
-                        },
-                        label = canonicalLabel(CanonicalPassengerField.BIRTH_DATE, "تاريخ الميلاد", "Birth Date", defaultRequired = false),
-                        isError = editor.fieldErrors["birth_date"] != null,
-                        supportingText = editor.fieldErrors["birth_date"],
-                        trailingIcon = {
-                            IconButton(onClick = { datePickerMode = RihlaDatePickerMode.BIRTH_DATE }) {
-                                Icon(Icons.Filled.CalendarMonth, contentDescription = if (isArabic) "اختر التاريخ" else "Pick date")
-                            }
-                        },
-                        testTag = "saved_editor_birth_date",
-                    )
-                }
-
-                if (isFieldVisible(CanonicalPassengerField.BIRTH_PLACE)) {
-                    OutlinedTextField(
-                        value = editor.birthPlace,
-                        onValueChange = { v -> onUpdateEditor { it.copy(birthPlace = v) } },
-                        label = { Text(canonicalLabel(CanonicalPassengerField.BIRTH_PLACE, "مكان الميلاد", "Birth Place", defaultRequired = false)) },
-                        isError = editor.fieldErrors["birth_place"] != null,
-                        supportingText = editor.fieldErrors["birth_place"]?.let { e -> { Text(e) } },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("saved_editor_birth_place"),
-                    )
-                }
-
-                if (isFieldVisible(CanonicalPassengerField.PASSPORT_ISSUE_DATE)) {
-                    LtrOutlinedTextField(
-                        value = editor.passportIssueDate,
-                        onValueChange = { v ->
-                            onUpdateEditor { it.copy(passportIssueDate = Validators.normalizeAsciiDigits(v).replace('/', '-')) }
-                        },
-                        label = canonicalLabel(CanonicalPassengerField.PASSPORT_ISSUE_DATE, "تاريخ إصدار الجواز", "Passport Issue Date", defaultRequired = false),
-                        isError = editor.fieldErrors["passport_issue_date"] != null,
-                        supportingText = editor.fieldErrors["passport_issue_date"],
-                        trailingIcon = {
-                            IconButton(onClick = { datePickerMode = RihlaDatePickerMode.PASSPORT_ISSUE_DATE }) {
-                                Icon(Icons.Filled.CalendarMonth, contentDescription = if (isArabic) "اختر التاريخ" else "Pick date")
-                            }
-                        },
-                        testTag = "saved_editor_issue_date",
-                    )
-                }
-
-                if (isFieldVisible(CanonicalPassengerField.PASSPORT_ISSUE_PLACE)) {
-                    OutlinedTextField(
-                        value = editor.passportIssuePlace,
-                        onValueChange = { v -> onUpdateEditor { it.copy(passportIssuePlace = v) } },
-                        label = { Text(canonicalLabel(CanonicalPassengerField.PASSPORT_ISSUE_PLACE, "مكان إصدار الجواز", "Issue Place", defaultRequired = false)) },
-                        isError = editor.fieldErrors["passport_issue_place"] != null,
-                        supportingText = editor.fieldErrors["passport_issue_place"]?.let { e -> { Text(e) } },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("saved_editor_issue_place"),
-                    )
-                }
-
-                // Nationality dropdown
-                if (isFieldVisible(CanonicalPassengerField.NATIONALITY) && countries.isNotEmpty()) {
-                    Box {
-                        OutlinedTextField(
-                            value = editor.nationalityName.ifBlank { editor.nationalityCode },
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text(canonicalLabel(CanonicalPassengerField.NATIONALITY, "الجنسية", "Nationality", defaultRequired = false)) },
-                            isError = editor.fieldErrors["nationality"] != null,
-                            supportingText = editor.fieldErrors["nationality"]?.let { e -> { Text(e) } },
-                            trailingIcon = { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null) },
+                when {
+                    isLoadingFields && activeFields.isEmpty() -> {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { showCountryMenu = true }
-                                .testTag("saved_editor_nationality"),
-                        )
-                        DropdownMenu(
-                            expanded = showCountryMenu,
-                            onDismissRequest = { showCountryMenu = false },
+                                .padding(vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            countries.forEach { country ->
-                                DropdownMenuItem(
-                                    text = { Text(country.name) },
-                                    onClick = {
-                                        onUpdateEditor {
-                                            it.copy(
-                                                nationalityCode = country.id,
-                                                nationalityName = country.name,
-                                            )
-                                        }
-                                        showCountryMenu = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Visa Type dropdown + Visa Number
-                if (isFieldVisible(CanonicalPassengerField.VISA_TYPE) && visaTypes.isNotEmpty()) {
-                    val selectedVisa = visaTypes.firstOrNull { it.id == editor.visaTypeId }
-                    Box {
-                        OutlinedTextField(
-                            value = selectedVisa?.localizedName(isArabic) ?: "",
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text(canonicalLabel(CanonicalPassengerField.VISA_TYPE, "نوع التأشيرة", "Visa Type", defaultRequired = false)) },
-                            isError = editor.fieldErrors["visa_type"] != null,
-                            supportingText = editor.fieldErrors["visa_type"]?.let { e -> { Text(e) } },
-                            trailingIcon = { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showVisaMenu = true }
-                                .testTag("saved_editor_visa_type"),
-                        )
-                        DropdownMenu(
-                            expanded = showVisaMenu,
-                            onDismissRequest = { showVisaMenu = false },
-                        ) {
-                            visaTypes.forEach { visa ->
-                                DropdownMenuItem(
-                                    text = { Text(visa.localizedName(isArabic)) },
-                                    onClick = {
-                                        onUpdateEditor { it.copy(visaTypeId = visa.id) }
-                                        showVisaMenu = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    if (isFieldVisible(CanonicalPassengerField.VISA_NUMBER) &&
-                        (selectedVisa?.requiresVisaNumber == true ||
-                            editor.visaNumber.isNotBlank() ||
-                            isFieldRequired(CanonicalPassengerField.VISA_NUMBER, defaultRequired = false))
-                    ) {
-                        LtrOutlinedTextField(
-                            value = editor.visaNumber,
-                            onValueChange = { v -> onUpdateEditor { it.copy(visaNumber = v) } },
-                            label = canonicalLabel(
-                                CanonicalPassengerField.VISA_NUMBER,
-                                "رقم التأشيرة",
-                                "Visa Number",
-                                defaultRequired = selectedVisa?.requiresVisaNumber == true,
-                            ),
-                            isError = editor.fieldErrors["visa_number"] != null,
-                            supportingText = editor.fieldErrors["visa_number"],
-                            testTag = "saved_editor_visa_number",
-                        )
-                    }
-                }
-
-                // Custom dynamic passenger fields only (canonical fields already rendered once above)
-                customDynamicFields.forEach { def ->
-                    val value = editor.dynamicFields[def.fieldKey].orEmpty()
-                    val err = editor.fieldErrors[def.fieldKey]
-                    if (def.fieldType == PassengerFieldType.SELECT && def.options.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                             Text(
-                                text = def.localizedName(isArabic) + if (def.isRequired) " *" else "",
-                                style = MaterialTheme.typography.labelMedium,
+                                text = if (isArabic) "جاري تحميل حقول المسافر..." else "Loading fields...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                def.options.forEach { opt ->
-                                    FilterChip(
-                                        selected = value == opt.value,
-                                        onClick = {
-                                            onUpdateEditor {
-                                                it.copy(dynamicFields = it.dynamicFields + (def.fieldKey to opt.value))
-                                            }
-                                        },
-                                        label = { Text(opt.localizedLabel(isArabic)) },
+                        }
+                    }
+                    activeFields.isEmpty() -> {
+                        Text(
+                            text = if (isArabic) {
+                                "لا توجد حقول مفعلة من الخادم حاليًا."
+                            } else {
+                                "No fields are currently enabled on the server."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    else -> {
+                        var phoneRowRendered = false
+                        activeFields.forEach { def ->
+                            val canonical = PassengerFieldSchema.resolveCanonical(def)
+                            val labelText = def.localizedName(isArabic)
+                            val suffix = if (def.isRequired) " *" else ""
+                            when (canonical) {
+                                CanonicalPassengerField.FULL_NAME_AR -> {
+                                    OutlinedTextField(
+                                        value = editor.fullNameAr,
+                                        onValueChange = { v -> onUpdateEditor { it.copy(fullNameAr = v) } },
+                                        label = { Text(labelText.ifBlank { if (isArabic) "الاسم الكامل" else "Full Name" } + suffix) },
+                                        isError = editor.fieldErrors["full_name_ar"] != null,
+                                        supportingText = editor.fieldErrors["full_name_ar"]?.let { e -> { Text(e) } },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth().testTag("saved_editor_fullname"),
                                     )
                                 }
-                            }
-                            if (err != null) {
-                                Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                    } else {
-                        OutlinedTextField(
-                            value = value,
-                            onValueChange = { v ->
-                                onUpdateEditor {
-                                    it.copy(dynamicFields = it.dynamicFields + (def.fieldKey to v))
+                                CanonicalPassengerField.GENDER -> {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = labelText.ifBlank { if (isArabic) "الجنس" else "Gender" } + suffix,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            FilterChip(
+                                                selected = editor.gender == PassengerGender.MALE,
+                                                onClick = { onUpdateEditor { it.copy(gender = PassengerGender.MALE) } },
+                                                label = { Text(if (isArabic) "ذكر" else "Male") },
+                                            )
+                                            FilterChip(
+                                                selected = editor.gender == PassengerGender.FEMALE,
+                                                onClick = { onUpdateEditor { it.copy(gender = PassengerGender.FEMALE) } },
+                                                label = { Text(if (isArabic) "أنثى" else "Female") },
+                                            )
+                                        }
+                                        editor.fieldErrors["gender"]?.let { err ->
+                                            Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
                                 }
-                            },
-                            label = { Text(def.localizedName(isArabic) + if (def.isRequired) " *" else "") },
-                            isError = err != null,
-                            supportingText = err?.let { e -> { Text(e) } },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("saved_editor_dynamic_${def.fieldKey}"),
-                        )
-                    }
-                }
-
-                // Zero-permission passport document attachment
-                if (isFieldVisible(CanonicalPassengerField.PASSPORT_IMAGE)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                imageLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                )
-                            },
-                            enabled = !editor.isUploadingDoc,
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .testTag("saved_editor_upload_image_btn"),
-                        ) {
-                            Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (isArabic) "صورة الجواز" else "Passport Photo")
+                                CanonicalPassengerField.PHONE_COUNTRY_CODE,
+                                CanonicalPassengerField.PHONE,
+                                -> {
+                                    if (hasPhoneCodeActive && hasPhoneActive) {
+                                        if (!phoneRowRendered) {
+                                            phoneRowRendered = true
+                                            val codeDef = activeFields.first {
+                                                PassengerFieldSchema.resolveCanonical(it) == CanonicalPassengerField.PHONE_COUNTRY_CODE
+                                            }
+                                            val phoneDef = activeFields.first {
+                                                PassengerFieldSchema.resolveCanonical(it) == CanonicalPassengerField.PHONE
+                                            }
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                LtrOutlinedTextField(
+                                                    value = editor.phoneCountryCode,
+                                                    onValueChange = { v -> onUpdateEditor { it.copy(phoneCountryCode = v) } },
+                                                    label = codeDef.localizedName(isArabic).ifBlank {
+                                                        if (isArabic) "الرمز" else "Code"
+                                                    } + if (codeDef.isRequired) " *" else "",
+                                                    isError = editor.fieldErrors["phone_country_code"] != null,
+                                                    supportingText = editor.fieldErrors["phone_country_code"],
+                                                    keyboardType = KeyboardType.Phone,
+                                                    modifier = Modifier.weight(0.34f),
+                                                    testTag = "saved_editor_phone_code",
+                                                )
+                                                LtrOutlinedTextField(
+                                                    value = editor.phone,
+                                                    onValueChange = { v -> onUpdateEditor { it.copy(phone = v) } },
+                                                    label = phoneDef.localizedName(isArabic).ifBlank {
+                                                        if (isArabic) "رقم الهاتف" else "Phone"
+                                                    } + if (phoneDef.isRequired) " *" else "",
+                                                    isError = editor.fieldErrors["phone"] != null,
+                                                    supportingText = editor.fieldErrors["phone"],
+                                                    keyboardType = KeyboardType.Phone,
+                                                    modifier = Modifier.weight(0.66f),
+                                                    testTag = "saved_editor_phone",
+                                                )
+                                            }
+                                        }
+                                    } else if (canonical == CanonicalPassengerField.PHONE_COUNTRY_CODE) {
+                                        LtrOutlinedTextField(
+                                            value = editor.phoneCountryCode,
+                                            onValueChange = { v -> onUpdateEditor { it.copy(phoneCountryCode = v) } },
+                                            label = labelText.ifBlank { if (isArabic) "الرمز" else "Code" } + suffix,
+                                            isError = editor.fieldErrors["phone_country_code"] != null,
+                                            supportingText = editor.fieldErrors["phone_country_code"],
+                                            keyboardType = KeyboardType.Phone,
+                                            testTag = "saved_editor_phone_code",
+                                        )
+                                    } else {
+                                        LtrOutlinedTextField(
+                                            value = editor.phone,
+                                            onValueChange = { v -> onUpdateEditor { it.copy(phone = v) } },
+                                            label = labelText.ifBlank { if (isArabic) "رقم الهاتف" else "Phone" } + suffix,
+                                            isError = editor.fieldErrors["phone"] != null,
+                                            supportingText = editor.fieldErrors["phone"],
+                                            keyboardType = KeyboardType.Phone,
+                                            testTag = "saved_editor_phone",
+                                        )
+                                    }
+                                }
+                                CanonicalPassengerField.PASSPORT_NUMBER -> {
+                                    val baseLabel = labelText.ifBlank { if (isArabic) "رقم الجواز" else "Passport Number" }
+                                    LtrOutlinedTextField(
+                                        value = editor.passportNumber,
+                                        onValueChange = { v -> onUpdateEditor { it.copy(passportNumber = v) } },
+                                        label = if (editor.maskedPassportHint.isNotBlank()) {
+                                            "$baseLabel (${editor.maskedPassportHint})"
+                                        } else {
+                                            baseLabel + suffix
+                                        },
+                                        isError = editor.fieldErrors["passport_number"] != null,
+                                        supportingText = editor.fieldErrors["passport_number"],
+                                        testTag = "saved_editor_passport",
+                                    )
+                                }
+                                CanonicalPassengerField.BIRTH_DATE -> {
+                                    LtrOutlinedTextField(
+                                        value = editor.birthDate,
+                                        onValueChange = { v ->
+                                            onUpdateEditor { it.copy(birthDate = Validators.normalizeAsciiDigits(v).replace('/', '-')) }
+                                        },
+                                        label = labelText.ifBlank { if (isArabic) "تاريخ الميلاد" else "Birth Date" } + suffix,
+                                        isError = editor.fieldErrors["birth_date"] != null,
+                                        supportingText = editor.fieldErrors["birth_date"],
+                                        trailingIcon = {
+                                            IconButton(onClick = { datePickerMode = RihlaDatePickerMode.BIRTH_DATE }) {
+                                                Icon(Icons.Filled.CalendarMonth, contentDescription = if (isArabic) "اختر التاريخ" else "Pick date")
+                                            }
+                                        },
+                                        testTag = "saved_editor_birth_date",
+                                    )
+                                }
+                                CanonicalPassengerField.BIRTH_PLACE -> {
+                                    OutlinedTextField(
+                                        value = editor.birthPlace,
+                                        onValueChange = { v -> onUpdateEditor { it.copy(birthPlace = v) } },
+                                        label = { Text(labelText.ifBlank { if (isArabic) "مكان الميلاد" else "Birth Place" } + suffix) },
+                                        isError = editor.fieldErrors["birth_place"] != null,
+                                        supportingText = editor.fieldErrors["birth_place"]?.let { e -> { Text(e) } },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth().testTag("saved_editor_birth_place"),
+                                    )
+                                }
+                                CanonicalPassengerField.PASSPORT_ISSUE_DATE -> {
+                                    LtrOutlinedTextField(
+                                        value = editor.passportIssueDate,
+                                        onValueChange = { v ->
+                                            onUpdateEditor { it.copy(passportIssueDate = Validators.normalizeAsciiDigits(v).replace('/', '-')) }
+                                        },
+                                        label = labelText.ifBlank { if (isArabic) "تاريخ إصدار الجواز" else "Passport Issue Date" } + suffix,
+                                        isError = editor.fieldErrors["passport_issue_date"] != null,
+                                        supportingText = editor.fieldErrors["passport_issue_date"],
+                                        trailingIcon = {
+                                            IconButton(onClick = { datePickerMode = RihlaDatePickerMode.PASSPORT_ISSUE_DATE }) {
+                                                Icon(Icons.Filled.CalendarMonth, contentDescription = if (isArabic) "اختر التاريخ" else "Pick date")
+                                            }
+                                        },
+                                        testTag = "saved_editor_issue_date",
+                                    )
+                                }
+                                CanonicalPassengerField.PASSPORT_ISSUE_PLACE -> {
+                                    OutlinedTextField(
+                                        value = editor.passportIssuePlace,
+                                        onValueChange = { v -> onUpdateEditor { it.copy(passportIssuePlace = v) } },
+                                        label = { Text(labelText.ifBlank { if (isArabic) "مكان إصدار الجواز" else "Issue Place" } + suffix) },
+                                        isError = editor.fieldErrors["passport_issue_place"] != null,
+                                        supportingText = editor.fieldErrors["passport_issue_place"]?.let { e -> { Text(e) } },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth().testTag("saved_editor_issue_place"),
+                                    )
+                                }
+                                CanonicalPassengerField.NATIONALITY -> {
+                                    val natErr = editor.fieldErrors["nationality"]
+                                    if (countries.isNotEmpty()) {
+                                        Box(modifier = Modifier.fillMaxWidth()) {
+                                            OutlinedTextField(
+                                                value = editor.nationalityName.ifBlank { editor.nationalityCode },
+                                                onValueChange = {},
+                                                readOnly = true,
+                                                isError = natErr != null,
+                                                supportingText = natErr?.let { e -> { Text(e) } },
+                                                label = { Text(labelText.ifBlank { if (isArabic) "الجنسية" else "Nationality" } + suffix) },
+                                                trailingIcon = { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null) },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("saved_editor_nationality"),
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .matchParentSize()
+                                                    .clickable { showCountryMenu = true },
+                                            )
+                                            DropdownMenu(
+                                                expanded = showCountryMenu,
+                                                onDismissRequest = { showCountryMenu = false },
+                                            ) {
+                                                countries.forEach { country ->
+                                                    DropdownMenuItem(
+                                                        text = { Text(country.name) },
+                                                        onClick = {
+                                                            onUpdateEditor {
+                                                                it.copy(
+                                                                    nationalityCode = country.id,
+                                                                    nationalityName = country.name,
+                                                                )
+                                                            }
+                                                            showCountryMenu = false
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        OutlinedTextField(
+                                            value = editor.nationalityName.ifBlank { editor.nationalityCode },
+                                            onValueChange = { v -> onUpdateEditor { it.copy(nationalityCode = v, nationalityName = v) } },
+                                            isError = natErr != null,
+                                            supportingText = natErr?.let { e -> { Text(e) } },
+                                            label = { Text(labelText.ifBlank { if (isArabic) "الجنسية" else "Nationality" } + suffix) },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth().testTag("saved_editor_nationality"),
+                                        )
+                                    }
+                                }
+                                CanonicalPassengerField.VISA_TYPE -> {
+                                    val visaErr = editor.fieldErrors["visa_type"]
+                                    val selectedVisa = visaTypes.firstOrNull { it.id == editor.visaTypeId }
+                                    if (visaTypes.isNotEmpty()) {
+                                        Box(modifier = Modifier.fillMaxWidth()) {
+                                            OutlinedTextField(
+                                                value = selectedVisa?.localizedName(isArabic) ?: "",
+                                                onValueChange = {},
+                                                readOnly = true,
+                                                isError = visaErr != null,
+                                                supportingText = visaErr?.let { e -> { Text(e) } },
+                                                label = { Text(labelText.ifBlank { if (isArabic) "نوع التأشيرة" else "Visa Type" } + suffix) },
+                                                trailingIcon = { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null) },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("saved_editor_visa_type"),
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .matchParentSize()
+                                                    .clickable { showVisaMenu = true },
+                                            )
+                                            DropdownMenu(
+                                                expanded = showVisaMenu,
+                                                onDismissRequest = { showVisaMenu = false },
+                                            ) {
+                                                visaTypes.forEach { visa ->
+                                                    DropdownMenuItem(
+                                                        text = { Text(visa.localizedName(isArabic)) },
+                                                        onClick = {
+                                                            onUpdateEditor { it.copy(visaTypeId = visa.id) }
+                                                            showVisaMenu = false
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (!hasVisaNumberActive && !visaNumberDisabled && selectedVisa?.requiresVisaNumber == true) {
+                                        LtrOutlinedTextField(
+                                            value = editor.visaNumber,
+                                            onValueChange = { v -> onUpdateEditor { it.copy(visaNumber = v) } },
+                                            label = (if (isArabic) "رقم التأشيرة" else "Visa Number") + " *",
+                                            isError = editor.fieldErrors["visa_number"] != null,
+                                            supportingText = editor.fieldErrors["visa_number"],
+                                            testTag = "saved_editor_visa_number",
+                                        )
+                                    }
+                                }
+                                CanonicalPassengerField.VISA_NUMBER -> {
+                                    val selectedVisa = visaTypes.firstOrNull { it.id == editor.visaTypeId }
+                                    val visaReq = def.isRequired || selectedVisa?.requiresVisaNumber == true
+                                    LtrOutlinedTextField(
+                                        value = editor.visaNumber,
+                                        onValueChange = { v -> onUpdateEditor { it.copy(visaNumber = v) } },
+                                        label = labelText.ifBlank { if (isArabic) "رقم التأشيرة" else "Visa Number" } +
+                                            if (visaReq) " *" else "",
+                                        isError = editor.fieldErrors["visa_number"] != null,
+                                        supportingText = editor.fieldErrors["visa_number"],
+                                        testTag = "saved_editor_visa_number",
+                                    )
+                                }
+                                CanonicalPassengerField.PASSPORT_IMAGE -> {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = labelText.ifBlank { if (isArabic) "وثيقة الجواز" else "Passport Document" } + suffix,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    imageLauncher.launch(
+                                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                                    )
+                                                },
+                                                enabled = !editor.isUploadingDoc,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("saved_editor_upload_image_btn"),
+                                            ) {
+                                                Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(if (isArabic) "صورة الجواز" else "Passport Photo")
+                                            }
+                                            OutlinedButton(
+                                                onClick = { pdfLauncher.launch(arrayOf("image/*", "application/pdf")) },
+                                                enabled = !editor.isUploadingDoc,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("saved_editor_upload_pdf_btn"),
+                                            ) {
+                                                Text(if (isArabic) "ملف PDF" else "PDF File")
+                                            }
+                                        }
+                                        editor.fieldErrors["passport_image"]?.let { err ->
+                                            Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                        }
+                                        if (editor.hasPassportImage) {
+                                            Text(
+                                                text = if (isArabic) "✓ تم إرفاق وثيقة الجواز" else "✓ Passport document attached",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                }
+                                CanonicalPassengerField.CONSENT_SAVE -> {
+                                    // Saved passengers are explicitly being saved; only show error if server rejects
+                                    editor.fieldErrors["consent_save"]?.let { err ->
+                                        Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                                CanonicalPassengerField.CUSTOM -> {
+                                    val value = editor.dynamicFields[def.fieldKey].orEmpty()
+                                    val err = editor.fieldErrors[def.fieldKey]
+                                    if (def.fieldType == PassengerFieldType.SELECT && def.options.isNotEmpty()) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(text = labelText + suffix, style = MaterialTheme.typography.labelMedium)
+                                            FlowRow(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                def.options.forEach { opt ->
+                                                    FilterChip(
+                                                        selected = value == opt.value,
+                                                        onClick = {
+                                                            onUpdateEditor {
+                                                                it.copy(dynamicFields = it.dynamicFields + (def.fieldKey to opt.value))
+                                                            }
+                                                        },
+                                                        label = { Text(opt.localizedLabel(isArabic)) },
+                                                    )
+                                                }
+                                            }
+                                            if (err != null) {
+                                                Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                            }
+                                        }
+                                    } else {
+                                        OutlinedTextField(
+                                            value = value,
+                                            onValueChange = { v ->
+                                                onUpdateEditor {
+                                                    it.copy(dynamicFields = it.dynamicFields + (def.fieldKey to v))
+                                                }
+                                            },
+                                            label = { Text(labelText + suffix) },
+                                            isError = err != null,
+                                            supportingText = err?.let { e -> { Text(e) } },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("saved_editor_dynamic_${def.fieldKey}"),
+                                        )
+                                    }
+                                }
+                            }
                         }
-                        OutlinedButton(
-                            onClick = { pdfLauncher.launch(arrayOf("image/*", "application/pdf")) },
-                            enabled = !editor.isUploadingDoc,
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .testTag("saved_editor_upload_pdf_btn"),
-                        ) {
-                            Text(if (isArabic) "ملف PDF" else "PDF File")
-                        }
-                    }
-                    if (editor.hasPassportImage) {
-                        Text(
-                            text = if (isArabic) "✓ تم إرفاق وثيقة الجواز" else "✓ Passport document attached",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
                     }
                 }
             }

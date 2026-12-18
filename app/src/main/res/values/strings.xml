@@ -145,5 +145,6 @@
     <string name="ticket_detail_title">تفاصيل التذكرة</string>
     <string name="trusted_devices_title">الأجهزة الموثوقة</string>
     <string name="timezone_setting">المنطقة الزمنية</string>
+    <string name="settings_title">الإعدادات</string>
     <string name="action_logout">تسجيل الخروج</string>
 </resources>

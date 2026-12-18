@@ -364,6 +364,7 @@ fun MaintenanceBlockView(
 fun ForceUpdateView(
     versionInfo: AppVersionInfo,
     isArabic: Boolean,
+    fallbackUpdateUrl: String? = null,
     onUpdateClick: () -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -423,7 +424,8 @@ fun ForceUpdateView(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
-            if (!versionInfo.updateUrl.isNullOrBlank()) {
+            val resolvedUpdateUrl = versionInfo.updateUrl?.takeIf { it.isNotBlank() } ?: fallbackUpdateUrl?.takeIf { it.isNotBlank() }
+            if (resolvedUpdateUrl != null) {
                 RihlaPrimaryButton(
                     text = if (isArabic) "تحديث الآن" else "Update Now",
                     onClick = onUpdateClick,
@@ -447,6 +449,7 @@ fun ForceUpdateView(
 fun OptionalUpdateDialog(
     versionInfo: AppVersionInfo,
     isArabic: Boolean,
+    fallbackUpdateUrl: String? = null,
     onUpdateClick: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -468,7 +471,8 @@ fun OptionalUpdateDialog(
             )
         },
         confirmButton = {
-            if (!versionInfo.updateUrl.isNullOrBlank()) {
+            val resolvedUpdateUrl = versionInfo.updateUrl?.takeIf { it.isNotBlank() } ?: fallbackUpdateUrl?.takeIf { it.isNotBlank() }
+            if (resolvedUpdateUrl != null) {
                 TextButton(
                     onClick = onUpdateClick,
                     modifier = Modifier.testTag("optional_update_confirm_button"),

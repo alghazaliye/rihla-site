@@ -73,6 +73,7 @@ class ErrorReportQueueManager(private val context: Context) {
             current.add(entry)
             writeQueueLocked(current)
         }
+        ErrorReportSyncScheduler.schedule(context)
         return entry
     }
 
@@ -163,6 +164,12 @@ class ErrorReportQueueManager(private val context: Context) {
                 osVersion = osVersion,
                 appVersion = cleanAppVersion,
             )
+        }
+
+        fun shouldReportCriticalError(error: ApiError): Boolean = when (error) {
+            is ApiError.ServerError -> error.httpCode >= 500
+            is ApiError.Unknown -> true
+            else -> false
         }
 
         private fun utcIsoNow(): String {

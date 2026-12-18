@@ -51,6 +51,29 @@ data class AndroidAppSettings(
     val secondaryColorHex: String? = null,
     val backgroundColorHex: String? = null,
     val introText: String = "",
+    val supportEmail: String = "",
+    val supportPhone: String = "",
+    val privacyUrl: String? = null,
+    val termsUrl: String? = null,
+    val playStoreUrl: String? = null,
+    val defaultLanguage: String = "ar",
+    val allowGuestBrowsing: Boolean = true,
+    val pushNotificationsEnabled: Boolean = true,
+    val showSupportContact: Boolean = true,
+    val seatMapStyle: String = "compact",
+    val seatMapTemplate: String = "mobile_compact",
+    val seatMapOrientation: String = "portrait",
+    val seatMapShowLegend: Boolean = true,
+    val seatMapShowPrices: Boolean = true,
+    val seatMapShowGender: Boolean = true,
+    val seatMapShowVehicleShell: Boolean = false,
+    val seatMapMaxColumns: Int = 4,
+    val seatNumberingVisible: Boolean = true,
+    val seatNumberingFormat: String = "western",
+    val seatNumberingPrefix: String = "",
+    val seatNumberingStart: Int = 1,
+    val seatNumberingOrder: String = "row_major",
+    val seatNumberingShowRowLabel: Boolean = false,
     val apiVersion: String = "",
     val connectTimeoutSeconds: Int = 20,
     val responseTimeoutSeconds: Int = 30,
@@ -78,6 +101,106 @@ data class AppSectionItem(
 
     fun localizedDescription(isArabic: Boolean): String =
         if (isArabic) descriptionAr.ifBlank { descriptionEn } else descriptionEn.ifBlank { descriptionAr }
+}
+
+sealed interface AppSectionDestination {
+    data object Home : AppSectionDestination
+    data object Bookings : AppSectionDestination
+    data object Tickets : AppSectionDestination
+    data object SavedPassengers : AppSectionDestination
+    data object Profile : AppSectionDestination
+    data object Security : AppSectionDestination
+    data object Notifications : AppSectionDestination
+    data class Support(val cmsSlug: String? = null) : AppSectionDestination
+}
+
+object AppSectionVisibilityHelper {
+    private val keyAliases: Map<String, String> = mapOf(
+        "home" to "home",
+        "search" to "home",
+        "trips" to "trips",
+        "bookings" to "bookings",
+        "my_bookings" to "bookings",
+        "tickets" to "tickets",
+        "my_tickets" to "tickets",
+        "saved_passengers" to "saved_passengers",
+        "passengers" to "saved_passengers",
+        "profile" to "profile",
+        "account" to "profile",
+        "security" to "security",
+        "devices" to "security",
+        "notifications" to "notifications",
+        "support" to "support",
+        "help" to "support",
+        "contact" to "support",
+        "contact_us" to "support",
+        "faq" to "support",
+        "about" to "about",
+        "about_us" to "about",
+        "privacy" to "support",
+        "terms" to "support",
+    )
+
+    fun canonicalKey(raw: String): String {
+        val cleaned = raw.trim().lowercase().replace('-', '_').trimStart('/')
+        return keyAliases[cleaned] ?: cleaned
+    }
+
+    fun isVisibleInNav(sections: List<AppSectionItem>, vararg keys: String): Boolean {
+        if (sections.isEmpty()) return true
+        val match = findSection(sections, *keys) ?: return true
+        return match.isVisible && match.showInNav
+    }
+
+    fun findSection(sections: List<AppSectionItem>, vararg keys: String): AppSectionItem? {
+        if (sections.isEmpty()) return null
+        val normalizedTargets = keys.map(::canonicalKey).toSet()
+        return sections.firstOrNull { canonicalKey(it.sectionKey) in normalizedTargets }
+    }
+
+    fun localizedNavLabel(
+        sections: List<AppSectionItem>,
+        defaultLabel: String,
+        isArabic: Boolean,
+        vararg keys: String,
+    ): String {
+        val match = findSection(sections, *keys) ?: return defaultLabel
+        return match.localizedTitle(isArabic).ifBlank { defaultLabel }
+    }
+
+    fun navSortOrder(
+        sections: List<AppSectionItem>,
+        defaultOrder: Int,
+        vararg keys: String,
+    ): Int {
+        val match = findSection(sections, *keys) ?: return defaultOrder
+        return match.sortOrder
+    }
+
+    fun visibleHomeSections(sections: List<AppSectionItem>): List<AppSectionItem> =
+        sections
+            .filter { it.isVisible && it.showOnHome }
+            .sortedWith(compareBy<AppSectionItem>({ it.sortOrder }, { it.id }))
+
+    fun resolveDestination(rawTarget: String): AppSectionDestination? {
+        val cleaned = rawTarget.trim().lowercase().replace('-', '_').trimStart('/')
+        if (cleaned.isEmpty()) return null
+        return when (cleaned) {
+            "home", "trips", "search", "upcoming" -> AppSectionDestination.Home
+            "bookings", "my_bookings" -> AppSectionDestination.Bookings
+            "tickets", "my_tickets" -> AppSectionDestination.Tickets
+            "passengers", "saved_passengers" -> AppSectionDestination.SavedPassengers
+            "profile", "account", "me" -> AppSectionDestination.Profile
+            "security", "devices", "trusted_devices" -> AppSectionDestination.Security
+            "notifications" -> AppSectionDestination.Notifications
+            "support", "help", "contact", "contact_us", "contact-messages" -> AppSectionDestination.Support(null)
+            "about", "about_us" -> AppSectionDestination.Support("about")
+            "faq", "faqs" -> AppSectionDestination.Support("faq")
+            "privacy", "privacy_policy" -> AppSectionDestination.Support("privacy")
+            "terms", "terms_of_service" -> AppSectionDestination.Support("terms")
+            else -> null
+        }
+    }
 }
 
 enum class HomeElementType(val apiValue: String) {
@@ -548,7 +671,173 @@ data class TimezoneOption(
     val id: String,
     val name: String,
     val offsetNow: String = "",
-)
+) {
+    fun ianaCode(): String = when {
+        name.contains("/") || name.equals("UTC", ignoreCase = true) -> name.trim()
+        id.contains("/") || id.equals("UTC", ignoreCase = true) -> id.trim()
+        else -> name.trim().ifBlank { id.trim() }
+    }
+}
+
+object TimezoneFormatter {
+    private val arabicLabels: Map<String, String> = mapOf(
+        "asia/riyadh" to "الرياض — السعودية",
+        "asia/aden" to "عدن / صنعاء — اليمن",
+        "asia/sanaa" to "صنعاء — اليمن",
+        "asia/dubai" to "دبي — الإمارات",
+        "asia/abu_dhabi" to "أبوظبي — الإمارات",
+        "asia/kuwait" to "الكويت",
+        "asia/qatar" to "الدوحة — قطر",
+        "asia/bahrain" to "المنامة — البحرين",
+        "asia/muscat" to "مسقط — عُمان",
+        "asia/amman" to "عمّان — الأردن",
+        "asia/damascus" to "دمشق — سوريا",
+        "asia/beirut" to "بيروت — لبنان",
+        "asia/baghdad" to "بغداد — العراق",
+        "asia/jerusalem" to "القدس — فلسطين",
+        "asia/gaza" to "غزة — فلسطين",
+        "asia/hebron" to "الخليل — فلسطين",
+        "africa/cairo" to "القاهرة — مصر",
+        "africa/khartoum" to "الخرطوم — السودان",
+        "africa/tripoli" to "طرابلس — ليبيا",
+        "africa/tunis" to "تونس",
+        "africa/algiers" to "الجزائر",
+        "africa/casablanca" to "الدار البيضاء — المغرب",
+        "africa/mogadishu" to "مقديشو — الصومال",
+        "africa/djibouti" to "جيبوتي",
+        "africa/nouakchott" to "نواكشوط — موريتانيا",
+        "europe/istanbul" to "إسطنبول — تركيا",
+        "asia/istanbul" to "إسطنبول — تركيا",
+        "europe/london" to "لندن — بريطانيا",
+        "europe/paris" to "باريس — فرنسا",
+        "europe/berlin" to "برلين — ألمانيا",
+        "europe/madrid" to "مدريد — إسبانيا",
+        "europe/rome" to "روما — إيطاليا",
+        "europe/amsterdam" to "أمستردام — هولندا",
+        "europe/vienna" to "فيينا — النمسا",
+        "europe/zurich" to "زيورخ — سويسرا",
+        "europe/brussels" to "بروكسل — بلجيكا",
+        "europe/athens" to "أثينا — اليونان",
+        "europe/moscow" to "موسكو — روسيا",
+        "asia/karachi" to "كراتشي — باكستان",
+        "asia/kolkata" to "كولكاتا — الهند",
+        "asia/mumbai" to "مومباي — الهند",
+        "asia/dhaka" to "دكا — بنغلاديش",
+        "asia/tehran" to "طهران — إيران",
+        "asia/kabul" to "كابول — أفغانستان",
+        "asia/jakarta" to "جاكرتا — إندونيسيا",
+        "asia/kuala_lumpur" to "كوالالمبور — ماليزيا",
+        "asia/singapore" to "سنغافورة",
+        "asia/bangkok" to "بانكوك — تايلاند",
+        "asia/manila" to "مانيلا — الفلبين",
+        "asia/shanghai" to "شنغهاي — الصين",
+        "asia/hong_kong" to "هونغ كونغ",
+        "asia/tokyo" to "طوكيو — اليابان",
+        "asia/seoul" to "سيول — كوريا الجنوبية",
+        "america/new_york" to "نيويورك — أمريكا",
+        "america/chicago" to "شيكاغو — أمريكا",
+        "america/denver" to "دنفر — أمريكا",
+        "america/los_angeles" to "لوس أنجلوس — أمريكا",
+        "america/toronto" to "تورونتو — كندا",
+        "america/vancouver" to "فانكوفر — كندا",
+        "australia/sydney" to "سيدني — أستراليا",
+        "pacific/auckland" to "أوكلاند — نيوزيلندا",
+        "utc" to "التوقيت العالمي الموحّد (UTC)",
+        "etc/utc" to "التوقيت العالمي الموحّد (UTC)",
+        "gmt" to "توقيت غرينتش (GMT)",
+        "etc/gmt" to "توقيت غرينتش (GMT)",
+    )
+
+    private val arabicRegions: Map<String, String> = mapOf(
+        "asia" to "آسيا",
+        "africa" to "أفريقيا",
+        "europe" to "أوروبا",
+        "america" to "أمريكا",
+        "australia" to "أستراليا",
+        "pacific" to "المحيط الهادئ",
+        "atlantic" to "المحيط الأطلسي",
+        "indian" to "المحيط الهندي",
+        "etc" to "توقيت عام",
+    )
+
+    fun defaultTimezones(): List<TimezoneOption> = listOf(
+        TimezoneOption("Asia/Riyadh", "Asia/Riyadh", "+03:00"),
+        TimezoneOption("Asia/Aden", "Asia/Aden", "+03:00"),
+        TimezoneOption("Asia/Dubai", "Asia/Dubai", "+04:00"),
+        TimezoneOption("Asia/Kuwait", "Asia/Kuwait", "+03:00"),
+        TimezoneOption("Asia/Qatar", "Asia/Qatar", "+03:00"),
+        TimezoneOption("Asia/Bahrain", "Asia/Bahrain", "+03:00"),
+        TimezoneOption("Asia/Muscat", "Asia/Muscat", "+04:00"),
+        TimezoneOption("Asia/Amman", "Asia/Amman", "+03:00"),
+        TimezoneOption("Asia/Baghdad", "Asia/Baghdad", "+03:00"),
+        TimezoneOption("Africa/Cairo", "Africa/Cairo", "+02:00"),
+        TimezoneOption("Africa/Khartoum", "Africa/Khartoum", "+02:00"),
+        TimezoneOption("Europe/Istanbul", "Europe/Istanbul", "+03:00"),
+        TimezoneOption("Europe/London", "Europe/London", "+00:00"),
+        TimezoneOption("UTC", "UTC", "+00:00"),
+    )
+
+    fun localizedName(ianaIdOrName: String, isArabic: Boolean): String {
+        val raw = ianaIdOrName.trim()
+        if (raw.isBlank()) return if (isArabic) "الرياض — السعودية" else "Asia/Riyadh"
+        val normalized = raw.lowercase()
+            .removePrefix("tz-")
+            .let { if (it == "riyadh") "asia/riyadh" else if (it == "aden") "asia/aden" else if (it == "dubai") "asia/dubai" else if (it == "cairo") "africa/cairo" else it }
+
+        if (isArabic) {
+            if (raw.any { it in '\u0600'..'\u06FF' }) return raw
+            arabicLabels[normalized]?.let { return it }
+            if (normalized.contains("/")) {
+                val parts = normalized.split("/")
+                val region = arabicRegions[parts.first()] ?: parts.first()
+                val city = parts.last().replace('_', ' ').replaceFirstChar { it.uppercase() }
+                return "$city — $region"
+            }
+            return raw.replace('_', ' ')
+        }
+        return raw.replace('_', ' ')
+    }
+
+    fun localizedDisplay(timezone: TimezoneOption, isArabic: Boolean): String {
+        val code = timezone.ianaCode()
+        val label = if (isArabic && timezone.name.any { it in '\u0600'..'\u06FF' }) {
+            timezone.name
+        } else {
+            localizedName(code, isArabic)
+        }
+        val offset = timezone.offsetNow.trim()
+        return if (offset.isNotBlank() && !label.contains(offset)) {
+            "$label (UTC$offset)"
+        } else {
+            label
+        }
+    }
+
+    fun localizedDisplayById(
+        rawTimezone: String,
+        availableOptions: List<TimezoneOption>,
+        isArabic: Boolean,
+    ): String {
+        val trimmed = rawTimezone.trim()
+        val matched = availableOptions.firstOrNull {
+            it.id.equals(trimmed, ignoreCase = true) ||
+                it.name.equals(trimmed, ignoreCase = true) ||
+                it.ianaCode().equals(trimmed, ignoreCase = true)
+        }
+        return if (matched != null) {
+            localizedDisplay(matched, isArabic)
+        } else {
+            val defaultMatch = defaultTimezones().firstOrNull {
+                it.ianaCode().equals(trimmed, ignoreCase = true)
+            }
+            if (defaultMatch != null) {
+                localizedDisplay(defaultMatch, isArabic)
+            } else {
+                localizedName(trimmed, isArabic)
+            }
+        }
+    }
+}
 
 data class UserTimezoneInfo(
     val timezone: String = "Asia/Riyadh",
@@ -646,4 +935,38 @@ data class ErrorReportResult(
     val id: String = "",
     val status: String = "new",
     val receivedAt: String = "",
+)
+
+data class CmsContactBranch(
+    val id: String,
+    val name: String,
+    val city: String = "",
+    val address: String = "",
+    val phone: String = "",
+    val email: String = "",
+    val workingHours: String = "",
+    val mapUrl: String? = null,
+)
+
+data class CmsMenuItem(
+    val id: String,
+    val title: String,
+    val slug: String = "",
+    val url: String? = null,
+    val placement: String = "main",
+    val sortOrder: Int = 0,
+)
+
+data class LanguageContextInfo(
+    val currentLanguage: String = "ar",
+    val direction: String = "rtl",
+    val supportedLanguages: List<String> = listOf("ar", "en"),
+)
+
+data class TripDisplaySettings(
+    val showCompanyRating: Boolean = true,
+    val showAmenities: Boolean = true,
+    val showAvailableSeats: Boolean = true,
+    val showPriceChange: Boolean = true,
+    val showStationNames: Boolean = false,
 )

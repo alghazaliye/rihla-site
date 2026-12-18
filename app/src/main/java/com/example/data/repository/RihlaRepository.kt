@@ -46,6 +46,8 @@ import com.example.domain.model.BankAccountOption
 import com.example.domain.model.BookingRecord
 import com.example.domain.model.BookingRequestRecord
 import com.example.domain.model.CityOption
+import com.example.domain.model.CmsContactBranch
+import com.example.domain.model.CmsMenuItem
 import com.example.domain.model.CmsPageDetail
 import com.example.domain.model.CmsPageSummary
 import com.example.domain.model.ContactChannelOption
@@ -57,6 +59,7 @@ import com.example.domain.model.FeePolicy
 import com.example.domain.model.GatewayProviderOption
 import com.example.domain.model.HomeBannerElement
 import com.example.domain.model.HostedPaymentAttempt
+import com.example.domain.model.LanguageContextInfo
 import com.example.domain.model.OtpChallenge
 import com.example.domain.model.OtpChannel
 import com.example.domain.model.OtpPurpose
@@ -78,6 +81,7 @@ import com.example.domain.model.TicketRecord
 import com.example.domain.model.TicketTemplate
 import com.example.domain.model.TimezoneOption
 import com.example.domain.model.TripDetail
+import com.example.domain.model.TripDisplaySettings
 import com.example.domain.model.TripSummary
 import com.example.domain.model.TrustedDeviceItem
 import com.example.domain.model.TrustedDeviceStatus
@@ -107,6 +111,7 @@ sealed class LoginOutcome {
 interface RihlaRepository {
     val languageFlow: Flow<AppLanguage>
     suspend fun setLanguage(language: AppLanguage)
+    suspend fun hasExplicitLanguage(): Boolean = true
     val themeModeFlow: Flow<ThemeMode>
     suspend fun setThemeMode(mode: ThemeMode)
     val timezoneFlow: Flow<String> get() = flowOf("Asia/Riyadh")
@@ -193,10 +198,14 @@ interface RihlaRepository {
     suspend fun updateCustomerProfile(profile: CustomerSavedProfile): ApiResult<CustomerSavedProfile> =
         ApiResult.Error(ApiError.UnsupportedEndpoint("غير مدعوم في هذا الوضع."))
 
-    suspend fun getSessions(): ApiResult<List<UserSessionItem>> = ApiResult.Success(emptyList())
+    suspend fun getSessions(scope: String? = null): ApiResult<List<UserSessionItem>> = ApiResult.Success(emptyList())
     suspend fun revokeSession(sessionId: String): ApiResult<Unit> = ApiResult.Success(Unit)
     suspend fun revokeOtherSessions(): ApiResult<Unit> = ApiResult.Success(Unit)
-    suspend fun getActivity(): ApiResult<List<UserActivityItem>> = ApiResult.Success(emptyList())
+    suspend fun getActivity(
+        action: String? = null,
+        from: String? = null,
+        to: String? = null,
+    ): ApiResult<List<UserActivityItem>> = ApiResult.Success(emptyList())
     suspend fun logout()
 
     suspend fun getCountries(): ApiResult<List<CountryOption>>
@@ -327,6 +336,10 @@ interface RihlaRepository {
     suspend fun getPassportRules(): ApiResult<PassportRulesConfig> = ApiResult.Success(PassportRulesConfig())
     suspend fun getTicketTemplate(channel: String = "app"): ApiResult<TicketTemplate> = ApiResult.Success(TicketTemplate())
     suspend fun getTimezones(): ApiResult<List<TimezoneOption>> = ApiResult.Success(emptyList())
+    suspend fun getLanguageContext(): ApiResult<LanguageContextInfo> = ApiResult.Success(LanguageContextInfo())
+    suspend fun getCmsMenus(): ApiResult<List<CmsMenuItem>> = ApiResult.Success(emptyList())
+    suspend fun getCmsContactBranches(): ApiResult<List<CmsContactBranch>> = ApiResult.Success(emptyList())
+    suspend fun getTripDisplaySettings(): ApiResult<TripDisplaySettings> = ApiResult.Success(TripDisplaySettings())
     suspend fun getMyTimezone(): ApiResult<UserTimezoneInfo> = ApiResult.Success(UserTimezoneInfo())
     suspend fun updateMyTimezone(timezone: String): ApiResult<UserTimezoneInfo> =
         ApiResult.Success(UserTimezoneInfo(timezone = timezone))
@@ -367,6 +380,7 @@ class RihlaRepositoryImpl(
     private val sessionStorage: SessionStorage,
     private val cookieJar: RihlaCookieJar,
     private val isConfiguredProvider: () -> Boolean = { NetworkConfig.isConfigured },
+    private val onCriticalError: ((operation: String, error: ApiError) -> Unit)? = null,
 ) : RihlaRepository {
 
     private val configSupport = CustomerConfigRepositorySupport(
@@ -374,12 +388,15 @@ class RihlaRepositoryImpl(
         sessionStorage = sessionStorage,
         cookieJar = cookieJar,
         isConfiguredProvider = isConfiguredProvider,
+        onCriticalError = onCriticalError,
     )
 
     @Volatile
     private var cachedCompanies: List<CompanyDto>? = null
 
     override val languageFlow: Flow<AppLanguage> = sessionStorage.languageFlow
+
+    override suspend fun hasExplicitLanguage(): Boolean = sessionStorage.hasExplicitLanguage()
 
     override suspend fun setLanguage(language: AppLanguage) {
         sessionStorage.setLanguage(language)
@@ -746,8 +763,8 @@ class RihlaRepositoryImpl(
         (env.customerProfile ?: env.profile)?.toDomain() ?: profile
     }
 
-    override suspend fun getSessions(): ApiResult<List<UserSessionItem>> = safeApiCall {
-        val payload = unwrapResponse(api.getSessions())
+    override suspend fun getSessions(scope: String?): ApiResult<List<UserSessionItem>> = safeApiCall {
+        val payload = unwrapResponse(api.getSessions(scope = scope?.trim()?.takeIf { it.isNotEmpty() }))
         (payload.items ?: payload.sessions).orEmpty().map { it.toDomain() }
     }
 
@@ -759,8 +776,18 @@ class RihlaRepositoryImpl(
         unwrapUnitResponse(api.revokeOtherSessions())
     }
 
-    override suspend fun getActivity(): ApiResult<List<UserActivityItem>> = safeApiCall {
-        unwrapResponse(api.getActivity()).items.orEmpty().map { it.toDomain() }
+    override suspend fun getActivity(
+        action: String?,
+        from: String?,
+        to: String?,
+    ): ApiResult<List<UserActivityItem>> = safeApiCall {
+        unwrapResponse(
+            api.getActivity(
+                action = action?.trim()?.takeIf { it.isNotEmpty() },
+                from = from?.trim()?.takeIf { it.isNotEmpty() },
+                to = to?.trim()?.takeIf { it.isNotEmpty() },
+            ),
+        ).items.orEmpty().map { it.toDomain() }
     }
 
     override suspend fun logout() {
@@ -1186,6 +1213,16 @@ class RihlaRepositoryImpl(
 
     override suspend fun getTimezones(): ApiResult<List<TimezoneOption>> = configSupport.getTimezones()
 
+    override suspend fun getLanguageContext(): ApiResult<LanguageContextInfo> = configSupport.getLanguageContext()
+
+    override suspend fun getCmsMenus(): ApiResult<List<CmsMenuItem>> = configSupport.getCmsMenus()
+
+    override suspend fun getCmsContactBranches(): ApiResult<List<CmsContactBranch>> =
+        configSupport.getCmsContactBranches()
+
+    override suspend fun getTripDisplaySettings(): ApiResult<TripDisplaySettings> =
+        configSupport.getTripDisplaySettings()
+
     override suspend fun getMyTimezone(): ApiResult<UserTimezoneInfo> = configSupport.getMyTimezone()
 
     override suspend fun updateMyTimezone(timezone: String): ApiResult<UserTimezoneInfo> =
@@ -1302,9 +1339,16 @@ class RihlaRepositoryImpl(
                 cookieJar.clear()
                 sessionStorage.clearSession()
             }
+            if (ex.error is ApiError.ServerError) {
+                onCriticalError?.invoke("api_request", ex.error)
+            }
             ApiResult.Error(ex.error)
         } catch (t: Throwable) {
-            ApiResult.Error(ApiErrorMapper.fromException(t))
+            val mapped = ApiErrorMapper.fromException(t)
+            if (mapped is ApiError.Unknown) {
+                onCriticalError?.invoke("api_request", mapped)
+            }
+            ApiResult.Error(mapped)
         }
     }
 

@@ -4,6 +4,7 @@ import com.example.core.config.NetworkConfig
 import com.example.core.validation.SeatLayoutCalculator
 import com.example.domain.model.AppNotification
 import com.example.domain.model.BankAccountOption
+import com.example.domain.model.BookingFormatters
 import com.example.domain.model.BookingRecord
 import com.example.domain.model.BookingStatus
 import com.example.domain.model.BusSeat
@@ -1076,11 +1077,16 @@ data class BookingDto(
         val depTime = departureAt ?: departureTime.orEmpty()
         val resolvedId = id.orEmpty()
 
+        val parsedStatus = BookingStatus.fromApi(status)
         return BookingRecord(
             id = resolvedId,
             bookingNumber = bookingNumber ?: resolvedId,
-            status = BookingStatus.fromApi(status),
-            statusLabel = statusLabel ?: status.orEmpty(),
+            status = parsedStatus,
+            statusLabel = BookingFormatters.bookingStatusLabel(
+                status = parsedStatus,
+                rawLabel = statusLabel ?: status,
+                isArabic = true,
+            ),
             routeSummary = computedRoute,
             travelDate = travelDate ?: departureAt?.take(10).orEmpty(),
             departureTime = depTime,

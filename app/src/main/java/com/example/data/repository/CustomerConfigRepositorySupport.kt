@@ -19,8 +19,11 @@ import com.example.domain.model.AndroidAppSettings
 import com.example.domain.model.AppSectionItem
 import com.example.domain.model.AppStatusInfo
 import com.example.domain.model.AppVersionInfo
+import com.example.domain.model.CmsContactBranch
+import com.example.domain.model.CmsMenuItem
 import com.example.domain.model.ErrorReportResult
 import com.example.domain.model.HomeBannerElement
+import com.example.domain.model.LanguageContextInfo
 import com.example.domain.model.PassengerFieldDef
 import com.example.domain.model.PassengerFieldSchema
 import com.example.domain.model.PassportDocument
@@ -30,6 +33,7 @@ import com.example.domain.model.SavedPassenger
 import com.example.domain.model.SavedPassengerUpsert
 import com.example.domain.model.TicketTemplate
 import com.example.domain.model.TimezoneOption
+import com.example.domain.model.TripDisplaySettings
 import com.example.domain.model.TrustedDeviceItem
 import com.example.domain.model.TrustedDeviceStatus
 import com.example.domain.model.TrustedDeviceTrustResult
@@ -48,6 +52,7 @@ internal class CustomerConfigRepositorySupport(
     private val sessionStorage: SessionStorage,
     private val cookieJar: RihlaCookieJar,
     private val isConfiguredProvider: () -> Boolean,
+    private val onCriticalError: ((operation: String, error: ApiError) -> Unit)? = null,
 ) {
     suspend fun getAppStatus(): ApiResult<AppStatusInfo> = safeRawCall(
         call = { api.getAppStatus() },
@@ -60,6 +65,8 @@ internal class CustomerConfigRepositorySupport(
     )
 
     suspend fun submitErrorReport(report: QueuedErrorReport): ApiResult<ErrorReportResult> = safeRawCall(
+        operation = "submit_error_report",
+        reportErrors = false,
         call = {
             api.submitErrorReport(
                 ErrorReportRequestDto(
@@ -182,6 +189,26 @@ internal class CustomerConfigRepositorySupport(
     suspend fun getTimezones(): ApiResult<List<TimezoneOption>> = safeRawCall(
         call = { api.getTimezones() },
         transform = { CustomerExtensionParser.parseTimezones(it) },
+    )
+
+    suspend fun getLanguageContext(): ApiResult<LanguageContextInfo> = safeRawCall(
+        call = { api.getLanguageContext() },
+        transform = { CustomerExtensionParser.parseLanguageContext(it) },
+    )
+
+    suspend fun getCmsMenus(): ApiResult<List<CmsMenuItem>> = safeRawCall(
+        call = { api.getCmsMenus() },
+        transform = { CustomerExtensionParser.parseCmsMenus(it) },
+    )
+
+    suspend fun getCmsContactBranches(): ApiResult<List<CmsContactBranch>> = safeRawCall(
+        call = { api.getCmsContactBranches() },
+        transform = { CustomerExtensionParser.parseCmsContactBranches(it) },
+    )
+
+    suspend fun getTripDisplaySettings(): ApiResult<TripDisplaySettings> = safeRawCall(
+        call = { api.getTripDisplayPublic() },
+        transform = { CustomerExtensionParser.parseTripDisplaySettings(it) },
     )
 
     suspend fun getMyTimezone(): ApiResult<UserTimezoneInfo> = safeRawCall(
@@ -373,6 +400,8 @@ internal class CustomerConfigRepositorySupport(
     }
 
     private suspend inline fun <T> safeRawCall(
+        operation: String = "config_request",
+        reportErrors: Boolean = true,
         crossinline call: suspend () -> Response<ResponseBody>,
         crossinline transform: suspend (String) -> T,
     ): ApiResult<T> {
@@ -389,9 +418,16 @@ internal class CustomerConfigRepositorySupport(
                 cookieJar.clear()
                 sessionStorage.clearSession()
             }
+            if (reportErrors && ex.error is ApiError.ServerError) {
+                onCriticalError?.invoke(operation, ex.error)
+            }
             ApiResult.Error(ex.error)
         } catch (t: Throwable) {
-            ApiResult.Error(ApiErrorMapper.fromException(t))
+            val mapped = ApiErrorMapper.fromException(t)
+            if (reportErrors && mapped is ApiError.Unknown) {
+                onCriticalError?.invoke(operation, mapped)
+            }
+            ApiResult.Error(mapped)
         }
     }
 

@@ -86,6 +86,7 @@ fun LoginScreen(
     onNavigateToForgotPassword: () -> Unit,
     onBrowseAsGuest: () -> Unit,
     onBack: (() -> Unit)? = null,
+    allowGuestBrowsing: Boolean = true,
 ) {
     Scaffold(
         topBar = {
@@ -218,16 +219,18 @@ fun LoginScreen(
                     }
                 }
 
-                HorizontalDivider()
+                if (allowGuestBrowsing) {
+                    HorizontalDivider()
 
-                TextButton(
-                    onClick = onBrowseAsGuest,
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .minimumInteractiveComponentSize()
-                        .testTag("browse_guest_button"),
-                ) {
-                    Text(stringResource(R.string.action_browse_as_guest))
+                    TextButton(
+                        onClick = onBrowseAsGuest,
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .minimumInteractiveComponentSize()
+                            .testTag("browse_guest_button"),
+                    ) {
+                        Text(stringResource(R.string.action_browse_as_guest))
+                    }
                 }
             }
         }

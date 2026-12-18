@@ -962,13 +962,7 @@ class LocalRihlaDataSource {
     )
 
     fun getTimezones(): ApiResult<List<TimezoneOption>> = ApiResult.Success(
-        listOf(
-            TimezoneOption("tz-riyadh", "Asia/Riyadh", "+03:00"),
-            TimezoneOption("tz-aden", "Asia/Aden", "+03:00"),
-            TimezoneOption("tz-dubai", "Asia/Dubai", "+04:00"),
-            TimezoneOption("tz-cairo", "Africa/Cairo", "+02:00"),
-            TimezoneOption("tz-utc", "UTC", "+00:00"),
-        ),
+        com.example.domain.model.TimezoneFormatter.defaultTimezones(),
     )
 
     fun getMyTimezone(): ApiResult<UserTimezoneInfo> = synchronized(lock) {

@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.validation.CoachSlot
 import com.example.core.validation.SeatLayoutCalculator
+import com.example.domain.model.AndroidAppSettings
 import com.example.domain.model.BusSeat
 import com.example.domain.model.SeatMap
 import com.example.domain.model.SeatOccupantGender
@@ -72,6 +73,7 @@ fun SeatLegendBar(
     hasVip: Boolean = false,
     hasLadies: Boolean = false,
     hasAccessible: Boolean = false,
+    showGender: Boolean = true,
     isArabic: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -94,16 +96,18 @@ fun SeatLegendBar(
                 fillColor = semantic.seatAvailableFill,
                 borderColor = semantic.seatAvailableBorder,
             )
-            SeatLegendSwatch(
-                label = if (isArabic) "ذكر" else "Male",
-                fillColor = semantic.seatMaleFill,
-                borderColor = semantic.seatMaleBorder,
-            )
-            SeatLegendSwatch(
-                label = if (isArabic) "أنثى" else "Female",
-                fillColor = semantic.seatFemaleFill,
-                borderColor = semantic.seatFemaleBorder,
-            )
+            if (showGender) {
+                SeatLegendSwatch(
+                    label = if (isArabic) "ذكر" else "Male",
+                    fillColor = semantic.seatMaleFill,
+                    borderColor = semantic.seatMaleBorder,
+                )
+                SeatLegendSwatch(
+                    label = if (isArabic) "أنثى" else "Female",
+                    fillColor = semantic.seatFemaleFill,
+                    borderColor = semantic.seatFemaleBorder,
+                )
+            }
             SeatLegendSwatch(
                 label = if (isArabic) "محجوز" else "Booked",
                 fillColor = semantic.seatBookedFill,
@@ -174,6 +178,7 @@ fun BusSeatMapView(
     selectedSeatIds: Set<String>,
     onSeatClick: (BusSeat) -> Unit,
     isArabic: Boolean = true,
+    appSettings: AndroidAppSettings = AndroidAppSettings(),
     modifier: Modifier = Modifier,
 ) {
     val semantic = LocalRihlaSemanticColors.current
@@ -181,9 +186,60 @@ fun BusSeatMapView(
     val layoutSummary = remember(seatMap, isArabic) {
         SeatLayoutCalculator.describeLayout(seatMap, isArabic)
     }
-    val maxSlotsInRow = remember(coachRows) {
+    val rawMaxSlotsInRow = remember(coachRows) {
         coachRows.maxOfOrNull { it.size }?.coerceAtLeast(3) ?: 5
     }
+    val template = appSettings.seatMapTemplate.trim().lowercase()
+    val style = appSettings.seatMapStyle.trim().lowercase()
+    val isWebLikeTemplate = template == "web_like"
+    val isCoachShellTemplate = template == "coach_shell" || style == "coach"
+    val isGridStyle = style == "grid"
+    val showShell = appSettings.seatMapShowVehicleShell || isCoachShellTemplate
+    val showGender = appSettings.seatMapShowGender
+    val showPrices = appSettings.seatMapShowPrices
+    val isCompactStyle = (style == "compact" || template == "mobile_compact") && !isWebLikeTemplate && !isCoachShellTemplate
+    val isSpaciousStyle = style == "spacious" || style == "comfortable" || isWebLikeTemplate
+    val isLandscapeOrientation = appSettings.seatMapOrientation.equals("landscape", ignoreCase = true)
+    val maxColumnsSetting = appSettings.seatMapMaxColumns.coerceIn(2, 6)
+    val seatLabelsById = remember(
+        coachRows,
+        appSettings.seatNumberingFormat,
+        appSettings.seatNumberingPrefix,
+        appSettings.seatNumberingStart,
+        appSettings.seatNumberingOrder,
+        appSettings.seatNumberingShowRowLabel,
+    ) {
+        buildSeatNumberLabels(
+            coachRows = coachRows,
+            format = appSettings.seatNumberingFormat,
+            prefix = appSettings.seatNumberingPrefix,
+            startNumber = appSettings.seatNumberingStart,
+            order = appSettings.seatNumberingOrder,
+            showRowLabel = appSettings.seatNumberingShowRowLabel,
+            isArabic = isArabic,
+        )
+    }
+    val effectiveSlotsForWidth = if (isLandscapeOrientation) {
+        rawMaxSlotsInRow.coerceAtLeast(maxColumnsSetting)
+    } else {
+        rawMaxSlotsInRow
+    }
+    val slotGap = when {
+        isSpaciousStyle -> 10.dp
+        isCompactStyle -> 5.dp
+        else -> 7.dp
+    }
+    val innerHorizontalPad = when {
+        isSpaciousStyle -> 16.dp
+        isCompactStyle -> 10.dp
+        else -> 13.dp
+    }
+    val innerVerticalPad = when {
+        isSpaciousStyle -> 16.dp
+        isCompactStyle -> 10.dp
+        else -> 12.dp
+    }
+    val showSeatPriceBadge = showPrices && !isCompactStyle
     val hasExplicitDoors = remember(seatMap.seats) {
         seatMap.seats.any { it.type == SeatType.DOOR }
     }
@@ -192,60 +248,77 @@ fun BusSeatMapView(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
-        // 48.dp min touch target per seat slot + 28.dp inner horizontal padding + 14.dp mirrors
-        val minChassisForSlots = (maxSlotsInRow * 48 + 30).dp
+        val mirrorMargin = if (showShell) 14.dp else 0.dp
+        // 48.dp min touch target per seat slot + inner horizontal padding + optional mirrors
+        val minChassisForSlots = (rawMaxSlotsInRow * 48 + if (isSpaciousStyle) 40 else 28).dp
         val preferredMaxChassis = when {
-            maxSlotsInRow <= 3 -> 252.dp // 1+1 compact cabin
-            maxSlotsInRow == 4 -> 292.dp // 2+1 / 1+2 cabin
-            maxSlotsInRow == 5 -> 322.dp // 2+2 & 5-seat back row
-            else -> (maxSlotsInRow * 52 + 30).dp
+            isLandscapeOrientation -> (effectiveSlotsForWidth * 56 + 44).dp
+            effectiveSlotsForWidth <= 3 -> if (isSpaciousStyle) 276.dp else 252.dp
+            effectiveSlotsForWidth == 4 -> if (isSpaciousStyle) 318.dp else 292.dp
+            effectiveSlotsForWidth == 5 -> if (isSpaciousStyle) 356.dp else 322.dp
+            else -> (effectiveSlotsForWidth * 52 + 32).dp
         }
-        val availableForChassis = (maxWidth - 14.dp).coerceAtLeast(minOf(minChassisForSlots, maxWidth))
-        val chassisWidth = availableForChassis.coerceAtMost(preferredMaxChassis)
+        val availableForChassis = (maxWidth - mirrorMargin).coerceAtLeast(minOf(minChassisForSlots, maxWidth))
+        val cappedMaxChassis = if (rawMaxSlotsInRow > maxColumnsSetting) {
+            minOf(preferredMaxChassis, (maxColumnsSetting * 58 + 36).dp)
+        } else {
+            preferredMaxChassis
+        }
+        val chassisWidth = availableForChassis.coerceAtMost(cappedMaxChassis)
             .coerceAtLeast(minOf(minChassisForSlots, availableForChassis))
-        val needsHorizontalScroll = minChassisForSlots > availableForChassis
+        val needsHorizontalScroll = minChassisForSlots > availableForChassis ||
+            rawMaxSlotsInRow > maxColumnsSetting ||
+            isLandscapeOrientation
         val hScrollState = rememberScrollState()
 
         Row(
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.Center,
         ) {
-            // Left coach side-view mirror
-            CoachSideMirror(
-                isLeft = true,
-                borderColor = semantic.seatBusBorder,
-                bodyColor = semantic.tripCardInnerSurface,
-                modifier = Modifier.padding(top = 34.dp),
-            )
+            if (showShell) {
+                // Left coach side-view mirror
+                CoachSideMirror(
+                    isLeft = true,
+                    borderColor = semantic.seatBusBorder,
+                    bodyColor = semantic.tripCardInnerSurface,
+                    modifier = Modifier.padding(top = 34.dp),
+                )
+            }
 
             Surface(
                 modifier = Modifier.width(chassisWidth),
-                shape = RoundedCornerShape(
-                    topStart = 44.dp,
-                    topEnd = 44.dp,
-                    bottomStart = 28.dp,
-                    bottomEnd = 28.dp,
-                ),
+                shape = if (showShell) {
+                    RoundedCornerShape(
+                        topStart = 44.dp,
+                        topEnd = 44.dp,
+                        bottomStart = 28.dp,
+                        bottomEnd = 28.dp,
+                    )
+                } else {
+                    RoundedCornerShape(20.dp)
+                },
                 color = semantic.seatBusChassis,
-                border = BorderStroke(1.5.dp, semantic.seatBusBorder),
-                shadowElevation = 12.dp,
+                border = BorderStroke(if (showShell) 1.5.dp else 1.dp, semantic.seatBusBorder),
+                shadowElevation = if (showShell) 12.dp else 2.dp,
             ) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 13.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(horizontal = innerHorizontalPad, vertical = innerVerticalPad),
+                        verticalArrangement = Arrangement.spacedBy(slotGap),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        // Front Panoramic Windshield & Headlight Trim
-                        CoachFrontWindshield(
-                            isArabic = isArabic,
-                            accentCyan = semantic.tripCardCyanAccent,
-                            accentGold = semantic.tripCardGoldStart,
-                            innerSurface = semantic.tripCardInnerSurface,
-                            borderColor = semantic.seatBusBorder,
-                        )
+                        if (showShell) {
+                            // Front Panoramic Windshield & Headlight Trim
+                            CoachFrontWindshield(
+                                isArabic = isArabic,
+                                accentCyan = semantic.tripCardCyanAccent,
+                                accentGold = semantic.tripCardGoldStart,
+                                innerSurface = semantic.tripCardInnerSurface,
+                                borderColor = semantic.seatBusBorder,
+                            )
+                        }
 
                         // Driver Cockpit + Layout Pill + Entrance Door Zone
                         Row(
@@ -319,18 +392,18 @@ fun BusSeatMapView(
 
                         Column(
                             modifier = rowsContentModifier,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(slotGap),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             coachRows.forEach { rowSlots ->
                                 val rowWidthMod = if (needsHorizontalScroll) {
-                                    Modifier.width((maxSlotsInRow * 48).dp)
+                                    Modifier.width((rawMaxSlotsInRow * if (isSpaciousStyle) 54 else 48).dp)
                                 } else {
                                     Modifier.fillMaxWidth()
                                 }
                                 val aisleCount = rowSlots.count { it == CoachSlot.Aisle }
                                 val aisleIndex = rowSlots.indexOf(CoachSlot.Aisle)
-                                if (aisleCount == 1 && aisleIndex >= 0) {
+                                if (aisleCount == 1 && aisleIndex >= 0 && !isGridStyle) {
                                     val leftSlots = rowSlots.subList(0, aisleIndex)
                                     val rightSlots = rowSlots.subList(aisleIndex + 1, rowSlots.size)
                                     Row(
@@ -339,7 +412,7 @@ fun BusSeatMapView(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Row(
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(if (isSpaciousStyle) 4.dp else 2.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             leftSlots.forEach { slot ->
@@ -347,6 +420,10 @@ fun BusSeatMapView(
                                                     slot = slot,
                                                     selectedSeatIds = selectedSeatIds,
                                                     isArabic = isArabic,
+                                                    showGender = showGender,
+                                                    showSeatPrice = showSeatPriceBadge,
+                                                    showNumbering = appSettings.seatNumberingVisible,
+                                                    seatLabelsById = seatLabelsById,
                                                     onSeatClick = onSeatClick,
                                                 )
                                             }
@@ -374,7 +451,7 @@ fun BusSeatMapView(
                                                 },
                                         )
                                         Row(
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(if (isSpaciousStyle) 4.dp else 2.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             rightSlots.forEach { slot ->
@@ -382,13 +459,17 @@ fun BusSeatMapView(
                                                     slot = slot,
                                                     selectedSeatIds = selectedSeatIds,
                                                     isArabic = isArabic,
+                                                    showGender = showGender,
+                                                    showSeatPrice = showSeatPriceBadge,
+                                                    showNumbering = appSettings.seatNumberingVisible,
+                                                    seatLabelsById = seatLabelsById,
                                                     onSeatClick = onSeatClick,
                                                 )
                                             }
                                         }
                                     }
                                 } else {
-                                    // Full-width row (e.g. 5-seat back bench or multi-aisle row)
+                                    // Full-width row (e.g. 5-seat back bench, grid style, or multi-aisle row)
                                     Row(
                                         modifier = rowWidthMod,
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -399,6 +480,10 @@ fun BusSeatMapView(
                                                 slot = slot,
                                                 selectedSeatIds = selectedSeatIds,
                                                 isArabic = isArabic,
+                                                showGender = showGender,
+                                                showSeatPrice = showSeatPriceBadge,
+                                                showNumbering = appSettings.seatNumberingVisible,
+                                                seatLabelsById = seatLabelsById,
                                                 onSeatClick = onSeatClick,
                                             )
                                         }
@@ -407,24 +492,28 @@ fun BusSeatMapView(
                             }
                         }
 
-                        // Rear Coach Bumper & Tail Lights
-                        CoachRearTailZone(
-                            isArabic = isArabic,
-                            tailLightColor = semantic.error.copy(alpha = 0.65f),
-                            borderColor = semantic.seatBusBorder,
-                            mutedTextColor = semantic.tripCardTextMuted,
-                        )
+                        if (showShell) {
+                            // Rear Coach Bumper & Tail Lights
+                            CoachRearTailZone(
+                                isArabic = isArabic,
+                                tailLightColor = semantic.error.copy(alpha = 0.65f),
+                                borderColor = semantic.seatBusBorder,
+                                mutedTextColor = semantic.tripCardTextMuted,
+                            )
+                        }
                     }
                 }
             }
 
-            // Right coach side-view mirror
-            CoachSideMirror(
-                isLeft = false,
-                borderColor = semantic.seatBusBorder,
-                bodyColor = semantic.tripCardInnerSurface,
-                modifier = Modifier.padding(top = 34.dp),
-            )
+            if (showShell) {
+                // Right coach side-view mirror
+                CoachSideMirror(
+                    isLeft = false,
+                    borderColor = semantic.seatBusBorder,
+                    bodyColor = semantic.tripCardInnerSurface,
+                    modifier = Modifier.padding(top = 34.dp),
+                )
+            }
         }
     }
 }
@@ -625,6 +714,10 @@ private fun CoachSlotCell(
     slot: CoachSlot,
     selectedSeatIds: Set<String>,
     isArabic: Boolean,
+    showGender: Boolean,
+    showSeatPrice: Boolean,
+    showNumbering: Boolean,
+    seatLabelsById: Map<String, String>,
     onSeatClick: (BusSeat) -> Unit,
 ) {
     val semantic = LocalRihlaSemanticColors.current
@@ -651,6 +744,10 @@ private fun CoachSlotCell(
                     seat = seat,
                     isSelected = seat.id in selectedSeatIds,
                     isArabic = isArabic,
+                    showGender = showGender,
+                    showSeatPrice = showSeatPrice,
+                    showNumbering = showNumbering,
+                    labelOverride = seatLabelsById[seat.id],
                     onClick = { onSeatClick(seat) },
                 )
             }
@@ -703,13 +800,18 @@ private fun SeatCell(
     seat: BusSeat,
     isSelected: Boolean,
     isArabic: Boolean,
+    showGender: Boolean = true,
+    showSeatPrice: Boolean = false,
+    showNumbering: Boolean = true,
+    labelOverride: String? = null,
     onClick: () -> Unit,
 ) {
     val semantic = LocalRihlaSemanticColors.current
     val selectable = SeatLayoutCalculator.isSelectable(seat)
-    val displayNumber = remember(seat.displayNumber, seat.seatNumber, isArabic) {
+    val accessibilityNumber = remember(seat.displayNumber, seat.seatNumber, isArabic) {
         SeatLayoutCalculator.formatSeatDisplay(seat.displayNumber.ifBlank { seat.seatNumber }, isArabic)
     }
+    val displayNumber = labelOverride ?: accessibilityNumber
 
     val (fillColor, borderColor, textColor) = when {
         isSelected -> Triple(
@@ -722,12 +824,12 @@ private fun SeatCell(
             semantic.seatAvailableBorder,
             semantic.seatAvailableText,
         )
-        seat.status == SeatStatus.RESERVED && seat.occupantGender == SeatOccupantGender.MALE -> Triple(
+        seat.status == SeatStatus.RESERVED && showGender && seat.occupantGender == SeatOccupantGender.MALE -> Triple(
             semantic.seatMaleFill,
             semantic.seatMaleBorder,
             Color.White,
         )
-        seat.status == SeatStatus.RESERVED && seat.occupantGender == SeatOccupantGender.FEMALE -> Triple(
+        seat.status == SeatStatus.RESERVED && showGender && seat.occupantGender == SeatOccupantGender.FEMALE -> Triple(
             semantic.seatFemaleFill,
             semantic.seatFemaleBorder,
             Color.White,
@@ -747,8 +849,8 @@ private fun SeatCell(
     val statusText = when {
         isSelected -> if (isArabic) "مختار" else "Selected"
         seat.status == SeatStatus.AVAILABLE -> if (isArabic) "متاح" else "Available"
-        seat.occupantGender == SeatOccupantGender.MALE -> if (isArabic) "محجوز (ذكر)" else "Booked (Male)"
-        seat.occupantGender == SeatOccupantGender.FEMALE -> if (isArabic) "محجوز (أنثى)" else "Booked (Female)"
+        showGender && seat.occupantGender == SeatOccupantGender.MALE -> if (isArabic) "محجوز (ذكر)" else "Booked (Male)"
+        showGender && seat.occupantGender == SeatOccupantGender.FEMALE -> if (isArabic) "محجوز (أنثى)" else "Booked (Female)"
         seat.status == SeatStatus.RESERVED -> if (isArabic) "محجوز" else "Booked"
         else -> if (isArabic) "غير متاح" else "Unavailable"
     }
@@ -882,18 +984,97 @@ private fun SeatCell(
             )
         }
 
-        Text(
-            text = displayNumber,
-            fontSize = when {
-                displayNumber.length >= 4 -> 9.5.sp
-                displayNumber.length == 3 -> 11.sp
-                else -> 13.sp
-            },
-            fontWeight = FontWeight.ExtraBold,
-            color = textColor,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(bottom = 4.dp),
-        )
+        ) {
+            if (showNumbering) {
+                Text(
+                    text = displayNumber,
+                    fontSize = when {
+                        displayNumber.length >= 6 -> 7.5.sp
+                        displayNumber.length >= 4 -> 9.sp
+                        displayNumber.length == 3 -> 10.5.sp
+                        else -> 13.sp
+                    },
+                    fontWeight = FontWeight.ExtraBold,
+                    color = textColor,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
+            }
+            val p = seat.priceAmount
+            if (showSeatPrice && p != null && p > 0.0 && seat.status == SeatStatus.AVAILABLE) {
+                val formatted = if (p % 1.0 == 0.0) p.toInt().toString() else String.format("%.0f", p)
+                Text(
+                    text = formatted,
+                    fontSize = 8.sp,
+                    lineHeight = 9.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = textColor.copy(alpha = 0.8f),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+internal fun buildSeatNumberLabels(
+    coachRows: List<List<CoachSlot>>,
+    format: String,
+    prefix: String,
+    startNumber: Int,
+    order: String,
+    showRowLabel: Boolean,
+    isArabic: Boolean,
+): Map<String, String> {
+    val result = LinkedHashMap<String, String>()
+    val cleanStart = startNumber.coerceIn(1, 999)
+    val cleanPrefix = prefix.trim()
+    val useArabicDigits = format.equals("arabic", ignoreCase = true)
+    val columnMajor = order.equals("column_major", ignoreCase = true)
+
+    val orderedSeats = mutableListOf<Pair<Int, BusSeat>>()
+    if (columnMajor) {
+        val maxCols = coachRows.maxOfOrNull { it.size } ?: 0
+        for (c in 0 until maxCols) {
+            for (r in coachRows.indices) {
+                val slot = coachRows[r].getOrNull(c)
+                if (slot is CoachSlot.Seat && slot.seat.type != SeatType.DOOR) {
+                    orderedSeats.add(r to slot.seat)
+                }
+            }
+        }
+    } else {
+        for (r in coachRows.indices) {
+            for (slot in coachRows[r]) {
+                if (slot is CoachSlot.Seat && slot.seat.type != SeatType.DOOR) {
+                    orderedSeats.add(r to slot.seat)
+                }
+            }
+        }
+    }
+
+    var seq = cleanStart
+    orderedSeats.forEach { (rowIdx, seat) ->
+        val rawNum = seq.toString()
+        seq += 1
+        val rowPrefix = if (showRowLabel) {
+            if (isArabic) "ص${rowIdx + 1}-" else "R${rowIdx + 1}-"
+        } else {
+            ""
+        }
+        val combined = "$rowPrefix$cleanPrefix$rawNum"
+        result[seat.id] = if (useArabicDigits) toArabicIndicDigits(combined) else combined
+    }
+    return result
+}
+
+private fun toArabicIndicDigits(input: String): String {
+    val arabicDigits = charArrayOf('٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩')
+    return buildString(input.length) {
+        input.forEach { ch ->
+            if (ch in '0'..'9') append(arabicDigits[ch - '0']) else append(ch)
+        }
     }
 }

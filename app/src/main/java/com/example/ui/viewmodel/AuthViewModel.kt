@@ -82,6 +82,27 @@ data class ResetPasswordUiState(
     val isSuccess: Boolean = false,
 )
 
+data class PendingProfilePhoto(
+    val bytes: ByteArray,
+    val fileName: String,
+    val mimeType: String,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is PendingProfilePhoto) return false
+        return bytes.contentEquals(other.bytes) &&
+            fileName == other.fileName &&
+            mimeType == other.mimeType
+    }
+
+    override fun hashCode(): Int {
+        var result = bytes.contentHashCode()
+        result = 31 * result + fileName.hashCode()
+        result = 31 * result + mimeType.hashCode()
+        return result
+    }
+}
+
 data class EditProfileUiState(
     val fullName: String = "",
     val email: String = "",
@@ -90,13 +111,16 @@ data class EditProfileUiState(
     val newPassword: String = "",
     val showNewPassword: Boolean = false,
     val currentImageUrl: String? = null,
+    val pendingPhoto: PendingProfilePhoto? = null,
     val isSaving: Boolean = false,
     val isUploadingImage: Boolean = false,
     val registrationSettings: RegistrationSettings = RegistrationSettings(),
     val fieldErrors: Map<String, String> = emptyMap(),
     val bannerError: String? = null,
     val successMessage: String? = null,
-)
+) {
+    val hasPendingPhoto: Boolean get() = pendingPhoto != null
+}
 
 class AuthViewModel(
     private val repository: RihlaRepository,
@@ -121,10 +145,6 @@ class AuthViewModel(
     val editProfileState: StateFlow<EditProfileUiState> = _editProfileState.asStateFlow()
 
     private var otpTimerJob: Job? = null
-
-    init {
-        loadRegistrationSettings()
-    }
 
     fun onLoginIdentifierChange(value: String) {
         _loginState.update { it.copy(identifier = value, identifierError = null, bannerError = null) }
@@ -396,35 +416,6 @@ class AuthViewModel(
         }
     }
 
-    private suspend fun ensureRegistrationSettingsLoaded(): RegistrationSettings {
-        val current = _registerState.value.registrationSettings
-        if (current.isPolicyLoadedFromServer) return current
-        when (val res = repository.getRegistrationSettings()) {
-            is ApiResult.Success -> {
-                _registerState.update { it.copy(registrationSettings = res.data) }
-                _resetState.update { it.copy(registrationSettings = res.data) }
-                _editProfileState.update { it.copy(registrationSettings = res.data) }
-                return res.data
-            }
-            is ApiResult.Error -> return current
-        }
-    }
-
-    private fun extractPasswordAwareFieldErrors(err: ApiError): Map<String, String> {
-        val fields = (err as? ApiError.ValidationError)?.fieldErrors?.toMutableMap() ?: mutableMapOf()
-        val code = (err as? ApiError.ValidationError)?.serverCode.orEmpty()
-        val msg = err.userMessage
-        if (!fields.containsKey("password") &&
-            (code.equals("PASSWORD_POLICY_ERROR", ignoreCase = true) ||
-                msg.contains("كلمة المرور") ||
-                msg.contains("الرمز السري") ||
-                msg.contains("password", ignoreCase = true))
-        ) {
-            fields["password"] = msg
-        }
-        return fields
-    }
-
     fun submitRegisterWithOtp(
         isArabic: Boolean,
         channel: String? = null,
@@ -433,15 +424,14 @@ class AuthViewModel(
         val state = _registerState.value
         if (state.isSubmitting) return
         val draft = state.draft
+        val errors = validateRegisterDraft(draft, isArabic)
+        if (errors.isNotEmpty()) {
+            _registerState.update { it.copy(fieldErrors = errors) }
+            return
+        }
 
         viewModelScope.launch {
-            _registerState.update { it.copy(isSubmitting = true, bannerError = null, fieldErrors = emptyMap()) }
-            val settings = ensureRegistrationSettingsLoaded()
-            val errors = validateRegisterDraft(draft, settings, isArabic)
-            if (errors.isNotEmpty()) {
-                _registerState.update { it.copy(isSubmitting = false, fieldErrors = errors) }
-                return@launch
-            }
+            _registerState.update { it.copy(isSubmitting = true, bannerError = null) }
             when (
                 val res = repository.requestRegistrationOtp(
                     fullName = draft.fullName,
@@ -461,7 +451,7 @@ class AuthViewModel(
                 }
                 is ApiResult.Error -> {
                     val err = res.error
-                    val serverFields = extractPasswordAwareFieldErrors(err)
+                    val serverFields = (err as? ApiError.ValidationError)?.fieldErrors.orEmpty()
                     _registerState.update {
                         it.copy(
                             isSubmitting = false,
@@ -474,11 +464,8 @@ class AuthViewModel(
         }
     }
 
-    private fun validateRegisterDraft(
-        draft: RegisterDraft,
-        settings: RegistrationSettings = _registerState.value.registrationSettings,
-        isArabic: Boolean,
-    ): Map<String, String> {
+    private fun validateRegisterDraft(draft: RegisterDraft, isArabic: Boolean): Map<String, String> {
+        val settings = _registerState.value.registrationSettings
         val errors = mutableMapOf<String, String>()
         if (settings.fullNameRequired && draft.fullName.trim().length < 3) {
             errors["full_name"] = if (isArabic) "أدخل الاسم الكامل (3 أحرف على الأقل)" else "Enter full name (min 3 chars)"
@@ -508,15 +495,15 @@ class AuthViewModel(
         val state = _registerState.value
         if (state.isSubmitting) return
         val draft = state.draft
+        val errors = validateRegisterDraft(draft, isArabic)
+
+        if (errors.isNotEmpty()) {
+            _registerState.update { it.copy(fieldErrors = errors) }
+            return
+        }
 
         viewModelScope.launch {
-            _registerState.update { it.copy(isSubmitting = true, bannerError = null, fieldErrors = emptyMap()) }
-            val settings = ensureRegistrationSettingsLoaded()
-            val errors = validateRegisterDraft(draft, settings, isArabic)
-            if (errors.isNotEmpty()) {
-                _registerState.update { it.copy(isSubmitting = false, fieldErrors = errors) }
-                return@launch
-            }
+            _registerState.update { it.copy(isSubmitting = true, bannerError = null) }
             val result = if (draft.username.isNotBlank()) {
                 repository.registerWithUsername(
                     fullName = draft.fullName,
@@ -572,7 +559,7 @@ class AuthViewModel(
                 }
                 is ApiResult.Error -> {
                     val err = result.error
-                    val serverFields = extractPasswordAwareFieldErrors(err)
+                    val serverFields = (err as? ApiError.ValidationError)?.fieldErrors.orEmpty()
                     _registerState.update {
                         it.copy(
                             isSubmitting = false,
@@ -801,35 +788,26 @@ class AuthViewModel(
         val state = _resetState.value
         if (state.isSubmitting) return
 
+        val policySettings = if (state.registrationSettings.isPolicyLoadedFromServer) {
+            state.registrationSettings
+        } else {
+            _registerState.value.registrationSettings
+        }
+        val passErr = Validators.validatePasswordWithPolicy(state.newPassword, policySettings, isArabic)
+        val confirmErr = if (state.newPassword != state.confirmPassword) {
+            if (isArabic) "كلمتا المرور غير متطابقتين" else "Passwords do not match"
+        } else null
+
+        if (passErr != null || confirmErr != null) {
+            _resetState.update { it.copy(newPasswordError = passErr, confirmPasswordError = confirmErr) }
+            return
+        }
+
         viewModelScope.launch {
-            _resetState.update { it.copy(isSubmitting = true, bannerError = null, newPasswordError = null, confirmPasswordError = null) }
-            val policySettings = if (state.registrationSettings.isPolicyLoadedFromServer) {
-                state.registrationSettings
-            } else {
-                ensureRegistrationSettingsLoaded()
-            }
-            val passErr = Validators.validatePasswordWithPolicy(state.newPassword, policySettings, isArabic)
-            val confirmErr = if (state.newPassword != state.confirmPassword) {
-                if (isArabic) "كلمتا المرور غير متطابقتين" else "Passwords do not match"
-            } else null
-
-            if (passErr != null || confirmErr != null) {
-                _resetState.update { it.copy(isSubmitting = false, newPasswordError = passErr, confirmPasswordError = confirmErr) }
-                return@launch
-            }
-
+            _resetState.update { it.copy(isSubmitting = true, bannerError = null) }
             when (val res = repository.resetPassword(state.challengeId, state.newPassword)) {
                 is ApiResult.Success -> _resetState.update { it.copy(isSubmitting = false, isSuccess = true) }
-                is ApiResult.Error -> {
-                    val fields = extractPasswordAwareFieldErrors(res.error)
-                    _resetState.update {
-                        it.copy(
-                            isSubmitting = false,
-                            newPasswordError = fields["password"],
-                            bannerError = res.error.userMessage,
-                        )
-                    }
-                }
+                is ApiResult.Error -> _resetState.update { it.copy(isSubmitting = false, bannerError = res.error.userMessage) }
             }
         }
     }
@@ -872,35 +850,104 @@ class AuthViewModel(
         _editProfileState.update { it.copy(showNewPassword = !it.showNewPassword) }
     }
 
+    fun stageProfilePhoto(
+        bytes: ByteArray,
+        fileName: String,
+        mimeType: String,
+        isArabic: Boolean,
+    ) {
+        val validationError = Validators.validateReceiptAttachment(
+            mimeType = mimeType,
+            sizeBytes = bytes.size.toLong(),
+            allowedMimeTypes = listOf("image/jpeg", "image/png", "image/webp"),
+            maxBytes = 2L * 1024L * 1024L,
+            isArabic = isArabic,
+        )
+        if (validationError != null) {
+            _editProfileState.update { it.copy(bannerError = validationError) }
+            return
+        }
+        _editProfileState.update {
+            it.copy(
+                pendingPhoto = PendingProfilePhoto(
+                    bytes = bytes,
+                    fileName = fileName.ifBlank { "profile.jpg" },
+                    mimeType = mimeType.ifBlank { "image/jpeg" },
+                ),
+                bannerError = null,
+                successMessage = null,
+            )
+        }
+    }
+
+    fun clearPendingProfilePhoto() {
+        _editProfileState.update { it.copy(pendingPhoto = null, bannerError = null) }
+    }
+
     fun saveProfile(isArabic: Boolean, onUpdated: (UserProfile) -> Unit) {
         val state = _editProfileState.value
-        if (state.isSaving) return
+        if (state.isSaving || state.isUploadingImage) return
+        val errors = mutableMapOf<String, String>()
+        if (state.fullName.trim().length < 3) {
+            errors["full_name"] = if (isArabic) "الاسم الكامل مطلوب" else "Full name is required"
+        }
+        if (!Validators.isValidEmail(state.email)) {
+            errors["email"] = if (isArabic) "البريد الإلكتروني غير صحيح" else "Invalid email"
+        }
+        if (!Validators.isValidPhone(state.phone)) {
+            errors["phone"] = if (isArabic) "رقم الهاتف غير صحيح" else "Invalid phone number"
+        }
+        if (state.newPassword.isNotEmpty()) {
+            val policySettings = if (state.registrationSettings.isPolicyLoadedFromServer) {
+                state.registrationSettings
+            } else {
+                _registerState.value.registrationSettings
+            }
+            Validators.validatePasswordWithPolicy(state.newPassword, policySettings, isArabic)?.let {
+                errors["password"] = it
+            }
+        }
+
+        if (errors.isNotEmpty()) {
+            _editProfileState.update { it.copy(fieldErrors = errors) }
+            return
+        }
+
         viewModelScope.launch {
-            _editProfileState.update { it.copy(isSaving = true, bannerError = null, successMessage = null, fieldErrors = emptyMap()) }
-            val errors = mutableMapOf<String, String>()
-            if (state.fullName.trim().length < 3) {
-                errors["full_name"] = if (isArabic) "الاسم الكامل مطلوب" else "Full name is required"
-            }
-            if (!Validators.isValidEmail(state.email)) {
-                errors["email"] = if (isArabic) "البريد الإلكتروني غير صحيح" else "Invalid email"
-            }
-            if (!Validators.isValidPhone(state.phone)) {
-                errors["phone"] = if (isArabic) "رقم الهاتف غير صحيح" else "Invalid phone number"
-            }
-            if (state.newPassword.isNotEmpty()) {
-                val policySettings = if (state.registrationSettings.isPolicyLoadedFromServer) {
-                    state.registrationSettings
-                } else {
-                    ensureRegistrationSettingsLoaded()
-                }
-                Validators.validatePasswordWithPolicy(state.newPassword, policySettings, isArabic)?.let {
-                    errors["password"] = it
-                }
+            var uploadedImageUrl: String? = null
+            val staged = state.pendingPhoto
+            _editProfileState.update {
+                it.copy(
+                    isSaving = true,
+                    isUploadingImage = staged != null,
+                    bannerError = null,
+                    successMessage = null,
+                )
             }
 
-            if (errors.isNotEmpty()) {
-                _editProfileState.update { it.copy(isSaving = false, fieldErrors = errors) }
-                return@launch
+            if (staged != null) {
+                when (val uploadRes = repository.uploadProfileImage(staged.bytes, staged.fileName, staged.mimeType)) {
+                    is ApiResult.Success -> {
+                        uploadedImageUrl = uploadRes.data.profileImageUrl
+                        _editProfileState.update {
+                            it.copy(
+                                isUploadingImage = false,
+                                currentImageUrl = uploadRes.data.profileImageUrl ?: it.currentImageUrl,
+                                pendingPhoto = null,
+                            )
+                        }
+                    }
+                    is ApiResult.Error -> {
+                        _editProfileState.update {
+                            it.copy(
+                                isSaving = false,
+                                isUploadingImage = false,
+                                bannerError = uploadRes.error.userMessage,
+                            )
+                        }
+                        return@launch
+                    }
+                }
             }
 
             when (
@@ -913,19 +960,32 @@ class AuthViewModel(
                 )
             ) {
                 is ApiResult.Success -> {
+                    val finalProfile = if (!uploadedImageUrl.isNullOrBlank() && res.data.profileImageUrl.isNullOrBlank()) {
+                        res.data.copy(profileImageUrl = uploadedImageUrl)
+                    } else {
+                        res.data
+                    }
                     _editProfileState.update {
                         it.copy(
                             isSaving = false,
+                            isUploadingImage = false,
                             newPassword = "",
+                            currentImageUrl = finalProfile.profileImageUrl ?: it.currentImageUrl,
+                            pendingPhoto = null,
                             successMessage = if (isArabic) "تم حفظ بيانات الحساب بنجاح" else "Profile updated successfully",
                         )
                     }
-                    onUpdated(res.data)
+                    onUpdated(finalProfile)
                 }
                 is ApiResult.Error -> {
-                    val fieldErrors = extractPasswordAwareFieldErrors(res.error)
+                    val fieldErrors = (res.error as? ApiError.ValidationError)?.fieldErrors.orEmpty()
                     _editProfileState.update {
-                        it.copy(isSaving = false, fieldErrors = fieldErrors, bannerError = res.error.userMessage)
+                        it.copy(
+                            isSaving = false,
+                            isUploadingImage = false,
+                            fieldErrors = fieldErrors,
+                            bannerError = res.error.userMessage,
+                        )
                     }
                 }
             }

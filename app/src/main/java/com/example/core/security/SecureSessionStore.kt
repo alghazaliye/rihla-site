@@ -29,6 +29,7 @@ interface SessionStorage {
     val languageFlow: Flow<AppLanguage>
     suspend fun getLanguage(): AppLanguage
     suspend fun setLanguage(language: AppLanguage)
+    suspend fun hasExplicitLanguage(): Boolean = true
 
     val themeModeFlow: Flow<ThemeMode>
     suspend fun setThemeMode(mode: ThemeMode)
@@ -85,6 +86,10 @@ class EncryptedSessionStore(private val context: Context) : SessionStorage {
 
     override suspend fun getLanguage(): AppLanguage {
         return languageFlow.first()
+    }
+
+    override suspend fun hasExplicitLanguage(): Boolean {
+        return context.rihlaDataStore.data.first()[Keys.APP_LANGUAGE] != null
     }
 
     override suspend fun setLanguage(language: AppLanguage) {

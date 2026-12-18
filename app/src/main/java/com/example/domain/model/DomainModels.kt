@@ -443,6 +443,16 @@ enum class BookingStatus(val apiValue: String) {
     EXPIRED("expired"),
     UNKNOWN("unknown");
 
+    fun localizedLabel(isArabic: Boolean): String = when (this) {
+        PENDING -> if (isArabic) "قيد الانتظار" else "Pending"
+        CONFIRMED -> if (isArabic) "مؤكد" else "Confirmed"
+        COMPLETED -> if (isArabic) "مكتمل" else "Completed"
+        REJECTED -> if (isArabic) "مرفوض" else "Rejected"
+        CANCELLED -> if (isArabic) "ملغي" else "Cancelled"
+        EXPIRED -> if (isArabic) "منتهي الصلاحية" else "Expired"
+        UNKNOWN -> if (isArabic) "غير معروف" else "Unknown"
+    }
+
     companion object {
         fun fromApi(raw: String?): BookingStatus = when (raw?.trim()?.lowercase()) {
             "pending", "awaiting_payment", "in_review", "reserved" -> PENDING
@@ -452,6 +462,138 @@ enum class BookingStatus(val apiValue: String) {
             "cancelled", "canceled" -> CANCELLED
             "expired" -> EXPIRED
             else -> UNKNOWN
+        }
+    }
+}
+
+object BookingFormatters {
+    private val knownRawTokens = setOf(
+        "pending", "awaiting_payment", "awaiting payment", "in_review", "in review",
+        "pending_review", "pending review", "reserved", "confirmed", "paid", "approved",
+        "completed", "finished", "rejected", "declined", "failed", "cancelled", "canceled",
+        "expired", "unknown", "active", "unpaid",
+    )
+
+    private fun containsArabic(text: String): Boolean = text.any { it in '\u0600'..'\u06FF' }
+
+    fun bookingStatusLabel(status: BookingStatus, rawLabel: String?, isArabic: Boolean): String {
+        val trimmed = rawLabel?.trim().orEmpty()
+        val lower = trimmed.lowercase()
+        if (isArabic) {
+            if (trimmed.isBlank()) return status.localizedLabel(true)
+            if (lower in knownRawTokens || trimmed.equals(status.apiValue, ignoreCase = true)) {
+                return status.localizedLabel(true)
+            }
+            if (containsArabic(trimmed)) return trimmed
+            val mappedFromLabel = BookingStatus.fromApi(trimmed)
+            if (mappedFromLabel != BookingStatus.UNKNOWN) return mappedFromLabel.localizedLabel(true)
+            return if (status != BookingStatus.UNKNOWN) status.localizedLabel(true) else trimmed
+        } else {
+            if (trimmed.isBlank()) return status.localizedLabel(false)
+            if (containsArabic(trimmed) || lower in knownRawTokens || trimmed.equals(status.apiValue, ignoreCase = true)) {
+                return status.localizedLabel(false)
+            }
+            return trimmed.replace('_', ' ').replaceFirstChar { it.uppercase() }
+        }
+    }
+
+    fun paymentStatusLabel(raw: String?, isArabic: Boolean): String {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isBlank()) return ""
+        return when (trimmed.lowercase()) {
+            "paid", "completed", "confirmed", "succeeded", "settled" ->
+                if (isArabic) "مدفوع" else "Paid"
+            "pending", "awaiting_payment", "unpaid", "in_review", "review", "processing", "created", "initiated", "pending_review" ->
+                if (isArabic) "بانتظار الدفع" else "Pending Payment"
+            "partially_paid", "partial" ->
+                if (isArabic) "مدفوع جزئيًا" else "Partially Paid"
+            "refunded" ->
+                if (isArabic) "مسترد" else "Refunded"
+            "partially_refunded" ->
+                if (isArabic) "مسترد جزئيًا" else "Partially Refunded"
+            "failed", "declined", "error" ->
+                if (isArabic) "فشل الدفع" else "Payment Failed"
+            "expired" ->
+                if (isArabic) "منتهي الصلاحية" else "Expired"
+            "cancelled", "canceled" ->
+                if (isArabic) "ملغي" else "Cancelled"
+            else -> if (containsArabic(trimmed)) trimmed else trimmed.replace('_', ' ')
+        }
+    }
+
+    fun paymentChannelLabel(raw: String?, isArabic: Boolean): String {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isBlank()) return ""
+        return when (trimmed.lowercase()) {
+            "bank_transfer", "bank", "transfer" ->
+                if (isArabic) "تحويل بنكي" else "Bank Transfer"
+            "gateway", "online", "card", "moyasar", "mada", "apple_pay", "hosted" ->
+                if (isArabic) "بوابة الدفع الإلكتروني" else "Online Payment"
+            "company", "cash", "office", "counter" ->
+                if (isArabic) "الدفع لدى الشركة" else "Pay at Company"
+            "agent", "wallet" ->
+                if (isArabic) "عبر الوكيل" else "Via Agent"
+            else -> if (containsArabic(trimmed)) trimmed else trimmed.replace('_', ' ')
+        }
+    }
+
+    fun ticketStatusLabel(raw: String?, isArabic: Boolean): String {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isBlank()) return if (isArabic) "غير معروفة" else "Unknown"
+        return when (trimmed.lowercase()) {
+            "active", "issued", "valid", "confirmed" ->
+                if (isArabic) "فعّالة" else "Active"
+            "used", "checked_in", "boarded", "completed" ->
+                if (isArabic) "مستخدمة" else "Used"
+            "cancelled", "canceled" ->
+                if (isArabic) "ملغاة" else "Cancelled"
+            "void", "voided", "revoked" ->
+                if (isArabic) "لاغية" else "Void"
+            "expired" ->
+                if (isArabic) "منتهية" else "Expired"
+            "pending" ->
+                if (isArabic) "قيد الانتظار" else "Pending"
+            "refunded" ->
+                if (isArabic) "مستردة" else "Refunded"
+            else -> if (containsArabic(trimmed)) trimmed else trimmed.replace('_', ' ')
+        }
+    }
+
+    fun bookingRequestTypeLabel(raw: String?, isArabic: Boolean): String {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isBlank()) return if (isArabic) "طلب" else "Request"
+        return when (trimmed.lowercase()) {
+            "cancel", "cancellation" ->
+                if (isArabic) "طلب إلغاء" else "Cancellation"
+            "modify", "modification", "change", "reschedule" ->
+                if (isArabic) "طلب تعديل" else "Modification"
+            "route_change" ->
+                if (isArabic) "طلب تغيير المسار" else "Route Change"
+            "seat_change" ->
+                if (isArabic) "طلب تغيير المقعد" else "Seat Change"
+            "passenger_update", "name_change" ->
+                if (isArabic) "تعديل بيانات المسافر" else "Passenger Update"
+            else -> if (containsArabic(trimmed)) trimmed else trimmed.replace('_', ' ')
+        }
+    }
+
+    fun bookingRequestStatusLabel(raw: String?, isArabic: Boolean): String {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isBlank()) return if (isArabic) "قيد المتابعة" else "Open"
+        return when (trimmed.lowercase()) {
+            "new", "open", "pending", "submitted" ->
+                if (isArabic) "جديد" else "New"
+            "under_review", "in_review", "reviewing", "processing" ->
+                if (isArabic) "قيد المراجعة" else "Under Review"
+            "approved", "accepted" ->
+                if (isArabic) "تمت الموافقة" else "Approved"
+            "rejected", "declined", "denied" ->
+                if (isArabic) "مرفوض" else "Rejected"
+            "executed", "completed", "done" ->
+                if (isArabic) "تم التنفيذ" else "Executed"
+            "cancelled", "canceled" ->
+                if (isArabic) "ملغي" else "Cancelled"
+            else -> if (containsArabic(trimmed)) trimmed else trimmed.replace('_', ' ')
         }
     }
 }
@@ -486,7 +628,10 @@ data class BookingRecord(
     val tickets: List<TicketRecord> = emptyList(),
     val tripId: String? = null,
     val segmentId: String? = null,
-)
+) {
+    fun displayStatusLabel(isArabic: Boolean): String =
+        BookingFormatters.bookingStatusLabel(status, statusLabel, isArabic)
+}
 
 data class TicketRecord(
     val id: String,

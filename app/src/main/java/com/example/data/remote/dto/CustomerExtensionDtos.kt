@@ -7,9 +7,12 @@ import com.example.domain.model.AppSectionItem
 import com.example.domain.model.AppStatusInfo
 import com.example.domain.model.AppUpdateType
 import com.example.domain.model.AppVersionInfo
+import com.example.domain.model.CmsContactBranch
+import com.example.domain.model.CmsMenuItem
 import com.example.domain.model.ErrorReportResult
 import com.example.domain.model.HomeBannerElement
 import com.example.domain.model.HomeElementType
+import com.example.domain.model.LanguageContextInfo
 import com.example.domain.model.PassengerFieldDef
 import com.example.domain.model.PassengerFieldOption
 import com.example.domain.model.PassengerFieldSchema
@@ -22,6 +25,7 @@ import com.example.domain.model.RegistrationSettings
 import com.example.domain.model.SavedPassenger
 import com.example.domain.model.TicketTemplate
 import com.example.domain.model.TimezoneOption
+import com.example.domain.model.TripDisplaySettings
 import com.example.domain.model.TrustedDeviceItem
 import com.example.domain.model.TrustedDevicePolicy
 import com.example.domain.model.TrustedDeviceStatus
@@ -133,6 +137,12 @@ object CustomerExtensionParser {
     fun parseAndroidAppSettings(rawJson: String): AndroidAppSettings {
         val data = parseDataMap(rawJson)
         val s = (data["settings"] as? Map<*, *>) ?: data
+        val defaultLang = asStr(s["default_language"]).trim().lowercase().ifBlank { "ar" }
+        val seatStyle = asStr(s["seat_map_style"]).trim().lowercase().ifBlank { "compact" }
+        val seatTemplate = asStr(s["seat_map_template"]).trim().lowercase().ifBlank { "mobile_compact" }
+        val seatOrientation = asStr(s["seat_map_orientation"]).trim().lowercase().ifBlank { "portrait" }
+        val numberingFormat = asStr(s["seat_numbering_format"]).trim().lowercase().ifBlank { "western" }
+        val numberingOrder = asStr(s["seat_numbering_order"]).trim().lowercase().ifBlank { "row_major" }
         return AndroidAppSettings(
             appName = asStr(s["app_name"]),
             logoUrl = NetworkConfig.resolveMediaUrl(asNullableStr(s["logo_path"])),
@@ -144,9 +154,32 @@ object CustomerExtensionParser {
             secondaryColorHex = asNullableStr(s["secondary_color"]),
             backgroundColorHex = asNullableStr(s["background_color"]),
             introText = asStr(s["intro_text"]),
+            supportEmail = asStr(s["support_email"]).trim(),
+            supportPhone = asStr(s["support_phone"]).trim(),
+            privacyUrl = NetworkConfig.resolveLinkUrl(asNullableStr(s["privacy_url"])),
+            termsUrl = NetworkConfig.resolveLinkUrl(asNullableStr(s["terms_url"])),
+            playStoreUrl = NetworkConfig.resolveLinkUrl(asNullableStr(s["play_store_url"])),
+            defaultLanguage = defaultLang,
+            allowGuestBrowsing = asBool(s["allow_guest_browsing"], true),
+            pushNotificationsEnabled = asBool(s["push_notifications_enabled"], true),
+            showSupportContact = asBool(s["show_support_contact"], true),
+            seatMapStyle = seatStyle,
+            seatMapTemplate = seatTemplate,
+            seatMapOrientation = seatOrientation,
+            seatMapShowLegend = asBool(s["seat_map_show_legend"], true),
+            seatMapShowPrices = asBool(s["seat_map_show_prices"], true),
+            seatMapShowGender = asBool(s["seat_map_show_gender"], true),
+            seatMapShowVehicleShell = asBool(s["seat_map_show_vehicle_shell"], false),
+            seatMapMaxColumns = asInt(s["seat_map_max_columns"], 4).coerceIn(2, 6),
+            seatNumberingVisible = asBool(s["seat_numbering_visible"], true),
+            seatNumberingFormat = numberingFormat,
+            seatNumberingPrefix = asStr(s["seat_numbering_prefix"]).trim(),
+            seatNumberingStart = asInt(s["seat_numbering_start"], 1).coerceIn(1, 999),
+            seatNumberingOrder = numberingOrder,
+            seatNumberingShowRowLabel = asBool(s["seat_numbering_show_row_label"], false),
             apiVersion = asStr(s["api_version"]),
             connectTimeoutSeconds = asInt(s["connect_timeout_seconds"], 20).coerceIn(5, 120),
-            responseTimeoutSeconds = asInt(s["response_timeout_seconds"], 30).coerceIn(5, 180),
+            responseTimeoutSeconds = asInt(s["response_timeout_seconds"], 30).coerceIn(5, 300),
             maintenanceMode = asBool(s["maintenance_mode"], false),
             maintenanceMessage = asStr(s["maintenance_message"]),
         )
@@ -188,6 +221,12 @@ object CustomerExtensionParser {
             val bodyEn = asStr(m["body_en"]).ifBlank { bodyAr }
             val imageUrl = NetworkConfig.resolveMediaUrl(asNullableStr(m["image_path"]) ?: asNullableStr(m["image_url"]))
             if (titleAr.isBlank() && bodyAr.isBlank() && imageUrl == null) return@mapIndexedNotNull null
+            val rawLink = asNullableStr(m["link_url"])?.trim()
+            val safeLink = rawLink?.takeIf { link ->
+                (link.startsWith("/") && !link.startsWith("//")) ||
+                    link.startsWith("http://", ignoreCase = true) ||
+                    link.startsWith("https://", ignoreCase = true)
+            }
             HomeBannerElement(
                 id = asStr(m["id"]).ifBlank { "home-el-$idx" },
                 elementType = HomeElementType.fromApi(asStr(m["element_type"])),
@@ -196,7 +235,7 @@ object CustomerExtensionParser {
                 bodyAr = bodyAr,
                 bodyEn = bodyEn,
                 imageUrl = imageUrl,
-                linkUrl = asNullableStr(m["link_url"]),
+                linkUrl = safeLink,
                 linkTarget = asNullableStr(m["link_target"]),
                 isVisible = asBool(m["is_visible"], true),
                 sortOrder = asInt(m["sort_order"], idx),
@@ -569,6 +608,90 @@ object CustomerExtensionParser {
                 expired = asBool(m["expired"], false),
             )
         }
+    }
+
+    fun parseCmsContactBranches(rawJson: String): List<CmsContactBranch> {
+        val data = parseDataMap(rawJson)
+        val items = asMapList(data["items"] ?: data["branches"])
+        return items.mapIndexedNotNull { idx, m ->
+            val name = asStr(m["name_ar"]).ifBlank { asStr(m["name"]) }.ifBlank { asStr(m["title_ar"]) }.ifBlank { asStr(m["title"]) }
+            if (name.isBlank()) return@mapIndexedNotNull null
+            CmsContactBranch(
+                id = asStr(m["id"]).ifBlank { "branch-$idx" },
+                name = name,
+                city = asStr(m["city_name"]).ifBlank { asStr(m["city"]) },
+                address = asStr(m["address_ar"]).ifBlank { asStr(m["address"]) },
+                phone = asStr(m["phone"]).ifBlank { asStr(m["whatsapp"]) },
+                email = asStr(m["email"]),
+                workingHours = asStr(m["working_hours_ar"]).ifBlank { asStr(m["working_hours"]) },
+                mapUrl = asNullableStr(m["map_url"]) ?: asNullableStr(m["location_url"]),
+            )
+        }
+    }
+
+    fun parseCmsMenus(rawJson: String): List<CmsMenuItem> {
+        val data = parseDataMap(rawJson)
+        val rawMenus = data["menus"] ?: data["items"]
+        val flatList = when (rawMenus) {
+            is List<*> -> rawMenus.filterIsInstance<Map<*, *>>()
+            is Map<*, *> -> rawMenus.values.flatMap { value ->
+                (value as? List<*>)?.filterIsInstance<Map<*, *>>().orEmpty()
+            }
+            else -> emptyList()
+        }
+        return flatList.mapIndexedNotNull { idx, m ->
+            val title = asStr(m["title_ar"]).ifBlank { asStr(m["label_ar"]) }.ifBlank { asStr(m["title"]) }.ifBlank { asStr(m["label"]) }
+            if (title.isBlank()) return@mapIndexedNotNull null
+            CmsMenuItem(
+                id = asStr(m["id"]).ifBlank { "menu-$idx" },
+                title = title,
+                slug = asStr(m["slug"]).ifBlank { asStr(m["page_slug"]) },
+                url = asNullableStr(m["url"]) ?: asNullableStr(m["link_url"]),
+                placement = asStr(m["placement"]).ifBlank { asStr(m["location"]) }.ifBlank { "main" },
+                sortOrder = asInt(m["sort_order"], idx),
+            )
+        }.sortedBy { it.sortOrder }
+    }
+
+    fun parseLanguageContext(rawJson: String): LanguageContextInfo {
+        val data = parseDataMap(rawJson)
+        val current = asStr(data["current_language"])
+            .ifBlank { asStr(data["language"]) }
+            .ifBlank { asStr(data["lang"]) }
+            .ifBlank { asStr(data["locale"]) }
+            .lowercase()
+            .ifBlank { "ar" }
+        val direction = asStr(data["direction"])
+            .ifBlank { asStr(data["dir"]) }
+            .lowercase()
+            .ifBlank { if (current.startsWith("ar")) "rtl" else "ltr" }
+        val supported = when (val list = data["languages"] ?: data["supported_languages"]) {
+            is List<*> -> list.mapNotNull { entry ->
+                when (entry) {
+                    is String -> entry.trim().lowercase().takeIf { it.isNotBlank() }
+                    is Map<*, *> -> asStr(entry["code"]).ifBlank { asStr(entry["lang"]) }.lowercase().takeIf { it.isNotBlank() }
+                    else -> null
+                }
+            }.distinct().ifEmpty { listOf("ar", "en") }
+            else -> listOf("ar", "en")
+        }
+        return LanguageContextInfo(
+            currentLanguage = current,
+            direction = direction,
+            supportedLanguages = supported,
+        )
+    }
+
+    fun parseTripDisplaySettings(rawJson: String): TripDisplaySettings {
+        val data = parseDataMap(rawJson)
+        val s = (data["settings"] as? Map<*, *>) ?: (data["display"] as? Map<*, *>) ?: data
+        return TripDisplaySettings(
+            showCompanyRating = asBool(s["show_company_rating"] ?: s["show_rating"], true),
+            showAmenities = asBool(s["show_amenities"] ?: s["show_bus_features"], true),
+            showAvailableSeats = asBool(s["show_available_seats"], true),
+            showPriceChange = asBool(s["show_price_change"] ?: s["show_previous_price"], true),
+            showStationNames = asBool(s["show_station_names"] ?: s["show_stations"], false),
+        )
     }
 
     private fun asMapList(raw: Any?): List<Map<*, *>> =

@@ -84,6 +84,7 @@ class HybridRihlaRepository(
     val isLocalDemoMode: StateFlow<Boolean> = _isLocalDemoMode.asStateFlow()
 
     override val languageFlow: Flow<AppLanguage> = remote.languageFlow
+    override suspend fun hasExplicitLanguage(): Boolean = remote.hasExplicitLanguage()
     override suspend fun setLanguage(language: AppLanguage) = remote.setLanguage(language)
 
     override val themeModeFlow: Flow<ThemeMode> = remote.themeModeFlow
@@ -331,9 +332,9 @@ class HybridRihlaRepository(
             unavailableWhenDemo = { ApiResult.Success(profile) },
         )
 
-    override suspend fun getSessions(): ApiResult<List<UserSessionItem>> =
+    override suspend fun getSessions(scope: String?): ApiResult<List<UserSessionItem>> =
         executeRemoteOnly(
-            remoteCall = { remote.getSessions() },
+            remoteCall = { remote.getSessions(scope) },
             unavailableWhenDemo = { ApiResult.Success(emptyList()) },
         )
 
@@ -349,9 +350,13 @@ class HybridRihlaRepository(
             unavailableWhenDemo = { ApiResult.Success(Unit) },
         )
 
-    override suspend fun getActivity(): ApiResult<List<UserActivityItem>> =
+    override suspend fun getActivity(
+        action: String?,
+        from: String?,
+        to: String?,
+    ): ApiResult<List<UserActivityItem>> =
         executeRemoteOnly(
-            remoteCall = { remote.getActivity() },
+            remoteCall = { remote.getActivity(action, from, to) },
             unavailableWhenDemo = { ApiResult.Success(emptyList()) },
         )
 

@@ -71,9 +71,15 @@ private val RihlaDarkColorScheme = darkColorScheme(
 )
 
 private fun parseServerColor(hex: String?): Color? {
-    val cleaned = hex?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    val normalized = if (cleaned.startsWith("#")) cleaned else "#$cleaned"
-    return runCatching { Color(android.graphics.Color.parseColor(normalized)) }.getOrNull()
+    val cleaned = hex?.trim()?.removePrefix("#")?.takeIf { it.isNotEmpty() } ?: return null
+    val argbHex = when (cleaned.length) {
+        3 -> "FF${cleaned[0]}${cleaned[0]}${cleaned[1]}${cleaned[1]}${cleaned[2]}${cleaned[2]}"
+        6 -> "FF$cleaned"
+        8 -> cleaned
+        else -> return null
+    }
+    val argbLong = argbHex.toLongOrNull(16) ?: return null
+    return Color(argbLong)
 }
 
 private fun contrastingOnColor(bg: Color): Color {
@@ -91,19 +97,47 @@ private fun applyServerBranding(
     val secondary = parseServerColor(settings.secondaryColorHex)
     val background = if (!darkTheme) parseServerColor(settings.backgroundColorHex) else null
 
+    val primaryContainer = primary?.let {
+        Color(
+            ColorUtils.blendARGB(
+                it.toArgb(),
+                if (darkTheme) Color(0xFF0E1526).toArgb() else Color.White.toArgb(),
+                if (darkTheme) 0.65f else 0.84f,
+            ),
+        )
+    }
+    val secondaryContainer = secondary?.let {
+        Color(
+            ColorUtils.blendARGB(
+                it.toArgb(),
+                if (darkTheme) Color(0xFF0E1526).toArgb() else Color.White.toArgb(),
+                if (darkTheme) 0.65f else 0.84f,
+            ),
+        )
+    }
+
     return base.copy(
         primary = primary ?: base.primary,
         onPrimary = primary?.let(::contrastingOnColor) ?: base.onPrimary,
+        primaryContainer = primaryContainer ?: base.primaryContainer,
+        onPrimaryContainer = primaryContainer?.let(::contrastingOnColor) ?: base.onPrimaryContainer,
         secondary = secondary ?: base.secondary,
         onSecondary = secondary?.let(::contrastingOnColor) ?: base.onSecondary,
+        secondaryContainer = secondaryContainer ?: base.secondaryContainer,
+        onSecondaryContainer = secondaryContainer?.let(::contrastingOnColor) ?: base.onSecondaryContainer,
         background = background ?: base.background,
         onBackground = background?.let(::contrastingOnColor) ?: base.onBackground,
     )
 }
 
-fun rihlaSemanticColorsForTheme(darkTheme: Boolean): RihlaSemanticColors {
+fun rihlaSemanticColorsForTheme(
+    darkTheme: Boolean,
+    serverSettings: AndroidAppSettings? = null,
+): RihlaSemanticColors {
+    val serverPrimary = parseServerColor(serverSettings?.primaryColorHex)
+    val serverSecondary = parseServerColor(serverSettings?.secondaryColorHex)
     return if (darkTheme) {
-        RihlaSemanticColors(
+        val base = RihlaSemanticColors(
             success = Color(0xFF22C55E),
             successContainer = Color(0xFF0E3823),
             warning = Color(0xFFF3C649),
@@ -131,8 +165,14 @@ fun rihlaSemanticColorsForTheme(darkTheme: Boolean): RihlaSemanticColors {
             navDockBorder = Color(0xFF22304A),
             isDarkPalette = true,
         )
+        base.copy(
+            brandBlue = serverPrimary ?: base.brandBlue,
+            brandTeal = serverSecondary ?: base.brandTeal,
+            tripCardElectricBlue = serverPrimary ?: base.tripCardElectricBlue,
+            tripCardCyanAccent = serverSecondary ?: base.tripCardCyanAccent,
+        )
     } else {
-        RihlaSemanticColors(
+        val base = RihlaSemanticColors(
             navDockSurface = Color(0xFFF8FBFE),
             navDockBorder = Color(0xFFD9E5EC),
             tripCardSurface = Color(0xFFFFFFFF),
@@ -160,6 +200,12 @@ fun rihlaSemanticColorsForTheme(darkTheme: Boolean): RihlaSemanticColors {
             formFieldBorder = Color(0xFFBFD0D9),
             isDarkPalette = false,
         )
+        base.copy(
+            brandBlue = serverPrimary ?: base.brandBlue,
+            brandTeal = serverSecondary ?: base.brandTeal,
+            tripCardElectricBlue = serverPrimary ?: base.tripCardElectricBlue,
+            tripCardCyanAccent = serverSecondary ?: base.tripCardCyanAccent,
+        )
     }
 }
 
@@ -183,7 +229,7 @@ fun RihlaTheme(
         LayoutDirection.Ltr
     }
 
-    val semanticColors = rihlaSemanticColorsForTheme(darkTheme)
+    val semanticColors = rihlaSemanticColorsForTheme(darkTheme, serverSettings)
 
     CompositionLocalProvider(
         LocalLayoutDirection provides layoutDirection,

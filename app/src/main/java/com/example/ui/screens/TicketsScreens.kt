@@ -330,7 +330,7 @@ private fun TicketListCard(
                     color = MaterialTheme.colorScheme.primaryContainer,
                 ) {
                     Text(
-                        text = ticket.status,
+                        text = com.example.domain.model.BookingFormatters.ticketStatusLabel(ticket.status, isArabic),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         fontWeight = FontWeight.Bold,
@@ -445,7 +445,7 @@ fun TicketDetailScreen(
                                         color = MaterialTheme.colorScheme.primaryContainer,
                                     ) {
                                         Text(
-                                            text = ticket.status,
+                                            text = com.example.domain.model.BookingFormatters.ticketStatusLabel(ticket.status, isArabic),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                                             fontWeight = FontWeight.Bold,
@@ -497,7 +497,7 @@ fun TicketDetailScreen(
                                 if (template.showPaymentStatus && ticket.paymentStatus.isNotBlank()) {
                                     TicketInfoRow(
                                         label = if (isArabic) "حالة الدفع" else "Payment Status",
-                                        value = ticket.paymentStatus,
+                                        value = com.example.domain.model.BookingFormatters.paymentStatusLabel(ticket.paymentStatus, isArabic),
                                     )
                                 }
                                 if (ticket.departureTime.isNotBlank()) {

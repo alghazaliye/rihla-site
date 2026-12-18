@@ -15,9 +15,11 @@ import com.example.domain.model.AppStatusInfo
 import com.example.domain.model.AppVersionInfo
 import com.example.domain.model.BackendConfigStatus
 import com.example.domain.model.HomeBannerElement
+import com.example.domain.model.LanguageContextInfo
 import com.example.domain.model.PendingBookingDraft
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.TimezoneOption
+import com.example.domain.model.TripDisplaySettings
 import com.example.domain.model.UserProfile
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -72,6 +74,15 @@ class RihlaAppViewModel(
     private val _homeElements = MutableStateFlow<List<HomeBannerElement>>(emptyList())
     val homeElements: StateFlow<List<HomeBannerElement>> = _homeElements.asStateFlow()
 
+    private val _tripDisplaySettings = MutableStateFlow(TripDisplaySettings())
+    val tripDisplaySettings: StateFlow<TripDisplaySettings> = _tripDisplaySettings.asStateFlow()
+
+    private val _languageContext = MutableStateFlow(LanguageContextInfo())
+    val languageContext: StateFlow<LanguageContextInfo> = _languageContext.asStateFlow()
+
+    @Volatile
+    private var lastRemoteConfigRefreshMs: Long = 0L
+
     private val _availableTimezones = MutableStateFlow<List<TimezoneOption>>(emptyList())
     val availableTimezones: StateFlow<List<TimezoneOption>> = _availableTimezones.asStateFlow()
 
@@ -117,42 +128,7 @@ class RihlaAppViewModel(
                 is ApiResult.Success -> Unit
             }
 
-            coroutineScope {
-                val statusDef = async { repository.getAppStatus() }
-                val settingsDef = async { repository.getAndroidAppSettings() }
-                val versionDef = async { repository.checkAppVersion(BuildConfig.VERSION_NAME) }
-                val sectionsDef = async { repository.getAndroidAppSections() }
-                val homeDef = async { repository.getAndroidAppHomeElements() }
-
-                val loadedSettings = (settingsDef.await() as? ApiResult.Success)?.data
-                if (loadedSettings != null) {
-                    _appSettings.value = loadedSettings
-                }
-                val loadedStatus = (statusDef.await() as? ApiResult.Success)?.data
-                if (loadedStatus != null) {
-                    _appStatus.value = loadedStatus.copy(
-                        maintenanceMode = loadedStatus.maintenanceMode || (loadedSettings?.maintenanceMode == true),
-                        maintenanceMessage = loadedStatus.maintenanceMessage.ifBlank {
-                            loadedSettings?.maintenanceMessage.orEmpty()
-                        },
-                    )
-                } else if (loadedSettings?.maintenanceMode == true) {
-                    _appStatus.value = _appStatus.value.copy(
-                        maintenanceMode = true,
-                        maintenanceMessage = loadedSettings.maintenanceMessage,
-                    )
-                }
-
-                (versionDef.await() as? ApiResult.Success)?.data?.let {
-                    _appVersion.value = it
-                }
-                (sectionsDef.await() as? ApiResult.Success)?.data?.let { list ->
-                    _appSections.value = list.sortedBy { it.sortOrder }
-                }
-                (homeDef.await() as? ApiResult.Success)?.data?.let { list ->
-                    _homeElements.value = list.filter { it.isVisible }.sortedBy { it.sortOrder }
-                }
-            }
+            fetchRemoteConfig()
 
             // Flush any previously queued deferred error reports once connectivity is up
             runCatching {
@@ -167,6 +143,74 @@ class RihlaAppViewModel(
                     repository.getMyTimezone()
                 }
                 is ApiResult.Error -> _sessionState.value = SessionState.Guest
+            }
+        }
+    }
+
+    fun refreshRemoteConfigIfStale(minIntervalMs: Long = 60_000L) {
+        if (!NetworkConfig.isConfigured) return
+        val now = System.currentTimeMillis()
+        if (lastRemoteConfigRefreshMs > 0L && (now - lastRemoteConfigRefreshMs) < minIntervalMs) {
+            return
+        }
+        viewModelScope.launch {
+            fetchRemoteConfig()
+        }
+    }
+
+    private suspend fun fetchRemoteConfig() {
+        lastRemoteConfigRefreshMs = System.currentTimeMillis()
+        coroutineScope {
+            val statusDef = async { repository.getAppStatus() }
+            val settingsDef = async { repository.getAndroidAppSettings() }
+            val versionDef = async { repository.checkAppVersion(BuildConfig.VERSION_NAME) }
+            val sectionsDef = async { repository.getAndroidAppSections() }
+            val homeDef = async { repository.getAndroidAppHomeElements() }
+            val langCtxDef = async { repository.getLanguageContext() }
+            val tripDisplayDef = async { repository.getTripDisplaySettings() }
+
+            val loadedSettings = (settingsDef.await() as? ApiResult.Success)?.data
+            if (loadedSettings != null) {
+                _appSettings.value = loadedSettings
+                if (!repository.hasExplicitLanguage()) {
+                    val serverLang = loadedSettings.defaultLanguage.trim().lowercase()
+                    if (serverLang == "ar" || serverLang == "en") {
+                        val target = AppLanguage.fromCode(serverLang)
+                        if (target != language.value) {
+                            repository.setLanguage(target)
+                        }
+                    }
+                }
+            }
+            val loadedStatus = (statusDef.await() as? ApiResult.Success)?.data
+            if (loadedStatus != null) {
+                _appStatus.value = loadedStatus.copy(
+                    maintenanceMode = loadedStatus.maintenanceMode || (loadedSettings?.maintenanceMode == true),
+                    maintenanceMessage = loadedStatus.maintenanceMessage.ifBlank {
+                        loadedSettings?.maintenanceMessage.orEmpty()
+                    },
+                )
+            } else if (loadedSettings != null) {
+                _appStatus.value = _appStatus.value.copy(
+                    maintenanceMode = loadedSettings.maintenanceMode,
+                    maintenanceMessage = loadedSettings.maintenanceMessage,
+                )
+            }
+
+            (versionDef.await() as? ApiResult.Success)?.data?.let {
+                _appVersion.value = it
+            }
+            (sectionsDef.await() as? ApiResult.Success)?.data?.let { list ->
+                _appSections.value = list.sortedBy { it.sortOrder }
+            }
+            (homeDef.await() as? ApiResult.Success)?.data?.let { list ->
+                _homeElements.value = list.filter { it.isVisible }.sortedBy { it.sortOrder }
+            }
+            (langCtxDef.await() as? ApiResult.Success)?.data?.let { ctx ->
+                _languageContext.value = ctx
+            }
+            (tripDisplayDef.await() as? ApiResult.Success)?.data?.let { td ->
+                _tripDisplaySettings.value = td
             }
         }
     }
@@ -218,10 +262,11 @@ class RihlaAppViewModel(
             _timezoneMessage.value = null
             when (val res = repository.updateMyTimezone(timezone)) {
                 is ApiResult.Success -> {
+                    val tzDisplay = com.example.domain.model.TimezoneFormatter.localizedName(res.data.timezone, isArabic)
                     _timezoneMessage.value = if (isArabic) {
-                        "تم تحديث المنطقة الزمنية إلى ${res.data.timezone}"
+                        "تم تحديث المنطقة الزمنية إلى $tzDisplay"
                     } else {
-                        "Timezone updated to ${res.data.timezone}"
+                        "Timezone updated to $tzDisplay"
                     }
                 }
                 is ApiResult.Error -> {
