@@ -10,6 +10,7 @@
   // تُقرأ القيم كسولًا داخل الدوال حتى لا نلمس document.body في وقت التحميل.
   const getApiBase = () => document.body?.dataset.apiBase || '../api/v1';
   const getCsrf = () => document.querySelector('meta[name="csrf-token"]')?.content || '';
+  const getAppBase = () => new URL(getApiBase(), location.href).pathname.replace(/\/api\/v1\/?$/, '').replace(/\/$/, '');
 
   const routeUrl = (path) => {
     const [route, query = ''] = String(path).split('?');
@@ -54,6 +55,22 @@
 
   const textField = (label, name, value = '', type = 'text', extra = '', hint = '') =>
     `<div class="field"><label>${esc(label)}</label><input name="${name}" type="${type}" value="${esc(value ?? '')}" ${extra}>${fieldHint(hint)}</div>`;
+
+  const imageField = (label, name, slot, value = '', hint = '') => {
+    const path = String(value || '');
+    const preview = /^uploads\/[a-z0-9_\/-]+\.(jpg|jpeg|png|webp)$/i.test(path)
+      ? `<img src="${getAppBase()}/${esc(path)}?v=${Date.now()}" alt="${esc(label)}" loading="lazy">`
+      : '<span>لا توجد صورة</span>';
+    return `<div class="field android-image-field"><label>${esc(label)}</label><input name="${name}" type="text" value="${esc(value ?? '')}" dir="ltr">${fieldHint(hint)}<div class="android-image-preview" data-image-preview="${slot}">${preview}</div><label class="file-picker"><span>اختيار صورة للرفع</span><input type="file" accept="image/jpeg,image/png,image/webp" data-android-image-file="${slot}"></label><button class="btn btn-outline btn-sm" type="button" data-android-image-upload="${slot}">رفع الصورة</button><small class="field-hint">JPG أو PNG أو WEBP — حتى 8 ميغابايت.</small></div>`;
+  };
+
+  const homeImageField = (value = '') => {
+    const path = String(value || '');
+    const preview = /^uploads\/[a-z0-9_\/-]+\.(jpg|jpeg|png|webp)$/i.test(path)
+      ? `<img src="${getAppBase()}/${esc(path)}?v=${Date.now()}" alt="معاينة صورة الصفحة الرئيسية" loading="lazy">`
+      : '<span>لا توجد صورة</span>';
+    return `<div class="field android-image-field wide"><label>صورة الصفحة الرئيسية</label><input name="image_path" type="text" value="${esc(path)}" dir="ltr"><small class="field-hint">الصورة التي تظهر في بطاقة البنر داخل الصفحة الرئيسية لتطبيق Android.</small><div class="android-image-preview" data-home-image-preview>${preview}</div><label class="file-picker"><span>اختيار صورة للرفع</span><input type="file" accept="image/jpeg,image/png,image/webp" data-home-image-file></label><button class="btn btn-outline btn-sm" type="button" data-home-image-upload>رفع/استبدال الصورة</button><small class="field-hint">احفظ العنصر أولًا قبل رفع الصورة إذا كان عنصرًا جديدًا.</small></div>`;
+  };
 
   const areaField = (label, name, value = '', rows = 3, extra = '', hint = '') =>
     `<div class="field"><label>${esc(label)}</label><textarea name="${name}" rows="${rows}" ${extra}>${esc(value ?? '')}</textarea>${fieldHint(hint)}</div>`;
@@ -102,15 +119,35 @@
           <form data-identity-form class="form-grid">
             ${textField('اسم التطبيق', 'app_name', s.app_name, 'text', '', 'الاسم الظاهر داخل التطبيق وعلى شاشة البداية.')}
             ${textField('إصدار الـ API', 'api_version', s.api_version, 'text', 'dir="ltr"', 'إصدار واجهة الـ API التي يستدعيها التطبيق (مثال: v1).')}
-            ${textField('مسار الشعار', 'logo_path', s.logo_path, 'text', 'dir="ltr"', 'رابط أو مسار صورة شعار التطبيق.')}
-            ${textField('مسار شعار شاشة البداية', 'splash_logo_path', s.splash_logo_path, 'text', 'dir="ltr"', 'شعار يظهر وسط شاشة البداية (Splash).')}
-            ${textField('مسار صورة شاشة البداية', 'splash_image_path', s.splash_image_path, 'text', 'dir="ltr"', 'صورة الخلفية الكاملة لشاشة البداية.')}
+            ${imageField('مسار الشعار', 'logo_path', 'logo', s.logo_path, 'رابط أو مسار صورة شعار التطبيق.')}
+            ${imageField('مسار شعار شاشة البداية', 'splash_logo_path', 'splash_logo', s.splash_logo_path, 'شعار يظهر وسط شاشة البداية (Splash).')}
+            ${imageField('مسار صورة شاشة البداية', 'splash_image_path', 'splash_image', s.splash_image_path, 'صورة الخلفية الكاملة لشاشة البداية.')}
             <div class="field"><label>اللون الأساسي</label><input name="primary_color" type="color" value="${esc(s.primary_color || '#0b6e4f')}">${fieldHint('اللون الرئيسي للأزرار والعناوين في التطبيق.')}</div>
             <div class="field"><label>اللون الثانوي</label><input name="secondary_color" type="color" value="${esc(s.secondary_color || '#111111')}">${fieldHint('لون النصوص الثانوية والعناصر المساندة.')}</div>
             <div class="field"><label>لون الخلفية</label><input name="background_color" type="color" value="${esc(s.background_color || '#ffffff')}">${fieldHint('لون خلفية شاشات التطبيق.')}</div>
             ${textField('مهلة الاتصال (ثوانٍ)', 'connect_timeout_seconds', toInt(s.connect_timeout_seconds, 15), 'number', 'min="5" max="120"', 'أقصى مدة انتظار لإنشاء الاتصال بالخادم.')}
             ${textField('مهلة الاستجابة (ثوانٍ)', 'response_timeout_seconds', toInt(s.response_timeout_seconds, 30), 'number', 'min="5" max="300"', 'أقصى مدة انتظار لرد الخادم قبل اعتبار الطلب فاشلًا.')}
             ${areaField('النص التعريفي', 'intro_text', s.intro_text, 3, 'maxlength="600"', 'نص تعريفي قصير يظهر للمستخدم داخل التطبيق.')}
+            <div class="android-settings-subsection wide"><div><h4>إعدادات التطبيق العامة</h4><p>بيانات الدعم والروابط التي يحتاجها التطبيق في صفحة الحساب والمساعدة.</p></div><div class="form-grid">
+              ${textField('بريد الدعم', 'support_email', s.support_email, 'email', 'dir="ltr" placeholder="support@example.com"', 'يظهر للمستخدم عند طلب المساعدة.')}
+              ${textField('هاتف الدعم', 'support_phone', s.support_phone, 'tel', 'dir="ltr" placeholder="+967..."', 'رقم خدمة العملاء داخل التطبيق.')}
+              ${textField('رابط سياسة الخصوصية', 'privacy_url', s.privacy_url, 'url', 'dir="ltr" placeholder="https://..."')}
+              ${textField('رابط الشروط والأحكام', 'terms_url', s.terms_url, 'url', 'dir="ltr" placeholder="https://..."')}
+              ${textField('رابط التطبيق في المتجر', 'play_store_url', s.play_store_url, 'url', 'dir="ltr" placeholder="https://play.google.com/..."')}
+              ${selectField('اللغة الافتراضية', 'default_language', [['ar', 'العربية'], ['en', 'English']], s.default_language || 'ar')}
+              ${checkField('السماح بتصفح التطبيق قبل تسجيل الدخول', 'allow_guest_browsing', !!s.allow_guest_browsing)}
+              ${checkField('تفعيل إشعارات التطبيق', 'push_notifications_enabled', !!s.push_notifications_enabled)}
+              ${checkField('إظهار بيانات الدعم داخل التطبيق', 'show_support_contact', !!s.show_support_contact)}
+            </div></div>
+            <div class="android-settings-subsection wide"><div><h4>خريطة المقاعد داخل تطبيق Android</h4><p>هذه الخيارات تخص تطبيق الهاتف فقط، ولا تغيّر مخطط المقاعد أو الحجوزات في الموقع.</p></div><div class="form-grid">
+              ${selectField('نمط عرض الخريطة', 'seat_map_style', [['compact', 'مقاعد مدمجة مناسبة للهاتف'], ['grid', 'شبكة واضحة'], ['coach', 'مخطط حافلة مبسّط']], s.seat_map_style || 'compact')}
+              ${selectField('اتجاه الخريطة', 'seat_map_orientation', [['portrait', 'عمودي للهاتف'], ['landscape', 'أفقي عند الحاجة']], s.seat_map_orientation || 'portrait')}
+              ${textField('أقصى عدد أعمدة', 'seat_map_max_columns', toInt(s.seat_map_max_columns, 4), 'number', 'min="2" max="6"', 'عدد الأعمدة المرئي قبل الانتقال إلى صف جديد.')}
+              ${checkField('إظهار مفتاح ألوان المقاعد', 'seat_map_show_legend', toInt(s.seat_map_show_legend, 1) === 1)}
+              ${checkField('إظهار السعر بجانب المقعد', 'seat_map_show_prices', toInt(s.seat_map_show_prices, 1) === 1)}
+              ${checkField('إظهار تصنيف الجنس للمقعد', 'seat_map_show_gender', toInt(s.seat_map_show_gender, 1) === 1)}
+              ${checkField('إظهار إطار الحافلة', 'seat_map_show_vehicle_shell', !!s.seat_map_show_vehicle_shell)}
+            </div></div>
             <div class="field"><label>آخر اتصال مُختبر</label><input type="text" value="${esc(s.last_connection_test_at || '—')}" disabled>${fieldHint('وقت آخر اختبار اتصال من تبويب «الاتصال بالخادم».')}</div>
             <div class="field"><label>حالة آخر اختبار</label><input type="text" value="${esc(s.last_connection_test_status || '—')}" disabled>${fieldHint('نتيجة آخر اختبار اتصال (نجح/فشل).')}</div>
             <div class="field"><label>وضع الصيانة</label><label><input type="checkbox" name="maintenance_mode" value="1" ${toInt(s.maintenance_mode) === 1 ? 'checked' : ''}> تفعيل وضع الصيانة</label>${fieldHint('عند التفعيل يرى المستخدمون رسالة الصيانة بدل استخدام التطبيق.')}</div>
@@ -120,6 +157,30 @@
         </div>
       </section>`;
     const form = panel.querySelector('[data-identity-form]');
+    const previewPath = (path) => /^uploads\/[a-z0-9_\/-]+\.(jpg|jpeg|png|webp)$/i.test(String(path || '')) ? `${getAppBase()}/${esc(path)}?v=${Date.now()}` : '';
+    panel.querySelectorAll('[data-android-image-file]').forEach((input) => input.addEventListener('change', () => {
+      const file = input.files?.[0];
+      const preview = panel.querySelector(`[data-image-preview="${input.dataset.androidImageFile}"]`);
+      if (file && preview) preview.innerHTML = `<img src="${URL.createObjectURL(file)}" alt="معاينة الصورة المختارة">`;
+    }));
+    panel.querySelectorAll('[data-android-image-upload]').forEach((button) => button.addEventListener('click', async () => {
+      const slot = button.dataset.androidImageUpload;
+      const file = panel.querySelector(`[data-android-image-file="${slot}"]`)?.files?.[0];
+      if (!file) { notify('اختر صورة أولًا.', 'error'); return; }
+      button.disabled = true;
+      try {
+        const body = new FormData(); body.append('slot', slot); body.append('file', file);
+        const response = await fetch(routeUrl('admin/android-app/media'), { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', 'X-CSRF-Token': getCsrf() }, body });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !payload.success) throw new Error(payload.message || 'تعذر رفع الصورة.');
+        const media = payload.data?.media || {};
+        const pathInput = panel.querySelector(`[name="${slot === 'logo' ? 'logo_path' : slot === 'splash_logo' ? 'splash_logo_path' : 'splash_image_path'}"]`);
+        if (pathInput) pathInput.value = media.path || '';
+        const preview = panel.querySelector(`[data-image-preview="${slot}"]`);
+        if (preview) preview.innerHTML = media.path ? `<img src="${previewPath(media.path)}" alt="معاينة الصورة" loading="lazy">` : '<span>لا توجد صورة</span>';
+        notify('تم رفع الصورة وتحديث مسارها.', 'success');
+      } catch (error) { notify(error.message, 'error'); } finally { button.disabled = false; }
+    }));
     bindSave(form, async () => {
       await request('admin/android-app', { method: 'PUT', body: JSON.stringify({
         app_name: val(form, 'app_name'),
@@ -133,6 +194,22 @@
         connect_timeout_seconds: toInt(val(form, 'connect_timeout_seconds'), 15),
         response_timeout_seconds: toInt(val(form, 'response_timeout_seconds'), 30),
         intro_text: val(form, 'intro_text'),
+        support_email: val(form, 'support_email'),
+        support_phone: val(form, 'support_phone'),
+        privacy_url: val(form, 'privacy_url'),
+        terms_url: val(form, 'terms_url'),
+        play_store_url: val(form, 'play_store_url'),
+        default_language: val(form, 'default_language'),
+        allow_guest_browsing: checked(form, 'allow_guest_browsing'),
+        push_notifications_enabled: checked(form, 'push_notifications_enabled'),
+        show_support_contact: checked(form, 'show_support_contact'),
+        seat_map_style: val(form, 'seat_map_style'),
+        seat_map_orientation: val(form, 'seat_map_orientation'),
+        seat_map_max_columns: toInt(val(form, 'seat_map_max_columns'), 4),
+        seat_map_show_legend: checked(form, 'seat_map_show_legend'),
+        seat_map_show_prices: checked(form, 'seat_map_show_prices'),
+        seat_map_show_gender: checked(form, 'seat_map_show_gender'),
+        seat_map_show_vehicle_shell: checked(form, 'seat_map_show_vehicle_shell'),
         maintenance_mode: checked(form, 'maintenance_mode'),
         maintenance_message: val(form, 'maintenance_message'),
       }) });
@@ -272,7 +349,7 @@
         ${textField('العنوان بالإنجليزية', 'title_en', r.title_en, 'text', 'dir="ltr"')}
         ${areaField('النص بالعربية', 'body_ar', r.body_ar, 2, 'maxlength="600"')}
         ${areaField('النص بالإنجليزية', 'body_en', r.body_en, 2, 'maxlength="600"')}
-        ${textField('مسار الصورة', 'image_path', r.image_path, 'text', 'dir="ltr"')}
+        ${homeImageField(r.image_path)}
         ${textField('رابط الوجهة', 'link_url', r.link_url, 'text', 'dir="ltr" placeholder="/path أو https://..."')}
         ${textField('هدف الرابط', 'link_target', r.link_target, 'text', 'dir="ltr"')}
         ${textField('ترتيب العرض', 'sort_order', toInt(r.sort_order, 0), 'number', 'min="0" max="999"')}
@@ -299,6 +376,9 @@
   });
 
   const ELEMENT_TYPES = { banner: 'بنر', text: 'نص', quick_link: 'رابط سريع' };
+  const homeImageThumb = (path, label = 'صورة') => /^uploads\/[a-z0-9_\/-]+\.(jpg|jpeg|png|webp)$/i.test(String(path || ''))
+    ? `<img class="android-home-image-thumb" src="${getAppBase()}/${esc(path)}?v=${Date.now()}" alt="${esc(label)}" loading="lazy">`
+    : '<span class="muted">لا توجد صورة</span>';
 
   const loadHome = async (panel) => {
     const data = await request('admin/android-app/home-elements');
@@ -310,11 +390,12 @@
         <div class="panel-body">
           <div data-editor hidden></div>
           <div class="table-scroll"><table class="data-table"><thead><tr>
-            <th>النوع</th><th>العنوان</th><th>الحالة</th><th>الترتيب</th><th>إجراءات</th>
+            <th>النوع</th><th>العنوان</th><th>الصورة الحالية</th><th>الحالة</th><th>الترتيب</th><th>إجراءات</th>
           </tr></thead><tbody>${items.length ? items.map((row) => `
             <tr>
               <td>${esc(ELEMENT_TYPES[row.element_type] || row.element_type || '')}</td>
               <td>${esc(row.title_ar)}</td>
+              <td>${homeImageThumb(row.image_path, row.title_ar || 'صورة الصفحة الرئيسية')}</td>
               <td><span class="status ${toInt(row.is_visible) === 1 ? 'active' : 'pending'}">${toInt(row.is_visible) === 1 ? 'ظاهر' : 'مخفي'}</span></td>
               <td>${toInt(row.sort_order)}</td>
               <td>
@@ -324,7 +405,7 @@
                 <button class="btn btn-outline btn-sm" type="button" data-action="down" data-id="${toInt(row.id)}"><i class="bi bi-arrow-down" aria-hidden="true"></i></button>
                 <button class="btn btn-danger btn-sm" type="button" data-action="delete" data-id="${toInt(row.id)}"><i class="bi bi-trash" aria-hidden="true"></i></button>
               </td>
-            </tr>`).join('') : '<tr><td colspan="5" class="muted">لا توجد عناصر بعد.</td></tr>'}</tbody></table></div>
+            </tr>`).join('') : '<tr><td colspan="6" class="muted">لا توجد عناصر بعد.</td></tr>'}</tbody></table></div>
         </div>
       </section>`;
 
@@ -335,6 +416,32 @@
       editor.innerHTML = elementFormHtml(row);
       const form = editor.querySelector('[data-editor-form]');
       editor.querySelector('[data-editor-cancel]')?.addEventListener('click', () => { editor.hidden = true; editor.innerHTML = ''; });
+      const imageInput = form.querySelector('[data-home-image-file]');
+      imageInput?.addEventListener('change', () => {
+        const file = imageInput.files?.[0];
+        const preview = form.querySelector('[data-home-image-preview]');
+        if (file && preview) preview.innerHTML = `<img src="${URL.createObjectURL(file)}" alt="معاينة الصورة المختارة">`;
+      });
+      form.querySelector('[data-home-image-upload]')?.addEventListener('click', async () => {
+        const id = toInt(row?.id);
+        const file = imageInput?.files?.[0];
+        if (!id) { notify('احفظ عنصر الصفحة الرئيسية أولًا ثم ارفع الصورة.', 'error'); return; }
+        if (!file) { notify('اختر صورة أولًا.', 'error'); return; }
+        const button = form.querySelector('[data-home-image-upload]');
+        button.disabled = true;
+        try {
+          const body = new FormData(); body.append('file', file);
+          const response = await fetch(routeUrl(`admin/android-app/home-elements/${id}/media`), { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', 'X-CSRF-Token': getCsrf() }, body });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok || !payload.success) throw new Error(payload.message || 'تعذر رفع الصورة.');
+          const media = payload.data?.media || {};
+          const pathInput = form.querySelector('[name="image_path"]');
+          if (pathInput) pathInput.value = media.path || '';
+          const preview = form.querySelector('[data-home-image-preview]');
+          if (preview) preview.innerHTML = media.path ? `<img src="${getAppBase()}/${esc(media.path)}?v=${Date.now()}" alt="معاينة الصورة" loading="lazy">` : '<span>لا توجد صورة</span>';
+          notify('تم رفع صورة الصفحة الرئيسية.', 'success');
+        } catch (error) { notify(error.message, 'error'); } finally { button.disabled = false; }
+      });
       bindSave(form, async () => {
         if (row) await request(`admin/android-app/home-elements/${toInt(row.id)}`, { method: 'PUT', body: JSON.stringify(collectElement(form)) });
         else await request('admin/android-app/home-elements', { method: 'POST', body: JSON.stringify(collectElement(form)) });
@@ -376,6 +483,58 @@
         button.disabled = false;
       }
     }));
+  };
+
+  /* ------------------------------ تبويب: خريطة المقاعد داخل Android ------------------------------ */
+
+  const loadSeatMap = async (panel) => {
+    const data = await request('admin/android-app');
+    const s = data.settings || {};
+    panel.innerHTML = `
+      <section class="panel">
+        <div class="panel-head"><div><h3>خريطة المقاعد داخل تطبيق Android</h3><span class="muted">تحكم في شكل خريطة المقاعد داخل تطبيق الهاتف فقط. هذه الإعدادات لا تغيّر مخطط الموقع أو بيانات الحجوزات.</span></div></div>
+        <div class="panel-body">
+          <div class="android-seat-map-note"><i class="bi bi-info-circle" aria-hidden="true"></i><span>سيستخدم التطبيق هذه القيم لبناء خريطة مقاعد مستقلة ومناسبة للهاتف، بينما تبقى حالة المقعد والتوفر من الخادم.</span></div>
+          <form data-seat-map-form class="form-grid">
+            ${selectField('قالب الخريطة', 'seat_map_template', [['web_like', 'قالب مشابه لخريطة اختيار المقاعد في الموقع'], ['mobile_compact', 'قالب مدمج للهاتف'], ['coach_shell', 'قالب حافلة مع هيكل واضح']], s.seat_map_template || 'web_like')}
+            ${selectField('نمط عرض الخريطة', 'seat_map_style', [['compact', 'مقاعد مدمجة مناسبة للهاتف'], ['grid', 'شبكة واضحة'], ['coach', 'مخطط حافلة مبسّط']], s.seat_map_style || 'compact')}
+            ${selectField('اتجاه الخريطة', 'seat_map_orientation', [['portrait', 'عمودي للهاتف'], ['landscape', 'أفقي عند الحاجة']], s.seat_map_orientation || 'portrait')}
+            ${textField('أقصى عدد أعمدة', 'seat_map_max_columns', toInt(s.seat_map_max_columns, 4), 'number', 'min="2" max="6"', 'ينتقل المقعد إلى صف جديد عند تجاوز العدد.')}
+            <div class="android-seat-numbering-heading wide"><h4>إعدادات ترقيم المقاعد</h4><p>تحدد شكل الرقم الظاهر داخل كل مقعد وترتيب توليد الأرقام في التطبيق.</p></div>
+            ${checkField('إظهار أرقام المقاعد', 'seat_numbering_visible', toInt(s.seat_numbering_visible, 1) === 1)}
+            ${selectField('صيغة الأرقام', 'seat_numbering_format', [['arabic', 'أرقام عربية ١ ٢ ٣'], ['western', 'أرقام لاتينية 1 2 3']], s.seat_numbering_format || 'arabic')}
+            ${textField('بادئة رقم المقعد', 'seat_numbering_prefix', s.seat_numbering_prefix || '', 'text', 'maxlength="12" placeholder="A-"', 'اختياري مثل A- أو VIP-.')}
+            ${textField('رقم البداية', 'seat_numbering_start', toInt(s.seat_numbering_start, 1), 'number', 'min="1" max="999"', 'أول رقم يظهر في الخريطة.')}
+            ${selectField('ترتيب الترقيم', 'seat_numbering_order', [['row_major', 'صفًا بعد صف'], ['column_major', 'عمودًا بعد عمود']], s.seat_numbering_order || 'row_major')}
+            ${checkField('إظهار اسم الصف بجانب الرقم', 'seat_numbering_show_row_label', toInt(s.seat_numbering_show_row_label, 0) === 1)}
+            ${checkField('إظهار مفتاح ألوان المقاعد', 'seat_map_show_legend', toInt(s.seat_map_show_legend, 1) === 1)}
+            ${checkField('إظهار السعر بجانب المقعد', 'seat_map_show_prices', toInt(s.seat_map_show_prices, 1) === 1)}
+            ${checkField('إظهار تصنيف الجنس للمقعد', 'seat_map_show_gender', toInt(s.seat_map_show_gender, 1) === 1)}
+            ${checkField('إظهار إطار الحافلة', 'seat_map_show_vehicle_shell', toInt(s.seat_map_show_vehicle_shell, 0) === 1)}
+            <div class="field"><button class="btn btn-primary" type="submit"><i class="bi bi-save2" aria-hidden="true"></i> حفظ إعدادات خريطة المقاعد</button><span class="settings-save-status" data-status></span></div>
+          </form>
+        </div>
+      </section>`;
+    const form = panel.querySelector('[data-seat-map-form]');
+    bindSave(form, async () => {
+      await request('admin/android-app', { method: 'PUT', body: JSON.stringify({
+        seat_map_template: val(form, 'seat_map_template'),
+        seat_map_style: val(form, 'seat_map_style'),
+        seat_map_orientation: val(form, 'seat_map_orientation'),
+        seat_map_max_columns: toInt(val(form, 'seat_map_max_columns'), 4),
+        seat_numbering_visible: checked(form, 'seat_numbering_visible'),
+        seat_numbering_format: val(form, 'seat_numbering_format'),
+        seat_numbering_prefix: val(form, 'seat_numbering_prefix'),
+        seat_numbering_start: toInt(val(form, 'seat_numbering_start'), 1),
+        seat_numbering_order: val(form, 'seat_numbering_order'),
+        seat_numbering_show_row_label: checked(form, 'seat_numbering_show_row_label'),
+        seat_map_show_legend: checked(form, 'seat_map_show_legend'),
+        seat_map_show_prices: checked(form, 'seat_map_show_prices'),
+        seat_map_show_gender: checked(form, 'seat_map_show_gender'),
+        seat_map_show_vehicle_shell: checked(form, 'seat_map_show_vehicle_shell'),
+      }) });
+      return 'تم حفظ إعدادات خريطة المقاعد.';
+    });
   };
 
   /* ------------------------------ تبويب: الاتصال بالخادم ------------------------------ */
@@ -566,6 +725,7 @@
     { key: 'identity', label: 'الهوية والإعدادات', icon: 'bi-palette', load: loadIdentity },
     { key: 'sections', label: 'الأقسام', icon: 'bi-grid-3x3-gap', load: loadSections },
     { key: 'home', label: 'الصفحة الرئيسية', icon: 'bi-house-door', load: loadHome },
+    { key: 'seat-map', label: 'خريطة المقاعد', icon: 'bi-grid-3x3', load: loadSeatMap },
     { key: 'connection', label: 'الاتصال بالخادم', icon: 'bi-plug', load: loadConnection },
     { key: 'versions', label: 'الإصدارات', icon: 'bi-box-seam', load: loadVersions },
     { key: 'errors', label: 'سجل الأخطاء', icon: 'bi-bug', load: loadErrors },
@@ -595,15 +755,17 @@
   const render = async (host) => {
     if (!host || typeof document === 'undefined') return;
     host.innerHTML = `
-      <section class="panel">
-        <div class="panel-head"><div><h3>إدارة تطبيق Android</h3><span class="muted">الهوية والأقسام والصفحة الرئيسية وإعدادات الاتصال والإصدارات وسجل الأخطاء.</span></div></div>
-        <div class="panel-body">
-          <nav class="android-app-tabs" aria-label="تبويبات إدارة تطبيق Android">
-            ${TABS.map((tab) => `<button type="button" class="btn btn-outline btn-sm" data-tab="${tab.key}"><i class="bi ${tab.icon}" aria-hidden="true"></i> ${esc(tab.label)}</button>`).join(' ')}
-          </nav>
-        </div>
-      </section>
-      <div data-tab-panel></div>`;
+      <div class="android-app-admin">
+        <section class="panel android-app-hero">
+          <div class="panel-head"><div><span class="android-app-eyebrow"><i class="bi bi-phone" aria-hidden="true"></i> لوحة تطبيق الهاتف</span><h3>إدارة تطبيق Android</h3><span class="muted">تحكم مباشر بالهوية والأقسام والصفحة الرئيسية والاتصال والإصدارات وسجل الأخطاء.</span></div><span class="android-app-badge">إعدادات تشغيلية</span></div>
+          <div class="panel-body">
+            <nav class="android-app-tabs" aria-label="تبويبات إدارة تطبيق Android">
+              ${TABS.map((tab) => `<button type="button" class="btn btn-outline btn-sm" data-tab="${tab.key}"><i class="bi ${tab.icon}" aria-hidden="true"></i> ${esc(tab.label)}</button>`).join(' ')}
+            </nav>
+          </div>
+        </section>
+        <div data-tab-panel></div>
+      </div>`;
     host.querySelectorAll('[data-tab]').forEach((button) => button.addEventListener('click', () => activate(host, button.dataset.tab)));
     await activate(host, activeTab);
   };

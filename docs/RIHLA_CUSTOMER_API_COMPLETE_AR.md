@@ -4,9 +4,15 @@
 > وأمثلة الطلب/الاستجابة وآلية المصادقة.
 > مستخرج مباشرة من كود المشروع الفعلي (الموجّه `api/v1/index.php` وخدمات `includes/*`).
 > **تاريخ الإعداد:** 2026-12-16
-> **آخر تحديث:** أُضيفت واجهات الإعدادات العامة (`settings/*`)، حالة التطبيق (`app/status`)، فحص الإصدار (`app/version`)،
+> **آخر تحديث:** 2026-12-19 — أُضيفت إعدادات التطبيق العامة وروابط الدعم والخصوصية والمتجر، والتحكم في التصفح
+> للزائر والإشعارات واللغة الافتراضية، كما أُضيف رفع صور الشعار/الإقلاع من لوحة الإدارة ومعاينتها.
+> أُضيفت أيضًا إعدادات مستقلة لخريطة المقاعد داخل تطبيق Android حتى لا ينسخ التطبيق تصميم خريطة المقاعد في الموقع.
+> وأُضيف رفع واستبدال صور عناصر الصفحة الرئيسية من تبويب «الصفحة الرئيسية».
+> أُضيف قالب مشابه لخريطة `choose-seats` مع إعدادات ترقيم المقاعد.
+> أُضيفت كذلك واجهات الإعدادات العامة (`settings/*`)، حالة التطبيق (`app/status`)، فحص الإصدار (`app/version`)،
 > تقارير الأخطاء (`app/error-reports`)، المسافرون المحفوظون (`me/passengers`)، رفع وثيقة الجواز (`documents/passport`)،
-> الأجهزة الموثوقة (`me/devices/*`)، والمنطقة الزمنية (`me/timezone`).
+> الأجهزة الموثوقة (`me/devices/*`)، والمنطقة الزمنية (`me/timezone`)، وأُضيف **القسم 24** (المرجع الإداري لإدارة تطبيق
+> Android من لوحة التحكم وخريطة انعكاسها على التطبيق وجداول قاعدة البيانات).
 
 ---
 
@@ -72,9 +78,20 @@
 
 ### م4.1 الإقلاع
 1. `GET app/status` → إن كان `maintenance_mode=true` اعرض `maintenance_message` وأوقف الميزات.
-2. `GET settings/android-app` → طبّق الاسم/الشعار/الألوان.
+2. `GET settings/android-app` → طبّق الاسم/الشعار/صور الإقلاع/الألوان وإعدادات اللغة والدعم.
+   - `logo_path`: شعار التطبيق داخل الواجهة.
+   - `splash_logo_path`: شعار فوق شاشة الإقلاع، ويمكن عرضه فوق `splash_image_path`.
+   - `splash_image_path`: خلفية شاشة الإقلاع؛ تعامل معها كصورة طولية أو بالحجم الذي يعيده الخادم، مع `ContentScale.Crop` أو ما يعادله.
+   - المسارات النسبية تبدأ من جذر المنصة، ويجب تحويلها إلى URL كامل قبل تحميلها.
+   - إذا كان المسار فارغًا استخدم شعارًا/خلفية احتياطية محلية دون تعطيل الإقلاع.
 3. `GET app/version?current=<نسخة التطبيق>` → `forced` = شاشة تحديث إجباري بلا تخطّي؛ `optional` = حوار قابل للتخطّي.
 4. `GET settings/android-app/home` + `settings/android-app/sections` → ابنِ الرئيسية.
+5. طبّق `default_language` عند أول تشغيل، ولا تمنع المستخدم من تغيير اللغة إذا كانت المنصة تسمح بذلك.
+6. اعرض بريد/هاتف الدعم وروابط الخصوصية والشروط والمتجر حسب القيم والرايات الراجعة من الخادم:
+   `show_support_contact`, `allow_guest_browsing`, `push_notifications_enabled`.
+7. خريطة المقاعد في Android مكوّن مستقل عن HTML/CSS الخاص بالموقع؛ طبّق `seat_map_*` من الإعدادات. يمكن اختيار
+   `seat_map_template=web_like` للحصول على قالب مشابه لخريطة `choose-seats`، مع إعادة بنائه كمكوّن Android أصلي.
+   اجعل المقاعد أزرارًا لمسّية واضحة، واستعمل `seat_map_max_columns` للتخطيط المتجاوب.
 
 ### م4.2 تسجيل الدخول مع OTP وتوثيق الجهاز
 1. ولّد `device_identifier` مرة واحدة واخزّنه آمنًا.
@@ -104,6 +121,8 @@
 - الألوان تُقرأ من `settings/android-app` (`primary_color`, `secondary_color`, `background_color`) مع قيم احتياطية محلية.
 - الخطوط: `Cairo` و`Tajawal`.
 - دعم RTL كامل + وضع داكن/فاتح.
+- الهوية البصرية ديناميكية من الخادم: لا تثبّت الشعار أو ألوان شاشة الإقلاع داخل التطبيق إذا كانت القيم متاحة من API.
+- اجعل شاشة الإقلاع بسيطة وسريعة: صورة خلفية اختيارية، شعار مركزي اختياري، واسم التطبيق دون مؤثرات ثقيلة.
 - مكوّنات أساسية: بطاقة رحلة، مخطط مقاعد، شريط حالة الحجز، حوار تأكيد، قائمة جانبية/شريط سفلي.
 
 ## م6) المتطلبات غير الوظيفية
@@ -134,6 +153,10 @@
 - [ ] إدارة المسافرين المحفوظين ورفع صورة الجواز يعملان (مع إخفاء رقم الجواز).
 - [ ] قائمة التذاكر وعرض التذكرة/QR والإشعارات تعمل.
 - [ ] الأمان: الجلسات وسجل النشاط والأجهزة الموثوقة تعمل.
+- [ ] شاشة الإقلاع تقرأ الصور الثلاثة من `settings/android-app`، وتستخدم بدائل محلية عند غيابها أو فشل تحميلها.
+- [ ] صفحة الحساب/المساعدة تعرض الدعم والخصوصية والشروط ورابط المتجر وفق الإعدادات والرايات الراجعة من الخادم.
+- [ ] التصفح قبل الدخول والإشعارات واللغة الافتراضية تتبع `allow_guest_browsing` و`push_notifications_enabled` و`default_language`.
+- [ ] خريطة المقاعد داخل Android تستخدم القالب والنمط والاتجاه والأعمدة وإعدادات الترقيم وفق `seat_map_*` و`seat_numbering_*`.
 - [ ] لا تظهر أي حقول مالية داخلية (`company_cost_amount` وغيرها) للمستخدم.
 
 ## م9) برومبت جاهز للنسخ إلى Google AI Studio
@@ -155,7 +178,12 @@
 7) لا تعتبر الدفع ناجحًا إلا من حالة الخادم (payments/attempts/{id}).
 8) أرسل X-Device-Id في كل الطلبات، ونفّذ تدفّق الأجهزة الموثوقة (me/devices/status → me/devices/trust).
 9) لا تظهر أي حقول مالية داخلية للمستخدم.
-10) عند أي غموض، ارجع إلى مرجع API المرفق ولا تخترع مسارات أو حقولًا.
+10) اجعل الهوية البصرية قابلة للتغيير من الخادم: logo_path وsplash_logo_path وsplash_image_path والألوان.
+11) استخدم support_email وsupport_phone وprivacy_url وterms_url وplay_store_url في صفحات المساعدة/حول التطبيق،
+    واحترم رايات السماح بالتصفح للزائر والإشعارات وإظهار الدعم.
+12) نفّذ خريطة المقاعد داخل Android كمكوّن مستقل عن تصميم الويب؛ اقرأ seat_map_template وseat_map_style
+    وseat_map_orientation وseat_map_max_columns ورايات seat_map_show_* وseat_numbering_* من settings/android-app.
+13) عند أي غموض، ارجع إلى مرجع API المرفق ولا تخترع مسارات أو حقولًا.
 
 التسليم: مشروع Gradle كامل قابل للبناء + شاشات + ViewModels + طبقة شبكة + توطين + اختبارات وحدة أساسية.
 ```
@@ -765,7 +793,40 @@ customer_email, customer_phone, payment_channel, payment_bank_id, cancellation_r
 ### 12.1 كائن `settings.android-app` (هوية التطبيق)
 
 `app_name, logo_path, splash_logo_path, splash_image_path, primary_color, secondary_color, background_color,
-intro_text, api_version, connect_timeout_seconds, response_timeout_seconds, maintenance_mode (bool), maintenance_message`.
+intro_text, support_email, support_phone, privacy_url, terms_url, play_store_url, default_language,
+allow_guest_browsing (bool), push_notifications_enabled (bool), show_support_contact (bool), api_version,
+seat_map_style, seat_map_template, seat_map_orientation, seat_map_show_legend (bool), seat_map_show_prices (bool),
+seat_map_show_gender (bool), seat_map_show_vehicle_shell (bool), seat_map_max_columns, seat_numbering_visible (bool),
+seat_numbering_format, seat_numbering_prefix, seat_numbering_start, seat_numbering_order, seat_numbering_show_row_label (bool),
+connect_timeout_seconds, response_timeout_seconds, maintenance_mode (bool), maintenance_message`.
+
+**تعليمات الصور والروابط للتطبيق:**
+
+- `logo_path` و`splash_logo_path` و`splash_image_path` قد تكون مسارات نسبية مثل
+  `uploads/android/...`؛ ابنِ الرابط من `API_BASE`/جذر المنصة ولا تعرض المسار النصي للمستخدم.
+- استخدم تحميلًا كسولًا للصور داخل الصفحات، وذاكرة تخزين مؤقت معقولة، وبديلًا محليًا عند فشل الشبكة.
+- `default_language` يعيد عادةً `ar` أو `en`، والرايات المنطقية تتحكم في إظهار المزايا لا في صلاحيات الخادم.
+- إذا كان `allow_guest_browsing=false` فاسمح بشاشة الإقلاع/الدخول فقط واطلب تسجيل الدخول قبل المحتوى المحمي.
+- إذا كان `push_notifications_enabled=false` فلا تعرض إعدادات تفعيل الإشعارات داخل التطبيق.
+- إذا كان `show_support_contact=false` أخفِ بريد وهاتف الدعم، مع إبقاء روابط الخصوصية والشروط حسب وجودها.
+
+**إعدادات خريطة المقاعد في Android:**
+
+- `seat_map_style`: `compact` (الافتراضي، مناسب للهاتف) أو `grid` أو `coach`.
+- `seat_map_template`: `web_like` (قالب مشابه لصفحة اختيار المقاعد في الموقع) أو `mobile_compact` أو `coach_shell`.
+- `seat_map_orientation`: `portrait` (الافتراضي) أو `landscape`.
+- `seat_map_max_columns`: عدد الأعمدة، بين 2 و6، ويُستخدم مع أحجام الشاشات المختلفة.
+- `seat_map_show_legend`: إظهار مفتاح الألوان (متاح/محجوز/مختار/غير متاح).
+- `seat_map_show_prices`: إظهار سعر المقعد عند توفره.
+- `seat_map_show_gender`: إظهار تصنيف الجنس عند إعادته من بيانات المقعد.
+- `seat_map_show_vehicle_shell`: إظهار إطار/هيكل الحافلة اختياريًا؛ الافتراضي مخفي لتجنب شكل صفحة الويب.
+- `seat_numbering_visible`: إظهار أو إخفاء أرقام المقاعد.
+- `seat_numbering_format`: `arabic` للأرقام العربية أو `western` للأرقام اللاتينية.
+- `seat_numbering_prefix`: بادئة اختيارية مثل `A-` أو `VIP-`.
+- `seat_numbering_start`: رقم البداية من 1 إلى 999.
+- `seat_numbering_order`: `row_major` للترقيم صفًا بعد صف أو `column_major` عمودًا بعد عمود.
+- `seat_numbering_show_row_label`: إظهار اسم/رقم الصف بجانب رقم المقعد.
+- هذه الإعدادات تغيّر العرض فقط؛ حالة المقعد والتوفر والحجز مصدرها `trips/{id}/seats` والخادم هو مصدر الحقيقة.
 
 ### 12.2 كائن حقل المسافر (`settings/passenger-fields`)
 
@@ -1101,7 +1162,143 @@ android:usesCleartextTraffic="true"
 
 ---
 
+## 24) المرجع الإداري: إدارة تطبيق Android من لوحة التحكم
+
+> **تنبيه نطاق:** واجهات هذا القسم **إدارية فقط** (لوحة التحكم) وتتطلب جلسة مدير + CSRF.
+> **يجب ألّا يستدعيها تطبيق العميل إطلاقًا.** وظيفتها ضبط المحتوى الذي يستهلكه التطبيق عبر الواجهات العامة في القسم 12.
+> المصدر: `admin/android_app.php` + `assets/js/admin-android-app.js` + `includes/AndroidAppSettingsService.php` و`AndroidAppSectionService.php` و`AndroidAppVersionService.php` و`AndroidErrorReportService.php`.
+
+### 24.1 صفحة الإدارة وتبويباتها
+
+صفحة `admin/android_app.php` تعرض ستة تبويبات؛ كل تبويب يقرأ/يكتب مجموعة معيّنة في قاعدة البيانات:
+
+| التبويب | الواجهة الإدارية | الصلاحية المطلوبة | الجدول |
+|---|---|---|---|
+| الهوية والإعدادات | `GET/PUT admin/android-app` | `manage_android_app` | `android_app_settings` |
+| رفع صور الهوية | `POST admin/android-app/media` (multipart) | `manage_android_app` | `android_app_settings` + `uploads/android/` |
+| الأقسام | `GET/POST/PUT/DELETE admin/android-app/sections` (+ `.../reorder`، `.../{id}/toggle`) | `manage_android_app` | `android_app_sections` |
+| الصفحة الرئيسية | `GET/POST/PUT/DELETE admin/android-app/home-elements` (+ `.../reorder`، `.../{id}/toggle`) | `manage_android_app` | `android_app_home_elements` |
+| الاتصال بالخادم | `PUT admin/android-app` + `POST admin/android-app/test-connection` | `manage_android_app` / `manage_android_connection` | `android_app_settings` |
+| الإصدارات | `GET/PUT admin/android-app/versions` | `manage_app_versions` | `android_app_versions` |
+| سجل الأخطاء | `GET admin/error-reports` (+ `/stats`) و`PUT admin/error-reports/{id}/status` | `manage_error_reports` | `android_app_error_reports` |
+
+**ملاحظة أمنية:** اختبار الاتصال (`test-connection`) لا يُنفَّذ إلا على عنوان ضمن قائمة المضيفين الموثوقين
+(`trusted_api_hosts`) لمنع هجمات SSRF؛ وإن كانت القائمة فارغة يُسمح بالمضيف المحلي فقط (بيئة تطوير).
+
+### 24.1.1 رفع صور التطبيق
+
+توجد في تبويب «الهوية والإعدادات» ثلاثة حقول للصور، ولكل حقل معاينة مربعة صغيرة وزر رفع:
+
+| الحقل | قيمة `slot` | الاستخدام |
+|---|---|---|
+| `logo_path` | `logo` | شعار التطبيق داخل الواجهات |
+| `splash_logo_path` | `splash_logo` | الشعار المركزي في شاشة الإقلاع |
+| `splash_image_path` | `splash_image` | خلفية شاشة الإقلاع |
+
+**طلب الرفع:**
+
+```http
+POST {API_BASE}/index.php?route=admin%2Fandroid-app%2Fmedia
+Content-Type: multipart/form-data
+X-CSRF-Token: <csrf-token>
+
+slot=logo|splash_logo|splash_image
+file=<image>
+```
+
+- الرفع إداري فقط ويتطلب جلسة مدير وصلاحية `manage_android_app` وCSRF صالحًا.
+- الأنواع المقبولة: JPG وPNG وWEBP، والحجم الأقصى 8 ميغابايت، والأبعاد القصوى 6000×6000.
+- الاستجابة الناجحة: `{ success:true, data:{ media:{ slot, path, settings:{...} }, csrf_token }`؛ قيمة `path` هي المسار الذي يجب حفظه في الحقل المطابق.
+- بعد نجاح الرفع حدّث قيمة المسار في إعدادات الهوية واحفظها عبر `PUT admin/android-app` عند الحاجة.
+- تطبيق Android لا يستدعي مسار الرفع الإداري؛ هو يقرأ المسارات الناتجة فقط من `GET settings/android-app`.
+
+### 24.1.2 التحكم في صورة الصفحة الرئيسية
+
+في تبويب «الصفحة الرئيسية» يمكن تعديل عنصر `banner` أو إضافة عنصر جديد، ثم حفظه واستبدال صورته من خلال معاينة
+وزر «رفع/استبدال الصورة». صورة العنصر تُعاد للتطبيق عبر `GET settings/android-app/home` في الحقل `image_path`.
+
+**طلب رفع صورة عنصر موجود:**
+
+```http
+POST {API_BASE}/index.php?route=admin%2Fandroid-app%2Fhome-elements%2F{element_id}%2Fmedia
+Content-Type: multipart/form-data
+X-CSRF-Token: <csrf-token>
+
+file=<image>
+```
+
+- يتطلب جلسة مدير وصلاحية `manage_android_app` وCSRF صالحًا.
+- الأنواع المقبولة JPG وPNG وWEBP، والحجم الأقصى 8 ميغابايت، والأبعاد القصوى 6000×6000.
+- يجب حفظ العنصر أولًا إذا كان جديدًا، ثم رفع الصورة باستخدام `element_id`.
+- لا تجعل التطبيق يثبت صورة الصفحة الرئيسية داخل APK؛ استخدم `image_path` القادم من الخادم مع صورة احتياطية عند الفشل.
+
+### 24.2 خريطة: ما يضبطه المدير ← ما يقرأه التطبيق
+
+| ما يضبطه المدير (القسم 24.1) | الواجهة العامة التي يقرأها التطبيق | الأثر في التطبيق |
+|---|---|---|
+| الاسم + الشعار + شعارات/صور الإقلاع + الألوان + النص التعريفي | `settings/android-app` | شاشة البداية والهوية البصرية |
+| بريد/هاتف الدعم وروابط الخصوصية والشروط والمتجر | `settings/android-app` | صفحات الحساب والمساعدة وحول التطبيق |
+| اللغة الافتراضية والسماح بتصفح الزائر والإشعارات وإظهار الدعم | `settings/android-app` | سلوك الواجهة والمزايا الاختيارية |
+| نمط خريطة المقاعد واتجاهها وأعمدتها وتفاصيلها | `settings/android-app` | خريطة مقاعد Android مستقلة عن تصميم `choose-seats` في الموقع |
+| `maintenance_mode` + `maintenance_message` | `app/status` و`settings/android-app` | شاشة/رسالة الصيانة |
+| الأقسام (+ `is_visible`, `show_on_home`, `show_in_nav`, `requires_login`) | `settings/android-app/sections` | الصفحة الرئيسية وشريط التنقّل (سفلي/جانبي) |
+| عناصر الرئيسية (`banner` \| `text` \| `quick_link`) | `settings/android-app/home` | بانرات/نصوص/روابط سريعة |
+| الإصدارات (`latest_version`, `min_supported_version`, `update_type`, `update_url`, `update_message`) | `app/version` | حوار/شاشة التحديث |
+| مراجعة الأخطاء وحالتها | التطبيق **يرسل** عبر `app/error-reports`؛ والمدير يراجعها في اللوحة | — |
+
+**قاعدة مهمة:** يظهر القسم/العنصر للتطبيق فقط عند `is_visible = 1`؛ وبقية الأعلام تتحكم في مكان العرض
+(الرئيسية / شريط التنقّل / طلب تسجيل الدخول).
+
+### 24.3 جداول قاعدة البيانات (من المخطط الفعلي)
+
+**`android_app_settings`** (صف واحد `id = 1`):
+`app_name, logo_path, splash_logo_path, splash_image_path, primary_color, secondary_color, background_color,
+intro_text, support_email, support_phone, privacy_url, terms_url, play_store_url, default_language,
+allow_guest_browsing, push_notifications_enabled, show_support_contact, api_url_development, api_url_staging,
+seat_map_style, seat_map_template, seat_map_orientation, seat_map_show_legend, seat_map_show_prices, seat_map_show_gender,
+seat_map_show_vehicle_shell, seat_map_max_columns, seat_numbering_visible, seat_numbering_format, seat_numbering_prefix,
+seat_numbering_start, seat_numbering_order, seat_numbering_show_row_label,
+api_url_production, api_version, connect_timeout_seconds, response_timeout_seconds, maintenance_mode, maintenance_message, last_connection_test_at,
+last_connection_test_status, trusted_api_hosts (JSON), updated_by, updated_at`.
+
+**`android_app_sections`**:
+`id, section_key (UNIQUE), title_ar, title_en, description_ar, description_en, icon, image_path, is_visible,
+show_on_home, show_in_nav, requires_login, sort_order, created_at, updated_at`.
+
+**`android_app_home_elements`**:
+`id, element_type ENUM('banner','text','quick_link'), title_ar, title_en, body_ar, body_en, image_path,
+link_url, link_target, is_visible, sort_order, created_at, updated_at`.
+
+**`android_app_versions`** (صف واحد `id = 1`):
+`id, latest_version, min_supported_version, update_type ENUM('none','optional','forced'), update_message,
+update_url, updated_by, updated_at`.
+
+**`android_app_error_reports`**:
+`id, user_id (NULL = زائر مجهول), occurred_at, device_type, device_model, os_version, app_version, screen,
+operation, error_code, message, details_json (يُنقّى من الأسرار على الخادم), status ENUM('new','reviewing','fixed','unreproducible'),
+reviewed_by, reviewed_at, created_at`.
+
+### 24.4 نتائج التحقق الفعلي (2026-12-19)
+
+- **حاجز الأمان:** طلب `admin/android_app.php` بلا جلسة → **302** إلى `login.php?return=admin%2Fandroid_app.php` (سلوك سليم).
+- **الصلاحيات موجودة في قاعدة البيانات** (وحدة `android`): `manage_android_app`, `manage_android_connection`,
+  `manage_app_versions`, `manage_error_reports` (إضافةً إلى `manage_settings`).
+- **الجداول موجودة وتحتوي بيانات مبدئية:**
+  - `android_app_settings`: صف واحد (`app_name = رِحلة`, `api_version = v1`, `maintenance_mode = 0`).
+  - `android_app_sections`: 8 صفوف (`home, trips, bookings, tickets, saved_passengers, profile, support, about`).
+  - `android_app_home_elements`: 3 صفوف (بنر ترحيبي + رابطا «اتصل بنا» و«الأسئلة الشائعة»).
+  - `android_app_versions`: صف واحد (`1.0.0 / 1.0.0 / none`).
+  - `android_app_error_reports`: صف واحد (تجريبي).
+- **إعدادات خريطة المقاعد:** أضيفت أعمدة `seat_map_*` إلى `android_app_settings` بقيم افتراضية آمنة للهاتف
+  (`compact`, `portrait`, 4 أعمدة، ومفتاح الألوان والأسعار وتصنيف الجنس مفعّل، وإطار الحافلة مخفي).
+
+**الخلاصة:** النظام الإداري لإدارة تطبيق Android متكامل (صفحة + واجهات + صلاحيات + جداول + بيانات مبدئية) ويعمل ضمن حاجز الأمان.
+أي تغيير يجريه المدير هنا ينعكس مباشرةً على ما يقرأه التطبيق من الواجهات العامة في **القسم 12**.
+
+---
+
 > **حالة التوثيق:** تم استخراج هذه الواجهات من فحص فعلي للموجّه `api/v1/index.php` وخدمات
 > `includes/*` (بما فيها واجهات الإعدادات العامة والمسافرين المحفوظين والأجهزة الموثوقة ووثيقة الجواز
 > والمنطقة الزمنية في الأقسام 12–16). الواجهات الخارجية عن نطاق العملاء (admin/agent/company/CMS إدارة)
-> مستثناة بحسب المطلوب، وليست كل مسارات النظام موثّقة هنا.
+> مستثناة بحسب المطلوب، باستثناء **القسم 24** الذي يوثّق الجانب الإداري لإدارة تطبيق Android من لوحة التحكم
+> (مرجعيًا فقط — لا يستدعيه التطبيق)، وليست كل مسارات النظام موثّقة هنا.

@@ -153,6 +153,44 @@ final class AndroidAppSectionService
         return $this->presentElement($this->findElement($id) ?? []);
     }
 
+    /** رفع صورة عنصر في الصفحة الرئيسية بعد إنشاء العنصر. */
+    public function uploadElementImage(array $actor, int $id, array $file): array
+    {
+        $this->assertManage($actor);
+        $existing = $this->findElement($id);
+        if ($existing === null) Response::error('عنصر الصفحة الرئيسية غير موجود.', 'NOT_FOUND', 404);
+        if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file((string) ($file['tmp_name'] ?? ''))) {
+            Response::error('تعذر قراءة ملف الصورة المرفوع.', 'UPLOAD_ERROR', 422);
+        }
+        if ((int) ($file['size'] ?? 0) < 1 || (int) $file['size'] > 8 * 1024 * 1024) {
+            Response::error('حجم الصورة يجب أن يكون حتى 8 ميغابايت.', 'UPLOAD_SIZE', 422);
+        }
+        $image = @getimagesize((string) $file['tmp_name']);
+        $mime = (string) ($image['mime'] ?? '');
+        $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+        if (!isset($extensions[$mime]) || (int) ($image[0] ?? 0) > 6000 || (int) ($image[1] ?? 0) > 6000) {
+            Response::error('استخدم صورة JPG أو PNG أو WEBP بأبعاد مناسبة.', 'UPLOAD_TYPE', 422);
+        }
+        $directory = dirname(__DIR__) . '/uploads/android/home';
+        if (!is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory)) {
+            Response::error('تعذر تجهيز مجلد صور الصفحة الرئيسية.', 'UPLOAD_STORAGE', 500);
+        }
+        $root = dirname(__DIR__) . '/uploads';
+        $htaccess = $root . '/.htaccess';
+        if (!file_exists($htaccess)) {
+            @file_put_contents($htaccess, "Options -Indexes\n<FilesMatch \"\\.(php|phtml|phar|php[0-9]*)$\">\nRequire all denied\n</FilesMatch>\n");
+        }
+        $relative = 'uploads/android/home/element_' . $id . '_' . bin2hex(random_bytes(6)) . '.' . $extensions[$mime];
+        $target = dirname(__DIR__) . '/' . $relative;
+        if (!move_uploaded_file((string) $file['tmp_name'], $target)) {
+            Response::error('تعذر حفظ صورة الصفحة الرئيسية.', 'UPLOAD_STORAGE', 500);
+        }
+        $this->database->pdo()->prepare('UPDATE android_app_home_elements SET image_path = :path WHERE id = :id')
+            ->execute(['path' => $relative, 'id' => $id]);
+        (new AuditLogger($this->database))->log((int) $actor['id'], null, 'android_home_element_image_uploaded', 'android_app_home_element', $id, ['image_path' => $existing['image_path'] ?? null], ['image_path' => $relative]);
+        return ['id' => $id, 'path' => $relative, 'element' => $this->presentElement($this->findElement($id) ?? [])];
+    }
+
     public function toggleElement(array $actor, int $id): array
     {
         $this->assertManage($actor);

@@ -30,6 +30,29 @@
       "secondary_color": "#111111",
       "background_color": "#ffffff",
       "intro_text": "تطبيق رِحلة لحجز تذاكر الحافلات.",
+      "support_email": "",
+      "support_phone": "",
+      "privacy_url": "",
+      "terms_url": "",
+      "play_store_url": "",
+      "default_language": "ar",
+      "allow_guest_browsing": true,
+      "push_notifications_enabled": true,
+      "show_support_contact": true,
+      "seat_map_style": "compact",
+      "seat_map_template": "web_like",
+      "seat_map_orientation": "portrait",
+      "seat_map_show_legend": true,
+      "seat_map_show_prices": true,
+      "seat_map_show_gender": true,
+      "seat_map_show_vehicle_shell": false,
+      "seat_map_max_columns": 4,
+      "seat_numbering_visible": true,
+      "seat_numbering_format": "arabic",
+      "seat_numbering_prefix": "",
+      "seat_numbering_start": 1,
+      "seat_numbering_order": "row_major",
+      "seat_numbering_show_row_label": false,
       "api_version": "v1",
       "connect_timeout_seconds": 15,
       "response_timeout_seconds": 30,
@@ -88,6 +111,7 @@
 ```
 
 **منطق `evaluate`:**
+
 - نسخة أدنى من `min_supported_version` → `update_type = "forced"`, `force_update = true`.
 - `optional` والتطبيق محدّث (`>= latest`) → `none`.
 - `forced` والتطبيق محدّث → `none`.
@@ -151,6 +175,9 @@
 
 - `element_type` ∈ `banner` | `text` | `quick_link`.
 - `link_url` يقبل مسارات نسبية تبدأ بـ `/` أو روابط `http/https` فقط.
+- `image_path` في عنصر `banner` هو صورة البانر التي يضبطها المدير من لوحة التحكم، ويجب على التطبيق تحميلها من جذر المنصة مع بديل محلي عند الفشل.
+- خريطة المقاعد في التطبيق تقرأ `seat_map_template=web_like` عند الحاجة إلى قالب مشابه لصفحة اختيار المقاعد، لكن تُبنى كمكوّن Android أصلي.
+- إعدادات الترقيم (`seat_numbering_*`) تتحكم في ظهور الأرقام وصيغتها والبادئة ورقم البداية وترتيب الترقيم.
 
 ---
 
@@ -163,6 +190,7 @@
 | عرض | GET | `admin/android-app` |
 | حفظ | PUT | `admin/android-app` |
 | اختبار الاتصال | POST | `admin/android-app/test-connection` (صلاحية `manage_android_connection`) |
+| رفع صورة عنصر الصفحة الرئيسية | POST multipart | `admin/android-app/home-elements/{id}/media` |
 
 **جسم الحفظ (PUT):**
 
@@ -186,6 +214,7 @@
 ```
 
 **قيود من الكود:**
+
 - الألوان تُقبل فقط إن طابقت `^#[0-9a-fA-F]{3,8}$` وإلا يُستخدم الافتراضي.
 - العناوين تُقبل فقط إن كانت `FILTER_VALIDATE_URL` صالحة.
 - `connect_timeout_seconds` بين 5 و120، و`response_timeout_seconds` بين 5 و300.
