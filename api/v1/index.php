@@ -10,25 +10,27 @@ error_reporting(E_ALL);
 set_exception_handler(function (\Throwable $e) use ($appConfig) {
     error_log(sprintf('Rihla API exception: %s in %s:%d', $e->getMessage(), $e->getFile(), $e->getLine()));
     $isLocal = (string) ($appConfig['environment'] ?? '') === 'local';
+    // ملاحظة: هذا المعالج يُعرَّف قبل أسطر use؛ لذا نستخدم الاسم الكامل للصنف (FQCN)
+    // لضمان توفر App\Includes\Response أثناء معالجة الاستثناء بدل انهيار المعالج نفسه.
     // أخطاء قاعدة البيانات: ترجَمها إلى رسائل واضحة قابلة للتنفيذ بدل الرسالة العامة.
     if ($e instanceof \PDOException) {
         $sqlState = (string) $e->getCode();
         $raw = $e->getMessage();
         if (str_starts_with($sqlState, '23')) {
             if (stripos($raw, 'Duplicate entry') !== false) {
-                Response::error('البيانات مُسجّلة مسبقًا (قيمة مكرّرة). تحقّق من الحقول الفريدة مثل الرمز أو الكود ثم أعد المحاولة.', 'DUPLICATE_ENTRY', 409, ['hint' => 'استخدم رمزًا مختلفًا أو عدّل السجل القائم بدل إضافة سجل مكرر.']);
+                \App\Includes\Response::error('البيانات مُسجّلة مسبقًا (قيمة مكرّرة). تحقّق من الحقول الفريدة مثل الرمز أو الكود ثم أعد المحاولة.', 'DUPLICATE_ENTRY', 409, ['hint' => 'استخدم رمزًا مختلفًا أو عدّل السجل القائم بدل إضافة سجل مكرر.']);
             }
             if (stripos($raw, 'foreign key') !== false) {
-                Response::error('لا يمكن إتمام العملية لوجود سجلات مرتبطة بهذا العنصر.', 'DEPENDENCY_EXISTS', 409, ['hint' => 'أزل الارتباطات أو أوقف العنصر بدلًا من حذفه.']);
+                \App\Includes\Response::error('لا يمكن إتمام العملية لوجود سجلات مرتبطة بهذا العنصر.', 'DEPENDENCY_EXISTS', 409, ['hint' => 'أزل الارتباطات أو أوقف العنصر بدلًا من حذفه.']);
             }
-            Response::error('البيانات المدخلة تتعارض مع قيود قاعدة البيانات.', 'DATA_INTEGRITY_VIOLATION', 409, ['hint' => 'راجع الحقول المطلوبة والقيم الفريدة ثم أعد المحاولة.']);
+            \App\Includes\Response::error('البيانات المدخلة تتعارض مع قيود قاعدة البيانات.', 'DATA_INTEGRITY_VIOLATION', 409, ['hint' => 'راجع الحقول المطلوبة والقيم الفريدة ثم أعد المحاولة.']);
         }
-        Response::error('تعذّر تنفيذ العملية على قاعدة البيانات.', 'DATABASE_ERROR', 500, ['hint' => 'تحقّق من اتصال قاعدة البيانات أو بنية الجداول، وإذا تكرّر الخطأ راجع سجل الخادم.']);
+        \App\Includes\Response::error('تعذّر تنفيذ العملية على قاعدة البيانات.', 'DATABASE_ERROR', 500, ['hint' => 'تحقّق من اتصال قاعدة البيانات أو بنية الجداول، وإذا تكرّر الخطأ راجع سجل الخادم.']);
     }
     if ($e instanceof \JsonException) {
-        Response::error('تعذّر تحليل بيانات الطلب. تأكّد من إرسال JSON صالح.', 'INVALID_JSON', 400, ['hint' => 'أعد تحميل الصفحة ثم كرّر العملية.']);
+        \App\Includes\Response::error('تعذّر تحليل بيانات الطلب. تأكّد من إرسال JSON صالح.', 'INVALID_JSON', 400, ['hint' => 'أعد تحميل الصفحة ثم كرّر العملية.']);
     }
-    Response::error(
+    \App\Includes\Response::error(
         $isLocal ? ('خطأ غير متوقع: ' . $e->getMessage()) : 'حدث خطأ غير متوقع في الخادم.',
         'INTERNAL_SERVER_ERROR',
         500,
@@ -978,7 +980,7 @@ if (preg_match('#^bookings/(\d+)$#', $route, $matches) === 1 && $method === 'DEL
     Security::assertCsrf();
     $actor = $auth->requireUser();
     $bookingService->deleteBooking($actor, (int) $matches[1]);
-    Response::success('تم حذف الحجز وتصحيح رصيد الوكيل.');
+    Response::success('تم حذف الحجز (حذف منطقي) وعكس أثره على محفظة الوكيل.');
 }
 
 if (preg_match('#^bookings/(\d+)/passengers$#', $route, $matches) === 1 && $method === 'PUT') {
@@ -1045,7 +1047,7 @@ if ($route === 'tickets' && $method === 'GET') {
         $filters[] = "{$column} {$operator} :{$field}";
         $params[$field] = $value;
     }
-    $where = $scope . ($filters === [] ? '' : ' AND ' . implode(' AND ', $filters));
+    $where = $scope . " AND b.status <> 'deleted'" . ($filters === [] ? '' : ' AND ' . implode(' AND ', $filters));
     $tickets = $database->pdo()->prepare(
         "SELECT tk.id, tk.ticket_number, tk.status, tk.qr_token, tk.issued_at, tk.amount, cu.code AS currency_code, cu.symbol_ar AS currency_symbol,
                 b.booking_number, b.status AS booking_status, b.payment_status, b.created_at AS booking_created_at, b.source AS booking_source,
@@ -1667,6 +1669,12 @@ if ($route === 'admin/company-finance/expenses' && $method === 'POST') {
     Response::success('تم تسجيل مصروف الشركة.', ['expense' => $companyFinance->createExpense($actor, Security::jsonInput())], 201);
 }
 
+if (preg_match('#^admin/company-finance/expenses/(\d+)/cancel$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    Response::success('تم إلغاء المصروف وعكس قيده المحاسبي.', ['expense' => $companyFinance->cancelExpense($actor, (int) $matches[1])]);
+}
+
 if ($route === 'admin/company-finance/summary' && $method === 'GET') {
     $actor = $auth->requireUser();
     if (!in_array('super_admin', $actor['roles'], true) && !in_array('manage_payments', $actor['permissions'], true) && !in_array('view_financial_reports', $actor['permissions'], true)) {
@@ -1695,6 +1703,23 @@ if ($route === 'admin/company-finance/settings' && $method === 'PUT') {
         Response::error('معرّف الشركة غير صالح.', 'VALIDATION_ERROR', 422);
     }
     Response::success('تم حفظ إعدادات الشركة المالية.', ['settings' => $companyFinance->updateSettings($actor, (int) $companyId, Security::jsonInput()), 'csrf_token' => Security::csrfToken()]);
+}
+
+if ($route === 'admin/company-finance/trial-balance' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    if (!in_array('super_admin', $actor['roles'], true) && !in_array('manage_payments', $actor['permissions'], true) && !in_array('view_financial_reports', $actor['permissions'], true) && !in_array('view_company_finance', $actor['permissions'], true)) {
+        Response::error('لا تملك صلاحية عرض ميزان المراجعة.', 'FORBIDDEN', 403);
+    }
+    $requestedCompanyId = filter_var($_GET['company_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    Response::success('تم جلب ميزان المراجعة.', $companyFinance->trialBalance($actor, $requestedCompanyId === false ? null : $requestedCompanyId));
+}
+
+if ($route === 'admin/company-finance/integrity' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    if (!in_array('super_admin', $actor['roles'], true) && !in_array('manage_payments', $actor['permissions'], true) && !in_array('view_financial_reports', $actor['permissions'], true) && !in_array('view_company_finance', $actor['permissions'], true)) {
+        Response::error('لا تملك صلاحية عرض فحص سلامة القيود المحاسبية.', 'FORBIDDEN', 403);
+    }
+    Response::success('تم جلب فحص سلامة القيود المحاسبية.', $companyFinance->integrity($actor));
 }
 
 if ($route === 'admin/company-reviews' && $method === 'GET') {
@@ -2520,6 +2545,13 @@ if ($route === 'admin/android-app' && $method === 'PUT') {
     Response::success('تم حفظ إعدادات تطبيق Android.', ['settings' => $androidSettings->update($actor, Security::jsonInput())]);
 }
 
+if ($route === 'admin/android-app/media' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    $media = $androidSettings->uploadImage($actor, (string) ($_POST['slot'] ?? ''), $_FILES['file'] ?? []);
+    Response::success('تم رفع صورة تطبيق Android.', ['media' => $media, 'csrf_token' => Security::csrfToken()]);
+}
+
 if ($route === 'admin/android-app/test-connection' && $method === 'POST') {
     Security::assertCsrf();
     $actor = $auth->requirePermissions(['manage_android_connection']);
@@ -2587,6 +2619,13 @@ if ($route === 'admin/android-app/home-elements' && $method === 'POST') {
     Security::assertCsrf();
     $actor = $auth->requirePermissions(['manage_android_app']);
     Response::success('تمت إضافة العنصر.', ['element' => $androidSections->createElement($actor, Security::jsonInput())], 201);
+}
+
+if (preg_match('#^admin/android-app/home-elements/(\d+)/media$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    $media = $androidSections->uploadElementImage($actor, (int) $matches[1], $_FILES['file'] ?? []);
+    Response::success('تم رفع صورة عنصر الصفحة الرئيسية.', ['media' => $media, 'csrf_token' => Security::csrfToken()]);
 }
 
 if ($route === 'admin/android-app/home-elements/reorder' && $method === 'POST') {

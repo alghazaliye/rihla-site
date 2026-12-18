@@ -44,6 +44,29 @@ final class AndroidAppSettingsService
             'secondary_color' => (string) ($row['secondary_color'] ?? '#111111'),
             'background_color' => (string) ($row['background_color'] ?? '#ffffff'),
             'intro_text' => (string) ($row['intro_text'] ?? ''),
+            'support_email' => (string) ($row['support_email'] ?? ''),
+            'support_phone' => (string) ($row['support_phone'] ?? ''),
+            'privacy_url' => (string) ($row['privacy_url'] ?? ''),
+            'terms_url' => (string) ($row['terms_url'] ?? ''),
+            'play_store_url' => (string) ($row['play_store_url'] ?? ''),
+            'default_language' => (string) ($row['default_language'] ?? 'ar'),
+            'allow_guest_browsing' => (int) ($row['allow_guest_browsing'] ?? 1) === 1,
+            'push_notifications_enabled' => (int) ($row['push_notifications_enabled'] ?? 1) === 1,
+            'show_support_contact' => (int) ($row['show_support_contact'] ?? 1) === 1,
+            'seat_map_style' => $this->seatMapStyle($row['seat_map_style'] ?? 'compact'),
+            'seat_map_template' => $this->seatMapTemplate($row['seat_map_template'] ?? 'web_like'),
+            'seat_map_orientation' => $this->seatMapOrientation($row['seat_map_orientation'] ?? 'portrait'),
+            'seat_map_show_legend' => (int) ($row['seat_map_show_legend'] ?? 1) === 1,
+            'seat_map_show_prices' => (int) ($row['seat_map_show_prices'] ?? 1) === 1,
+            'seat_map_show_gender' => (int) ($row['seat_map_show_gender'] ?? 1) === 1,
+            'seat_map_show_vehicle_shell' => (int) ($row['seat_map_show_vehicle_shell'] ?? 0) === 1,
+            'seat_map_max_columns' => (int) ($row['seat_map_max_columns'] ?? 4),
+            'seat_numbering_visible' => (int) ($row['seat_numbering_visible'] ?? 1) === 1,
+            'seat_numbering_format' => $this->seatNumberingFormat($row['seat_numbering_format'] ?? 'arabic'),
+            'seat_numbering_prefix' => (string) ($row['seat_numbering_prefix'] ?? ''),
+            'seat_numbering_start' => (int) ($row['seat_numbering_start'] ?? 1),
+            'seat_numbering_order' => $this->seatNumberingOrder($row['seat_numbering_order'] ?? 'row_major'),
+            'seat_numbering_show_row_label' => (int) ($row['seat_numbering_show_row_label'] ?? 0) === 1,
             'api_version' => (string) ($row['api_version'] ?? 'v1'),
             'connect_timeout_seconds' => (int) ($row['connect_timeout_seconds'] ?? 15),
             'response_timeout_seconds' => (int) ($row['response_timeout_seconds'] ?? 30),
@@ -65,6 +88,29 @@ final class AndroidAppSettingsService
             'secondary_color' => $this->color($input['secondary_color'] ?? $existing['secondary_color'] ?? null, '#111111'),
             'background_color' => $this->color($input['background_color'] ?? $existing['background_color'] ?? null, '#ffffff'),
             'intro_text' => Security::optionalText($input['intro_text'] ?? $existing['intro_text'] ?? null, 600),
+            'support_email' => $this->email($input['support_email'] ?? $existing['support_email'] ?? null),
+            'support_phone' => Security::optionalText($input['support_phone'] ?? $existing['support_phone'] ?? null, 40),
+            'privacy_url' => $this->url($input['privacy_url'] ?? $existing['privacy_url'] ?? null),
+            'terms_url' => $this->url($input['terms_url'] ?? $existing['terms_url'] ?? null),
+            'play_store_url' => $this->url($input['play_store_url'] ?? $existing['play_store_url'] ?? null),
+            'default_language' => $this->language($input['default_language'] ?? $existing['default_language'] ?? 'ar'),
+            'allow_guest_browsing' => $this->bool($input['allow_guest_browsing'] ?? $existing['allow_guest_browsing'] ?? 1, 1),
+            'push_notifications_enabled' => $this->bool($input['push_notifications_enabled'] ?? $existing['push_notifications_enabled'] ?? 1, 1),
+            'show_support_contact' => $this->bool($input['show_support_contact'] ?? $existing['show_support_contact'] ?? 1, 1),
+            'seat_map_style' => $this->seatMapStyle($input['seat_map_style'] ?? $existing['seat_map_style'] ?? 'compact'),
+            'seat_map_template' => $this->seatMapTemplate($input['seat_map_template'] ?? $existing['seat_map_template'] ?? 'web_like'),
+            'seat_map_orientation' => $this->seatMapOrientation($input['seat_map_orientation'] ?? $existing['seat_map_orientation'] ?? 'portrait'),
+            'seat_map_show_legend' => $this->bool($input['seat_map_show_legend'] ?? $existing['seat_map_show_legend'] ?? 1, 1),
+            'seat_map_show_prices' => $this->bool($input['seat_map_show_prices'] ?? $existing['seat_map_show_prices'] ?? 1, 1),
+            'seat_map_show_gender' => $this->bool($input['seat_map_show_gender'] ?? $existing['seat_map_show_gender'] ?? 1, 1),
+            'seat_map_show_vehicle_shell' => $this->bool($input['seat_map_show_vehicle_shell'] ?? $existing['seat_map_show_vehicle_shell'] ?? 0, 0),
+            'seat_map_max_columns' => $this->clampInt($input['seat_map_max_columns'] ?? $existing['seat_map_max_columns'] ?? 4, 2, 6),
+            'seat_numbering_visible' => $this->bool($input['seat_numbering_visible'] ?? $existing['seat_numbering_visible'] ?? 1, 1),
+            'seat_numbering_format' => $this->seatNumberingFormat($input['seat_numbering_format'] ?? $existing['seat_numbering_format'] ?? 'arabic'),
+            'seat_numbering_prefix' => Security::optionalText($input['seat_numbering_prefix'] ?? $existing['seat_numbering_prefix'] ?? null, 12),
+            'seat_numbering_start' => $this->clampInt($input['seat_numbering_start'] ?? $existing['seat_numbering_start'] ?? 1, 1, 999),
+            'seat_numbering_order' => $this->seatNumberingOrder($input['seat_numbering_order'] ?? $existing['seat_numbering_order'] ?? 'row_major'),
+            'seat_numbering_show_row_label' => $this->bool($input['seat_numbering_show_row_label'] ?? $existing['seat_numbering_show_row_label'] ?? 0, 0),
             'api_url_development' => $this->url($input['api_url_development'] ?? $existing['api_url_development'] ?? null),
             'api_url_staging' => $this->url($input['api_url_staging'] ?? $existing['api_url_staging'] ?? null),
             'api_url_production' => $this->url($input['api_url_production'] ?? $existing['api_url_production'] ?? null),
@@ -78,7 +124,19 @@ final class AndroidAppSettingsService
         $this->database->pdo()->prepare(
             'UPDATE android_app_settings SET app_name = :app_name, logo_path = :logo_path, splash_logo_path = :splash_logo_path,
              splash_image_path = :splash_image_path, primary_color = :primary_color, secondary_color = :secondary_color,
-             background_color = :background_color, intro_text = :intro_text, api_url_development = :api_url_development,
+             background_color = :background_color, intro_text = :intro_text, support_email = :support_email,
+             support_phone = :support_phone, privacy_url = :privacy_url, terms_url = :terms_url,
+             play_store_url = :play_store_url, default_language = :default_language,
+             allow_guest_browsing = :allow_guest_browsing, push_notifications_enabled = :push_notifications_enabled,
+             show_support_contact = :show_support_contact, seat_map_style = :seat_map_style,
+             seat_map_template = :seat_map_template, seat_map_orientation = :seat_map_orientation,
+             seat_map_show_legend = :seat_map_show_legend,
+             seat_map_show_prices = :seat_map_show_prices, seat_map_show_gender = :seat_map_show_gender,
+             seat_map_show_vehicle_shell = :seat_map_show_vehicle_shell, seat_map_max_columns = :seat_map_max_columns,
+             seat_numbering_visible = :seat_numbering_visible, seat_numbering_format = :seat_numbering_format,
+             seat_numbering_prefix = :seat_numbering_prefix, seat_numbering_start = :seat_numbering_start,
+             seat_numbering_order = :seat_numbering_order, seat_numbering_show_row_label = :seat_numbering_show_row_label,
+             api_url_development = :api_url_development,
              api_url_staging = :api_url_staging, api_url_production = :api_url_production, api_version = :api_version,
              connect_timeout_seconds = :connect_timeout_seconds, response_timeout_seconds = :response_timeout_seconds,
              maintenance_mode = :maintenance_mode, maintenance_message = :maintenance_message, trusted_api_hosts = :trusted_api_hosts,
@@ -89,6 +147,50 @@ final class AndroidAppSettingsService
             'maintenance_mode' => $data['maintenance_mode'],
         ]);
         return $this->present($this->row());
+    }
+
+    /** @param array<string, mixed> $file @return array<string, mixed> */
+    public function uploadImage(array $actor, string $slot, array $file): array
+    {
+        $this->assertManage($actor);
+        $columns = [
+            'logo' => 'logo_path',
+            'splash_logo' => 'splash_logo_path',
+            'splash_image' => 'splash_image_path',
+        ];
+        if (!isset($columns[$slot])) {
+            Response::error('نوع صورة تطبيق Android غير صالح.', 'VALIDATION_ERROR', 422);
+        }
+        if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file((string) ($file['tmp_name'] ?? ''))) {
+            Response::error('تعذر قراءة ملف الصورة المرفوع.', 'UPLOAD_ERROR', 422);
+        }
+        if ((int) ($file['size'] ?? 0) < 1 || (int) $file['size'] > 8 * 1024 * 1024) {
+            Response::error('حجم الصورة يجب أن يكون حتى 8 ميغابايت.', 'UPLOAD_SIZE', 422);
+        }
+        $image = @getimagesize((string) $file['tmp_name']);
+        $mime = (string) ($image['mime'] ?? '');
+        $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+        if (!isset($extensions[$mime]) || (int) ($image[0] ?? 0) > 6000 || (int) ($image[1] ?? 0) > 6000) {
+            Response::error('استخدم صورة JPG أو PNG أو WEBP بأبعاد مناسبة.', 'UPLOAD_TYPE', 422);
+        }
+        $directory = dirname(__DIR__) . '/uploads/android';
+        if (!is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory)) {
+            Response::error('تعذر تجهيز مجلد صور تطبيق Android.', 'UPLOAD_STORAGE', 500);
+        }
+        $root = dirname(__DIR__) . '/uploads';
+        $htaccess = $root . '/.htaccess';
+        if (!file_exists($htaccess)) {
+            @file_put_contents($htaccess, "Options -Indexes\n<FilesMatch \"\\.(php|phtml|phar|php[0-9]*)$\">\nRequire all denied\n</FilesMatch>\n");
+        }
+        $relative = 'uploads/android/' . $slot . '_' . bin2hex(random_bytes(6)) . '.' . $extensions[$mime];
+        $target = dirname(__DIR__) . '/' . $relative;
+        if (!move_uploaded_file((string) $file['tmp_name'], $target)) {
+            Response::error('تعذر حفظ صورة تطبيق Android.', 'UPLOAD_STORAGE', 500);
+        }
+        $this->database->pdo()->prepare("UPDATE android_app_settings SET {$columns[$slot]} = :path, updated_by = :updated_by WHERE id = 1")
+            ->execute(['path' => $relative, 'updated_by' => (int) $actor['id']]);
+        (new AuditLogger($this->database))->log((int) $actor['id'], null, 'android_app_image_uploaded', 'android_app_settings', 1, null, ['slot' => $slot, 'path' => $relative]);
+        return ['slot' => $slot, 'path' => $relative, 'settings' => $this->present($this->row())];
     }
 
     /**
@@ -223,6 +325,48 @@ final class AndroidAppSettingsService
         return filter_var($url, FILTER_VALIDATE_URL) !== false ? mb_substr($url, 0, 255) : '';
     }
 
+    private function email(mixed $value): string
+    {
+        $email = trim((string) $value);
+        return $email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) !== false ? mb_substr($email, 0, 190) : '';
+    }
+
+    private function language(mixed $value): string
+    {
+        $language = strtolower(trim((string) $value));
+        return preg_match('/^[a-z]{2}(?:-[a-z]{2})?$/', $language) === 1 ? mb_substr($language, 0, 12) : 'ar';
+    }
+
+    private function seatMapStyle(mixed $value): string
+    {
+        $style = strtolower(trim((string) $value));
+        return in_array($style, ['compact', 'grid', 'coach'], true) ? $style : 'compact';
+    }
+
+    private function seatMapTemplate(mixed $value): string
+    {
+        $template = strtolower(trim((string) $value));
+        return in_array($template, ['web_like', 'mobile_compact', 'coach_shell'], true) ? $template : 'web_like';
+    }
+
+    private function seatMapOrientation(mixed $value): string
+    {
+        $orientation = strtolower(trim((string) $value));
+        return in_array($orientation, ['portrait', 'landscape'], true) ? $orientation : 'portrait';
+    }
+
+    private function seatNumberingFormat(mixed $value): string
+    {
+        $format = strtolower(trim((string) $value));
+        return in_array($format, ['arabic', 'western'], true) ? $format : 'arabic';
+    }
+
+    private function seatNumberingOrder(mixed $value): string
+    {
+        $order = strtolower(trim((string) $value));
+        return in_array($order, ['row_major', 'column_major'], true) ? $order : 'row_major';
+    }
+
     private function version(mixed $value): string
     {
         $version = preg_replace('/[^A-Za-z0-9._-]/', '', (string) $value);
@@ -277,6 +421,29 @@ final class AndroidAppSettingsService
             secondary_color VARCHAR(20) NOT NULL DEFAULT '#111111',
             background_color VARCHAR(20) NOT NULL DEFAULT '#ffffff',
             intro_text VARCHAR(600) NOT NULL DEFAULT '',
+            support_email VARCHAR(190) NOT NULL DEFAULT '',
+            support_phone VARCHAR(40) NOT NULL DEFAULT '',
+            privacy_url VARCHAR(255) NOT NULL DEFAULT '',
+            terms_url VARCHAR(255) NOT NULL DEFAULT '',
+            play_store_url VARCHAR(255) NOT NULL DEFAULT '',
+            default_language VARCHAR(12) NOT NULL DEFAULT 'ar',
+            allow_guest_browsing TINYINT(1) NOT NULL DEFAULT 1,
+            push_notifications_enabled TINYINT(1) NOT NULL DEFAULT 1,
+            show_support_contact TINYINT(1) NOT NULL DEFAULT 1,
+            seat_map_style VARCHAR(24) NOT NULL DEFAULT 'compact',
+            seat_map_template VARCHAR(24) NOT NULL DEFAULT 'web_like',
+            seat_map_orientation VARCHAR(16) NOT NULL DEFAULT 'portrait',
+            seat_map_show_legend TINYINT(1) NOT NULL DEFAULT 1,
+            seat_map_show_prices TINYINT(1) NOT NULL DEFAULT 1,
+            seat_map_show_gender TINYINT(1) NOT NULL DEFAULT 1,
+            seat_map_show_vehicle_shell TINYINT(1) NOT NULL DEFAULT 0,
+            seat_map_max_columns TINYINT UNSIGNED NOT NULL DEFAULT 4,
+            seat_numbering_visible TINYINT(1) NOT NULL DEFAULT 1,
+            seat_numbering_format VARCHAR(12) NOT NULL DEFAULT 'arabic',
+            seat_numbering_prefix VARCHAR(12) NOT NULL DEFAULT '',
+            seat_numbering_start SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+            seat_numbering_order VARCHAR(20) NOT NULL DEFAULT 'row_major',
+            seat_numbering_show_row_label TINYINT(1) NOT NULL DEFAULT 0,
             api_url_development VARCHAR(255) NOT NULL DEFAULT '',
             api_url_staging VARCHAR(255) NOT NULL DEFAULT '',
             api_url_production VARCHAR(255) NOT NULL DEFAULT '',

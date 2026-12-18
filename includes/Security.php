@@ -89,7 +89,31 @@ final class Security
 
     public static function hasBearerToken(): bool
     {
-        return preg_match('/^Bearer\s+\S+/i', (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? '')) === 1;
+        return preg_match('/^Bearer\s+\S+/i', self::authorizationHeader()) === 1;
+    }
+
+    /**
+     * يقرأ ترويسة Authorization بموثوقية عبر بيئات الخادم المختلفة.
+     * بعض تهيئات Apache (وmod_php/CGI) تحجب Authorization من $_SERVER، لذا نرجع
+     * أيضًا إلى apache_request_headers()/getallheaders() لضمان عمل مصادقة Bearer.
+     */
+    public static function authorizationHeader(): string
+    {
+        $header = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+        if ($header !== '') {
+            return $header;
+        }
+        $collector = function_exists('apache_request_headers')
+            ? 'apache_request_headers'
+            : (function_exists('getallheaders') ? 'getallheaders' : null);
+        if ($collector !== null) {
+            foreach ((array) $collector() as $name => $value) {
+                if (strcasecmp((string) $name, 'Authorization') === 0) {
+                    return (string) $value;
+                }
+            }
+        }
+        return '';
     }
 
     public static function escape(string|null $value): string

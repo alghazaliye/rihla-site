@@ -277,9 +277,13 @@ final class PassengerFieldService
             case 'select':
             case 'multiselect':
                 $options = $definition['options'] ?? [];
-                $selected = $type === 'multiselect' ? array_map('trim', explode(',', $value)) : [$value];
-                foreach ($selected as $choice) {
-                    if ($choice !== '' && !in_array($choice, $options, true)) return $this->errorMessage($definition, 'قيمة غير مسموحة ضمن الخيارات.');
+                // الحقول المنسدلة بلا خيارات معرّفة لا تفرض قيدًا على القيمة؛ الحقول الأساسية
+                // (الجنس/الجنسية/نوع التأشيرة) تُشتق خياراتها من جداول مرجعية وتُتحقق بمسارات مخصّصة.
+                if ($options !== []) {
+                    $selected = $type === 'multiselect' ? array_map('trim', explode(',', $value)) : [$value];
+                    foreach ($selected as $choice) {
+                        if ($choice !== '' && !in_array($choice, $options, true)) return $this->errorMessage($definition, 'قيمة غير مسموحة ضمن الخيارات.');
+                    }
                 }
                 break;
         }

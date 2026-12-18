@@ -419,7 +419,7 @@ final class Auth
             return $this->loadUser($sessionUserId);
         }
 
-        $header = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+        $header = Security::authorizationHeader();
         if (preg_match('/^Bearer\s+(.+)$/i', $header, $matches) !== 1) {
             return null;
         }
