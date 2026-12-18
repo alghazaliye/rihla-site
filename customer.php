@@ -193,7 +193,7 @@ foreach (($managedPage['sections'] ?? []) as $section) {
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="<?= Security::escape($bootstrapCss) ?>">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/app.css?v=20261215-08">
+  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/app.css?v=20261216-08">
   <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/public-template.css?v=20261216-01">
   <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/bus-features.css?v=20261203-04">
   <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/design-system.css?v=20261212-01">
@@ -221,7 +221,7 @@ foreach (($managedPage['sections'] ?? []) as $section) {
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/trip-sort.js?v=20260824-1" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/public-template.js?v=20261216-04" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/i18n.js?v=20261215-03" defer></script>
-  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/app.js?v=20261216-01" defer></script>
+  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/app.js?v=20261219-05" defer></script>
 </body>
 
 </html>

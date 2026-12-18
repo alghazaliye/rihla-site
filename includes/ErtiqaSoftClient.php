@@ -18,6 +18,10 @@ final class ErtiqaSoftClient
     /** عنوان API الأساسي كما ورد في وثائق المزود. */
     public const DEFAULT_BASE_URL = 'https://wsm.ertiqasoft.net/api/';
 
+    /** القيم المؤكَّدة من المزود لحقل DestType في sendWhatsAppMsg. */
+    public const DEST_TYPE_PHONE = 1;
+    public const DEST_TYPE_GROUP = 2;
+
     /** @var callable|null طبقة نقل بديلة للاختبار: fn(method,url,headers,body,timeout):array{status,body,error} */
     private $transport;
 
@@ -41,12 +45,18 @@ final class ErtiqaSoftClient
      * تسجيل الدخول.
      * Type=2 تسجيل ناجح (Token)، Type=3 تعيين كلمة مرور جديدة، Type=4 إدخال رمز التحقق.
      * لا تُعد Type=3/4 نجاحًا نهائيًا للمصادقة.
+     * يُرسل DeviceID عند توفره كما في بيانات الربط الرسمية للمزود.
      *
      * @return array{ok:bool,http:int,type:?int,token:string,message:string,error:string,raw:?array}
      */
-    public function login(string $userName, string $password): array
+    public function login(string $userName, string $password, ?string $deviceId = null): array
     {
-        $response = $this->request('POST', 'login', ['UserName' => $userName, 'Password' => $password], null);
+        $payload = ['UserName' => $userName, 'Password' => $password];
+        $deviceId = trim((string) $deviceId);
+        if ($deviceId !== '') {
+            $payload['DeviceID'] = $deviceId;
+        }
+        $response = $this->request('POST', 'login', $payload, null);
         $result = $this->interpret($response);
         $type = $this->pickInt($response['json'], ['Type', 'type']);
         $token = $this->pickString($response['json'], ['Token', 'token']);
@@ -65,7 +75,7 @@ final class ErtiqaSoftClient
     /** @return array{ok:bool,http:int,message:string,error:string,raw:?array} */
     public function resetPassword(string $token, string $newPassword, string $confirmPassword): array
     {
-        return $this->interpret($this->request('POST', 'resetPassword', ['NewPassword' => $newPassword, 'ConfirmNewPassword' => $confirmPassword], $token));
+        return $this->interpret($this->request('POST', 'resetPassword', ['newPassword' => $newPassword, 'confirmNewPassword' => $confirmPassword], $token));
     }
 
     /** @return array{ok:bool,http:int,message:string,error:string,raw:?array} */
@@ -82,7 +92,7 @@ final class ErtiqaSoftClient
      */
     public function getQrCode(string $token): array
     {
-        $response = $this->request('GET', 'getQrCode', null, $token);
+        $response = $this->request('GET', 'GetQrCode', null, $token);
         $result = $this->interpret($response);
         $result['is_linked'] = $this->pickBool($response['json'], ['IsLinked', 'isLinked', 'Islinked']) === true;
         $result['qr'] = $this->pickString($response['json'], ['QR', 'Qr', 'qr']);
@@ -104,25 +114,28 @@ final class ErtiqaSoftClient
     }
 
     /**
-     * حذف جلسة WhatsApp. المعرف Id يمثل instanceId للجلسة (وليس معرف مجموعة أو معرف رسالة).
+     * حذف جلسة WhatsApp. الحقل id (حرف صغير حسب وثائق المزود) يمثل instanceId للجلسة،
+     * ويُمرَّر الـ Token في سلسلة الاستعلام كما ورد في الوثائق (وليس في الهيدر).
      *
      * @return array{ok:bool,http:int,message:string,error:string,raw:?array}
      */
     public function deleteSession(string $token, int $instanceId): array
     {
-        return $this->interpret($this->request('POST', 'deleteSession', ['Id' => $instanceId], $token));
+        return $this->interpret($this->request('POST', 'deleteSession?token=' . rawurlencode($token), ['id' => $instanceId], null));
     }
 
     /**
      * إرسال رسالة WhatsApp نصية.
-     * Id وDestType قيمتان يجب تأكيدهما من المزود ولا يُخترع أي منهما.
+     * DestType: 1 لرقم هاتف و2 لمجموعة واتساب (مؤكَّد من المزود).
+     * Id يُولَّد فريدًا لكل رسالة تلقائيًا (المزود: يجب أن يختلف كل مرة لتفادي تكرار الرسائل)؛
+     * يُستخدم $id فقط إن مُرِّر صريحًا بقيمة موجبة (لأغراض الاختبار).
      *
      * @param list<string> $dest قائمة أرقام أو معرفات مجموعات
-     * @return array{ok:bool,http:int,status:bool,duplicate:bool,message:string,error:string,raw:?array}
+     * @return array{ok:bool,http:int,status:bool,duplicate:bool,token_expired:bool,message:string,error:string,raw:?array}
      */
-    public function sendWhatsApp(string $token, int $id, array $dest, int $destType, string $text): array
+    public function sendWhatsApp(string $token, ?int $id, array $dest, int $destType, string $text): array
     {
-        return $this->postWhatsApp($token, ['Id' => $id, 'Dest' => array_values($dest), 'DestType' => $destType, 'Text' => $text]);
+        return $this->postWhatsApp($token, ['Id' => $this->resolveMessageId($id), 'Dest' => array_values($dest), 'DestType' => $destType, 'Text' => $text]);
     }
 
     /**
@@ -131,11 +144,11 @@ final class ErtiqaSoftClient
      *
      * @param list<string> $dest
      * @param string $image محتوى الصورة الخام (binary)
-     * @return array{ok:bool,http:int,status:bool,duplicate:bool,message:string,error:string,raw:?array}
+     * @return array{ok:bool,http:int,status:bool,duplicate:bool,token_expired:bool,message:string,error:string,raw:?array}
      */
-    public function sendWhatsAppImage(string $token, int $id, array $dest, int $destType, string $image): array
+    public function sendWhatsAppImage(string $token, ?int $id, array $dest, int $destType, string $image): array
     {
-        return $this->postWhatsApp($token, ['Id' => $id, 'Dest' => array_values($dest), 'DestType' => $destType, 'Image' => base64_encode($image)]);
+        return $this->postWhatsApp($token, ['Id' => $this->resolveMessageId($id), 'Dest' => array_values($dest), 'DestType' => $destType, 'Image' => base64_encode($image)]);
     }
 
     /**
@@ -144,16 +157,16 @@ final class ErtiqaSoftClient
      *
      * @param list<string> $dest
      * @param string $document محتوى المستند الخام (binary)
-     * @return array{ok:bool,http:int,status:bool,duplicate:bool,message:string,error:string,raw:?array}
+     * @return array{ok:bool,http:int,status:bool,duplicate:bool,token_expired:bool,message:string,error:string,raw:?array}
      */
-    public function sendWhatsAppDocument(string $token, int $id, array $dest, int $destType, string $document): array
+    public function sendWhatsAppDocument(string $token, ?int $id, array $dest, int $destType, string $document): array
     {
-        return $this->postWhatsApp($token, ['Id' => $id, 'Dest' => array_values($dest), 'DestType' => $destType, 'Document' => base64_encode($document)]);
+        return $this->postWhatsApp($token, ['Id' => $this->resolveMessageId($id), 'Dest' => array_values($dest), 'DestType' => $destType, 'Document' => base64_encode($document)]);
     }
 
     /**
      * @param array<string,mixed> $payload
-     * @return array{ok:bool,http:int,status:bool,duplicate:bool,message:string,error:string,raw:?array}
+     * @return array{ok:bool,http:int,status:bool,duplicate:bool,token_expired:bool,message:string,error:string,raw:?array}
      */
     private function postWhatsApp(string $token, array $payload): array
     {
@@ -163,16 +176,28 @@ final class ErtiqaSoftClient
 
     /**
      * إرسال رسالة SMS.
-     * Id قيمة يجب تأكيدها من المزود. لا يُرسل حقل Sender ID لأن وثائق المزود لا تُعرّفه.
+     * Id يُولَّد فريدًا لكل رسالة تلقائيًا؛ لا يُرسل حقل Sender ID لأن وثائق المزود لا تُعرّفه.
      *
      * @param list<string> $numbers
-     * @return array{ok:bool,http:int,status:bool,duplicate:bool,message:string,error:string,raw:?array}
+     * @return array{ok:bool,http:int,status:bool,duplicate:bool,token_expired:bool,message:string,error:string,raw:?array}
      */
-    public function sendSms(string $token, int $id, array $numbers, string $text): array
+    public function sendSms(string $token, ?int $id, array $numbers, string $text): array
     {
-        $payload = ['Id' => $id, 'Numbers' => array_values($numbers), 'Text' => $text];
+        $payload = ['Id' => $this->resolveMessageId($id), 'Numbers' => array_values($numbers), 'Text' => $text];
         $result = $this->interpret($this->request('POST', 'sendSMSMsg', $payload, $token));
         return $this->interpretSend($result);
+    }
+
+    /**
+     * توليد قيمة Id فريدة لكل رسالة (المزود: يجب أن يكون Id فريدًا كل مرة لتفادي تكرار الرسائل).
+     * يعتمد على ميلي ثانية الوقت الحالي مع جزء عشوائي لتفادي التعارض عند الإرسال المتزامن.
+     */
+    private function resolveMessageId(?int $id): int
+    {
+        if ($id !== null && $id > 0) {
+            return $id;
+        }
+        return ((int) round(microtime(true) * 1000)) * 1000 + random_int(0, 999);
     }
 
     /* ============================ طبقة النقل ============================ */
@@ -242,7 +267,7 @@ final class ErtiqaSoftClient
 
     /**
      * @param array{http:int,body:string,json:?array,error:string} $response
-     * @return array{ok:bool,http:int,message:string,error:string,raw:?array}
+     * @return array{ok:bool,http:int,message:string,error:string,raw:?array,token_expired:bool}
      */
     private function interpret(array $response): array
     {
@@ -269,21 +294,38 @@ final class ErtiqaSoftClient
             'message' => trim($message) !== '' ? trim($message) : ($ok ? 'تمت العملية.' : 'فشل الطلب.'),
             'error' => $response['error'],
             'raw' => $json,
+            'token_expired' => !$ok && $this->isTokenExpired($response['http'], $message),
         ];
     }
 
     /**
      * @param array{ok:bool,http:int,message:string,error:string,raw:?array} $result
-     * @return array{ok:bool,http:int,status:bool,duplicate:bool,message:string,error:string,raw:?array}
+     * @return array{ok:bool,http:int,status:bool,duplicate:bool,token_expired:bool,message:string,error:string,raw:?array}
      */
     private function interpretSend(array $result): array
     {
-        $message = $result['message'];
-        $duplicate = stripos($message, 'duplicate') !== false;
+        $rawMessage = $result['message'];
+        $duplicate = stripos($rawMessage, 'duplicate') !== false;
         $result['status'] = $result['ok'];
         $result['duplicate'] = $duplicate;
-        $result['message'] = $this->localizeSendError($message, $duplicate);
+        $result['token_expired'] = !$result['ok'] && !$duplicate && $this->isTokenExpired((int) $result['http'], $rawMessage);
+        $result['message'] = $this->localizeSendError($rawMessage, $duplicate);
         return $result;
+    }
+
+    /** هل يشير رد المزود إلى انتهاء صلاحية الـ Token (يتطلب إعادة تسجيل الدخول)؟ */
+    private function isTokenExpired(int $http, string $message): bool
+    {
+        if ($http === 401) {
+            return true;
+        }
+        $lower = mb_strtolower($message);
+        foreach (['token', 'unauthorized', 'unauthenticated', 'session expired', 'api key'] as $needle) {
+            if (str_contains($lower, $needle)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private function localizeSendError(string $message, bool $duplicate): string

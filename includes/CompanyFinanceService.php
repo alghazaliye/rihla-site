@@ -257,7 +257,7 @@ final class CompanyFinanceService
             $params['category'] = '%' . $category . '%';
         }
         $statement = $this->database->pdo()->prepare(
-            "SELECT e.id, e.amount, e.category_ar, e.description_ar, e.expense_date, e.created_at,
+            "SELECT e.id, e.amount, e.category_ar, e.description_ar, e.expense_date, e.created_at, e.status,
                     c.code AS currency_code, c.symbol_ar AS currency_symbol, u.full_name AS created_by
              FROM expenses e
              INNER JOIN currencies c ON c.id = e.currency_id
@@ -275,6 +275,7 @@ final class CompanyFinanceService
         $companyId = $this->resolveCompanyId($actor, $requested);
         $this->assertFinanceWrite($actor);
         $currencyId = filter_var($input['currency_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $accountId = filter_var($input['account_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT, ['options' => ['min_range' => 0.01]]);
         $categoryInput = trim((string) ($input['category_ar'] ?? ''));
         $category = $categoryInput === '' ? '' : Security::cleanText($categoryInput, 160);
@@ -284,20 +285,138 @@ final class CompanyFinanceService
         if ($currencyId === false || $amount === false || mb_strlen($category) < 2 || preg_match('/^\d{4}-\d{2}-\d{2}$/', $expenseDate) !== 1) {
             Response::error('تحقق من التصنيف والعملة والمبلغ والتاريخ.', 'VALIDATION_ERROR', 422);
         }
-        $pdo = $this->database->pdo();
-        if ($this->one($pdo, 'SELECT id FROM currencies WHERE id = :id AND is_active = 1', ['id' => $currencyId]) === null) {
-            Response::error('العملة المختارة غير متاحة.', 'VALIDATION_ERROR', 422);
+        return $this->database->transaction(function (PDO $pdo) use ($actor, $companyId, $currencyId, $accountId, $amount, $category, $description, $expenseDate): array {
+            // الترحيل بقيد مزدوج عبر الإجراء sp_expense_create (FIN-02 / FIN-11).
+            $result = $this->callProcedure($pdo, 'sp_expense_create', [
+                'p_actor_user_id' => (int) $actor['id'],
+                'p_company_id' => $companyId,
+                'p_currency_id' => $currencyId,
+                'p_amount' => $amount,
+                'p_category' => $category,
+                'p_description' => $description !== '' ? $description : null,
+                'p_expense_date' => $expenseDate,
+                'p_account_id' => $accountId === false ? null : (int) $accountId,
+            ], ['p_expense_id', 'p_error']);
+            $this->failFromProcedure($result['p_error'] ?? null);
+            return ['id' => (int) ($result['p_expense_id'] ?? 0)];
+        });
+    }
+
+    /** @return array<string, mixed> */
+    public function cancelExpense(array $actor, int $expenseId): array
+    {
+        $this->assertFinanceWrite($actor);
+        return $this->database->transaction(function (PDO $pdo) use ($actor, $expenseId): array {
+            $expense = $this->one($pdo, 'SELECT id, company_id, status FROM expenses WHERE id = :id', ['id' => $expenseId]);
+            if ($expense === null) {
+                Response::error('المصروف غير موجود.', 'NOT_FOUND', 404);
+            }
+            $this->assertCompanyScope($actor, (int) $expense['company_id']);
+            if ((string) $expense['status'] === 'reversed') {
+                Response::error('تم عكس هذا المصروف مسبقًا.', 'VALIDATION_ERROR', 422);
+            }
+            // عكس القيد المزدوج ووسم المصروف كمعكوس عبر الإجراء (FIN-05).
+            $result = $this->callProcedure($pdo, 'sp_expense_reverse', [
+                'p_expense_id' => $expenseId,
+                'p_actor_user_id' => (int) $actor['id'],
+                'p_reason' => 'إلغاء المصروف ' . $expenseId,
+            ], ['p_error']);
+            $this->failFromProcedure($result['p_error'] ?? null);
+            return ['id' => $expenseId, 'status' => 'reversed'];
+        });
+    }
+
+    /**
+     * ميزان المراجعة للشركة: أرصدة الحسابات وإجماليات المدين/الدائن.
+     *
+     * @return array<string, mixed>
+     */
+    public function trialBalance(array $actor, ?int $requestedCompanyId = null): array
+    {
+        $companyId = $this->resolveCompanyId($actor, $requestedCompanyId);
+        $statement = $this->database->pdo()->prepare(
+            'SELECT account_id, account_code, name_ar, account_type, current_balance, total_debit, total_credit, net_movement
+               FROM v_trial_balance WHERE company_id = :company_id ORDER BY account_code'
+        );
+        $statement->execute(['company_id' => $companyId]);
+        $rows = $statement->fetchAll();
+        $totalDebit = 0.0;
+        $totalCredit = 0.0;
+        foreach ($rows as $row) {
+            $totalDebit += (float) $row['total_debit'];
+            $totalCredit += (float) $row['total_credit'];
         }
-        $pdo->prepare('INSERT INTO expenses (company_id, currency_id, amount, category_ar, description_ar, expense_date, recorded_by_user_id) VALUES (:company_id, :currency_id, :amount, :category_ar, :description_ar, :expense_date, :recorded_by_user_id)')->execute([
-            'company_id' => $companyId,
-            'currency_id' => $currencyId,
-            'amount' => $amount,
-            'category_ar' => $category,
-            'description_ar' => $description !== '' ? $description : null,
-            'expense_date' => $expenseDate,
-            'recorded_by_user_id' => (int) $actor['id'],
-        ]);
-        return ['id' => (int) $pdo->lastInsertId()];
+        return [
+            'items' => $rows,
+            'totals' => [
+                'debit' => round($totalDebit, 2),
+                'credit' => round($totalCredit, 2),
+                'difference' => round($totalDebit - $totalCredit, 2),
+                'balanced' => abs($totalDebit - $totalCredit) <= 0.009,
+            ],
+        ];
+    }
+
+    /**
+     * فحص تكامل الدفاتر (توازن القيود، القيود المعلّقة على حجوزات محذوفة، التكرار).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function integrity(array $actor): array
+    {
+        if (!in_array('super_admin', $actor['roles'] ?? [], true) && !in_array('manage_payments', $actor['permissions'] ?? [], true) && !in_array('view_financial_reports', $actor['permissions'] ?? [], true)) {
+            Response::error('لا تملك صلاحية عرض فحص تكامل الدفاتر.', 'FORBIDDEN', 403);
+        }
+        return $this->database->pdo()->query('SELECT issue_code, issue_title, metric, severity FROM v_accounting_integrity')->fetchAll();
+    }
+
+    /**
+     * يُنفّذ إجراءً مخزّنًا بمعاملات إدخال مسمّاة ومعاملات إخراج (OUT) عبر متغيّرات جلسة.
+     *
+     * @param array<string, mixed> $inParams اسم المعامل => القيمة
+     * @param list<string> $outParams أسماء معاملات الإخراج
+     * @return array<string, mixed>
+     */
+    private function callProcedure(PDO $pdo, string $procedure, array $inParams, array $outParams = []): array
+    {
+        $placeholders = [];
+        $bindings = [];
+        foreach ($inParams as $name => $value) {
+            $placeholder = ':' . $name;
+            $placeholders[] = $placeholder;
+            $bindings[$placeholder] = $value;
+        }
+        foreach ($outParams as $name) {
+            $placeholders[] = '@' . $name;
+        }
+        $statement = $pdo->prepare(sprintf('CALL `%s`(%s)', preg_replace('/[^a-zA-Z0-9_]/', '', $procedure), implode(', ', $placeholders)));
+        foreach ($bindings as $placeholder => $value) {
+            $statement->bindValue($placeholder, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+        $statement->execute();
+        while ($statement->nextRowset()) {
+        }
+        if ($outParams === []) {
+            return [];
+        }
+        $columns = [];
+        foreach ($outParams as $name) {
+            $columns[] = '@' . $name . ' AS `' . preg_replace('/[^a-zA-Z0-9_]/', '', $name) . '`';
+        }
+        $row = $this->one($pdo, 'SELECT ' . implode(', ', $columns), []);
+        return is_array($row) ? $row : [];
+    }
+
+    private function failFromProcedure(?string $error): void
+    {
+        $error = trim((string) $error);
+        if ($error === '') {
+            return;
+        }
+        $parts = explode('|', $error, 2);
+        $code = trim($parts[0]) !== '' ? trim($parts[0]) : 'PROCEDURE_ERROR';
+        $message = trim($parts[1] ?? '') !== '' ? trim($parts[1]) : 'تعذر تنفيذ العملية.';
+        Response::error($message, $code, in_array($code, ['NOT_FOUND'], true) ? 404 : (str_starts_with($code, 'FORBIDDEN') ? 403 : 422));
     }
 
     private function postVoucherToAccount(PDO $pdo, int $accountId, string $voucherType, float $amount, int $voucherId, string $voucherNumber, int $actorId): void

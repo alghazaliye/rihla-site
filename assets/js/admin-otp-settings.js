@@ -94,25 +94,18 @@
   const ertiqProviderSchemeFields = (channel = 'sms') => {
     const account = ertiqData.account || {};
     const wa = ertiqData.whatsapp || {};
-    const sms = ertiqData.sms || {};
-    const waFields = `<fieldset class="otp-form-section"><legend><i class="bi bi-whatsapp" aria-hidden="true"></i> قيم إرسال واتساب (تُحدَّد بعد تأكيد المزود)</legend><div class="otp-form-grid">
-        ${field('قيمة Id لرسائل واتساب', 'whatsapp_send_id', wa.send_id ?? '', 'number', 'min="0"')}
-        ${field('قيمة DestType', 'whatsapp_dest_type', wa.dest_type ?? '', 'number', 'min="0"')}
+    const waFields = `<fieldset class="otp-form-section"><legend><i class="bi bi-whatsapp" aria-hidden="true"></i> قيم إرسال واتساب</legend><div class="otp-form-grid">
         ${field('معرّف الجلسة (instanceId)', 'whatsapp_instance_id', wa.instance_id ?? '', 'number', 'min="0"')}
-      </div></fieldset>`;
-    const smsFields = `<fieldset class="otp-form-section"><legend><i class="bi bi-chat-text" aria-hidden="true"></i> قيم إرسال SMS</legend><div class="otp-form-grid">
-        ${field('قيمة Id لرسائل SMS', 'sms_send_id', sms.send_id ?? '', 'number', 'min="0"')}
-      </div></fieldset>`;
-    // قيم القناة غير المعروضة تُحفظ كما هي عبر حقول مخفية حتى لا تُفقد عند حفظ القناة الحالية.
-    const keepWa = `<input type="hidden" name="whatsapp_send_id" value="${esc(wa.send_id ?? '')}"><input type="hidden" name="whatsapp_dest_type" value="${esc(wa.dest_type ?? '')}"><input type="hidden" name="whatsapp_instance_id" value="${esc(wa.instance_id ?? '')}">`;
-    const keepSms = `<input type="hidden" name="sms_send_id" value="${esc(sms.send_id ?? '')}">`;
-    const sendFields = channel === 'whatsapp' ? waFields + keepSms : smsFields + keepWa;
-    const note = channel === 'whatsapp'
-      ? 'مخطط Ertiqa Soft يشترك في بيانات الدخول بين القناتين؛ بعد الحفظ أكمل تسجيل الدخول وربط QR من قسم «تكامل مزوّد Ertiqa Soft» أسفل الصفحة.'
-      : 'مخطط Ertiqa Soft يشترك في بيانات الدخول بين القناتين؛ بعد الحفظ أكمل تسجيل الدخول من قسم «تكامل مزوّد Ertiqa Soft» أسفل الصفحة.';
+      </div><p class="otp-field-hint">يُولَّد Id فريد تلقائيًا لكل رسالة، وDestType = 1 للرقم و2 للمجموعة.</p></fieldset>`;
+    const smsFields = `<fieldset class="otp-form-section"><legend><i class="bi bi-chat-text" aria-hidden="true"></i> قيم إرسال SMS</legend><p class="otp-field-hint">يُولَّد Id فريد تلقائيًا لكل رسالة؛ لا حاجة لإعدادات إضافية.</p></fieldset>`;
+    // قيم القناة غير المعروضة تُحفظ كما هي عبر حقل مخفي حتى لا تُفقد عند حفظ القناة الحالية.
+    const keepWa = `<input type="hidden" name="whatsapp_instance_id" value="${esc(wa.instance_id ?? '')}">`;
+    const sendFields = channel === 'whatsapp' ? waFields : smsFields + keepWa;
+    const note = 'مخطط Ertiqa Soft يشترك في بيانات الدخول بين القناتين؛ احفظ البيانات ثم أكمل تسجيل الدخول وربط QR من قسم «الحالة والمصادقة» داخل هذه النافذة.';
     return `
       <div class="otp-form-grid">
         ${field('اسم المستخدم', 'ertiq_username', account.username || '', 'text', 'autocomplete="off"')}
+        ${field('معرّف الجهاز (DeviceID)', 'ertiq_device_id', account.device_id || '', 'text', 'dir="ltr" autocomplete="off"')}
         <div class="field"><label>كلمة المرور</label><input name="ertiq_password" type="password" autocomplete="new-password" value="" placeholder="${account.has_password ? 'محفوظة — اتركها فارغة للإبقاء عليها' : 'أدخل كلمة المرور'}"><small class="otp-field-hint">${account.has_password ? 'لا تُعرض القيمة المحفوظة حفاظًا على الأمان.' : 'لم يتم حفظ كلمة مرور بعد.'}</small></div>
         ${field('عنوان API الأساسي', 'ertiq_base_url', account.base_url || 'https://wsm.ertiqasoft.net/api/', 'text', 'dir="ltr"')}
         ${field('مهلة الاتصال (ثوانٍ)', 'ertiq_timeout', num(account.connection_timeout, 20), 'number', 'min="5" max="60"')}
@@ -186,10 +179,11 @@
           ${typeOptions(type).map(([value, text]) => `<option value="${value}" ${value === type ? 'selected' : ''}>${esc(text)}</option>`).join('')}
         </select>${isEdit ? '<small class="otp-field-hint">لا يمكن تغيير نوع المزود بعد الإنشاء؛ أنشئ مزودًا جديدًا عند الحاجة.</small>' : ''}</div>
       </div>
-      <div class="otp-provider-type-fields" data-otp-type-fields>${providerTypeFields(type, isEdit ? row : {})}</div>
       <div class="otp-provider-common-wrap" data-otp-common-wrap><h4>إعدادات عامة للمزود</h4>${commonProviderFields(isEdit ? row : {})}</div>
+      <div class="otp-provider-type-fields" data-otp-type-fields>${providerTypeFields(type, isEdit ? row : {})}</div>
       <div class="modal-actions"><button class="btn btn-primary" type="submit"><i class="bi bi-check2-circle"></i> ${isEdit ? 'حفظ التعديلات' : 'إضافة المزود'}</button><span class="settings-save-status" data-otp-provider-status>جاهز للحفظ</span></div>
-    </form>`;
+    </form>
+    <div class="otp-ertiq-ops-host" data-ertiq-ops-host hidden></div>`;
   };
 
   const generalFormBody = (general = {}) => `<form id="otp-general-form">
@@ -335,14 +329,22 @@
   /* ------------------------------ بطاقة المزود ------------------------------ */
   const providerCard = (row) => {
     const meta = TYPE_META[row.provider_type] || TYPE_META.email;
+    const isErtiq = !!row.is_ertiqasoft;
     const ready = num(row.configured) === 1;
+    const authenticated = !!row.ertiqasoft_authenticated;
     const enabled = num(row.is_enabled) === 1;
     const isDefault = num(row.is_default) === 1;
     const badges = [
       `<span class="status ${enabled ? 'active' : 'pending'}">${enabled ? 'مفعّل' : 'معطّل'}</span>`,
+      isErtiq ? `<span class="status ${authenticated ? 'active' : 'pending'}">${authenticated ? 'مصادق' : 'غير مصادق'}</span>` : '',
       isDefault ? '<span class="status active otp-badge-default"><i class="bi bi-star-fill" aria-hidden="true"></i> افتراضي</span>' : '',
     ].join('');
-    const secretState = meta === TYPE_META.email ? (row.has_smtp_password ? 'كلمة مرور محفوظة' : 'كلمة مرور غير محفوظة')
+    const setupText = isErtiq
+      ? (ready ? 'مكتمل الإعداد' : (authenticated ? 'بانتظار ربط واتساب' : 'بانتظار المصادقة'))
+      : (ready ? 'مكتمل الإعداد' : 'ناقص الإعداد');
+    const secretState = isErtiq
+      ? (row.has_ertiqasoft_password ? 'كلمة مرور محفوظة' : 'كلمة مرور غير محفوظة')
+      : meta === TYPE_META.email ? (row.has_smtp_password ? 'كلمة مرور محفوظة' : 'كلمة مرور غير محفوظة')
       : row.provider_type === 'sms' ? (row.has_api_key ? 'مفتاح محفوظ' : 'مفتاح غير محفوظ')
       : (row.has_access_token ? 'رمز وصول محفوظ' : 'رمز وصول غير محفوظ');
     return `<article class="otp-provider-card ${enabled ? 'is-enabled' : ''}" data-provider-id="${num(row.id)}">
@@ -352,7 +354,7 @@
         <div class="otp-provider-badges">${badges}</div>
       </header>
       <div class="otp-provider-meta">
-        <span><i class="bi bi-plug" aria-hidden="true"></i> ${ready ? 'مكتمل الإعداد' : 'ناقص الإعداد'}</span>
+        <span><i class="bi bi-plug" aria-hidden="true"></i> ${setupText}</span>
         <span><i class="bi bi-key" aria-hidden="true"></i> ${secretState}</span>
         <span><i class="bi bi-stopwatch" aria-hidden="true"></i> مهلة ${num(row.connection_timeout, 15)}ث</span>
       </div>
@@ -399,7 +401,6 @@
 
   /* ------------------------------ تكامل Ertiqa Soft ------------------------------ */
   let ertiqData = {};
-  let ertiqLogs = [];
 
   const ertiqBadge = (ok, text) => `<span class="status ${ok ? 'active' : 'pending'}">${esc(text)}</span>`;
 
@@ -423,8 +424,8 @@
         ${ertiqStatCard('اسم المستخدم', account.username || '—', 'bi-person-badge')}
         ${ertiqStatCard('عنوان API الأساسي', account.base_url || endpoints.base_url || '', 'bi-link-45deg')}
         ${ertiqStatCard('حالة المصادقة', account.auth_state_label || 'غير مسجّل الدخول', 'bi-shield-lock')}
-        ${ertiqStatCard('حالة اشتراك المزود', account.subscription || sms.subscription || 'غير متاحة من الواجهة', 'bi-patch-check')}
-        ${ertiqStatCard('رصيد SMS', sms.sms_balance || 'غير متاح', 'bi-coin')}
+        ${ertiqStatCard('حالة اشتراك المزود', account.subscription || sms.subscription || 'يُحدَّد من نتيجة آخر إرسال', 'bi-patch-check')}
+        ${ertiqStatCard('رصيد SMS', sms.sms_balance || 'يُحدَّد من نتيجة آخر إرسال', 'bi-coin')}
         ${ertiqStatCard('تاريخ آخر اتصال', formatDate(account.last_test_at), 'bi-clock-history')}
         ${ertiqStatCard('تاريخ آخر فحص', formatDate(wa.last_check_at || sms.last_check_at), 'bi-arrow-repeat')}
       </div>
@@ -435,36 +436,6 @@
           ${Object.entries(endpoints).map(([key, value]) => `<span dir="ltr"><b>${esc(key)}</b>: ${esc(value)}</span>`).join('')}
         </div>
       </div>`;
-  };
-
-  const ertiqSettingsBody = () => {
-    const account = ertiqData.account || {};
-    const wa = ertiqData.whatsapp || {};
-    const sms = ertiqData.sms || {};
-    return `<form id="otp-ertiq-settings-form" class="otp-provider-form">
-      <div class="otp-form-grid">
-        ${field('اسم المزود', 'name', account.name || 'Ertiqa Soft')}
-        ${field('اسم المستخدم', 'username', account.username || '', 'text', 'autocomplete="off"')}
-        <div class="field"><label>كلمة المرور</label><input name="password" type="password" autocomplete="new-password" value="" placeholder="${account.has_password ? 'محفوظة — اتركها فارغة للإبقاء عليها' : 'أدخل كلمة المرور'}"><small class="otp-field-hint">${account.has_password ? 'لا تُعرض القيمة المحفوظة حفاظًا على الأمان.' : 'لم يتم حفظ كلمة مرور بعد.'}</small></div>
-        ${field('عنوان API الأساسي', 'base_url', account.base_url || '', 'text', 'dir="ltr"')}
-        ${field('مهلة الاتصال (ثوانٍ)', 'connection_timeout', num(account.connection_timeout, 20), 'number', 'min="5" max="60"')}
-      </div>
-      <div class="otp-form-section">
-        <legend><i class="bi bi-whatsapp" aria-hidden="true"></i> قيم إرسال واتساب (تُحدَّد بعد تأكيد المزود)</legend>
-        <div class="otp-form-grid">
-          ${field('قيمة Id لرسائل واتساب', 'whatsapp_send_id', wa.send_id ?? '', 'number', 'min="0"')}
-          ${field('قيمة DestType', 'whatsapp_dest_type', wa.dest_type ?? '', 'number', 'min="0"')}
-          ${field('معرّف الجلسة (instanceId)', 'whatsapp_instance_id', wa.instance_id ?? '', 'number', 'min="0"')}
-        </div>
-        <p class="otp-field-hint">لا قيمة افتراضية مُخمَّنة؛ تبقى فارغة حتى يُعتمد المعنى الصحيح من المزود.</p>
-      </div>
-      <div class="otp-form-section">
-        <legend><i class="bi bi-chat-text" aria-hidden="true"></i> قيم إرسال SMS</legend>
-        <div class="otp-form-grid">${field('قيمة Id لرسائل SMS', 'sms_send_id', sms.send_id ?? '', 'number', 'min="0"')}</div>
-        <p class="otp-field-hint">حقل Sender ID غير معرّف في وثائق المزود؛ لا يُرسَل حاليًا.</p>
-      </div>
-      <div class="modal-actions"><button class="btn btn-primary" type="submit"><i class="bi bi-save2" aria-hidden="true"></i> حفظ إعدادات Ertiqa Soft</button><span class="settings-save-status" data-ertiq-settings-status>جاهز للحفظ</span></div>
-    </form>`;
   };
 
   const ertiqWhatsappBody = () => {
@@ -487,8 +458,7 @@
         <legend><i class="bi bi-send" aria-hidden="true"></i> اختبار إرسال واتساب</legend>
         <div class="otp-form-grid">
           ${field('الوجهة (رقم أو معرّف مجموعة)', 'destination', '', 'text', 'dir="ltr" placeholder="9665XXXXXXXX"')}
-          ${field('قيمة Id', 'send_id', wa.send_id ?? '', 'number', 'min="0"')}
-          ${field('قيمة DestType', 'dest_type', wa.dest_type ?? '', 'number', 'min="0"')}
+          ${selectField('نوع الوجهة (DestType)', 'dest_type', [['1', 'رقم هاتف'], ['2', 'مجموعة واتساب']], '1')}
           ${selectField('نوع المحتوى', 'media_type', [['text', 'نص'], ['image', 'صورة'], ['document', 'مستند']], 'text')}
           ${field('نص الرسالة (اختياري)', 'text', '', 'text')}
           <div class="field"><label>ملف الصورة/المستند (عند اختيار صورة أو مستند)</label><input name="media_file" type="file" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"><small class="otp-field-hint">الحد الأقصى 5 ميجابايت؛ يُرسَل المحتوى مُرمَّزًا base64.</small></div>
@@ -501,77 +471,33 @@
     const sms = ertiqData.sms || {};
     return `
       <div class="otp-provider-meta" style="margin-bottom:14px">
-        <span><i class="bi bi-coin" aria-hidden="true"></i> رصيد SMS: <b>${esc(sms.sms_balance || 'غير متاح')}</b></span>
-        <span><i class="bi bi-patch-check" aria-hidden="true"></i> الاشتراك: <b>${esc(sms.subscription || 'غير متاح')}</b></span>
+        <span><i class="bi bi-coin" aria-hidden="true"></i> رصيد SMS: <b>${esc(sms.sms_balance || 'يُحدَّد من نتيجة آخر إرسال')}</b></span>
+        <span><i class="bi bi-patch-check" aria-hidden="true"></i> الاشتراك: <b>${esc(sms.subscription || 'يُحدَّد من نتيجة آخر إرسال')}</b></span>
         <span><i class="bi bi-broadcast" aria-hidden="true"></i> المصادقة: <b>${esc(sms.auth_state_label || 'غير مسجّل الدخول')}</b></span>
       </div>
       <div class="otp-form-section" style="margin-top:6px">
         <legend><i class="bi bi-send" aria-hidden="true"></i> اختبار إرسال SMS</legend>
         <div class="otp-form-grid">
           ${field('الأرقام (رقم أو أكثر، مفصولة بفاصلة)', 'destination', '', 'text', 'dir="ltr" placeholder="9665XXXXXXXX, 9665YYYYYYYY"')}
-          ${field('قيمة Id', 'send_id', sms.send_id ?? '', 'number', 'min="0"')}
           ${field('نص الرسالة (اختياري)', 'text', '', 'text', 'class="wide"')}
         </div>
         <div class="modal-actions"><button type="button" class="btn btn-primary" data-ertiq-action="sms-test"><i class="bi bi-send-check" aria-hidden="true"></i> اختبار إرسال SMS</button><span class="settings-save-status" data-ertiq-test-status></span></div>
       </div>`;
   };
 
-  const ertiqTestBody = () => {
-    const account = ertiqData.account || {};
-    return `<form id="otp-ertiq-connect-form" class="otp-provider-form">
-      <div class="otp-form-grid">
-        ${field('اسم المستخدم (اختياري)', 'username', account.username || '', 'text', 'autocomplete="off"')}
-        <div class="field"><label>كلمة المرور (اختياري)</label><input name="password" type="password" autocomplete="new-password" value="" placeholder="اتركها فارغة لاستخدام المحفوظة"></div>
-      </div>
-      <div class="modal-actions">
-        <button class="btn btn-primary" type="submit"><i class="bi bi-plug" aria-hidden="true"></i> اختبار الاتصال</button>
+  /** كتلة عمليات Ertiqa Soft داخل نافذة المزود (الحالة/المصادقة + QR + اختبار الإرسال) — منفصلة عن نموذج الحفظ لتجنّب تداخل النماذج. */
+  const ertiqOpsBody = (channel = 'sms') => `<div class="otp-ertiq-ops">
+    <fieldset class="otp-form-section otp-ertiq-ops-section">
+      <legend><i class="bi bi-shield-lock" aria-hidden="true"></i> الحالة والمصادقة</legend>
+      ${ertiqOverviewBody()}
+      <div class="otp-admin-actions" style="margin-top:12px">
         <button type="button" class="btn btn-outline" data-ertiq-action="login"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> تسجيل الدخول</button>
-        <span class="settings-save-status" data-ertiq-connect-status></span>
+        <button type="button" class="btn btn-outline" data-ertiq-action="connect-test"><i class="bi bi-plug" aria-hidden="true"></i> اختبار الاتصال</button>
       </div>
-      <div data-ertiq-connect-result style="margin-top:14px"></div>
-    </form>`;
-  };
-
-  const ertiqLogsBody = () => {
-    if (!ertiqLogs.length) return `<div class="otp-empty-state" style="padding:26px"><i class="bi bi-journal-text" aria-hidden="true"></i><p>لا توجد عمليات إرسال مسجّلة بعد.</p></div>`;
-    return `<div class="table-scroll"><table class="data-table"><thead><tr><th>المزود</th><th>القناة</th><th>العملية</th><th>الوجهة</th><th>الحالة</th><th>رمز HTTP</th><th>الرسالة</th><th>التاريخ</th></tr></thead><tbody>${
-      ertiqLogs.map((item) => `<tr>
-        <td>${esc(item.provider_name || '—')}</td>
-        <td>${esc(item.channel_label || item.channel || '')}</td>
-        <td dir="ltr">${esc(item.action || '')}</td>
-        <td dir="ltr">${esc(item.destination || '—')}</td>
-        <td>${esc(item.status_label || item.status || '')}</td>
-        <td dir="ltr">${esc(item.http_status ?? '—')}</td>
-        <td>${esc(item.message || '—')}</td>
-        <td>${formatDate(item.created_at)}</td>
-      </tr>`).join('')
-    }</tbody></table></div>`;
-  };
-
-  const ertiqPanel = () => {
-    const tabs = [
-      ['overview', 'نظرة عامة', 'bi-speedometer2'],
-      ['settings', 'إعدادات Ertiqa Soft', 'bi-gear'],
-      ['whatsapp', 'إعدادات WhatsApp', 'bi-whatsapp'],
-      ['sms', 'إعدادات SMS', 'bi-chat-text'],
-      ['test', 'اختبار الاتصال', 'bi-plug'],
-      ['logs', 'سجل الإرسال', 'bi-journal-text'],
-    ];
-    return `<section class="panel otp-ertiqasoft-panel">
-      <div class="panel-head"><div><h3>تكامل مزوّد Ertiqa Soft (WhatsApp وSMS)</h3><span class="muted">جميع الطلبات تُنفَّذ من الخادم عبر HTTPS، ولا تُعرض كلمة المرور أو الـ Token بعد حفظهما.</span></div></div>
-      <div class="panel-body">
-        <div class="otp-tabs" role="tablist">
-          ${tabs.map(([key, label, icon], index) => `<button type="button" class="otp-tab ${index === 0 ? 'is-active' : ''}" data-ertiq-tab="${key}"><i class="bi ${icon}" aria-hidden="true"></i> ${esc(label)}</button>`).join('')}
-        </div>
-        <div class="otp-tab-panel" data-ertiq-panel="overview">${ertiqOverviewBody()}</div>
-        <div class="otp-tab-panel" data-ertiq-panel="settings" hidden>${ertiqSettingsBody()}</div>
-        <div class="otp-tab-panel" data-ertiq-panel="whatsapp" hidden>${ertiqWhatsappBody()}</div>
-        <div class="otp-tab-panel" data-ertiq-panel="sms" hidden>${ertiqSmsBody()}</div>
-        <div class="otp-tab-panel" data-ertiq-panel="test" hidden>${ertiqTestBody()}</div>
-        <div class="otp-tab-panel" data-ertiq-panel="logs" hidden>${ertiqLogsBody()}</div>
-      </div>
-    </section>`;
-  };
+      <div data-ertiq-connect-result style="margin-top:12px"></div>
+    </fieldset>
+    ${channel === 'whatsapp' ? ertiqWhatsappBody() : ertiqSmsBody()}
+  </div>`;
 
   const renderErtiqQr = (hostEl, data) => {
     if (!hostEl) return;
@@ -605,14 +531,14 @@
     }</tbody></table></div>`;
   };
 
-  const handleErtiqAuthResult = async (host, result) => {
+  const handleErtiqAuthResult = async (result, refresh) => {
     notify(result.message || 'اكتمل الطلب.', result.authenticated ? 'success' : 'info');
-    if (result.auth_state === 'pending_password') { openErtiqResetModal(host); return; }
-    if (result.auth_state === 'pending_verification') { openErtiqAuthenticatorModal(host); return; }
-    if (result.authenticated) await render(host);
+    if (result.auth_state === 'pending_password') { openErtiqResetModal(refresh); return; }
+    if (result.auth_state === 'pending_verification') { openErtiqAuthenticatorModal(refresh); return; }
+    if (result.authenticated && refresh) await refresh();
   };
 
-  const openErtiqResetModal = (host) => {
+  const openErtiqResetModal = (refresh) => {
     const modal = overlay('تعيين كلمة مرور جديدة لدى Ertiqa Soft', `
       <form id="otp-ertiq-reset-form">
         <p class="otp-field-hint">طلب المزود تعيين كلمة مرور جديدة قبل متابعة المصادقة.</p>
@@ -631,7 +557,7 @@
       try {
         const result = await request('admin/otp-ertiqasoft/reset-password', { method: 'POST', body: JSON.stringify(body) });
         modal.close();
-        await handleErtiqAuthResult(host, result);
+        await handleErtiqAuthResult(result, refresh);
       } catch (error) {
         if (status) status.textContent = 'فشل التنفيذ';
         notify(error.message, 'error');
@@ -639,7 +565,7 @@
     });
   };
 
-  const openErtiqAuthenticatorModal = (host) => {
+  const openErtiqAuthenticatorModal = (refresh) => {
     const modal = overlay('تأكيد رمز التحقق من Ertiqa Soft', `
       <form id="otp-ertiq-auth-form">
         <p class="otp-field-hint">أدخل رمز التحقق المرسل إليك من المزود لتفعيل المصادقة.</p>
@@ -656,7 +582,7 @@
       try {
         const result = await request('admin/otp-ertiqasoft/authenticator', { method: 'POST', body: JSON.stringify(body) });
         modal.close();
-        await handleErtiqAuthResult(host, result);
+        await handleErtiqAuthResult(result, refresh);
       } catch (error) {
         if (status) status.textContent = 'فشل التنفيذ';
         notify(error.message, 'error');
@@ -664,105 +590,59 @@
     });
   };
 
-  const bindErtiqasoft = (host) => {
-    const panel = host.querySelector('.otp-ertiqasoft-panel');
-    if (!panel) return;
-
-    panel.querySelectorAll('[data-ertiq-tab]').forEach((tab) => tab.addEventListener('click', () => {
-      panel.querySelectorAll('[data-ertiq-tab]').forEach((item) => item.classList.toggle('is-active', item === tab));
-      panel.querySelectorAll('[data-ertiq-panel]').forEach((pane) => { pane.hidden = pane.dataset.ertiqPanel !== tab.dataset.ertiqTab; });
-    }));
-
-    const settingsForm = panel.querySelector('#otp-ertiq-settings-form');
-    settingsForm?.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const status = settingsForm.querySelector('[data-ertiq-settings-status]');
-      const submit = settingsForm.querySelector('button[type="submit"]');
-      submit.disabled = true;
-      if (status) status.textContent = 'جارٍ الحفظ…';
-      const body = Object.fromEntries(new FormData(settingsForm));
-      ['whatsapp_send_id', 'whatsapp_dest_type', 'whatsapp_instance_id', 'sms_send_id'].forEach((key) => {
-        if (body[key] !== undefined && String(body[key]).trim() !== '') body[key] = num(body[key]); else delete body[key];
-      });
-      if (body.connection_timeout !== undefined && String(body.connection_timeout).trim() !== '') body.connection_timeout = num(body.connection_timeout, 20);
-      try {
-        await request('admin/otp-ertiqasoft/settings', { method: 'PUT', body: JSON.stringify(body) });
-        notify('تم حفظ إعدادات Ertiqa Soft.', 'success');
-        await render(host);
-      } catch (error) {
-        if (status) status.textContent = 'فشل الحفظ';
-        notify(error.message, 'error');
-      } finally {
-        submit.disabled = false;
-      }
-    });
-
-    const connectForm = panel.querySelector('#otp-ertiq-connect-form');
-    const runConnectTest = async () => {
-      const status = connectForm?.querySelector('[data-ertiq-connect-status]');
-      const resultHost = connectForm?.querySelector('[data-ertiq-connect-result]');
-      if (status) status.textContent = 'جارٍ الاختبار…';
-      const body = connectForm ? Object.fromEntries(new FormData(connectForm)) : {};
-      try {
-        const result = await request('admin/otp-ertiqasoft/test', { method: 'POST', body: JSON.stringify(body) });
-        if (resultHost) resultHost.innerHTML = `<div class="otp-inline-note" style="margin:0"><i class="bi ${result.ok ? 'bi-check2-circle' : 'bi-x-octagon'}" aria-hidden="true"></i> ${esc(result.message || '')}${result.auth_state_label ? ` — الحالة: ${esc(result.auth_state_label)}` : ''}</div>`;
-        notify(result.message || 'اكتمل اختبار الاتصال.', result.ok ? 'success' : 'error');
-        if (status) status.textContent = '';
-      } catch (error) {
-        if (status) status.textContent = 'فشل الاختبار';
-        notify(error.message, 'error');
-      }
-    };
-    connectForm?.addEventListener('submit', (event) => { event.preventDefault(); runConnectTest(); });
-
-    panel.querySelectorAll('[data-ertiq-action]').forEach((button) => button.addEventListener('click', async () => {
+  /** ربط تفاعلات Ertiqa داخل نافذة المزود (تسجيل الدخول/QR/اختبار الإرسال) مع إعادة رسم موضعية عبر refresh. */
+  const bindErtiqOps = (opsEl, refresh) => {
+    if (!opsEl) return;
+    opsEl.querySelectorAll('[data-ertiq-action]').forEach((button) => button.addEventListener('click', async () => {
       const action = button.dataset.ertiqAction;
-      if (action === 'login') {
-        button.disabled = true;
-        try {
-          const body = connectForm ? Object.fromEntries(new FormData(connectForm)) : {};
-          const result = await request('admin/otp-ertiqasoft/login', { method: 'POST', body: JSON.stringify(body) });
-          await handleErtiqAuthResult(host, result);
-        } catch (error) {
-          notify(error.message, 'error');
-        } finally {
-          button.disabled = false;
-        }
-        return;
-      }
-
-      const scope = button.closest('.otp-tab-panel') || panel;
       button.disabled = true;
       try {
+        if (action === 'login') {
+          const result = await request('admin/otp-ertiqasoft/login', { method: 'POST', body: '{}' });
+          await handleErtiqAuthResult(result, refresh);
+          return;
+        }
+        if (action === 'connect-test') {
+          const result = await request('admin/otp-ertiqasoft/test', { method: 'POST', body: '{}' });
+          const resultHost = opsEl.querySelector('[data-ertiq-connect-result]');
+          if (resultHost) resultHost.innerHTML = `<div class="otp-inline-note" style="margin:0"><i class="bi ${result.ok ? 'bi-check2-circle' : 'bi-x-octagon'}" aria-hidden="true"></i> ${esc(result.message || '')}${result.auth_state_label ? ` — الحالة: ${esc(result.auth_state_label)}` : ''}</div>`;
+          notify(result.message || 'اكتمل اختبار الاتصال.', result.ok ? 'success' : 'error');
+          return;
+        }
         if (action === 'wa-status') {
           const result = await request('admin/otp-ertiqasoft/whatsapp/status', { method: 'POST', body: '{}' });
-          renderErtiqQr(panel.querySelector('[data-ertiq-qr-host]'), result);
-          const groupsButton = panel.querySelector('[data-ertiq-action="wa-groups"]');
+          renderErtiqQr(opsEl.querySelector('[data-ertiq-qr-host]'), result);
+          const groupsButton = opsEl.querySelector('[data-ertiq-action="wa-groups"]');
           if (groupsButton) groupsButton.disabled = !result.is_linked;
           notify(result.message || 'تم تحديث حالة واتساب.', 'success');
-        } else if (action === 'wa-groups') {
+          return;
+        }
+        if (action === 'wa-groups') {
           const result = await request('admin/otp-ertiqasoft/whatsapp/groups', { method: 'POST', body: '{}' });
-          renderErtiqGroups(panel.querySelector('[data-ertiq-groups-host]'), result);
+          renderErtiqGroups(opsEl.querySelector('[data-ertiq-groups-host]'), result);
           notify(result.message || 'تم جلب المجموعات.', 'success');
-        } else if (action === 'wa-delete') {
+          return;
+        }
+        if (action === 'wa-delete') {
           const instanceId = num(button.dataset.instance);
-          if (!instanceId) { notify('لا يوجد معرّف جلسة (instanceId) محفوظ. احفظه في الإعدادات أولًا.', 'error'); button.disabled = false; return; }
-          if (!window.confirm(`سيتم حذف جلسة واتساب (instanceId: ${instanceId}) نهائيًا من المزود. هل تريد المتابعة؟`)) { button.disabled = false; return; }
+          if (!instanceId) { notify('لا يوجد معرّف جلسة (instanceId) محفوظ. احفظه في الإعدادات أولًا.', 'error'); return; }
+          if (!window.confirm(`سيتم حذف جلسة واتساب (instanceId: ${instanceId}) نهائيًا من المزود. هل تريد المتابعة؟`)) return;
           const result = await request('admin/otp-ertiqasoft/whatsapp/session', { method: 'DELETE', body: JSON.stringify({ instance_id: instanceId }) });
           notify(result.message || 'تم حذف الجلسة.', 'success');
-          await render(host);
-        } else if (action === 'wa-test' || action === 'sms-test') {
+          await refresh();
+          return;
+        }
+        if (action === 'wa-test' || action === 'sms-test') {
           const payload = {
-            destination: scope.querySelector('[name="destination"]')?.value || '',
-            send_id: num(scope.querySelector('[name="send_id"]')?.value),
-            text: scope.querySelector('[name="text"]')?.value || '',
+            destination: opsEl.querySelector('[name="destination"]')?.value || '',
+            text: opsEl.querySelector('[name="text"]')?.value || '',
           };
-          const destTypeInput = scope.querySelector('[name="dest_type"]');
+          const destTypeInput = opsEl.querySelector('[name="dest_type"]');
           if (destTypeInput) payload.dest_type = num(destTypeInput.value);
           if (action === 'wa-test') {
-            const mediaType = scope.querySelector('[name="media_type"]')?.value || 'text';
+            const mediaType = opsEl.querySelector('[name="media_type"]')?.value || 'text';
             if (mediaType === 'image' || mediaType === 'document') {
-              const file = scope.querySelector('[name="media_file"]')?.files?.[0];
+              const file = opsEl.querySelector('[name="media_file"]')?.files?.[0];
               if (!file) { notify('اختر ملف الصورة أو المستند أولًا.', 'error'); return; }
               if (file.size > 5 * 1024 * 1024) { notify('حجم الملف يتجاوز الحد المسموح (5 ميجابايت).', 'error'); return; }
               payload.media_type = mediaType;
@@ -771,6 +651,14 @@
           }
           const result = await request(action === 'wa-test' ? 'admin/otp-ertiqasoft/test-whatsapp' : 'admin/otp-ertiqasoft/test-sms', { method: 'POST', body: JSON.stringify(payload) });
           notify(result.message || 'اكتمل اختبار الإرسال.', result.ok ? 'success' : 'error');
+          // إعادة قراءة البيانات لتحديث بطاقتَي «حالة اشتراك المزود» و«رصيد SMS» من نتيجة الإرسال، مع الحفاظ على المدخلات.
+          const keptDestination = payload.destination || '';
+          const keptText = payload.text || '';
+          await refresh();
+          const destinationInput = opsEl.querySelector('[name="destination"]');
+          const textInput = opsEl.querySelector('[name="text"]');
+          if (destinationInput) destinationInput.value = keptDestination;
+          if (textInput) textInput.value = keptText;
         }
       } catch (error) {
         notify(error.message, 'error');
@@ -791,8 +679,6 @@
       const logsResponse = await request('admin/otp-logs?limit=50').catch(() => ({ items: [] }));
       logs = logsResponse.items || [];
       ertiqData = await request('admin/otp-ertiqasoft').catch(() => ({}));
-      const ertiqLogsResponse = await request('admin/otp-provider-logs?limit=50').catch(() => ({ items: [] }));
-      ertiqLogs = ertiqLogsResponse.items || [];
     } catch (error) {
       host.innerHTML = `<section class="panel"><div class="panel-body otp-error-state"><i class="bi bi-exclamation-octagon"></i><p>${esc(error.message)}</p></div></section>`;
       return;
@@ -822,11 +708,9 @@
       <section class="panel"><div class="panel-head"><div><h3>سجل عمليات OTP</h3><span class="muted">لا يتم تخزين الرمز أو عرضه في السجل.</span></div></div>
         <div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>الهاتف/البريد</th><th>القناة</th><th>الحالة</th><th>المحاولات</th><th>الإنشاء</th><th>الانتهاء</th></tr></thead><tbody>${
           logsTable(logs)
-        }</tbody></table></div></div></section>
-      ${ertiqPanel()}`;
+        }</tbody></table></div></div></section>`;
 
     bindPage(host, data);
-    bindErtiqasoft(host);
   };
 
   /* ------------------------------ تفاعلات ------------------------------ */
@@ -846,6 +730,8 @@
         if (action === 'test') {
           const result = await request(`admin/otp-providers/${id}/test`, { method: 'POST', body: '{}' });
           notify(result.message || 'اكتمل اختبار الاتصال.', result.ok ? 'success' : 'error');
+          // إعادة العرض لتحديث شارة حالة المصادقة/الجاهزية في بطاقة المزوّد.
+          await render(host);
         } else if (action === 'toggle') {
           const next = button.dataset.otpEnabled === '1' ? 0 : 1;
           await request(`admin/otp-providers/${id}/status`, { method: 'PUT', body: JSON.stringify({ is_enabled: next }) });
@@ -876,12 +762,32 @@
     const typeSelect = form.querySelector('#otp-provider-type');
     const fieldsHost = form.querySelector('[data-otp-type-fields]');
     const commonWrap = form.querySelector('[data-otp-common-wrap]');
+    const opsHost = modal.layer.querySelector('[data-ertiq-ops-host]');
+
+    const currentChannel = () => (typeSelect?.value === 'whatsapp' ? 'whatsapp' : 'sms');
+
+    // إعادة تحميل بيانات Ertiqa ثم تحديث كتلة العمليات (يُستدعى بعد عمليات المصادقة/الحذف).
+    const refreshOps = async () => {
+      ertiqData = await request('admin/otp-ertiqasoft').catch(() => ({}));
+      renderOps();
+    };
+
+    // عرض كتلة عمليات Ertiqa داخل النافذة عند اختيار مخطط Ertiqa Soft، مع إعادة ربط أزرارها.
+    const renderOps = () => {
+      if (!opsHost) return;
+      const scheme = ertiqSchemeKey(fieldsHost.querySelector('[name="api_scheme"]')?.value);
+      if (scheme !== 'ertiqasoft') { opsHost.hidden = true; opsHost.innerHTML = ''; return; }
+      opsHost.hidden = false;
+      opsHost.innerHTML = ertiqOpsBody(currentChannel());
+      bindErtiqOps(opsHost, refreshOps);
+    };
 
     // مزامنة لوحة المخطط (generic / Ertiqa Soft) مع اختيار «طريقة التكامل».
     const syncScheme = () => {
       const scheme = ertiqSchemeKey(fieldsHost.querySelector('[name="api_scheme"]')?.value);
       fieldsHost.querySelectorAll('[data-scheme-panel]').forEach((panel) => { panel.hidden = panel.dataset.schemePanel !== scheme; });
       if (commonWrap) commonWrap.hidden = scheme === 'ertiqasoft';
+      renderOps();
     };
     if (!isEdit) {
       typeSelect?.addEventListener('change', () => { fieldsHost.innerHTML = providerTypeFields(typeSelect.value, {}); syncScheme(); });
@@ -905,21 +811,27 @@
       try {
         if (scheme === 'ertiqasoft') {
           // مخطط Ertiqa Soft يُحفظ عبر نقطة إعداداته الموحّدة (تضبط قناتي واتساب وSMS معًا).
-          const ertiq = { name: body.name, username: body.ertiq_username, password: body.ertiq_password, base_url: body.ertiq_base_url, connection_timeout: num(body.ertiq_timeout, 20) };
-          ['whatsapp_send_id', 'whatsapp_dest_type', 'whatsapp_instance_id', 'sms_send_id'].forEach((key) => {
+          const ertiq = { name: body.name, username: body.ertiq_username, password: body.ertiq_password, device_id: body.ertiq_device_id, base_url: body.ertiq_base_url, connection_timeout: num(body.ertiq_timeout, 20) };
+          ['whatsapp_instance_id'].forEach((key) => {
             if (body[key] !== undefined && String(body[key]).trim() !== '') ertiq[key] = num(body[key]);
           });
           await request('admin/otp-ertiqasoft/settings', { method: 'PUT', body: JSON.stringify(ertiq) });
-          notify('تم حفظ مزوّد Ertiqa Soft لقناتي واتساب وSMS. أكمل تسجيل الدخول وربط QR من لوحة «تكامل مزوّد Ertiqa Soft».', 'success');
+          if (status) status.textContent = 'تم حفظ البيانات';
+          notify('تم حفظ بيانات مزوّد Ertiqa Soft. أكمل تسجيل الدخول من قسم «الحالة والمصادقة» أدناه.', 'success');
+          // إبقاء النافذة مفتوحة ليكمل المستخدم المصادقة وربط QR في المكان نفسه.
+          await refreshOps();
+          opsHost?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         } else if (isEdit) {
           await request(`admin/otp-providers/${row.id}`, { method: 'PUT', body: JSON.stringify(body) });
           notify('تم حفظ تعديلات المزود.', 'success');
+          modal.close();
+          await render(host);
         } else {
           await request('admin/otp-providers', { method: 'POST', body: JSON.stringify(body) });
           notify('تمت إضافة المزود.', 'success');
+          modal.close();
+          await render(host);
         }
-        modal.close();
-        await render(host);
       } catch (error) {
         if (status) status.textContent = 'فشل الحفظ';
         notify(error.message, 'error');

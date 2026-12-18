@@ -49,7 +49,7 @@
 
 **مثال طلب:**
 
-```
+```http
 GET /rihla-site/api/v1/settings/passenger-fields?channel=app&nationality_code=SA&visa_type_id=1
 ```
 
@@ -137,6 +137,7 @@ GET /rihla-site/api/v1/settings/passenger-fields?channel=app&nationality_code=SA
 ```
 
 **منطق التحقق من الجواز في الخادم (`validatePassport`):**
+
 1. إن وُجدت قاعدة مُفعّلة للجنسية (عبر رمز الدولة) تُستخدم.
 2. وإلا تُستخدم القاعدة العامة إن كانت مُفعّلة.
 3. إن لم توجد قاعدة مُطبَّقة → لا قيد (يُقبل الرقم).
@@ -188,6 +189,7 @@ GET /rihla-site/api/v1/settings/passenger-fields?channel=app&nationality_code=SA
 `text, number, date, select, multiselect, passport_number, visa_number, phone, email, file, image`
 
 **قواعد مهمة من الكود:**
+
 - `field_key` يُطبَّع إلى أحرف صغيرة وأرقام و`_` فقط، ويجب أن يكون فريداً → تكراره يعيد **409 DUPLICATE_ENTRY**.
 - لا يمكن تغيير `field_key` ولا `field_type` لحقل أساسي (`is_core = 1`).
 - حذف حقل أساسي مرفوض (**422**)، يُعطَّل فقط.
@@ -251,6 +253,7 @@ GET /rihla-site/api/v1/settings/passenger-fields?channel=app&nationality_code=SA
 ## 4. علاقة النماذج بحفظ المسافر
 
 عند حفظ مسافر (`POST me/passengers`) يستدعي الخادم `validatePassenger` التي:
+
 1. تجلب التعريفات العامة لقناة `app`.
 2. تتحقق من الإلزام (`is_required`) — و`visa_number` يصبح اختيارياً إذا كان نوع التأشيرة `requires_visa_number = 0`.
 3. تتحقق من النوع/الطول/النمط/الأحرف المسموحة.

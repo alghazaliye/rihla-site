@@ -98,6 +98,7 @@
 ```
 
 **الأخطاء:**
+
 - حقول ناقصة/غير صالحة → **422 VALIDATION_ERROR** مع `details.fields` (رسائل عربية جاهزة).
 - `gender` يجب أن يكون `male` أو `female`.
 - التحقق من رقم الجواز يطبّق `PassportRuleService`.
@@ -133,6 +134,7 @@
 | `booking_id` | int | اختياري — يربط بحجز |
 
 **قيود الأمان (من `SecureDocumentService`):**
+
 - الحجم: بين 1 بايت و**5 ميجابايت**.
 - الأنواع المسموحة: `image/jpeg`, `image/png`, `image/webp`, `application/pdf`.
 - التحقق الفعلي من نوع MIME عبر `finfo`، والتحقق من أن الصورة صورة حقيقية عبر `getimagesize`.

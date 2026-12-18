@@ -43,6 +43,9 @@ RewriteRule ^payment/?$ customer.php?booking_page=payment [QSA,L]
 RewriteRule ^bookings/?$ customer.php?page=bookings [QSA,L]
 RewriteRule ^ticket/([1-9][0-9]*)/?$ customer.php?booking_page=ticket&booking_id=$1 [QSA,L]
 
+# خريطة الموقع: المسار القياسي /sitemap.xml يُوجَّه داخليًا إلى مولّد الخريطة.
+RewriteRule ^sitemap\.xml$ sitemap.php [L]
+
 # تمرير جميع طلبات الواجهة البرمجية إلى الموجّه المركزي.
 RewriteCond %{QUERY_STRING} ^$
 RewriteRule ^api/v1/index\.php$ api/v1/index.php?route=health [L,QSA]
