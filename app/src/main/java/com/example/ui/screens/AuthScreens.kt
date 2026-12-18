@@ -59,6 +59,7 @@ import com.example.ui.components.BackendStatusNoticeBanner
 import com.example.ui.components.InlineErrorBanner
 import com.example.ui.components.LtrOutlinedTextField
 import com.example.ui.components.PasswordOutlinedTextField
+import com.example.ui.components.PasswordPolicyRequirementsCard
 import com.example.ui.components.RihlaBrandMark
 import com.example.ui.components.RihlaPrimaryButton
 import com.example.ui.components.RihlaTopAppBar
@@ -85,6 +86,7 @@ fun LoginScreen(
     onNavigateToForgotPassword: () -> Unit,
     onBrowseAsGuest: () -> Unit,
     onBack: (() -> Unit)? = null,
+    allowGuestBrowsing: Boolean = true,
 ) {
     Scaffold(
         topBar = {
@@ -217,16 +219,18 @@ fun LoginScreen(
                     }
                 }
 
-                HorizontalDivider()
+                if (allowGuestBrowsing) {
+                    HorizontalDivider()
 
-                TextButton(
-                    onClick = onBrowseAsGuest,
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .minimumInteractiveComponentSize()
-                        .testTag("browse_guest_button"),
-                ) {
-                    Text(stringResource(R.string.action_browse_as_guest))
+                    TextButton(
+                        onClick = onBrowseAsGuest,
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .minimumInteractiveComponentSize()
+                            .testTag("browse_guest_button"),
+                    ) {
+                        Text(stringResource(R.string.action_browse_as_guest))
+                    }
                 }
             }
         }
@@ -248,10 +252,12 @@ fun RegisterScreen(
     var cityMenuExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
+        authViewModel.loadRegistrationSettings()
         if (state.countries.isEmpty()) {
             authViewModel.loadRegistrationLocations()
         }
     }
+    val regSettings = state.registrationSettings
 
     Scaffold(
         topBar = {
@@ -303,42 +309,58 @@ fun RegisterScreen(
                         .testTag("register_fullname_input"),
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                if (regSettings.usernameEnabled) {
                     LtrOutlinedTextField(
-                        value = state.draft.phoneCountryCode,
-                        onValueChange = { v -> authViewModel.updateRegisterDraft { it.copy(phoneCountryCode = v) } },
-                        label = if (isArabic) "الرمز" else "Code",
-                        keyboardType = KeyboardType.Phone,
+                        value = state.draft.username,
+                        onValueChange = { v -> authViewModel.updateRegisterDraft { it.copy(username = v) } },
+                        label = if (isArabic) "اسم المستخدم (اختياري)" else "Username (Optional)",
+                        isError = state.fieldErrors["username"] != null,
+                        supportingText = state.fieldErrors["username"],
                         imeAction = ImeAction.Next,
-                        modifier = Modifier.weight(0.32f),
-                        testTag = "register_phone_code_input",
-                    )
-                    LtrOutlinedTextField(
-                        value = state.draft.phone,
-                        onValueChange = { v -> authViewModel.updateRegisterDraft { it.copy(phone = v) } },
-                        label = stringResource(R.string.field_phone),
-                        isError = state.fieldErrors["phone"] != null,
-                        supportingText = state.fieldErrors["phone"],
-                        keyboardType = KeyboardType.Phone,
-                        imeAction = ImeAction.Next,
-                        modifier = Modifier.weight(0.68f),
-                        testTag = "register_phone_input",
+                        testTag = "register_username_input",
                     )
                 }
 
-                LtrOutlinedTextField(
-                    value = state.draft.email,
-                    onValueChange = { v -> authViewModel.updateRegisterDraft { it.copy(email = v) } },
-                    label = stringResource(R.string.field_email),
-                    isError = state.fieldErrors["email"] != null,
-                    supportingText = state.fieldErrors["email"],
-                    keyboardType = KeyboardType.Email,
-                    imeAction = ImeAction.Next,
-                    testTag = "register_email_input",
-                )
+                if (regSettings.phoneVisible) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        LtrOutlinedTextField(
+                            value = state.draft.phoneCountryCode,
+                            onValueChange = { v -> authViewModel.updateRegisterDraft { it.copy(phoneCountryCode = v) } },
+                            label = if (isArabic) "الرمز" else "Code",
+                            keyboardType = KeyboardType.Phone,
+                            imeAction = ImeAction.Next,
+                            modifier = Modifier.weight(0.32f),
+                            testTag = "register_phone_code_input",
+                        )
+                        LtrOutlinedTextField(
+                            value = state.draft.phone,
+                            onValueChange = { v -> authViewModel.updateRegisterDraft { it.copy(phone = v) } },
+                            label = stringResource(R.string.field_phone),
+                            isError = state.fieldErrors["phone"] != null,
+                            supportingText = state.fieldErrors["phone"],
+                            keyboardType = KeyboardType.Phone,
+                            imeAction = ImeAction.Next,
+                            modifier = Modifier.weight(0.68f),
+                            testTag = "register_phone_input",
+                        )
+                    }
+                }
+
+                if (regSettings.emailVisible) {
+                    LtrOutlinedTextField(
+                        value = state.draft.email,
+                        onValueChange = { v -> authViewModel.updateRegisterDraft { it.copy(email = v) } },
+                        label = stringResource(R.string.field_email),
+                        isError = state.fieldErrors["email"] != null,
+                        supportingText = state.fieldErrors["email"],
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Next,
+                        testTag = "register_email_input",
+                    )
+                }
 
                 if (state.countries.isNotEmpty() || state.cities.isNotEmpty()) {
                     Row(
@@ -421,6 +443,12 @@ fun RegisterScreen(
                     }
                 }
 
+                val passwordKeyboardType = if (regSettings.effectivePolicyCode() == "numeric") {
+                    KeyboardType.NumberPassword
+                } else {
+                    KeyboardType.Password
+                }
+
                 PasswordOutlinedTextField(
                     value = state.draft.password,
                     onValueChange = { v -> authViewModel.updateRegisterDraft { it.copy(password = v) } },
@@ -429,8 +457,16 @@ fun RegisterScreen(
                     onToggleVisibility = { authViewModel.toggleRegisterPasswordVisibility() },
                     isError = state.fieldErrors["password"] != null,
                     supportingText = state.fieldErrors["password"],
+                    keyboardType = passwordKeyboardType,
                     imeAction = ImeAction.Next,
                     testTag = "register_password_input",
+                )
+
+                PasswordPolicyRequirementsCard(
+                    settings = regSettings,
+                    password = state.draft.password,
+                    isArabic = isArabic,
+                    testTag = "register_password_policy_card",
                 )
 
                 PasswordOutlinedTextField(
@@ -441,6 +477,7 @@ fun RegisterScreen(
                     onToggleVisibility = { authViewModel.toggleRegisterConfirmPasswordVisibility() },
                     isError = state.fieldErrors["confirm_password"] != null,
                     supportingText = state.fieldErrors["confirm_password"],
+                    keyboardType = passwordKeyboardType,
                     imeAction = ImeAction.Done,
                     onDone = {
                         authViewModel.submitRegister(isArabic, onAuthenticated, onOtpRequired)
@@ -613,7 +650,11 @@ fun OtpVerificationScreen(
                     color = MaterialTheme.colorScheme.primaryContainer,
                 ) {
                     Text(
-                        text = purposeLabel,
+                        text = if (state.pendingDeviceTrust) {
+                            if (isArabic) "توثيق الجهاز الجديد • $purposeLabel" else "New Device Trust • $purposeLabel"
+                        } else {
+                            purposeLabel
+                        },
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -716,7 +757,11 @@ fun ResetPasswordScreen(
     onToggleConfirmVisibility: () -> Unit,
     onSubmit: () -> Unit,
     onBackToLogin: () -> Unit,
+    onLoadPolicy: () -> Unit = {},
 ) {
+    LaunchedEffect(Unit) {
+        onLoadPolicy()
+    }
     val semantic = LocalRihlaSemanticColors.current
     Scaffold(
         topBar = {
@@ -768,11 +813,11 @@ fun ResetPasswordScreen(
                         }
                     }
                 } else {
-                    Text(
-                        text = if (isArabic) "اشترط الخادم ألا تقل كلمة المرور الجديدة عن 8 أحرف." else "New password must be at least 8 characters.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    val resetKeyboardType = if (state.registrationSettings.effectivePolicyCode() == "numeric") {
+                        KeyboardType.NumberPassword
+                    } else {
+                        KeyboardType.Password
+                    }
 
                     InlineErrorBanner(message = state.bannerError)
 
@@ -784,8 +829,16 @@ fun ResetPasswordScreen(
                         onToggleVisibility = onToggleNewVisibility,
                         isError = state.newPasswordError != null,
                         supportingText = state.newPasswordError,
+                        keyboardType = resetKeyboardType,
                         imeAction = ImeAction.Next,
                         testTag = "reset_new_password_input",
+                    )
+
+                    PasswordPolicyRequirementsCard(
+                        settings = state.registrationSettings,
+                        password = state.newPassword,
+                        isArabic = isArabic,
+                        testTag = "reset_password_policy_card",
                     )
 
                     PasswordOutlinedTextField(
@@ -796,6 +849,7 @@ fun ResetPasswordScreen(
                         onToggleVisibility = onToggleConfirmVisibility,
                         isError = state.confirmPasswordError != null,
                         supportingText = state.confirmPasswordError,
+                        keyboardType = resetKeyboardType,
                         onDone = onSubmit,
                         testTag = "reset_confirm_password_input",
                     )

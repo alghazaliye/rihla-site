@@ -57,10 +57,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.example.R
 import com.example.core.validation.SeatLayoutCalculator
+import com.example.domain.model.AndroidAppSettings
 import com.example.domain.model.BankAccountOption
 import com.example.domain.model.BusSeat
 import com.example.domain.model.PassengerForm
 import com.example.domain.model.PaymentChannelOption
+import com.example.domain.model.SavedPassenger
 import com.example.domain.model.SeatType
 import com.example.domain.model.UserProfile
 import com.example.ui.components.BusSeatMapView
@@ -91,6 +93,10 @@ fun SeatSelectionScreen(
     onReceiptPicked: (String?, String?, String?, Long) -> Unit = { _, _, _, _ -> },
     onClearReceipt: () -> Unit = {},
     onSubmitBookingRequest: (ByteArray?, String?) -> Unit = { _, _ -> onContinueToPassengers() },
+    onApplySavedPassenger: (Int, SavedPassenger) -> Unit = { _, _ -> },
+    onUploadPassportDocument: (Int, ByteArray, String, String) -> Unit = { _, _, _, _ -> },
+    onRetryPassengerFields: () -> Unit = {},
+    appSettings: AndroidAppSettings = AndroidAppSettings(),
 ) {
     val context = LocalContext.current
     val semantic = LocalRihlaSemanticColors.current
@@ -153,7 +159,7 @@ fun SeatSelectionScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.cd_back),
-                            tint = Color.White,
+                            tint = semantic.tripCardTextPrimary,
                         )
                     }
                 },
@@ -167,7 +173,7 @@ fun SeatSelectionScreen(
                         Icon(
                             imageVector = Icons.Filled.Refresh,
                             contentDescription = stringResource(R.string.cd_refresh),
-                            tint = Color.White,
+                            tint = semantic.tripCardTextPrimary,
                         )
                     }
                 },
@@ -203,7 +209,7 @@ fun SeatSelectionScreen(
                     )
                     Text(
                         text = if (isArabic) "اختر المكان المناسب لك" else "Choose the seat that suits you",
-                        color = Color.White,
+                        color = semantic.tripCardTextPrimary,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.ExtraBold,
                     )
@@ -234,7 +240,7 @@ fun SeatSelectionScreen(
                             )
                             Text(
                                 text = if (isArabic) "المقاعد المختارة" else "Selected seats",
-                                color = Color.White,
+                                color = semantic.tripCardTextPrimary,
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -266,7 +272,7 @@ fun SeatSelectionScreen(
                             val subPrompt = if (state.selectedSeats.isEmpty()) {
                                 if (isArabic) "اختر مقعدًا من المخطط" else "Select a seat from the map"
                             } else {
-                                val priceText = if (serverEstimatedSubtotal > 0.0) {
+                                val priceText = if (appSettings.seatMapShowPrices && serverEstimatedSubtotal > 0.0) {
                                     " • ${TripCardFormatters.formatPrice(serverEstimatedSubtotal, currency)}"
                                 } else {
                                     ""
@@ -289,11 +295,11 @@ fun SeatSelectionScreen(
                 InlineErrorBanner(message = state.seatConflictMessage)
 
                 when {
-                    state.isLoadingSeats -> LoadingSkeletonList(count = 3, darkWebsiteStyle = true)
+                    state.isLoadingSeats -> LoadingSkeletonList(count = 3, darkWebsiteStyle = semantic.isDarkPalette)
                     state.seatsError != null -> NetworkErrorState(
                         message = state.seatsError,
                         onRetry = onRefreshSeats,
-                        darkWebsiteStyle = true,
+                        darkWebsiteStyle = semantic.isDarkPalette,
                     )
                     seatMap != null -> {
                         BusSeatMapView(
@@ -301,14 +307,18 @@ fun SeatSelectionScreen(
                             selectedSeatIds = selectedIds,
                             onSeatClick = onToggleSeat,
                             isArabic = isArabic,
+                            appSettings = appSettings,
                         )
 
-                        SeatLegendBar(
-                            hasVip = seatMap.seats.any { it.type == SeatType.VIP },
-                            hasLadies = seatMap.seats.any { it.type == SeatType.LADIES },
-                            hasAccessible = seatMap.seats.any { it.type == SeatType.ACCESSIBLE },
-                            isArabic = isArabic,
-                        )
+                        if (appSettings.seatMapShowLegend) {
+                            SeatLegendBar(
+                                hasVip = seatMap.seats.any { it.type == SeatType.VIP },
+                                hasLadies = seatMap.seats.any { it.type == SeatType.LADIES },
+                                hasAccessible = seatMap.seats.any { it.type == SeatType.ACCESSIBLE },
+                                showGender = appSettings.seatMapShowGender,
+                                isArabic = isArabic,
+                            )
+                        }
 
                         InlinePassengerBookingCard(
                             state = state,
@@ -328,6 +338,9 @@ fun SeatSelectionScreen(
                             onEditSeats = {
                                 coroutineScope.launch { scrollState.animateScrollTo(0) }
                             },
+                            onApplySavedPassenger = onApplySavedPassenger,
+                            onUploadPassportDocument = onUploadPassportDocument,
+                            onRetryPassengerFields = onRetryPassengerFields,
                             modifier = Modifier.onGloballyPositioned { coords ->
                                 passengerFormOffsetY = coords.positionInParent().y.toInt()
                             },

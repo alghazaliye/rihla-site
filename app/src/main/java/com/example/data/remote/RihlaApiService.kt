@@ -21,7 +21,10 @@ import com.example.data.remote.dto.CreateBookingRequestItemDto
 import com.example.data.remote.dto.CurrencyDto
 import com.example.data.remote.dto.CustomerProfileEnvelopeDto
 import com.example.data.remote.dto.CustomerProfileUpdateDto
+import com.example.data.remote.dto.DeviceStatusRequestDto
+import com.example.data.remote.dto.DeviceTrustRequestDto
 import com.example.data.remote.dto.EmptyEnvelopeDto
+import com.example.data.remote.dto.ErrorReportRequestDto
 import com.example.data.remote.dto.FeePolicyDto
 import com.example.data.remote.dto.HealthDto
 import com.example.data.remote.dto.HostedPaymentEnvelopeDto
@@ -44,6 +47,7 @@ import com.example.data.remote.dto.SeatMapDto
 import com.example.data.remote.dto.StationDto
 import com.example.data.remote.dto.TicketDto
 import com.example.data.remote.dto.TicketEnvelopeDto
+import com.example.data.remote.dto.TimezoneUpdateRequestDto
 import com.example.data.remote.dto.TokenExchangeRequestDto
 import com.example.data.remote.dto.TripDetailDto
 import com.example.data.remote.dto.TripSummaryDto
@@ -56,6 +60,7 @@ import okhttp3.RequestBody
 import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Multipart
 import retrofit2.http.POST
@@ -103,7 +108,9 @@ interface RihlaApiService {
     suspend fun updateCustomerProfile(@Body body: CustomerProfileUpdateDto): Response<ApiEnvelope<CustomerProfileEnvelopeDto>>
 
     @GET("auth/me/sessions")
-    suspend fun getSessions(): Response<ApiEnvelope<ItemsPayloadDto<UserSessionDto>>>
+    suspend fun getSessions(
+        @Query("scope") scope: String? = null,
+    ): Response<ApiEnvelope<ItemsPayloadDto<UserSessionDto>>>
 
     @POST("auth/me/sessions/{id}/revoke")
     suspend fun revokeSession(@Path("id") sessionId: String): Response<EmptyEnvelopeDto>
@@ -112,7 +119,11 @@ interface RihlaApiService {
     suspend fun revokeOtherSessions(): Response<EmptyEnvelopeDto>
 
     @GET("auth/me/activity")
-    suspend fun getActivity(): Response<ApiEnvelope<ItemsPayloadDto<UserActivityDto>>>
+    suspend fun getActivity(
+        @Query("action") action: String? = null,
+        @Query("from") from: String? = null,
+        @Query("to") to: String? = null,
+    ): Response<ApiEnvelope<ItemsPayloadDto<UserActivityDto>>>
 
     @Multipart
     @POST("auth/me/profile-image")
@@ -186,6 +197,9 @@ interface RihlaApiService {
         @Query("bus_type") busType: String? = null,
     ): Response<ApiEnvelope<ItemsPayloadDto<TripSummaryDto>>>
 
+    @GET("trip-display-public")
+    suspend fun getTripDisplayPublic(): Response<ResponseBody>
+
     @GET("trips/{id}")
     suspend fun getTripDetail(@Path("id") tripId: String): Response<ApiEnvelope<TripDetailDto>>
 
@@ -240,7 +254,9 @@ interface RihlaApiService {
     suspend fun getPaymentReturn(@Query("key") key: String): Response<ApiEnvelope<HostedPaymentEnvelopeDto>>
 
     @GET("fee-policy")
-    suspend fun getFeePolicy(): Response<ApiEnvelope<FeePolicyDto>>
+    suspend fun getFeePolicy(
+        @Query("company_id") companyId: String? = null,
+    ): Response<ApiEnvelope<FeePolicyDto>>
 
     @POST("booking-requests")
     suspend fun createBookingRequest(@Body body: CreateBookingRequestItemDto): Response<ApiEnvelope<BookingRequestEnvelopeDto>>
@@ -251,11 +267,15 @@ interface RihlaApiService {
     @GET("booking-requests/{id}")
     suspend fun getBookingRequestDetail(@Path("id") requestId: String): Response<ApiEnvelope<BookingRequestEnvelopeDto>>
 
-    // Tickets
+    // Tickets (Section 9)
     @GET("tickets")
     suspend fun getTickets(
         @Query("booking_id") bookingId: String? = null,
-        @Query("status") status: String? = null,
+        @Query("ticket_status") ticketStatus: String? = null,
+        @Query("booking_date_from") bookingDateFrom: String? = null,
+        @Query("booking_date_to") bookingDateTo: String? = null,
+        @Query("travel_date_from") travelDateFrom: String? = null,
+        @Query("travel_date_to") travelDateTo: String? = null,
     ): Response<ApiEnvelope<ItemsPayloadDto<TicketDto>>>
 
     @GET("tickets/{id}")
@@ -278,6 +298,12 @@ interface RihlaApiService {
     @GET("cms/pages/{slug}")
     suspend fun getCmsPage(@Path("slug") slug: String): Response<ApiEnvelope<CmsPageEnvelopeDto>>
 
+    @GET("cms/menus")
+    suspend fun getCmsMenus(): Response<ResponseBody>
+
+    @GET("cms/contact-branches")
+    suspend fun getCmsContactBranches(): Response<ResponseBody>
+
     @GET("cms/settings")
     suspend fun getCmsSettings(): Response<ResponseBody>
 
@@ -286,4 +312,98 @@ interface RihlaApiService {
 
     @POST("contact-messages")
     suspend fun sendContactMessage(@Body body: ContactMessageRequestDto): Response<EmptyEnvelopeDto>
+
+    // Section 12: Public App Settings, Status, Version, Error Reports & Timezones
+    @GET("app/status")
+    suspend fun getAppStatus(): Response<ResponseBody>
+
+    @GET("app/version")
+    suspend fun getAppVersion(@Query("current") currentVersion: String): Response<ResponseBody>
+
+    @POST("app/error-reports")
+    suspend fun submitErrorReport(@Body body: ErrorReportRequestDto): Response<ResponseBody>
+
+    @GET("settings/android-app")
+    suspend fun getAndroidAppSettings(): Response<ResponseBody>
+
+    @GET("settings/android-app/sections")
+    suspend fun getAndroidAppSections(): Response<ResponseBody>
+
+    @GET("settings/android-app/home")
+    suspend fun getAndroidAppHome(): Response<ResponseBody>
+
+    @GET("site-settings")
+    suspend fun getSiteSettings(): Response<ResponseBody>
+
+    @GET("settings/registration")
+    suspend fun getRegistrationSettings(): Response<ResponseBody>
+
+    @GET("settings/passenger-fields")
+    suspend fun getPassengerFields(
+        @Query("nationality_code") nationalityCode: String? = null,
+        @Query("visa_type_id") visaTypeId: String? = null,
+        @Query("channel") channel: String = "app",
+    ): Response<ResponseBody>
+
+    @GET("settings/visa-types")
+    suspend fun getVisaTypes(): Response<ResponseBody>
+
+    @GET("settings/passport-rules")
+    suspend fun getPassportRules(): Response<ResponseBody>
+
+    @GET("settings/ticket-template")
+    suspend fun getTicketTemplate(@Query("channel") channel: String = "app"): Response<ResponseBody>
+
+    @GET("timezones")
+    suspend fun getTimezones(): Response<ResponseBody>
+
+    // Section 13: Customer Timezone
+    @GET("me/timezone")
+    suspend fun getMyTimezone(): Response<ResponseBody>
+
+    @PUT("me/timezone")
+    suspend fun updateMyTimezone(@Body body: TimezoneUpdateRequestDto): Response<ResponseBody>
+
+    // Section 14: Saved Passengers
+    @GET("me/passengers")
+    suspend fun getSavedPassengers(): Response<ResponseBody>
+
+    @POST("me/passengers")
+    suspend fun createSavedPassenger(
+        @Body body: @JvmSuppressWildcards Map<String, Any?>,
+    ): Response<ResponseBody>
+
+    @GET("me/passengers/{id}")
+    suspend fun getSavedPassenger(@Path("id") passengerId: String): Response<ResponseBody>
+
+    @PUT("me/passengers/{id}")
+    suspend fun updateSavedPassenger(
+        @Path("id") passengerId: String,
+        @Body body: @JvmSuppressWildcards Map<String, Any?>,
+    ): Response<ResponseBody>
+
+    @DELETE("me/passengers/{id}")
+    suspend fun deleteSavedPassenger(@Path("id") passengerId: String): Response<EmptyEnvelopeDto>
+
+    // Section 15: Passport Document Upload
+    @Multipart
+    @POST("documents/passport")
+    suspend fun uploadPassportDocument(
+        @Part file: MultipartBody.Part,
+        @Part("passenger_id") passengerId: RequestBody? = null,
+        @Part("booking_id") bookingId: RequestBody? = null,
+    ): Response<ResponseBody>
+
+    // Section 16: Trusted Devices
+    @GET("me/devices")
+    suspend fun getMyDevices(): Response<ResponseBody>
+
+    @POST("me/devices/status")
+    suspend fun getDeviceStatus(@Body body: DeviceStatusRequestDto): Response<ResponseBody>
+
+    @POST("me/devices/trust")
+    suspend fun trustDevice(@Body body: DeviceTrustRequestDto): Response<ResponseBody>
+
+    @POST("me/devices/untrust")
+    suspend fun untrustDevice(@Body body: DeviceStatusRequestDto): Response<EmptyEnvelopeDto>
 }

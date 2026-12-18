@@ -233,6 +233,7 @@ fun BookingReviewPaymentScreen(
                             BookingStatusChip(
                                 status = createdBooking.status,
                                 label = createdBooking.statusLabel,
+                                isArabic = isArabic,
                             )
                             if (!createdBooking.serverMessage.isNullOrBlank()) {
                                 Text(
@@ -392,7 +393,7 @@ fun BookingReviewPaymentScreen(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                             Text(
-                                                text = String.format(java.util.Locale.US, "%.2f %s", subtotalAmount, currency),
+                                                text = com.example.ui.components.TripCardFormatters.formatPrice(subtotalAmount, currency),
                                                 style = MaterialTheme.typography.bodySmall,
                                             )
                                         }
@@ -410,7 +411,7 @@ fun BookingReviewPaymentScreen(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                             Text(
-                                                text = String.format(java.util.Locale.US, "%.2f %s", taxAmount, currency),
+                                                text = com.example.ui.components.TripCardFormatters.formatPrice(taxAmount, currency),
                                                 style = MaterialTheme.typography.bodySmall,
                                             )
                                         }
@@ -426,7 +427,7 @@ fun BookingReviewPaymentScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                         Text(
-                                            text = String.format(java.util.Locale.US, "%.2f %s", totalAmount, currency),
+                                            text = com.example.ui.components.TripCardFormatters.formatPrice(totalAmount, currency),
                                             style = MaterialTheme.typography.titleLarge,
                                             color = MaterialTheme.colorScheme.secondary,
                                             fontWeight = FontWeight.Bold,
@@ -441,6 +442,7 @@ fun BookingReviewPaymentScreen(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),

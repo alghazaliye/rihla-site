@@ -140,5 +140,11 @@
     <string name="language_en">English</string>
     <string name="security_profile_title">الأمان وبيانات المسافر</string>
     <string name="support_help_title">المساعدة والسياسات والدعم</string>
+    <string name="saved_passengers_title">المسافرون المحفوظون</string>
+    <string name="my_tickets_title">تذاكري</string>
+    <string name="ticket_detail_title">تفاصيل التذكرة</string>
+    <string name="trusted_devices_title">الأجهزة الموثوقة</string>
+    <string name="timezone_setting">المنطقة الزمنية</string>
+    <string name="settings_title">الإعدادات</string>
     <string name="action_logout">تسجيل الخروج</string>
 </resources>

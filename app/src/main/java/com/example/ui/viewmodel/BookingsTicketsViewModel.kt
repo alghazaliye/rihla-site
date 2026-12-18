@@ -10,6 +10,7 @@ import com.example.domain.model.AppNotification
 import com.example.domain.model.BookingRecord
 import com.example.domain.model.BookingStatus
 import com.example.domain.model.TicketRecord
+import com.example.domain.model.TicketTemplate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -75,6 +76,16 @@ data class BookingsUiState(
     val verifiedTicket: TicketRecord? = null,
     val isVerifyingQr: Boolean = false,
     val qrVerifyError: String? = null,
+    val allTickets: List<TicketRecord> = emptyList(),
+    val isLoadingAllTickets: Boolean = false,
+    val allTicketsError: String? = null,
+    val ticketTemplate: TicketTemplate = TicketTemplate(),
+    val ticketStatusFilter: String? = null,
+    val bookingDateFrom: String = "",
+    val bookingDateTo: String = "",
+    val travelDateFrom: String = "",
+    val travelDateTo: String = "",
+    val selectedTicketDetail: TicketRecord? = null,
 )
 
 data class NotificationsUiState(
@@ -335,6 +346,101 @@ class BookingsTicketsViewModel(
                 }
                 is ApiResult.Error -> _bookingsState.update {
                     it.copy(isVerifyingQr = false, qrVerifyError = res.error.userMessage)
+                }
+            }
+        }
+    }
+
+    fun loadFilteredTickets(
+        status: String? = null,
+        bookingDateFrom: String? = null,
+        bookingDateTo: String? = null,
+        travelDateFrom: String? = null,
+        travelDateTo: String? = null,
+        onSessionExpired: (String) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            _bookingsState.update {
+                it.copy(
+                    isLoadingAllTickets = true,
+                    allTicketsError = null,
+                    ticketStatusFilter = status,
+                    bookingDateFrom = bookingDateFrom.orEmpty(),
+                    bookingDateTo = bookingDateTo.orEmpty(),
+                    travelDateFrom = travelDateFrom.orEmpty(),
+                    travelDateTo = travelDateTo.orEmpty(),
+                )
+            }
+            val templateRes = repository.getTicketTemplate("app")
+            val tpl = (templateRes as? ApiResult.Success)?.data ?: _bookingsState.value.ticketTemplate
+            when (
+                val res = repository.getTicketsFiltered(
+                    bookingId = null,
+                    status = status,
+                    bookingDateFrom = bookingDateFrom,
+                    bookingDateTo = bookingDateTo,
+                    travelDateFrom = travelDateFrom,
+                    travelDateTo = travelDateTo,
+                )
+            ) {
+                is ApiResult.Success -> _bookingsState.update {
+                    it.copy(
+                        isLoadingAllTickets = false,
+                        allTickets = res.data,
+                        ticketTemplate = tpl,
+                    )
+                }
+                is ApiResult.Error -> {
+                    if (res.error is ApiError.SessionExpired) {
+                        _bookingsState.update { it.copy(isLoadingAllTickets = false) }
+                        onSessionExpired(res.error.userMessage)
+                    } else {
+                        _bookingsState.update {
+                            it.copy(
+                                isLoadingAllTickets = false,
+                                allTicketsError = res.error.userMessage,
+                                ticketTemplate = tpl,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun loadTicketDetailById(ticketId: String, onSessionExpired: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            _bookingsState.update {
+                it.copy(
+                    isLoadingTicket = true,
+                    allTicketsError = null,
+                    verifiedTicket = null,
+                    qrVerifyError = null,
+                )
+            }
+            val tpl = (repository.getTicketTemplate("app") as? ApiResult.Success)?.data
+                ?: _bookingsState.value.ticketTemplate
+            when (val res = repository.getTicketDetail(ticketId)) {
+                is ApiResult.Success -> _bookingsState.update {
+                    it.copy(
+                        isLoadingTicket = false,
+                        selectedTicketDetail = res.data,
+                        ticketTemplate = tpl,
+                    )
+                }
+                is ApiResult.Error -> {
+                    if (res.error is ApiError.SessionExpired) {
+                        _bookingsState.update { it.copy(isLoadingTicket = false) }
+                        onSessionExpired(res.error.userMessage)
+                    } else {
+                        _bookingsState.update {
+                            it.copy(
+                                isLoadingTicket = false,
+                                allTicketsError = res.error.userMessage,
+                                ticketTemplate = tpl,
+                            )
+                        }
+                    }
                 }
             }
         }

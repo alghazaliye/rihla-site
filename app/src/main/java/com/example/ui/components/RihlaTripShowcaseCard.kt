@@ -70,7 +70,7 @@ fun RihlaAvailableTripsHeader(
     count: Int,
     isArabic: Boolean,
     modifier: Modifier = Modifier,
-    titleColor: Color = Color.White,
+    titleColor: Color = LocalRihlaSemanticColors.current.tripCardTextPrimary,
 ) {
     val semantic = LocalRihlaSemanticColors.current
     val countLabel = if (isArabic) {
@@ -361,13 +361,13 @@ fun RihlaTripShowcaseCard(
                                 contentScale = ContentScale.Fit,
                                 loading = {
                                     CarrierLogoFallbackIcon(
-                                        tint = semantic.tripCardSurface,
+                                        tint = semantic.tripCardElectricBlue,
                                         contentDescription = trip.carrierName,
                                     )
                                 },
                                 error = {
                                     CarrierLogoFallbackIcon(
-                                        tint = semantic.tripCardSurface,
+                                        tint = semantic.tripCardElectricBlue,
                                         contentDescription = trip.carrierName,
                                     )
                                 },
@@ -377,7 +377,7 @@ fun RihlaTripShowcaseCard(
                             )
                         } else {
                             CarrierLogoFallbackIcon(
-                                tint = semantic.tripCardSurface,
+                                tint = semantic.tripCardElectricBlue,
                                 contentDescription = trip.carrierName,
                             )
                         }
@@ -491,15 +491,6 @@ fun RihlaTripShowcaseCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (trip.originStationName.isNotBlank()) {
-                            Text(
-                                text = trip.originStationName,
-                                color = semantic.tripCardTextMuted,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                         Text(
                             text = rightTimeTitle,
                             color = semantic.tripCardTextMuted,
@@ -582,15 +573,6 @@ fun RihlaTripShowcaseCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (trip.destinationStationName.isNotBlank()) {
-                            Text(
-                                text = trip.destinationStationName,
-                                color = semantic.tripCardTextMuted,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                         Text(
                             text = leftTimeTitle,
                             color = semantic.tripCardTextMuted,

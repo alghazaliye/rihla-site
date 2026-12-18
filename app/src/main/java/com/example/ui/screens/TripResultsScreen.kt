@@ -84,7 +84,7 @@ fun TripResultsScreen(
                 title = {
                     Text(
                         text = stringResource(R.string.results_title),
-                        color = Color.White,
+                        color = semantic.tripCardTextPrimary,
                         fontWeight = FontWeight.Bold,
                     )
                 },
@@ -96,7 +96,7 @@ fun TripResultsScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.cd_back),
-                            tint = Color.White,
+                            tint = semantic.tripCardTextPrimary,
                         )
                     }
                 },
@@ -110,7 +110,7 @@ fun TripResultsScreen(
                         Icon(
                             imageVector = Icons.Filled.FilterList,
                             contentDescription = stringResource(R.string.action_sort_filter),
-                            tint = Color.White,
+                            tint = semantic.tripCardTextPrimary,
                         )
                     }
                 },
@@ -151,7 +151,7 @@ fun TripResultsScreen(
                                 text = "$origin ← $dest",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = semantic.tripCardTextPrimary,
                             )
                             Text(
                                 text = "${state.searchQuery.travelDate} • ${state.searchQuery.passengersCount} ${if (isArabic) "ركاب" else "passengers"}",
@@ -188,7 +188,7 @@ fun TripResultsScreen(
                         onClick = { showFilterSheet = true },
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = semantic.formFieldBg,
-                            contentColor = Color.White,
+                            contentColor = semantic.tripCardTextPrimary,
                         ),
                         border = BorderStroke(1.dp, semantic.formFieldBorder),
                         modifier = Modifier
@@ -204,7 +204,7 @@ fun TripResultsScreen(
                         onClick = { showFilterSheet = true },
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = semantic.formFieldBg,
-                            contentColor = Color.White,
+                            contentColor = semantic.tripCardTextPrimary,
                         ),
                         border = BorderStroke(1.dp, semantic.formFieldBorder),
                         modifier = Modifier
@@ -222,13 +222,13 @@ fun TripResultsScreen(
 
                 when {
                     state.isSearchingTrips -> {
-                        LoadingSkeletonList(count = 4, darkWebsiteStyle = true)
+                        LoadingSkeletonList(count = 4, darkWebsiteStyle = semantic.isDarkPalette)
                     }
                     state.searchResultsError != null -> {
                         NetworkErrorState(
                             message = state.searchResultsError,
                             onRetry = onRetry,
-                            darkWebsiteStyle = true,
+                            darkWebsiteStyle = semantic.isDarkPalette,
                         )
                     }
                     state.filteredResults.isEmpty() -> {
@@ -241,7 +241,7 @@ fun TripResultsScreen(
                             },
                             actionLabel = stringResource(R.string.action_edit_search),
                             onAction = onEditSearch,
-                            darkWebsiteStyle = true,
+                            darkWebsiteStyle = semantic.isDarkPalette,
                         )
                     }
                     else -> {
@@ -279,7 +279,7 @@ fun TripResultsScreen(
         ModalBottomSheet(
             onDismissRequest = { showFilterSheet = false },
             containerColor = semantic.tripCardSurface,
-            contentColor = Color.White,
+            contentColor = semantic.tripCardTextPrimary,
         ) {
             val chipColors = FilterChipDefaults.filterChipColors(
                 containerColor = semantic.formFieldBg,
@@ -303,7 +303,7 @@ fun TripResultsScreen(
                 Text(
                     text = stringResource(R.string.action_sort_filter),
                     style = MaterialTheme.typography.titleLarge,
-                    color = Color.White,
+                    color = semantic.tripCardTextPrimary,
                     fontWeight = FontWeight.Bold,
                 )
 
@@ -380,7 +380,7 @@ fun TripResultsScreen(
                         border = BorderStroke(1.dp, semantic.formFieldBorder),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = semantic.formFieldBg,
-                            contentColor = Color.White,
+                            contentColor = semantic.tripCardTextPrimary,
                         ),
                         modifier = Modifier
                             .weight(1f)

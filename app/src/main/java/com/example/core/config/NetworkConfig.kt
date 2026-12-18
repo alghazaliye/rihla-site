@@ -8,6 +8,17 @@ object NetworkConfig {
     const val READ_TIMEOUT_SECONDS = 30L
     const val WRITE_TIMEOUT_SECONDS = 30L
 
+    @Volatile
+    var connectTimeoutSeconds: Long = CONNECT_TIMEOUT_SECONDS
+
+    @Volatile
+    var responseTimeoutSeconds: Long = READ_TIMEOUT_SECONDS
+
+    fun applyServerTimeouts(connectSec: Int?, responseSec: Int?) {
+        connectSec?.takeIf { it in 5..120 }?.let { connectTimeoutSeconds = it.toLong() }
+        responseSec?.takeIf { it in 5..300 }?.let { responseTimeoutSeconds = it.toLong() }
+    }
+
     val rawBaseUrl: String
         get() = BuildConfig.API_BASE_URL.trim()
 
@@ -143,5 +154,32 @@ object NetworkConfig {
             "$siteRoot$cleanPath"
         }
         return resolved.replace(" ", "%20")
+    }
+
+    /**
+     * Resolves link URLs strictly accepting absolute http/https URLs or relative paths starting with '/'.
+     * Rejects unsafe schemes (e.g. javascript:, data:, file:, intent:).
+     */
+    fun resolveLinkUrl(path: String?, baseOverride: String? = null): String? {
+        val raw = path
+            ?.trim()
+            ?.trim('"', '\'')
+            ?.takeIf {
+                it.isNotBlank() &&
+                    !it.equals("null", ignoreCase = true) &&
+                    !it.equals("undefined", ignoreCase = true) &&
+                    !it.equals("false", ignoreCase = true)
+            }
+            ?: return null
+
+        if (raw.startsWith("http://", ignoreCase = true) ||
+            raw.startsWith("https://", ignoreCase = true)
+        ) {
+            return resolveMediaUrl(raw, baseOverride)
+        }
+        if (raw.startsWith("/") && !raw.startsWith("//")) {
+            return resolveMediaUrl(raw, baseOverride)
+        }
+        return null
     }
 }

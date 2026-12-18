@@ -146,6 +146,9 @@ object ApiErrorMapper {
     }
 
     private fun extractSafeMessage(parsed: Map<String, Any>): String? {
+        val detailsMap = parsed["details"] as? Map<*, *>
+        val detailsMapMsg = (detailsMap?.get("message") as? String)
+            ?.takeIf { it.isNotBlank() }
         val detailsListMsg = (parsed["details"] as? List<*>)
             ?.firstOrNull()
             ?.toString()
@@ -154,6 +157,7 @@ object ApiErrorMapper {
             parsed["message"] as? String,
             parsed["error"] as? String,
             (parsed["error"] as? Map<*, *>)?.get("message") as? String,
+            detailsMapMsg,
             detailsListMsg,
         )
         return candidates
@@ -162,8 +166,11 @@ object ApiErrorMapper {
     }
 
     private fun extractFieldErrors(parsed: Map<String, Any>): Map<String, String> {
+        val detailsMap = parsed["details"] as? Map<*, *>
+        val nestedDetailsFields = detailsMap?.get("fields") as? Map<*, *>
         val rawErrors = (parsed["errors"] as? Map<*, *>)
-            ?: (parsed["details"] as? Map<*, *>)
+            ?: nestedDetailsFields
+            ?: detailsMap?.takeUnless { it.size == 1 && it.containsKey("message") }
             ?: return emptyMap()
         val result = mutableMapOf<String, String>()
         for ((key, value) in rawErrors) {

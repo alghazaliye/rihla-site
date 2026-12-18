@@ -132,6 +132,7 @@ data class RihlaSemanticColors(
     val formFieldBg: Color = Color(0xFF101829),
     val formFieldBorder: Color = Color(0xFF28354E),
     val formRequiredRed: Color = Color(0xFFEF4444),
+    val isDarkPalette: Boolean = true,
 )
 
 val LocalRihlaSemanticColors = staticCompositionLocalOf { RihlaSemanticColors() }

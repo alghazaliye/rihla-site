@@ -140,5 +140,11 @@
     <string name="language_en">English</string>
     <string name="security_profile_title">Security &amp; Traveler Profile</string>
     <string name="support_help_title">Help, Policies &amp; Support</string>
+    <string name="saved_passengers_title">Saved Passengers</string>
+    <string name="my_tickets_title">My Tickets</string>
+    <string name="ticket_detail_title">Ticket Details</string>
+    <string name="trusted_devices_title">Trusted Devices</string>
+    <string name="timezone_setting">Timezone</string>
+    <string name="settings_title">Settings</string>
     <string name="action_logout">Sign Out</string>
 </resources>

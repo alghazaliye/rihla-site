@@ -1,6 +1,11 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -21,11 +26,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -35,6 +43,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +55,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,17 +75,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.domain.model.BackendConfigStatus
 import com.example.domain.model.BookingStatus
+import com.example.domain.model.RegistrationSettings
 import com.example.ui.theme.LocalRihlaSemanticColors
 
 @Composable
 fun RihlaBrandMark(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    appNameOverride: String? = null,
+    logoUrl: String? = null,
 ) {
     val semantic = LocalRihlaSemanticColors.current
+    val resolvedName = appNameOverride?.trim()?.takeIf { it.isNotEmpty() } ?: stringResource(R.string.app_name)
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -87,32 +102,45 @@ fun RihlaBrandMark(
             color = semantic.tripCardElectricBlue,
             shadowElevation = 3.dp,
         ) {
-            Box(
-                modifier = Modifier
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                semantic.tripCardElectricBlue,
-                                semantic.tripCardCyanAccent,
+            if (!logoUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = logoUrl,
+                    contentDescription = resolvedName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(if (compact) 38.dp else 54.dp)
+                        .clip(RoundedCornerShape(if (compact) 12.dp else 16.dp)),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    semantic.tripCardElectricBlue,
+                                    semantic.tripCardCyanAccent,
+                                ),
                             ),
                         ),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.DirectionsBus,
-                    contentDescription = stringResource(R.string.cd_rihla_logo),
-                    tint = Color.White,
-                    modifier = Modifier.size(if (compact) 22.dp else 30.dp),
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.DirectionsBus,
+                        contentDescription = stringResource(R.string.cd_rihla_logo),
+                        tint = Color.White,
+                        modifier = Modifier.size(if (compact) 22.dp else 30.dp),
+                    )
+                }
             }
         }
         Column {
             Text(
-                text = stringResource(R.string.app_name),
+                text = resolvedName,
                 style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground,
                 fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             if (!compact) {
                 Text(
@@ -132,36 +160,43 @@ fun RihlaTopAppBar(
     onBack: (() -> Unit)? = null,
     actions: @Composable () -> Unit = {},
 ) {
-    CenterAlignedTopAppBar(
-        title = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        navigationIcon = {
-            if (onBack != null) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("top_bar_back_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
-                    )
+    Column {
+        CenterAlignedTopAppBar(
+            title = {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            navigationIcon = {
+                if (onBack != null) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("top_bar_back_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.cd_back),
+                        )
+                    }
                 }
-            }
-        },
-        actions = { actions() },
-        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
-            titleContentColor = MaterialTheme.colorScheme.onBackground,
-        ),
-    )
+            },
+            actions = { actions() },
+            colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                containerColor = MaterialTheme.colorScheme.background,
+                titleContentColor = MaterialTheme.colorScheme.onBackground,
+            ),
+        )
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+        )
+    }
 }
 
 @Composable
@@ -265,6 +300,7 @@ fun PasswordOutlinedTextField(
     modifier: Modifier = Modifier,
     isError: Boolean = false,
     supportingText: String? = null,
+    keyboardType: KeyboardType = KeyboardType.Password,
     imeAction: ImeAction = ImeAction.Done,
     onDone: () -> Unit = {},
     testTag: String = "password_field",
@@ -278,7 +314,7 @@ fun PasswordOutlinedTextField(
                 isError = isError,
                 singleLine = true,
                 visualTransformation = if (isVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = imeAction),
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
                 keyboardActions = KeyboardActions(onDone = { onDone() }, onNext = { onDone() }),
                 trailingIcon = {
                     IconButton(
@@ -306,6 +342,83 @@ fun PasswordOutlinedTextField(
                 color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 8.dp, top = 4.dp),
             )
+        }
+    }
+}
+
+@Composable
+fun PasswordPolicyRequirementsCard(
+    settings: RegistrationSettings,
+    password: String,
+    isArabic: Boolean,
+    modifier: Modifier = Modifier,
+    testTag: String = "password_policy_card",
+) {
+    val policyCode = settings.effectivePolicyCode()
+    if (!settings.isPolicyLoadedFromServer && policyCode.isBlank()) return
+    val requirements = settings.passwordPolicyRequirements(password, isArabic)
+    val semantic = LocalRihlaSemanticColors.current
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(testTag),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Shield,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = if (isArabic) {
+                        "سياسة كلمة المرور: ${settings.resolvedPasswordPolicyLabel(true)}"
+                    } else {
+                        "Password Policy: ${settings.resolvedPasswordPolicyLabel(false)}"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            val desc = settings.resolvedPasswordPolicyDescription(isArabic)
+            if (desc.isNotBlank() && requirements.isEmpty()) {
+                Text(
+                    text = desc,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            requirements.forEach { req ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = if (req.isMet) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                        contentDescription = null,
+                        tint = if (req.isMet) semantic.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = req.label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (req.isMet) semantic.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }
@@ -393,8 +506,19 @@ fun LoadingSkeletonList(
 ) {
     val semantic = LocalRihlaSemanticColors.current
     val cardColor = if (darkWebsiteStyle) semantic.tripCardSurface else MaterialTheme.colorScheme.surface
-    val shimmerColor = if (darkWebsiteStyle) semantic.tripCardInnerSurface else MaterialTheme.colorScheme.surfaceVariant
+    val baseShimmerColor = if (darkWebsiteStyle) semantic.tripCardInnerSurface else MaterialTheme.colorScheme.surfaceVariant
     val borderColor = if (darkWebsiteStyle) semantic.tripCardBorder else MaterialTheme.colorScheme.outlineVariant
+    val transition = rememberInfiniteTransition(label = "skeleton_pulse")
+    val pulseAlpha by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 850),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "skeleton_alpha",
+    )
+    val shimmerColor = baseShimmerColor.copy(alpha = pulseAlpha)
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -579,6 +703,7 @@ fun BookingStatusChip(
     status: BookingStatus,
     label: String,
     modifier: Modifier = Modifier,
+    isArabic: Boolean = true,
 ) {
     val semantic = LocalRihlaSemanticColors.current
     val (bg, fg) = when (status) {
@@ -591,13 +716,29 @@ fun BookingStatusChip(
         modifier = modifier,
         shape = RoundedCornerShape(50),
         color = bg,
+        border = BorderStroke(0.5.dp, fg.copy(alpha = 0.28f)),
     ) {
-        Text(
-            text = label.ifBlank { status.apiValue },
-            style = MaterialTheme.typography.labelMedium,
-            color = fg,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(fg),
+            )
+            Text(
+                text = com.example.domain.model.BookingFormatters.bookingStatusLabel(
+                    status = status,
+                    rawLabel = label,
+                    isArabic = isArabic,
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                color = fg,
+                fontWeight = FontWeight.Bold,
+            )
+        }
     }
 }

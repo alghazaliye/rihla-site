@@ -1,13 +1,20 @@
 package com.example.core.validation
 
 import com.example.domain.model.BusSeat
+import com.example.domain.model.CanonicalPassengerField
+import com.example.domain.model.PassengerFieldDef
 import com.example.domain.model.PassengerFieldErrors
+import com.example.domain.model.PassengerFieldSchema
+import com.example.domain.model.PassengerFieldType
 import com.example.domain.model.PassengerForm
+import com.example.domain.model.PassportRulesConfig
+import com.example.domain.model.RegistrationSettings
 import com.example.domain.model.SeatLayoutType
 import com.example.domain.model.SeatMap
 import com.example.domain.model.SeatNumberingMode
 import com.example.domain.model.SeatStatus
 import com.example.domain.model.SeatType
+import com.example.domain.model.VisaTypeOption
 
 import java.util.Calendar
 import java.util.TimeZone
@@ -26,6 +33,65 @@ object Validators {
 
     fun isValidPassword(password: String, minLength: Int = 8): Boolean =
         password.length >= minLength
+
+    fun validatePasswordWithPolicy(
+        password: String,
+        settings: RegistrationSettings,
+        isArabic: Boolean,
+    ): String? {
+        if (password.isEmpty()) {
+            return if (isArabic) "أدخل الرمز السري" else "Enter password"
+        }
+        val code = settings.effectivePolicyCode()
+        val minLen = settings.effectiveMinLength()
+        return when (code) {
+            "optional" -> null
+            "numeric" -> {
+                if (!password.all { it in '0'..'9' }) {
+                    if (isArabic) "كلمة المرور يجب أن تتكون من أرقام فقط." else "Password must contain digits only."
+                } else if (minLen > 0 && password.length < minLen) {
+                    if (isArabic) "كلمة المرور يجب أن تتكون من $minLen أرقام على الأقل." else "Password must be at least $minLen digits."
+                } else null
+            }
+            "normal" -> {
+                val reqMin = if (minLen > 0) minLen else 8
+                if (password.length < reqMin) {
+                    if (isArabic) "الرمز السري يجب أن يكون $reqMin أحرف على الأقل." else "Password must be at least $reqMin characters."
+                } else null
+            }
+            "medium" -> {
+                val reqMin = if (minLen > 0) minLen else 10
+                val hasLetter = password.any { it in 'a'..'z' || it in 'A'..'Z' }
+                val hasDigit = password.any { it in '0'..'9' }
+                when {
+                    password.length < reqMin ->
+                        if (isArabic) "الرمز السري يجب أن يكون $reqMin أحرف على الأقل." else "Password must be at least $reqMin characters."
+                    !hasLetter || !hasDigit ->
+                        if (isArabic) "كلمة المرور يجب أن تحتوي على حروف وأرقام." else "Password must contain letters and numbers."
+                    else -> null
+                }
+            }
+            "complex" -> {
+                val reqMin = if (minLen > 0) minLen else 12
+                val hasLower = password.any { it in 'a'..'z' }
+                val hasUpper = password.any { it in 'A'..'Z' }
+                val hasDigit = password.any { it in '0'..'9' }
+                val hasSymbol = password.any { it !in 'a'..'z' && it !in 'A'..'Z' && it !in '0'..'9' }
+                when {
+                    password.length < reqMin ->
+                        if (isArabic) "الرمز السري يجب أن يكون $reqMin حرفًا على الأقل." else "Password must be at least $reqMin characters."
+                    !hasLower || !hasUpper || !hasDigit || !hasSymbol ->
+                        if (isArabic) "كلمة المرور يجب أن تحتوي على حرف كبير وصغير ورقم ورمز." else "Password must include uppercase, lowercase, number, and symbol."
+                    else -> null
+                }
+            }
+            else -> {
+                if (settings.isPolicyLoadedFromServer && minLen > 0 && password.length < minLen) {
+                    if (isArabic) "الرمز السري يجب أن يكون $minLen أحرف على الأقل." else "Password must be at least $minLen characters."
+                } else null
+            }
+        }
+    }
 
     fun isValidOtp(code: String, minLen: Int = 4, maxLen: Int = 8): Boolean {
         val trimmed = normalizeAsciiDigits(code)
@@ -95,6 +161,31 @@ object Validators {
             month > curMonth -> false
             else -> day <= curDay
         }
+    }
+
+    fun isExpiredTimestamp(raw: String): Boolean {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return false
+        val formats = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss",
+            "yyyy-MM-dd HH:mm:ss",
+            "yyyy-MM-dd",
+        )
+        val utc = TimeZone.getTimeZone("UTC")
+        for (pattern in formats) {
+            val parsed = runCatching {
+                java.text.SimpleDateFormat(pattern, java.util.Locale.US).apply {
+                    timeZone = utc
+                    isLenient = false
+                }.parse(clean)
+            }.getOrNull()
+            if (parsed != null) {
+                return parsed.time <= System.currentTimeMillis()
+            }
+        }
+        return false
     }
 
     fun validateSearchRoute(originCityId: String?, destinationCityId: String?, date: String, isArabic: Boolean): String? {
@@ -189,6 +280,380 @@ object Validators {
         }
         return null
     }
+
+    fun validatePassportDocumentAttachment(
+        mimeType: String?,
+        sizeBytes: Long,
+        isArabic: Boolean,
+    ): String? {
+        val allowed = listOf("image/jpeg", "image/jpg", "image/png", "image/webp", "application/pdf")
+        if (mimeType == null || allowed.none { it.equals(mimeType, ignoreCase = true) }) {
+            return if (isArabic) "صيغة غير مدعومة. الصيغ المسموحة: JPG, PNG, WebP, PDF"
+            else "Unsupported format. Allowed: JPG, PNG, WebP, PDF"
+        }
+        val maxBytes = 5L * 1024L * 1024L
+        if (sizeBytes < 1L || sizeBytes > maxBytes) {
+            return if (isArabic) "حجم ملف الجواز يجب أن يكون بين 1 بايت و 5 ميجابايت"
+            else "Passport document size must be between 1 byte and 5 MB"
+        }
+        return null
+    }
+
+    fun validatePassportWithRules(
+        passportNumber: String,
+        nationalityCode: String?,
+        rules: PassportRulesConfig?,
+        isArabic: Boolean,
+        allowEmptyIfMasked: Boolean = false,
+    ): String? {
+        val clean = normalizeAsciiDigits(passportNumber).trim()
+        if (clean.isEmpty()) {
+            if (allowEmptyIfMasked) return null
+            return if (isArabic) "رقم الجواز مطلوب" else "Passport number is required"
+        }
+        if (rules == null) {
+            return if (!PASSPORT_REGEX.matches(clean)) {
+                if (isArabic) "رقم الجواز غير صالح (5 إلى 20 حرفًا/رقمًا)" else "Invalid passport number (5-20 chars)"
+            } else null
+        }
+        val rule = rules.ruleForNationality(nationalityCode)
+        val serverMsg = if (isArabic) {
+            rule.errorMessageAr.takeIf { it.isNotBlank() } ?: rule.errorMessageEn.takeIf { it.isNotBlank() }
+        } else {
+            rule.errorMessageEn.takeIf { it.isNotBlank() } ?: rule.errorMessageAr.takeIf { it.isNotBlank() }
+        }
+        if (clean.length < rule.minLength || clean.length > rule.maxLength) {
+            return serverMsg ?: if (isArabic) {
+                "طول رقم الجواز يجب أن يكون بين ${rule.minLength} و ${rule.maxLength} خانة"
+            } else {
+                "Passport length must be between ${rule.minLength} and ${rule.maxLength}"
+            }
+        }
+        val regexPattern = rule.regex?.trim()?.takeIf { it.isNotEmpty() }
+        if (regexPattern != null) {
+            val compiled = runCatching { Regex(regexPattern) }.getOrNull()
+            if (compiled != null && !compiled.matches(clean)) {
+                return serverMsg ?: if (isArabic) "صيغة رقم الجواز غير مطابقة لقواعد الجنسية"
+                else "Passport number does not match country rule"
+            }
+        } else if (!PASSPORT_REGEX.matches(clean)) {
+            return serverMsg ?: if (isArabic) "رقم الجواز غير صالح" else "Invalid passport number"
+        }
+        return null
+    }
+
+    fun validateDynamicPassengerField(
+        field: PassengerFieldDef,
+        rawValue: String,
+        isArabic: Boolean,
+    ): String? {
+        val value = rawValue.trim()
+        if (value.isEmpty()) {
+            return if (field.isRequired) {
+                field.localizedError(isArabic)
+                    ?: if (isArabic) "الحقل ${field.localizedName(true)} مطلوب"
+                    else "${field.localizedName(false)} is required"
+            } else null
+        }
+        val minLen = field.minLength
+        if (minLen != null && value.length < minLen) {
+            return field.localizedError(isArabic)
+                ?: if (isArabic) "الحد الأدنى لطول ${field.localizedName(true)} هو $minLen"
+                else "Minimum length for ${field.localizedName(false)} is $minLen"
+        }
+        val maxLen = field.maxLength
+        if (maxLen != null && value.length > maxLen) {
+            return field.localizedError(isArabic)
+                ?: if (isArabic) "الحد الأقصى لطول ${field.localizedName(true)} هو $maxLen"
+                else "Maximum length for ${field.localizedName(false)} is $maxLen"
+        }
+        when (field.fieldType) {
+            PassengerFieldType.NUMBER -> {
+                val num = normalizeAsciiDigits(value).toDoubleOrNull()
+                    ?: return if (isArabic) "أدخل رقمًا صحيحًا" else "Enter a valid number"
+                if (field.minValue != null && num < field.minValue) {
+                    return field.localizedError(isArabic)
+                        ?: if (isArabic) "القيمة أقل من المسموح (${field.minValue})" else "Value below minimum (${field.minValue})"
+                }
+                if (field.maxValue != null && num > field.maxValue) {
+                    return field.localizedError(isArabic)
+                        ?: if (isArabic) "القيمة تتجاوز الحد (${field.maxValue})" else "Value exceeds maximum (${field.maxValue})"
+                }
+            }
+            PassengerFieldType.DATE -> {
+                if (!isValidDate(value)) {
+                    return field.localizedError(isArabic)
+                        ?: if (isArabic) "أدخل تاريخًا بصيغة YYYY-MM-DD" else "Enter date as YYYY-MM-DD"
+                }
+            }
+            PassengerFieldType.EMAIL -> {
+                if (!isValidEmail(value)) {
+                    return field.localizedError(isArabic)
+                        ?: if (isArabic) "البريد الإلكتروني غير صالح" else "Invalid email address"
+                }
+            }
+            PassengerFieldType.PHONE -> {
+                if (!isValidPhone(value)) {
+                    return field.localizedError(isArabic)
+                        ?: if (isArabic) "رقم الهاتف غير صالح" else "Invalid phone number"
+                }
+            }
+            else -> Unit
+        }
+        val pattern = field.inputPattern?.trim()?.takeIf { it.isNotEmpty() }
+        if (pattern != null) {
+            val regex = runCatching { Regex(pattern) }.getOrNull()
+            if (regex != null && !regex.matches(value)) {
+                return field.localizedError(isArabic)
+                    ?: if (isArabic) "القيمة غير مطابقة للتنسيق المطلوب" else "Invalid format"
+            }
+        }
+        return null
+    }
+
+    fun validatePassengerWithServerFields(
+        form: PassengerForm,
+        activeFields: List<PassengerFieldDef>,
+        allConfiguredFields: List<PassengerFieldDef>,
+        passportRules: PassportRulesConfig?,
+        visaTypes: List<VisaTypeOption>,
+        isArabic: Boolean,
+        allowEmptyMaskedPassport: Boolean = !form.savedPassengerId.isNullOrBlank() && !form.maskedPassportHint.isNullOrBlank(),
+        hasExistingPassportImage: Boolean = false,
+    ): PassengerFieldErrors {
+        if (activeFields.isEmpty()) return PassengerFieldErrors()
+
+        var fullNameErr: String? = null
+        var genderErr: String? = null
+        var phoneCodeErr: String? = null
+        var phoneErr: String? = null
+        var passportErr: String? = null
+        var birthDateErr: String? = null
+        var birthPlaceErr: String? = null
+        var issueDateErr: String? = null
+        var issuePlaceErr: String? = null
+        val dynamicErrs = mutableMapOf<String, String>()
+
+        var hasVisaTypeActive = false
+        var hasVisaNumberActive = false
+        val selectedVisa = visaTypes.firstOrNull { it.id == form.visaTypeId }
+
+        for (def in activeFields) {
+            when (PassengerFieldSchema.resolveCanonical(def)) {
+                CanonicalPassengerField.FULL_NAME_AR -> {
+                    val v = form.fullNameAr.trim()
+                    val minLen = def.minLength ?: if (def.isRequired) 3 else null
+                    val maxLen = def.maxLength
+                    fullNameErr = when {
+                        v.isEmpty() -> if (def.isRequired) {
+                            def.localizedError(isArabic)
+                                ?: if (isArabic) "أدخل الاسم الكامل للراكب" else "Enter passenger full name"
+                        } else null
+                        minLen != null && v.length < minLen ->
+                            def.localizedError(isArabic)
+                                ?: if (isArabic) "أدخل الاسم الكامل للراكب ($minLen أحرف على الأقل)" else "Enter passenger full name (min $minLen chars)"
+                        maxLen != null && v.length > maxLen ->
+                            def.localizedError(isArabic)
+                                ?: if (isArabic) "الحد الأقصى للاسم هو $maxLen حرفًا" else "Maximum name length is $maxLen"
+                        else -> null
+                    }
+                }
+                CanonicalPassengerField.GENDER -> {
+                    if (form.gender == null && def.isRequired) {
+                        genderErr = def.localizedError(isArabic)
+                            ?: if (isArabic) "يرجى اختيار الجنس" else "Please select gender"
+                    }
+                }
+                CanonicalPassengerField.PHONE_COUNTRY_CODE -> {
+                    if (form.phoneCountryCode.trim().isEmpty() && def.isRequired) {
+                        phoneCodeErr = def.localizedError(isArabic)
+                            ?: if (isArabic) "أدخل رمز الدولة" else "Enter country code"
+                    }
+                }
+                CanonicalPassengerField.PHONE -> {
+                    val v = form.phone.trim()
+                    phoneErr = when {
+                        v.isEmpty() -> if (def.isRequired) {
+                            def.localizedError(isArabic)
+                                ?: if (isArabic) "رقم الهاتف مطلوب" else "Phone number is required"
+                        } else null
+                        !isValidPhone(v) ->
+                            def.localizedError(isArabic)
+                                ?: if (isArabic) "رقم الهاتف غير صالح (7 إلى 15 رقمًا)" else "Invalid phone number (7-15 digits)"
+                        else -> null
+                    }
+                }
+                CanonicalPassengerField.PASSPORT_NUMBER -> {
+                    val v = form.passportNumber.trim()
+                    passportErr = when {
+                        v.isEmpty() -> {
+                            if (def.isRequired && !allowEmptyMaskedPassport) {
+                                def.localizedError(isArabic)
+                                    ?: if (isArabic) "رقم الجواز مطلوب" else "Passport number is required"
+                            } else null
+                        }
+                        passportRules != null -> {
+                            validatePassportWithRules(
+                                passportNumber = v,
+                                nationalityCode = form.nationalityCode.ifBlank { form.nationalityName },
+                                rules = passportRules,
+                                isArabic = isArabic,
+                                allowEmptyIfMasked = allowEmptyMaskedPassport,
+                            )
+                        }
+                        def.minLength != null || def.maxLength != null || !def.inputPattern.isNullOrBlank() -> {
+                            validateDynamicPassengerField(def, v, isArabic)
+                        }
+                        else -> {
+                            validatePassportWithRules(
+                                passportNumber = v,
+                                nationalityCode = form.nationalityCode.ifBlank { form.nationalityName },
+                                rules = null,
+                                isArabic = isArabic,
+                                allowEmptyIfMasked = allowEmptyMaskedPassport,
+                            )
+                        }
+                    }
+                }
+                CanonicalPassengerField.BIRTH_DATE -> {
+                    val v = form.birthDate.trim()
+                    if (v.isEmpty()) {
+                        if (def.isRequired) {
+                            birthDateErr = def.localizedError(isArabic)
+                                ?: if (isArabic) "تاريخ الميلاد مطلوب" else "Birth date is required"
+                        }
+                    } else {
+                        val norm = normalizeAsciiDate(v)
+                        birthDateErr = when {
+                            !isValidDate(norm) ->
+                                def.localizedError(isArabic)
+                                    ?: if (isArabic) "أدخل تاريخ الميلاد بصيغة YYYY-MM-DD" else "Enter birth date as YYYY-MM-DD"
+                            !isValidPastOrTodayDate(norm) ->
+                                def.localizedError(isArabic)
+                                    ?: if (isArabic) "تاريخ الميلاد لا يمكن أن يكون في المستقبل" else "Birth date cannot be in the future"
+                            else -> null
+                        }
+                    }
+                }
+                CanonicalPassengerField.BIRTH_PLACE -> {
+                    val v = form.birthPlace.trim()
+                    val minLen = def.minLength ?: 2
+                    birthPlaceErr = when {
+                        v.isEmpty() -> if (def.isRequired) {
+                            def.localizedError(isArabic)
+                                ?: if (isArabic) "أدخل مكان الميلاد" else "Enter birth place"
+                        } else null
+                        v.length < minLen ->
+                            def.localizedError(isArabic)
+                                ?: if (isArabic) "أدخل مكان الميلاد ($minLen أحرف على الأقل)" else "Enter birth place (min $minLen chars)"
+                        else -> null
+                    }
+                }
+                CanonicalPassengerField.PASSPORT_ISSUE_DATE -> {
+                    val v = form.passportIssueDate.trim()
+                    if (v.isEmpty()) {
+                        if (def.isRequired) {
+                            issueDateErr = def.localizedError(isArabic)
+                                ?: if (isArabic) "تاريخ إصدار الجواز مطلوب" else "Passport issue date is required"
+                        }
+                    } else {
+                        val norm = normalizeAsciiDate(v)
+                        issueDateErr = when {
+                            !isValidDate(norm) ->
+                                def.localizedError(isArabic)
+                                    ?: if (isArabic) "أدخل تاريخ إصدار الجواز بصيغة YYYY-MM-DD" else "Enter passport issue date as YYYY-MM-DD"
+                            !isValidPastOrTodayDate(norm) ->
+                                def.localizedError(isArabic)
+                                    ?: if (isArabic) "تاريخ إصدار الجواز لا يمكن أن يكون في المستقبل" else "Passport issue date cannot be in the future"
+                            else -> null
+                        }
+                    }
+                }
+                CanonicalPassengerField.PASSPORT_ISSUE_PLACE -> {
+                    val v = form.passportIssuePlace.trim()
+                    val minLen = def.minLength ?: 2
+                    issuePlaceErr = when {
+                        v.isEmpty() -> if (def.isRequired) {
+                            def.localizedError(isArabic)
+                                ?: if (isArabic) "أدخل مكان إصدار الجواز" else "Enter passport issue place"
+                        } else null
+                        v.length < minLen ->
+                            def.localizedError(isArabic)
+                                ?: if (isArabic) "أدخل مكان إصدار الجواز ($minLen أحرف على الأقل)" else "Enter passport issue place (min $minLen chars)"
+                        else -> null
+                    }
+                }
+                CanonicalPassengerField.NATIONALITY -> {
+                    val v = form.nationalityCode.ifBlank { form.nationalityName }.trim()
+                    if (v.isEmpty() && def.isRequired) {
+                        dynamicErrs["nationality"] = def.localizedError(isArabic)
+                            ?: if (isArabic) "يرجى اختيار الجنسية" else "Please select nationality"
+                    }
+                }
+                CanonicalPassengerField.VISA_TYPE -> {
+                    hasVisaTypeActive = true
+                    if (form.visaTypeId.trim().isEmpty() && def.isRequired) {
+                        dynamicErrs["visa_type"] = def.localizedError(isArabic)
+                            ?: if (isArabic) "يرجى اختيار نوع التأشيرة" else "Please select visa type"
+                    }
+                }
+                CanonicalPassengerField.VISA_NUMBER -> {
+                    hasVisaNumberActive = true
+                    val v = form.visaNumber.trim()
+                    if (v.isEmpty()) {
+                        if (def.isRequired || selectedVisa?.requiresVisaNumber == true) {
+                            dynamicErrs["visa_number"] = def.localizedError(isArabic)
+                                ?: if (isArabic) "رقم التأشيرة مطلوب لنوع التأشيرة المحدد" else "Visa number is required"
+                        }
+                    } else {
+                        validateDynamicPassengerField(def, v, isArabic)?.let { msg ->
+                            dynamicErrs["visa_number"] = msg
+                        }
+                    }
+                }
+                CanonicalPassengerField.PASSPORT_IMAGE -> {
+                    if (def.isRequired && form.passportImagePath.isNullOrBlank() && !hasExistingPassportImage) {
+                        dynamicErrs["passport_image"] = def.localizedError(isArabic)
+                            ?: if (isArabic) "صورة الجواز مطلوبة" else "Passport image is required"
+                    }
+                }
+                CanonicalPassengerField.CONSENT_SAVE -> {
+                    if (def.isRequired && !form.consentSave) {
+                        dynamicErrs["consent_save"] = def.localizedError(isArabic)
+                            ?: if (isArabic) "الموافقة على حفظ بيانات المسافر مطلوبة" else "Consent to save passenger is required"
+                    }
+                }
+                CanonicalPassengerField.CUSTOM -> {
+                    val rawVal = form.dynamicFields[def.fieldKey].orEmpty()
+                    validateDynamicPassengerField(def, rawVal, isArabic)?.let { msg ->
+                        dynamicErrs[def.fieldKey] = msg
+                    }
+                }
+            }
+        }
+
+        if (hasVisaTypeActive &&
+            !hasVisaNumberActive &&
+            !PassengerFieldSchema.isExplicitlyDisabled(allConfiguredFields, CanonicalPassengerField.VISA_NUMBER) &&
+            selectedVisa?.requiresVisaNumber == true &&
+            form.visaNumber.trim().isEmpty()
+        ) {
+            dynamicErrs["visa_number"] = if (isArabic) "رقم التأشيرة مطلوب لنوع التأشيرة المحدد" else "Visa number is required"
+        }
+
+        return PassengerFieldErrors(
+            fullNameAr = fullNameErr,
+            gender = genderErr,
+            phoneCountryCode = phoneCodeErr,
+            phone = phoneErr,
+            passportNumber = passportErr,
+            birthDate = birthDateErr,
+            birthPlace = birthPlaceErr,
+            passportIssueDate = issueDateErr,
+            passportIssuePlace = issuePlaceErr,
+            dynamicErrors = dynamicErrs,
+        )
+    }
 }
 
 sealed interface CoachSlot {
@@ -197,19 +662,16 @@ sealed interface CoachSlot {
     data object Empty : CoachSlot
 }
 
-data class SeatMapIntegrityReport(
+data class SeatMapIntegrity(
+    val isValid: Boolean,
     val passengerSeatCount: Int,
     val uniqueDisplayNumbersCount: Int,
     val duplicateDisplayNumbers: List<String>,
     val missingSequentialNumbers: List<Int>,
     val outOfRangeNumbers: List<Int>,
-    val blankNumbersCount: Int,
-    val isValid: Boolean,
 )
 
 object SeatLayoutCalculator {
-    private val ARABIC_DIGITS = charArrayOf('٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩')
-
     fun buildGrid(seatMap: SeatMap): List<List<BusSeat?>> {
         val rowCount = seatMap.rows.coerceAtLeast(1)
         val colCount = seatMap.columns.coerceAtLeast(1)
@@ -221,22 +683,40 @@ object SeatLayoutCalculator {
 
     fun toArabicNumerals(input: String): String {
         if (input.isEmpty()) return input
-        return buildString(input.length) {
-            for (ch in input) {
-                if (ch in '0'..'9') {
-                    append(ARABIC_DIGITS[ch - '0'])
-                } else {
-                    append(ch)
-                }
+        val sb = StringBuilder(input.length)
+        for (ch in input) {
+            if (ch in '0'..'9') {
+                sb.append(('٠'.code + (ch - '0')).toChar())
+            } else {
+                sb.append(ch)
             }
         }
+        return sb.toString()
     }
 
     fun formatSeatDisplay(seatNumber: String, isArabic: Boolean): String =
         if (isArabic) toArabicNumerals(seatNumber) else seatNumber
 
-    fun parseSeatNumericOrder(raw: String?): Int? {
-        val trimmed = raw?.trim().orEmpty()
+    private fun cleanSeatText(raw: String): String {
+        if (raw.isEmpty()) return raw
+        val sb = StringBuilder(raw.length)
+        for (ch in raw) {
+            if (!ch.isWhitespace() &&
+                ch != '\u200E' &&
+                ch != '\u200F' &&
+                ch != '\u200B' &&
+                ch != '\uFEFF' &&
+                ch != '\u061C' &&
+                ch != '\u00A0'
+            ) {
+                sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    fun parseSeatNumericOrder(raw: String): Int? {
+        val trimmed = cleanSeatText(raw)
         if (trimmed.isEmpty()) return null
         val normalized = buildString(trimmed.length) {
             for (ch in trimmed) {
@@ -249,6 +729,22 @@ object SeatLayoutCalculator {
             }
         }
         return normalized.toIntOrNull()
+    }
+
+    private fun extractTrailingDigitsIfOutOfRange(raw: String, maxAcceptableNum: Int): Boolean {
+        val cleaned = cleanSeatText(raw)
+        val digits = buildString {
+            for (ch in cleaned) {
+                when (ch) {
+                    in '0'..'9' -> append(ch)
+                    in '٠'..'٩' -> append(('0'.code + (ch - '٠')).toChar())
+                    in '۰'..'۹' -> append(('0'.code + (ch - '۰')).toChar())
+                }
+            }
+        }
+        if (digits.length < 3) return false
+        val num = digits.toIntOrNull() ?: return false
+        return num > maxAcceptableNum
     }
 
     private val STRUCTURAL_SEAT_TYPES = setOf(
@@ -270,23 +766,6 @@ object SeatLayoutCalculator {
     private fun visualColumnRank(column: Int, usesCenterCol5: Boolean): Int =
         if (usesCenterCol5 && column == 5) 5 else column * 2
 
-    private fun looksLikeCanonical52Grid(groupedByRow: Map<Int, List<Pair<Int, BusSeat>>>): Boolean {
-        if (groupedByRow.size != 13) return false
-        val sortedRows = groupedByRow.keys.sorted()
-        val firstRow = groupedByRow[sortedRows.first()].orEmpty()
-        val lastRow = groupedByRow[sortedRows.last()].orEmpty()
-        if (firstRow.size != 3 || lastRow.size != 5) return false
-        return sortedRows.drop(1).dropLast(1).all { groupedByRow[it]?.size == 4 }
-    }
-
-    fun assignSequentialDisplayNumbers(seats: List<BusSeat>): List<BusSeat> =
-        assignSequentialDisplayNumbers(
-            seats = seats,
-            layoutType = SeatLayoutType.AUTO,
-            numberingMode = SeatNumberingMode.AUTO,
-            driverOnLeft = true,
-        )
-
     fun assignSequentialDisplayNumbers(
         seats: List<BusSeat>,
         layoutType: SeatLayoutType = SeatLayoutType.AUTO,
@@ -299,118 +778,116 @@ object SeatLayoutCalculator {
         }
         if (passengerEntries.isEmpty()) return seats
 
-        val maxAcceptableNum = passengerEntries.size
-        val seenRaw = HashSet<String>()
-        val numericCodes = ArrayList<Int>(passengerEntries.size)
-        var allNumeric = true
-        var hasDuplicateOrBlankOrOutOfRange = false
-
-        for ((_, seat) in passengerEntries) {
-            val raw = seat.seatNumber.trim()
-            if (raw.isEmpty() || !seenRaw.add(raw)) {
-                hasDuplicateOrBlankOrOutOfRange = true
+        if (numberingMode == SeatNumberingMode.EXPLICIT) {
+            val seenExplicit = HashSet<String>(passengerEntries.size)
+            val allExplicitValid = passengerEntries.all { (_, seat) ->
+                val cleaned = cleanSeatText(seat.seatNumber)
+                cleaned.isNotEmpty() && seenExplicit.add(cleaned)
             }
-            val numeric = parseSeatNumericOrder(raw)
-            if (numeric == null) {
-                allNumeric = false
-            } else {
-                numericCodes += numeric
-                if (numeric <= 0 || numeric > maxAcceptableNum) {
-                    hasDuplicateOrBlankOrOutOfRange = true
+            if (allExplicitValid) {
+                return seats.map { seat ->
+                    if (seat.displayNumber == seat.seatNumber) seat
+                    else seat.copy(displayNumber = seat.seatNumber)
                 }
-            }
-        }
-
-        val hasNumericGaps = allNumeric && numericCodes.toSet().size == maxAcceptableNum &&
-            (1..maxAcceptableNum).any { it !in numericCodes }
-
-        val forceRenumber = numberingMode == SeatNumberingMode.SERPENTINE ||
-            numberingMode == SeatNumberingMode.CANONICAL_52 ||
-            numberingMode == SeatNumberingMode.SEQUENTIAL
-
-        val preserveExisting = numberingMode == SeatNumberingMode.EXPLICIT && !hasDuplicateOrBlankOrOutOfRange
-        val needsSequential = !preserveExisting && (forceRenumber || hasDuplicateOrBlankOrOutOfRange || hasNumericGaps)
-
-        if (!needsSequential) {
-            return seats.map { seat ->
-                if (seat.type in STRUCTURAL_SEAT_TYPES || seat.displayNumber == seat.seatNumber) seat
-                else seat.copy(displayNumber = seat.seatNumber)
             }
         }
 
         val maxRow = seats.maxOfOrNull { it.row } ?: 1
         val hasGrid = hasDistinctGridCoordinates(seats, maxRow)
+        val groupedByRow = passengerEntries.groupBy { it.second.row }
+        val isCanonical52 = numberingMode == SeatNumberingMode.CANONICAL_52 ||
+            (numberingMode == SeatNumberingMode.AUTO && (
+                layoutType == SeatLayoutType.COACH_52 ||
+                    (hasGrid && passengerEntries.size == 52 && groupedByRow.size == 13)
+                ))
+
+        val maxAcceptableNum = passengerEntries.size.coerceAtLeast(1)
+        val seenRaw = HashSet<String>()
+        var needsSequential = passengerEntries.any { (_, seat) ->
+            val raw = cleanSeatText(seat.seatNumber)
+            if (raw.isEmpty() || !seenRaw.add(raw)) {
+                true
+            } else {
+                val numeric = parseSeatNumericOrder(raw)
+                if (numeric != null) {
+                    numeric <= 0 || numeric > maxAcceptableNum
+                } else {
+                    extractTrailingDigitsIfOutOfRange(raw, maxAcceptableNum)
+                }
+            }
+        }
+
+        if (!needsSequential && hasGrid && numberingMode != SeatNumberingMode.SEQUENTIAL) {
+            val maxCol = passengerEntries.maxOfOrNull { it.second.column } ?: 1
+            if (isCanonical52) {
+                val sortedRows = groupedByRow.keys.sorted()
+                val wrongCanonicalOrder = sortedRows.drop(1).any { rowNum ->
+                    val cols = groupedByRow.getValue(rowNum).sortedBy { it.second.column }
+                    if (cols.size < 2) false
+                    else {
+                        val nums = cols.mapNotNull { parseSeatNumericOrder(it.second.seatNumber) }
+                        nums.size == cols.size && nums.zipWithNext().any { (a, b) -> a < b }
+                    }
+                }
+                if (wrongCanonicalOrder) {
+                    needsSequential = true
+                }
+            } else if (groupedByRow.size >= 3 && maxCol >= 3) {
+                // Detect straight row-by-row 1..N numbering (e.g. row 2 ordered 5,6,7,8 instead of serpentine 8,7,6,5)
+                val sortedRows = groupedByRow.keys.sorted()
+                val oddRowsAscending = sortedRows
+                    .filterIndexed { rowIdx, _ -> rowIdx % 2 == 1 }
+                    .mapNotNull { rowNum ->
+                        val cols = groupedByRow.getValue(rowNum).sortedBy { it.second.column }
+                        if (cols.size < 2) null
+                        else {
+                            val nums = cols.mapNotNull { parseSeatNumericOrder(it.second.seatNumber) }
+                            if (nums.size == cols.size) nums.zipWithNext().all { (a, b) -> a < b } else null
+                        }
+                    }
+                if (oddRowsAscending.isNotEmpty() && oddRowsAscending.all { it }) {
+                    needsSequential = true
+                }
+            }
+        }
+
+        if (!needsSequential) {
+            return seats.map { seat ->
+                if (seat.displayNumber == seat.seatNumber) seat
+                else seat.copy(displayNumber = seat.seatNumber)
+            }
+        }
+
         val assignedNumbers = HashMap<Int, String>(passengerEntries.size)
 
         if (hasGrid) {
-            val groupedByRow = passengerEntries.groupBy { it.second.row }
-            val stdGridRows = groupedByRow.values.filter { it.size <= 4 }
-            val usesCol3AsAisle = stdGridRows.isNotEmpty() &&
-                stdGridRows.all { row -> row.none { it.second.column == 3 } } &&
-                stdGridRows.any { row -> row.any { it.second.column == 5 } }
+            val standardGridRows = groupedByRow.values.filter { it.size <= 4 }
+            val usesCol3AsAisle = standardGridRows.isNotEmpty() &&
+                standardGridRows.all { row -> row.none { it.second.column == 3 } } &&
+                standardGridRows.any { row -> row.any { it.second.column == 5 } }
             val usesCenterCol5 = !usesCol3AsAisle && groupedByRow.values.any { row ->
                 row.size >= 5 && row.any { it.second.column == 5 } && row.any { it.second.column == 3 }
             }
-            val isCanonical52 = numberingMode == SeatNumberingMode.CANONICAL_52 ||
-                (numberingMode == SeatNumberingMode.AUTO &&
-                    (layoutType == SeatLayoutType.COACH_52 ||
-                        (passengerEntries.size == 52 && looksLikeCanonical52Grid(groupedByRow))))
-
-            val sortedRows = groupedByRow.keys.sorted()
-            if (isCanonical52 && looksLikeCanonical52Grid(groupedByRow)) {
-                // Canonical 52-seat reference coach layout:
-                // Row 1: [1, Empty | 2, 3]
-                // Rows 2..12: [4r-1, 4r-2 | 4r-3, 4r-4]
-                // Row 13 (5-seat rear bench): [52, 51, 50, 49, 48]
-                val row1 = groupedByRow.getValue(sortedRows.first())
-                    .sortedWith(compareBy({ visualColumnRank(it.second.column, false) }, { it.first }))
-                val row1Ordered = if (driverOnLeft) row1 else row1.reversed()
-                row1Ordered.forEachIndexed { idx, (origIdx, _) ->
-                    assignedNumbers[origIdx] = (idx + 1).toString()
+            val sortedRowKeys = groupedByRow.keys.sorted()
+            var seq = 1
+            sortedRowKeys.forEachIndexed { rowIdx, rowNum ->
+                val rowEntries = groupedByRow.getValue(rowNum)
+                val isCenterBack = usesCenterCol5 && rowEntries.size >= 5
+                val ltrSorted = rowEntries.sortedWith(
+                    compareBy<Pair<Int, BusSeat>>(
+                        { visualColumnRank(it.second.column, isCenterBack) },
+                        { it.first },
+                    ),
+                )
+                val isFinalFiveSeatBackRow = rowIdx == sortedRowKeys.lastIndex && rowEntries.size >= 5
+                val shouldReverse = when {
+                    numberingMode == SeatNumberingMode.SEQUENTIAL -> false
+                    isCanonical52 -> rowIdx >= 1
+                    else -> rowIdx % 2 == 1 || isFinalFiveSeatBackRow
                 }
-
-                sortedRows.drop(1).dropLast(1).forEachIndexed { offset, rowNum ->
-                    val r = offset + 2
-                    val base = r * 4
-                    val rowEntries = groupedByRow.getValue(rowNum)
-                        .sortedWith(compareBy({ visualColumnRank(it.second.column, false) }, { it.first }))
-                    val labels = if (driverOnLeft) {
-                        listOf(base - 1, base - 2, base - 3, base - 4)
-                    } else {
-                        listOf(base - 4, base - 3, base - 2, base - 1)
-                    }
-                    rowEntries.forEachIndexed { colIdx, (origIdx, _) ->
-                        assignedNumbers[origIdx] = labels.getOrElse(colIdx) { base - colIdx }.toString()
-                    }
-                }
-
-                val lastRow = groupedByRow.getValue(sortedRows.last())
-                    .sortedWith(compareBy({ visualColumnRank(it.second.column, usesCenterCol5) }, { it.first }))
-                val backLabels = if (driverOnLeft) listOf(52, 51, 50, 49, 48) else listOf(48, 49, 50, 51, 52)
-                lastRow.forEachIndexed { colIdx, (origIdx, _) ->
-                    assignedNumbers[origIdx] = backLabels.getOrElse(colIdx) { 48 + colIdx }.toString()
-                }
-            } else {
-                var seq = 1
-                sortedRows.forEachIndexed { rowIdx, rowNum ->
-                    val rowEntries = groupedByRow.getValue(rowNum)
-                    val isCenterBack = usesCenterCol5 && rowEntries.size >= 5
-                    val ltrSorted = rowEntries.sortedWith(
-                        compareBy<Pair<Int, BusSeat>>(
-                            { visualColumnRank(it.second.column, isCenterBack) },
-                            { it.first },
-                        ),
-                    )
-                    val ordered = when (numberingMode) {
-                        SeatNumberingMode.SEQUENTIAL -> if (driverOnLeft) ltrSorted else ltrSorted.reversed()
-                        else -> {
-                            val reverseRow = if (driverOnLeft) rowIdx % 2 == 1 else rowIdx % 2 == 0
-                            if (reverseRow) ltrSorted.reversed() else ltrSorted
-                        }
-                    }
-                    ordered.forEach { (originalIdx, _) ->
-                        assignedNumbers[originalIdx] = (seq++).toString()
-                    }
+                val ordered = if (shouldReverse) ltrSorted.reversed() else ltrSorted
+                ordered.forEach { (originalIdx, _) ->
+                    assignedNumbers[originalIdx] = (seq++).toString()
                 }
             }
         } else {
@@ -431,54 +908,60 @@ object SeatLayoutCalculator {
         }
     }
 
-    fun validateSeatMapIntegrity(seatMap: SeatMap): SeatMapIntegrityReport {
+    fun validateSeatMapIntegrity(seatMap: SeatMap): SeatMapIntegrity {
         val passengerSeats = seatMap.seats.filter { it.type !in STRUCTURAL_SEAT_TYPES }
-        val counts = linkedMapOf<String, Int>()
-        val outOfRange = mutableListOf<Int>()
-        val numericValues = HashSet<Int>()
-        var allNumeric = passengerSeats.isNotEmpty()
-        var blankCount = 0
-
-        for (seat in passengerSeats) {
-            val label = seat.displayNumber.ifBlank { seat.seatNumber }.trim()
-            if (label.isEmpty()) {
-                blankCount++
-                allNumeric = false
-                continue
-            }
-            counts[label] = (counts[label] ?: 0) + 1
-            val num = parseSeatNumericOrder(label)
-            if (num == null) {
-                allNumeric = false
-            } else {
-                numericValues += num
-                if (num < 1 || num > passengerSeats.size) {
-                    outOfRange += num
-                }
-            }
+        val passengerCount = passengerSeats.size
+        if (passengerCount == 0) {
+            return SeatMapIntegrity(
+                isValid = false,
+                passengerSeatCount = 0,
+                uniqueDisplayNumbersCount = 0,
+                duplicateDisplayNumbers = emptyList(),
+                missingSequentialNumbers = emptyList(),
+                outOfRangeNumbers = emptyList(),
+            )
         }
 
-        val duplicates = counts.filterValues { it > 1 }.keys.toList()
-        val missing = if (allNumeric && passengerSeats.isNotEmpty()) {
-            (1..passengerSeats.size).filter { it !in numericValues }
-        } else {
-            emptyList()
+        val cleanedLabels = passengerSeats.map { cleanSeatText(it.displayNumber) }
+        val labelCounts = cleanedLabels.groupingBy { it }.eachCount()
+        val duplicateLabels = labelCounts
+            .filter { (label, count) -> label.isNotEmpty() && count > 1 }
+            .keys
+            .sorted()
+        val uniqueCount = cleanedLabels.filter { it.isNotEmpty() }.toSet().size
+        val hasBlankLabels = cleanedLabels.any { it.isEmpty() }
+
+        if (seatMap.numberingMode == SeatNumberingMode.EXPLICIT) {
+            return SeatMapIntegrity(
+                isValid = !hasBlankLabels && duplicateLabels.isEmpty(),
+                passengerSeatCount = passengerCount,
+                uniqueDisplayNumbersCount = uniqueCount,
+                duplicateDisplayNumbers = duplicateLabels,
+                missingSequentialNumbers = emptyList(),
+                outOfRangeNumbers = emptyList(),
+            )
         }
 
-        val isValid = passengerSeats.isNotEmpty() &&
-            blankCount == 0 &&
-            duplicates.isEmpty() &&
+        val maxAllowed = (seatMap.totalCapacity ?: passengerCount).coerceAtLeast(passengerCount)
+        val parsedNums = cleanedLabels.mapNotNull { parseSeatNumericOrder(it) }
+        val outOfRange = parsedNums.filter { it < 1 || it > maxAllowed }.distinct().sorted()
+        val presentSet = parsedNums.toSet()
+        val missing = (1..passengerCount).filter { it !in presentSet }
+        val allNumeric = parsedNums.size == passengerCount
+
+        val isValid = !hasBlankLabels &&
+            duplicateLabels.isEmpty() &&
+            allNumeric &&
             outOfRange.isEmpty() &&
             missing.isEmpty()
 
-        return SeatMapIntegrityReport(
-            passengerSeatCount = passengerSeats.size,
-            uniqueDisplayNumbersCount = counts.size,
-            duplicateDisplayNumbers = duplicates,
+        return SeatMapIntegrity(
+            isValid = isValid,
+            passengerSeatCount = passengerCount,
+            uniqueDisplayNumbersCount = uniqueCount,
+            duplicateDisplayNumbers = duplicateLabels,
             missingSequentialNumbers = missing,
             outOfRangeNumbers = outOfRange,
-            blankNumbersCount = blankCount,
-            isValid = isValid,
         )
     }
 
@@ -492,13 +975,10 @@ object SeatLayoutCalculator {
         // Row 1: [1, Empty, Aisle, 2, 3]
         // Rows 2..12: [4r-1, 4r-2, Aisle, 4r-3, 4r-4] (e.g. [7,6 | 5,4] ... [47,46 | 45,44])
         // Row 13 (5-seat back row): [52, 51, 50, 49, 48]
-        val useCanonical52 = !hasDistinctCoords &&
-            passengerSeats.size == 52 &&
-            seatMap.numberingMode != SeatNumberingMode.SERPENTINE &&
-            seatMap.numberingMode != SeatNumberingMode.SEQUENTIAL &&
-            seatMap.layoutType !in setOf(SeatLayoutType.TWO_PLUS_ONE, SeatLayoutType.ONE_PLUS_TWO, SeatLayoutType.ONE_PLUS_ONE)
-
-        if (useCanonical52) {
+        val isCanonical52Unpositioned = !hasDistinctCoords &&
+            (passengerSeats.size == 52 || seatMap.layoutType == SeatLayoutType.COACH_52) &&
+            seatMap.numberingMode != SeatNumberingMode.SEQUENTIAL
+        if (isCanonical52Unpositioned && passengerSeats.size == 52) {
             val bySeatNum = mutableMapOf<Int, BusSeat>()
             for (seat in passengerSeats) {
                 val n = parseSeatNumericOrder(seat.displayNumber)
@@ -538,7 +1018,7 @@ object SeatLayoutCalculator {
             }
         }
 
-        // Unpositioned layouts (32-seat 2+2, 32-seat 2+1, 1+2, 1+1, or arbitrary seat count without distinct row/col metadata)
+        // Unpositioned layouts (32-seat, 2+1, 1+2, 1+1, or arbitrary seat count without distinct row/col metadata)
         if (!hasDistinctCoords) {
             val orderedSeats = (if (passengerSeats.isNotEmpty()) passengerSeats else seatMap.seats)
                 .sortedWith(
@@ -547,15 +1027,17 @@ object SeatLayoutCalculator {
                     ),
                 )
             val cols = seatMap.columns
-            val (leftCount, rightCount) = when {
-                seatMap.layoutType == SeatLayoutType.ONE_PLUS_ONE -> 1 to 1
-                seatMap.layoutType == SeatLayoutType.ONE_PLUS_TWO -> 1 to 2
-                seatMap.layoutType == SeatLayoutType.TWO_PLUS_ONE -> 2 to 1
-                seatMap.layoutType == SeatLayoutType.TWO_PLUS_TWO -> 2 to 2
-                cols == 2 || (seatMap.aisleAfterColumn == 1 && cols <= 2) -> 1 to 1
-                cols == 3 && seatMap.aisleAfterColumn == 1 -> 1 to 2
-                cols == 3 -> 2 to 1
-                else -> 2 to 2
+            val (leftCount, rightCount) = when (seatMap.layoutType) {
+                SeatLayoutType.ONE_PLUS_ONE -> 1 to 1
+                SeatLayoutType.ONE_PLUS_TWO -> 1 to 2
+                SeatLayoutType.TWO_PLUS_ONE -> 2 to 1
+                SeatLayoutType.TWO_PLUS_TWO, SeatLayoutType.COACH_52 -> 2 to 2
+                SeatLayoutType.AUTO, SeatLayoutType.CUSTOM -> when {
+                    cols == 2 || (seatMap.aisleAfterColumn == 1 && cols <= 2) -> 1 to 1
+                    cols == 3 && seatMap.aisleAfterColumn == 1 -> 1 to 2
+                    cols == 3 -> 2 to 1
+                    else -> 2 to 2
+                }
             }
             val perRow = leftCount + rightCount
             val rawChunks = if (perRow == 4 && orderedSeats.size >= 9 && orderedSeats.size % 4 == 1) {
@@ -566,31 +1048,21 @@ object SeatLayoutCalculator {
             }
             val useSerpentine = seatMap.numberingMode != SeatNumberingMode.SEQUENTIAL
             return rawChunks.mapIndexed { rowIdx, chunk ->
-                if (chunk.size == 5 && perRow == 4) {
-                    val rowSlots = if (useSerpentine && rowIdx % 2 == 1) {
-                        chunk.reversed().map { CoachSlot.Seat(it) }
-                    } else {
-                        chunk.map { CoachSlot.Seat(it) }
-                    }
-                    if (seatMap.driverOnLeft) rowSlots else rowSlots.reversed()
+                val rowChunk = if (useSerpentine && rowIdx % 2 == 1) chunk.reversed() else chunk
+                val rowSlots = if (rowChunk.size == 5 && perRow == 4) {
+                    rowChunk.map { CoachSlot.Seat(it) }
                 } else {
-                    val slotArray = Array<CoachSlot>(perRow) { CoachSlot.Empty }
-                    if (useSerpentine && rowIdx % 2 == 1) {
-                        for (i in chunk.indices) {
-                            slotArray[perRow - 1 - i] = CoachSlot.Seat(chunk[i])
-                        }
-                    } else {
-                        for (i in chunk.indices) {
-                            slotArray[i] = CoachSlot.Seat(chunk[i])
-                        }
+                    val slots = mutableListOf<CoachSlot>()
+                    for (i in 0 until leftCount) {
+                        slots += rowChunk.getOrNull(i)?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty
                     }
-                    val logicalRow = buildList {
-                        for (i in 0 until leftCount) add(slotArray[i])
-                        add(CoachSlot.Aisle)
-                        for (i in 0 until rightCount) add(slotArray[leftCount + i])
+                    slots += CoachSlot.Aisle
+                    for (i in 0 until rightCount) {
+                        slots += rowChunk.getOrNull(leftCount + i)?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty
                     }
-                    if (seatMap.driverOnLeft) logicalRow else logicalRow.reversed()
+                    slots
                 }
+                if (seatMap.driverOnLeft) rowSlots else rowSlots.reversed()
             }
         }
 
@@ -606,7 +1078,7 @@ object SeatLayoutCalculator {
                 val rowSeats = grouped[r]?.sortedBy { it.column }.orEmpty()
                 if (rowSeats.isEmpty()) return@mapNotNull null
                 val byCol = rowSeats.associateBy { it.column }
-                (1..maxCol).map { c ->
+                val rowSlots = (1..maxCol).map { c ->
                     val seat = byCol[c]
                     when {
                         seat?.type == SeatType.AISLE -> CoachSlot.Aisle
@@ -616,6 +1088,7 @@ object SeatLayoutCalculator {
                         else -> CoachSlot.Empty
                     }
                 }
+                if (seatMap.driverOnLeft) rowSlots else rowSlots.reversed()
             }
         }
 
@@ -627,6 +1100,20 @@ object SeatLayoutCalculator {
             standardRows.all { row -> row.none { it.column == 3 && it.type !in setOf(SeatType.EMPTY, SeatType.AISLE) } } &&
             standardRows.any { row -> row.any { it.column == 5 } }
 
+        val usesCol2AsAisleIn3 = maxCol == 3 &&
+            standardRows.isNotEmpty() &&
+            standardRows.all { row -> row.none { it.column == 2 && it.type !in setOf(SeatType.EMPTY, SeatType.AISLE) } } &&
+            standardRows.any { row -> row.any { it.column == 3 } }
+        val usesCol2AsAisleIn4 = maxCol == 4 &&
+            standardRows.isNotEmpty() &&
+            standardRows.all { row -> row.none { it.column == 2 && it.type !in setOf(SeatType.EMPTY, SeatType.AISLE) } } &&
+            standardRows.any { row -> row.any { it.column == 4 } }
+        val usesCol3AsAisleIn4 = maxCol == 4 &&
+            !usesCol2AsAisleIn4 &&
+            standardRows.isNotEmpty() &&
+            standardRows.all { row -> row.none { it.column == 3 && it.type !in setOf(SeatType.EMPTY, SeatType.AISLE) } } &&
+            standardRows.any { row -> row.any { it.column == 4 } }
+
         return (1..maxRow).mapNotNull { r ->
             val rowSeats = grouped[r]?.sortedBy { it.column }.orEmpty()
             if (rowSeats.isEmpty()) return@mapNotNull null
@@ -634,75 +1121,97 @@ object SeatLayoutCalculator {
             val visibleSeats = rowSeats.filter { it.type !in setOf(SeatType.EMPTY, SeatType.AISLE) }
             val byCol = visibleSeats.associateBy { it.column }
 
-            if (visibleSeats.size >= 5) {
-                if (!usesCol3AsAisle && byCol[5] != null && byCol[3] != null && byCol[4] != null) {
-                    return@mapNotNull listOfNotNull(
-                        byCol[1],
-                        byCol[2],
-                        byCol[5],
-                        byCol[3],
-                        byCol[4],
-                    ).map { CoachSlot.Seat(it) }
+            val rowSlots: List<CoachSlot> = when {
+                visibleSeats.size >= 5 -> {
+                    if (!usesCol3AsAisle && byCol[5] != null && byCol[3] != null && byCol[4] != null) {
+                        listOfNotNull(
+                            byCol[1],
+                            byCol[2],
+                            byCol[5],
+                            byCol[3],
+                            byCol[4],
+                        ).map { CoachSlot.Seat(it) }
+                    } else {
+                        visibleSeats.map { CoachSlot.Seat(it) }
+                    }
                 }
-                return@mapNotNull visibleSeats.map { CoachSlot.Seat(it) }
-            }
 
-            if (maxCol == 2 || seatMap.layoutType == SeatLayoutType.ONE_PLUS_ONE) {
-                return@mapNotNull listOf(
+                maxCol == 2 -> listOf(
                     byCol[1]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
                     CoachSlot.Aisle,
                     byCol[2]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
                 )
-            }
 
-            if (maxCol == 3) {
-                return@mapNotNull if (seatMap.aisleAfterColumn == 1 || seatMap.layoutType == SeatLayoutType.ONE_PLUS_TWO) {
-                    listOf(
-                        byCol[1]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
-                        CoachSlot.Aisle,
-                        byCol[2]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
-                        byCol[3]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
-                    )
-                } else {
-                    listOf(
-                        byCol[1]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
-                        byCol[2]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
-                        CoachSlot.Aisle,
-                        byCol[3]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
-                    )
+                maxCol == 3 -> {
+                    if (usesCol2AsAisleIn3) {
+                        listOf(
+                            byCol[1]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                            CoachSlot.Aisle,
+                            byCol[3]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                        )
+                    } else if (seatMap.aisleAfterColumn == 1 || seatMap.layoutType == SeatLayoutType.ONE_PLUS_TWO) {
+                        listOf(
+                            byCol[1]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                            CoachSlot.Aisle,
+                            byCol[2]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                            byCol[3]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                        )
+                    } else {
+                        listOf(
+                            byCol[1]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                            byCol[2]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                            CoachSlot.Aisle,
+                            byCol[3]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                        )
+                    }
                 }
-            }
 
-            if (usesCol3AsAisle) {
-                listOf(
+                usesCol2AsAisleIn4 -> listOf(
+                    byCol[1]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                    CoachSlot.Aisle,
+                    byCol[3]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                    byCol[4]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                )
+
+                usesCol3AsAisleIn4 -> listOf(
+                    byCol[1]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                    byCol[2]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                    CoachSlot.Aisle,
+                    byCol[4]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                )
+
+                usesCol3AsAisle -> listOf(
                     byCol[1]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
                     byCol[2]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
                     CoachSlot.Aisle,
                     byCol[4]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
                     byCol[5]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
                 )
-            } else {
-                val middleSeat = byCol[5]
-                if (middleSeat != null) {
-                    listOf(
-                        byCol[1]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
-                        byCol[2]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
-                        CoachSlot.Seat(middleSeat),
-                        byCol[3]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
-                        byCol[4]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
-                    )
-                } else {
-                    val aisleAfter = (seatMap.aisleAfterColumn ?: 2).coerceIn(1, (maxCol - 1).coerceAtLeast(1))
-                    val slots = mutableListOf<CoachSlot>()
-                    for (c in 1..maxCol.coerceAtMost(4)) {
-                        slots += byCol[c]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty
-                        if (c == aisleAfter) {
-                            slots += CoachSlot.Aisle
+
+                else -> {
+                    val middleSeat = byCol[5]
+                    if (middleSeat != null) {
+                        listOf(
+                            byCol[1]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                            byCol[2]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                            CoachSlot.Seat(middleSeat),
+                            byCol[3]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                            byCol[4]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty,
+                        )
+                    } else {
+                        val aisleAfter = (seatMap.aisleAfterColumn ?: 2).coerceIn(1, (maxCol - 1).coerceAtLeast(1))
+                        val slots = mutableListOf<CoachSlot>()
+                        for (c in 1..maxCol.coerceAtMost(4)) {
+                            slots += byCol[c]?.let { CoachSlot.Seat(it) } ?: CoachSlot.Empty
+                            if (c == aisleAfter) {
+                                slots += CoachSlot.Aisle
+                            }
                         }
+                        slots
                     }
-                    slots
                 }
             }
+            if (seatMap.driverOnLeft) rowSlots else rowSlots.reversed()
         }
     }
 
@@ -735,7 +1244,7 @@ object SeatLayoutCalculator {
     }
 
     fun isSelectable(seat: BusSeat): Boolean {
-        val structural = seat.type in STRUCTURAL_SEAT_TYPES
+        val structural = seat.type in setOf(SeatType.DRIVER, SeatType.AISLE, SeatType.DOOR, SeatType.EMPTY)
         return !structural && seat.status == SeatStatus.AVAILABLE
     }
 

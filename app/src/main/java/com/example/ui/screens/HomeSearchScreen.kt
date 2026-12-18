@@ -29,17 +29,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ConfirmationNumber
+import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.TripOrigin
 import androidx.compose.material3.Badge
@@ -49,6 +57,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ElevatedAssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -83,10 +92,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
 import com.example.R
+import com.example.domain.model.AndroidAppSettings
+import com.example.domain.model.AppSectionItem
+import com.example.domain.model.AppSectionVisibilityHelper
 import com.example.domain.model.BackendConfigStatus
 import com.example.domain.model.BookingRecord
 import com.example.domain.model.CityOption
+import com.example.domain.model.HomeBannerElement
+import com.example.domain.model.HomeElementType
 import com.example.domain.model.TripSummary
 import com.example.ui.components.BackendStatusNoticeBanner
 import com.example.ui.components.BookingStatusChip
@@ -131,6 +147,11 @@ fun HomeSearchScreen(
     onOpenLogin: () -> Unit,
     onOpenDrawer: () -> Unit = {},
     unreadNotificationsCount: Int = 0,
+    appSettings: AndroidAppSettings = AndroidAppSettings(),
+    appSections: List<AppSectionItem> = emptyList(),
+    homeElements: List<HomeBannerElement> = emptyList(),
+    onOpenSection: (String) -> Unit = {},
+    onOpenExternalUrl: (String) -> Unit = {},
 ) {
     var pickingOrigin by remember { mutableStateOf<Boolean?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -185,7 +206,11 @@ fun HomeSearchScreen(
                             tint = MaterialTheme.colorScheme.onBackground,
                         )
                     }
-                    RihlaBrandMark(compact = true)
+                    RihlaBrandMark(
+                        compact = true,
+                        appNameOverride = appSettings.appName.takeIf { it.isNotBlank() },
+                        logoUrl = appSettings.logoUrl,
+                    )
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -199,7 +224,8 @@ fun HomeSearchScreen(
                                 .clickable(onClick = onOpenDrawer)
                                 .testTag("home_user_drawer_chip"),
                             shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -308,14 +334,17 @@ fun HomeSearchScreen(
                         )
                     }
                     Text(
-                        text = stringResource(R.string.home_greeting),
+                        text = appSettings.introText.ifBlank { stringResource(R.string.home_greeting) },
                         style = MaterialTheme.typography.headlineSmall,
                         color = semantic.heroText,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = semantic.heroText.copy(alpha = 0.22f),
+                        color = semantic.heroText.copy(alpha = 0.20f),
+                        border = BorderStroke(1.dp, semantic.heroText.copy(alpha = 0.28f)),
                     ) {
                         Text(
                             text = if (backendStatus == BackendConfigStatus.CONFIGURED) {
@@ -324,6 +353,7 @@ fun HomeSearchScreen(
                                 stringResource(R.string.server_status_chip_pending)
                             },
                             style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
                             color = semantic.heroText,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         )
@@ -515,6 +545,90 @@ fun HomeSearchScreen(
                         testTag = "search_trips_button",
                     )
                 }
+            }
+
+            // Dynamic home sections quick chips (Section 12.3 & 24.2)
+            val homeVisibleSections = remember(appSections) {
+                AppSectionVisibilityHelper.visibleHomeSections(appSections)
+            }
+            if (homeVisibleSections.isNotEmpty()) {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = RihlaSpacing.lg),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(homeVisibleSections, key = { it.id }) { section ->
+                        val needsAuthPrompt = section.requiresLogin && sessionState !is SessionState.Authenticated
+                        val sectionIcon = when (AppSectionVisibilityHelper.canonicalKey(section.sectionKey)) {
+                            "home", "trips" -> Icons.Filled.DirectionsBus
+                            "bookings" -> Icons.Filled.ConfirmationNumber
+                            "tickets" -> Icons.Filled.QrCode2
+                            "saved_passengers" -> Icons.Filled.People
+                            "profile" -> Icons.Filled.Person
+                            "support" -> Icons.Filled.SupportAgent
+                            "about" -> Icons.Filled.Info
+                            else -> Icons.Filled.Link
+                        }
+                        ElevatedAssistChip(
+                            onClick = { onOpenSection(section.sectionKey) },
+                            leadingIcon = {
+                                when {
+                                    needsAuthPrompt -> Icon(
+                                        imageVector = Icons.Filled.Lock,
+                                        contentDescription = if (isArabic) "يتطلب تسجيل الدخول" else "Requires sign-in",
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    !section.imageUrl.isNullOrBlank() -> AsyncImage(
+                                        model = section.imageUrl,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .clip(CircleShape),
+                                    )
+                                    else -> Icon(
+                                        imageVector = sectionIcon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            },
+                            label = { Text(section.localizedTitle(isArabic)) },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("home_section_chip_${section.sectionKey}"),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(RihlaSpacing.sm))
+            }
+
+            // Dynamic CMS Banners, Notices & Quick Links (Section 12)
+            val visibleElements = remember(homeElements) {
+                homeElements.filter { it.isVisible }.sortedBy { it.sortOrder }
+            }
+            if (visibleElements.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = RihlaSpacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(RihlaSpacing.sm),
+                ) {
+                    visibleElements.forEach { el ->
+                        DynamicHomeElementCard(
+                            element = el,
+                            isArabic = isArabic,
+                            onClick = {
+                                when {
+                                    !el.linkTarget.isNullOrBlank() -> onOpenSection(el.linkTarget)
+                                    !el.linkUrl.isNullOrBlank() -> onOpenExternalUrl(el.linkUrl)
+                                }
+                            },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(RihlaSpacing.md))
             }
 
             // Upcoming Bookings quick section ONLY when signed in and real bookings exist
@@ -830,7 +944,11 @@ private fun UpcomingBookingHighlightCard(
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                BookingStatusChip(status = booking.status, label = booking.statusLabel)
+                BookingStatusChip(
+                    status = booking.status,
+                    label = booking.statusLabel,
+                    isArabic = isArabic,
+                )
             }
             Text(
                 text = booking.routeSummary,
@@ -898,6 +1016,207 @@ private fun CitySelectorRow(
                     color = if (selectedCity != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = if (selectedCity != null) FontWeight.Bold else FontWeight.Normal,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DynamicHomeElementCard(
+    element: HomeBannerElement,
+    isArabic: Boolean,
+    onClick: () -> Unit,
+) {
+    val clickable = !element.linkTarget.isNullOrBlank() || !element.linkUrl.isNullOrBlank()
+    val title = element.localizedTitle(isArabic)
+    val body = element.localizedBody(isArabic)
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (clickable) {
+                    Modifier
+                        .minimumInteractiveComponentSize()
+                        .clickable(onClick = onClick)
+                } else Modifier,
+            )
+            .testTag("home_dynamic_element_${element.id}"),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = when (element.elementType) {
+                HomeElementType.TEXT -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f)
+                HomeElementType.QUICK_LINK -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                HomeElementType.BANNER -> MaterialTheme.colorScheme.surface
+            },
+        ),
+        border = BorderStroke(
+            1.dp,
+            if (element.elementType == HomeElementType.QUICK_LINK && clickable) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            },
+        ),
+    ) {
+        when (element.elementType) {
+            HomeElementType.QUICK_LINK -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (!element.imageUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = element.imageUrl,
+                            contentDescription = title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(10.dp)),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Link,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (title.isNotBlank()) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (body.isNotBlank()) {
+                            Text(
+                                text = body,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (clickable) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = if (isArabic) "فتح الرابط" else "Open link",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+            HomeElementType.BANNER, HomeElementType.TEXT -> {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (!element.imageUrl.isNullOrBlank() && element.elementType == HomeElementType.BANNER) {
+                        SubcomposeAsyncImage(
+                            model = element.imageUrl,
+                            contentDescription = title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(132.dp),
+                            loading = {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.linearGradient(
+                                                colors = listOf(
+                                                    MaterialTheme.colorScheme.primaryContainer,
+                                                    MaterialTheme.colorScheme.surfaceVariant,
+                                                ),
+                                            ),
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(22.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                }
+                            },
+                            error = {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.linearGradient(
+                                                colors = listOf(
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f),
+                                                ),
+                                            ),
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.DirectionsBus,
+                                        contentDescription = title,
+                                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                                        modifier = Modifier.size(40.dp),
+                                    )
+                                }
+                            },
+                        )
+                    }
+                    if (title.isNotBlank() || body.isNotBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (title.isNotBlank()) {
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                if (body.isNotBlank()) {
+                                    Text(
+                                        text = body,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            if (clickable) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = if (isArabic) "فتح" else "Open",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -17,6 +17,7 @@ import com.example.domain.model.OtpPurpose
 import com.example.domain.model.PassengerForm
 import com.example.domain.model.PassengerGender
 import com.example.domain.model.PaymentChannelOption
+import com.example.domain.model.RegistrationSettings
 import com.example.domain.model.SeatMap
 import com.example.domain.model.SeatStatus
 import com.example.domain.model.SeatType
@@ -629,6 +630,64 @@ class RihlaViewModelsTest {
         assertEquals("15", created?.tickets?.firstOrNull()?.seatNumber)
     }
 
+    @Test
+    fun `register follows server optional and numeric password policies without inventing client complexity`() = runTest {
+        val repo = FakeRihlaRepository()
+        repo.registrationSettingsResult = ApiResult.Success(
+            RegistrationSettings(
+                passwordPolicyCode = "optional",
+                passwordMinLength = 0,
+                isPolicyLoadedFromServer = true,
+            ),
+        )
+        val expectedUser = UserProfile(id = "u-opt", fullName = "سالم علي", email = "salem@rihla.test")
+        repo.loginResult = ApiResult.Success(LoginOutcome.Authenticated(expectedUser))
+
+        val authVm = AuthViewModel(repo)
+        advanceUntilIdle()
+
+        authVm.updateRegisterDraft {
+            it.copy(
+                fullName = "سالم علي",
+                phone = "771234567",
+                email = "salem@rihla.test",
+                password = "12",
+                confirmPassword = "12",
+            )
+        }
+        var authedUser: UserProfile? = null
+        authVm.submitRegister(
+            isArabic = true,
+            onAuthenticated = { authedUser = it },
+            onOtpRequired = {},
+        )
+        advanceUntilIdle()
+        assertTrue(authVm.registerState.value.fieldErrors.isEmpty())
+        assertEquals("u-opt", authedUser?.id)
+
+        repo.registrationSettingsResult = ApiResult.Success(
+            RegistrationSettings(
+                passwordPolicyCode = "numeric",
+                passwordMinLength = 0,
+                isPolicyLoadedFromServer = true,
+            ),
+        )
+        authVm.loadRegistrationSettings()
+        advanceUntilIdle()
+        authVm.updateRegisterDraft {
+            it.copy(password = "abc", confirmPassword = "abc")
+        }
+        authedUser = null
+        authVm.submitRegister(
+            isArabic = true,
+            onAuthenticated = { authedUser = it },
+            onOtpRequired = {},
+        )
+        advanceUntilIdle()
+        assertNotNull(authVm.registerState.value.fieldErrors["password"])
+        assertEquals(null, authedUser)
+    }
+
     private class FakeRihlaRepository : RihlaRepository {
         private val lang = MutableStateFlow(AppLanguage.ARABIC)
         override val languageFlow: Flow<AppLanguage> = lang
@@ -636,6 +695,7 @@ class RihlaViewModelsTest {
         override val themeModeFlow: Flow<ThemeMode> = theme
 
         var loginResult: ApiResult<LoginOutcome> = ApiResult.Error(ApiError.Unknown())
+        var registrationSettingsResult: ApiResult<RegistrationSettings> = ApiResult.Success(RegistrationSettings())
         var citiesResult: ApiResult<List<CityOption>> = ApiResult.Success(emptyList())
         var searchResult: ApiResult<List<TripSummary>> = ApiResult.Success(emptyList())
         var tripDetailResult: ApiResult<TripDetail> = ApiResult.Error(ApiError.NotFound())
@@ -695,5 +755,6 @@ class RihlaViewModelsTest {
             ApiResult.Success(listOf(com.example.domain.model.CmsPageSummary("terms", "الشروط والأحكام")))
         override suspend fun sendContactMessage(name: String, email: String, phone: String?, subject: String, message: String): ApiResult<Unit> =
             ApiResult.Success(Unit)
+        override suspend fun getRegistrationSettings(): ApiResult<RegistrationSettings> = registrationSettingsResult
     }
 }

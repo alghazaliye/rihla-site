@@ -30,16 +30,28 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.DirectionsBus
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SupportAgent
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -77,7 +89,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.domain.model.AndroidAppSettings
 import com.example.domain.model.AppLanguage
+import com.example.domain.model.AppSectionItem
+import com.example.domain.model.AppSectionVisibilityHelper
+import com.example.domain.model.CmsMenuItem
+import com.example.domain.model.CmsPageSummary
+import com.example.domain.model.HomeBannerElement
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.UserProfile
 import com.example.ui.theme.LocalRihlaSemanticColors
@@ -103,6 +121,17 @@ fun RihlaUserSideDrawerSheet(
     onLogout: () -> Unit,
     onNavigateSecurity: () -> Unit = {},
     onNavigateSupport: () -> Unit = {},
+    onNavigateContact: () -> Unit = onNavigateSupport,
+    onNavigateFaq: (String) -> Unit = { _ -> onNavigateSupport() },
+    onNavigateAbout: () -> Unit = {},
+    onNavigateSavedPassengers: () -> Unit = {},
+    onNavigateTickets: () -> Unit = {},
+    onNavigateSettings: () -> Unit = {},
+    appSettings: AndroidAppSettings = AndroidAppSettings(),
+    appSections: List<AppSectionItem> = emptyList(),
+    homeElements: List<HomeBannerElement> = emptyList(),
+    cmsPages: List<CmsPageSummary> = emptyList(),
+    cmsMenus: List<CmsMenuItem> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val semantic = LocalRihlaSemanticColors.current
@@ -134,29 +163,43 @@ fun RihlaUserSideDrawerSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(semantic.tripCardElectricBlue, semantic.tripCardCyanAccent),
-                                ),
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.DirectionsBus,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp),
+                    val resolvedAppName = appSettings.appName.ifBlank { stringResource(R.string.app_name) }
+                    if (!appSettings.logoUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = appSettings.logoUrl,
+                            contentDescription = resolvedAppName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp)),
                         )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(semantic.tripCardElectricBlue, semantic.tripCardCyanAccent),
+                                    ),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.DirectionsBus,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                     Text(
-                        text = stringResource(R.string.app_name),
-                        color = Color.White,
+                        text = resolvedAppName,
+                        color = semantic.tripCardTextPrimary,
                         fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
@@ -192,77 +235,286 @@ fun RihlaUserSideDrawerSheet(
                 },
             )
 
-            // Primary Navigation Rows
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                DrawerNavItem(
-                    label = stringResource(R.string.nav_home),
-                    selected = currentRoute == "home_search",
-                    icon = Icons.Outlined.DirectionsBus,
-                    selectedIcon = Icons.Filled.DirectionsBus,
-                    onClick = {
-                        onCloseDrawer()
-                        onNavigateHome()
-                    },
-                    testTag = "drawer_nav_home",
-                )
-                DrawerNavItem(
-                    label = stringResource(R.string.nav_bookings),
-                    selected = currentRoute == "bookings",
-                    icon = Icons.Outlined.ConfirmationNumber,
-                    selectedIcon = Icons.Filled.ConfirmationNumber,
-                    onClick = {
-                        onCloseDrawer()
-                        onNavigateBookings()
-                    },
-                    testTag = "drawer_nav_bookings",
-                )
-                DrawerNavItem(
-                    label = stringResource(R.string.notifications_title),
-                    selected = currentRoute == "notifications",
-                    icon = Icons.Outlined.Notifications,
-                    selectedIcon = Icons.Filled.Notifications,
-                    badgeCount = unreadNotificationsCount,
-                    onClick = {
-                        onCloseDrawer()
-                        onNavigateNotifications()
-                    },
-                    testTag = "drawer_nav_notifications",
-                )
-                DrawerNavItem(
-                    label = stringResource(R.string.nav_account),
-                    selected = currentRoute == "account",
-                    icon = Icons.Outlined.Person,
-                    selectedIcon = Icons.Filled.Person,
-                    onClick = {
-                        onCloseDrawer()
-                        onNavigateAccount()
-                    },
-                    testTag = "drawer_nav_account",
-                )
-                if (sessionState is SessionState.Authenticated) {
-                    DrawerNavItem(
-                        label = stringResource(R.string.security_profile_title),
-                        selected = currentRoute == "customer_security",
-                        icon = Icons.Outlined.Security,
-                        selectedIcon = Icons.Filled.Security,
-                        onClick = {
-                            onCloseDrawer()
-                            onNavigateSecurity()
-                        },
-                        testTag = "drawer_nav_security",
+            // Primary Navigation Rows (respects server section visibility, titles, and sort_order)
+            val showHomeNav = AppSectionVisibilityHelper.isVisibleInNav(appSections, "home", "trips")
+            val showBookingsNav = AppSectionVisibilityHelper.isVisibleInNav(appSections, "bookings")
+            val showAccountNav = AppSectionVisibilityHelper.isVisibleInNav(appSections, "profile", "account")
+            val showTicketsNav = AppSectionVisibilityHelper.isVisibleInNav(appSections, "tickets")
+            val showPassengersNav = AppSectionVisibilityHelper.isVisibleInNav(appSections, "saved_passengers", "passengers")
+            val showSupportNav = AppSectionVisibilityHelper.isVisibleInNav(appSections, "support")
+            val showAboutNav = appSections.any {
+                AppSectionVisibilityHelper.canonicalKey(it.sectionKey) == "about" && it.isVisible && it.showInNav
+            }
+
+            val contactSection = appSections.firstOrNull {
+                val rawKey = it.sectionKey.trim().lowercase().replace('-', '_')
+                rawKey == "contact" || rawKey == "contact_us"
+            }
+            val contactHomeElement = homeElements.firstOrNull { el ->
+                if (!el.isVisible) return@firstOrNull false
+                val target = (el.linkTarget ?: el.linkUrl).orEmpty().trim().lowercase().trimStart('/').replace('-', '_')
+                target == "contact" || target == "contact_us" ||
+                    el.titleAr.contains("اتصل") || el.titleEn.contains("contact", ignoreCase = true)
+            }
+            val contactCmsPage = cmsPages.firstOrNull { p ->
+                val s = p.slug.trim().lowercase().replace('-', '_')
+                s == "contact" || s == "contact_us"
+            }
+            val contactCmsMenu = cmsMenus.firstOrNull { m ->
+                val s = (m.slug ?: m.url).orEmpty().trim().lowercase().trimStart('/').replace('-', '_')
+                s == "contact" || s == "contact_us"
+            }
+            val showContactNav = when {
+                contactSection != null -> contactSection.isVisible && contactSection.showInNav
+                else -> contactHomeElement != null || contactCmsPage != null || contactCmsMenu != null
+            }
+
+            val faqSection = appSections.firstOrNull {
+                val rawKey = it.sectionKey.trim().lowercase().replace('-', '_')
+                rawKey == "faq" || rawKey == "faqs"
+            }
+            val faqHomeElement = homeElements.firstOrNull { el ->
+                if (!el.isVisible) return@firstOrNull false
+                val target = (el.linkTarget ?: el.linkUrl).orEmpty().trim().lowercase().trimStart('/').replace('-', '_')
+                target == "faq" || target == "faqs" ||
+                    el.titleAr.contains("الأسئلة") || el.titleAr.contains("أسئلة") ||
+                    el.titleEn.contains("faq", ignoreCase = true)
+            }
+            val faqCmsPage = cmsPages.firstOrNull { p ->
+                val s = p.slug.trim().lowercase().replace('-', '_')
+                s == "faq" || s == "faqs"
+            }
+            val faqCmsMenu = cmsMenus.firstOrNull { m ->
+                val s = (m.slug ?: m.url).orEmpty().trim().lowercase().trimStart('/').replace('-', '_')
+                s == "faq" || s == "faqs"
+            }
+            val showFaqNav = when {
+                faqSection != null -> faqSection.isVisible && faqSection.showInNav
+                else -> faqHomeElement != null || faqCmsPage != null || faqCmsMenu != null
+            }
+            val faqTargetSlug = faqCmsPage?.slug?.takeIf { it.isNotBlank() }
+                ?: faqCmsMenu?.slug?.takeIf { it.isNotBlank() }
+                ?: "faq"
+
+            val drawerEntries = buildList {
+                if (showHomeNav) {
+                    add(
+                        DrawerNavEntry(
+                            order = AppSectionVisibilityHelper.navSortOrder(appSections, 10, "home", "trips"),
+                            label = AppSectionVisibilityHelper.localizedNavLabel(appSections, stringResource(R.string.nav_home), isArabic, "home", "trips"),
+                            selected = currentRoute == "home_search",
+                            icon = Icons.Outlined.DirectionsBus,
+                            selectedIcon = Icons.Filled.DirectionsBus,
+                            testTag = "drawer_nav_home",
+                            onClick = {
+                                onCloseDrawer()
+                                onNavigateHome()
+                            },
+                        ),
                     )
                 }
-                DrawerNavItem(
-                    label = stringResource(R.string.support_help_title),
-                    selected = currentRoute == "support_help",
-                    icon = Icons.Outlined.SupportAgent,
-                    selectedIcon = Icons.Filled.SupportAgent,
-                    onClick = {
-                        onCloseDrawer()
-                        onNavigateSupport()
-                    },
-                    testTag = "drawer_nav_support",
+                if (showBookingsNav) {
+                    add(
+                        DrawerNavEntry(
+                            order = AppSectionVisibilityHelper.navSortOrder(appSections, 20, "bookings"),
+                            label = AppSectionVisibilityHelper.localizedNavLabel(appSections, stringResource(R.string.nav_bookings), isArabic, "bookings"),
+                            selected = currentRoute == "bookings",
+                            icon = Icons.Outlined.ConfirmationNumber,
+                            selectedIcon = Icons.Filled.ConfirmationNumber,
+                            testTag = "drawer_nav_bookings",
+                            onClick = {
+                                onCloseDrawer()
+                                onNavigateBookings()
+                            },
+                        ),
+                    )
+                }
+                add(
+                    DrawerNavEntry(
+                        order = AppSectionVisibilityHelper.navSortOrder(appSections, 30, "notifications"),
+                        label = stringResource(R.string.notifications_title),
+                        selected = currentRoute == "notifications",
+                        icon = Icons.Outlined.Notifications,
+                        selectedIcon = Icons.Filled.Notifications,
+                        badgeCount = unreadNotificationsCount,
+                        testTag = "drawer_nav_notifications",
+                        onClick = {
+                            onCloseDrawer()
+                            onNavigateNotifications()
+                        },
+                    ),
                 )
+                if (showAccountNav) {
+                    add(
+                        DrawerNavEntry(
+                            order = AppSectionVisibilityHelper.navSortOrder(appSections, 40, "profile", "account"),
+                            label = AppSectionVisibilityHelper.localizedNavLabel(appSections, stringResource(R.string.nav_account), isArabic, "profile", "account"),
+                            selected = currentRoute == "account",
+                            icon = Icons.Outlined.Person,
+                            selectedIcon = Icons.Filled.Person,
+                            testTag = "drawer_nav_account",
+                            onClick = {
+                                onCloseDrawer()
+                                onNavigateAccount()
+                            },
+                        ),
+                    )
+                }
+                if (sessionState is SessionState.Authenticated) {
+                    if (showTicketsNav) {
+                        add(
+                            DrawerNavEntry(
+                                order = AppSectionVisibilityHelper.navSortOrder(appSections, 50, "tickets"),
+                                label = AppSectionVisibilityHelper.localizedNavLabel(appSections, stringResource(R.string.my_tickets_title), isArabic, "tickets"),
+                                selected = currentRoute == "tickets",
+                                icon = Icons.Outlined.QrCode2,
+                                selectedIcon = Icons.Filled.QrCode2,
+                                testTag = "drawer_nav_tickets",
+                                onClick = {
+                                    onCloseDrawer()
+                                    onNavigateTickets()
+                                },
+                            ),
+                        )
+                    }
+                    if (showPassengersNav) {
+                        add(
+                            DrawerNavEntry(
+                                order = AppSectionVisibilityHelper.navSortOrder(appSections, 60, "saved_passengers", "passengers"),
+                                label = AppSectionVisibilityHelper.localizedNavLabel(appSections, stringResource(R.string.saved_passengers_title), isArabic, "saved_passengers", "passengers"),
+                                selected = currentRoute == "saved_passengers",
+                                icon = Icons.Outlined.People,
+                                selectedIcon = Icons.Filled.People,
+                                testTag = "drawer_nav_saved_passengers",
+                                onClick = {
+                                    onCloseDrawer()
+                                    onNavigateSavedPassengers()
+                                },
+                            ),
+                        )
+                    }
+                    add(
+                        DrawerNavEntry(
+                            order = AppSectionVisibilityHelper.navSortOrder(appSections, 70, "security"),
+                            label = stringResource(R.string.security_profile_title),
+                            selected = currentRoute == "customer_security",
+                            icon = Icons.Outlined.Security,
+                            selectedIcon = Icons.Filled.Security,
+                            testTag = "drawer_nav_security",
+                            onClick = {
+                                onCloseDrawer()
+                                onNavigateSecurity()
+                            },
+                        ),
+                    )
+                }
+                add(
+                    DrawerNavEntry(
+                        order = AppSectionVisibilityHelper.navSortOrder(appSections, 75, "settings"),
+                        label = stringResource(R.string.settings_title),
+                        selected = currentRoute == "settings",
+                        icon = Icons.Outlined.Settings,
+                        selectedIcon = Icons.Filled.Settings,
+                        testTag = "drawer_nav_settings",
+                        onClick = {
+                            onCloseDrawer()
+                            onNavigateSettings()
+                        },
+                    ),
+                )
+                if (showSupportNav && !showContactNav) {
+                    add(
+                        DrawerNavEntry(
+                            order = AppSectionVisibilityHelper.navSortOrder(appSections, 80, "support", "contact"),
+                            label = AppSectionVisibilityHelper.localizedNavLabel(appSections, stringResource(R.string.support_help_title), isArabic, "support", "contact"),
+                            selected = currentRoute == "support_help",
+                            icon = Icons.Outlined.SupportAgent,
+                            selectedIcon = Icons.Filled.SupportAgent,
+                            testTag = "drawer_nav_support",
+                            onClick = {
+                                onCloseDrawer()
+                                onNavigateSupport()
+                            },
+                        ),
+                    )
+                }
+                if (showContactNav) {
+                    val contactLabel = contactSection?.localizedTitle(isArabic)?.takeIf { it.isNotBlank() }
+                        ?: contactHomeElement?.localizedTitle(isArabic)?.takeIf { it.isNotBlank() }
+                        ?: contactCmsMenu?.title?.takeIf { it.isNotBlank() }
+                        ?: contactCmsPage?.title?.takeIf { it.isNotBlank() }
+                        ?: if (isArabic) "اتصل بنا" else "Contact Us"
+                    add(
+                        DrawerNavEntry(
+                            order = contactSection?.sortOrder ?: 80,
+                            label = contactLabel,
+                            selected = currentRoute == "support_help",
+                            icon = Icons.Outlined.MailOutline,
+                            selectedIcon = Icons.Filled.Mail,
+                            testTag = "drawer_nav_contact",
+                            onClick = {
+                                onCloseDrawer()
+                                onNavigateContact()
+                            },
+                        ),
+                    )
+                }
+                if (showFaqNav) {
+                    val faqLabel = faqSection?.localizedTitle(isArabic)?.takeIf { it.isNotBlank() }
+                        ?: faqHomeElement?.localizedTitle(isArabic)?.takeIf { it.isNotBlank() }
+                        ?: faqCmsMenu?.title?.takeIf { it.isNotBlank() }
+                        ?: faqCmsPage?.title?.takeIf { it.isNotBlank() }
+                        ?: if (isArabic) "الأسئلة الشائعة" else "FAQ"
+                    add(
+                        DrawerNavEntry(
+                            order = faqSection?.sortOrder ?: 85,
+                            label = faqLabel,
+                            selected = false,
+                            icon = Icons.Outlined.Quiz,
+                            selectedIcon = Icons.Filled.Quiz,
+                            testTag = "drawer_nav_faq",
+                            onClick = {
+                                onCloseDrawer()
+                                onNavigateFaq(faqTargetSlug)
+                            },
+                        ),
+                    )
+                }
+                if (showAboutNav) {
+                    add(
+                        DrawerNavEntry(
+                            order = AppSectionVisibilityHelper.navSortOrder(appSections, 90, "about"),
+                            label = AppSectionVisibilityHelper.localizedNavLabel(
+                                appSections,
+                                if (isArabic) "عن التطبيق" else "About",
+                                isArabic,
+                                "about",
+                            ),
+                            selected = false,
+                            icon = Icons.Outlined.Info,
+                            selectedIcon = Icons.Filled.Info,
+                            testTag = "drawer_nav_about",
+                            onClick = {
+                                onCloseDrawer()
+                                onNavigateAbout()
+                            },
+                        ),
+                    )
+                }
+            }.sortedBy { it.order }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                drawerEntries.forEach { entry ->
+                    DrawerNavItem(
+                        label = entry.label,
+                        selected = entry.selected,
+                        icon = entry.icon,
+                        selectedIcon = entry.selectedIcon,
+                        badgeCount = entry.badgeCount,
+                        onClick = entry.onClick,
+                        testTag = entry.testTag,
+                    )
+                }
             }
 
             HorizontalDivider(color = semantic.tripCardBorder)
@@ -282,7 +534,7 @@ fun RihlaUserSideDrawerSheet(
                         themeMode = themeMode,
                         isArabic = isArabic,
                         onSelectThemeMode = onSetThemeMode,
-                        darkStyle = true,
+                        darkStyle = semantic.isDarkPalette,
                         autoTestTag = "drawer_theme_system",
                         lightTestTag = "drawer_theme_light",
                         darkTestTag = "drawer_theme_dark",
@@ -293,7 +545,7 @@ fun RihlaUserSideDrawerSheet(
                     RihlaLanguageControl(
                         language = language,
                         onSelectLanguage = onSetLanguage,
-                        darkStyle = true,
+                        darkStyle = semantic.isDarkPalette,
                         arabicTestTag = "drawer_lang_ar",
                         englishTestTag = "drawer_lang_en",
                     )
@@ -394,7 +646,7 @@ private fun UserDrawerHeaderCard(
                         ) {
                             Text(
                                 text = user.fullName.ifBlank { if (isArabic) "عميل رحلة" else "Rihla User" },
-                                color = Color.White,
+                                color = semantic.tripCardTextPrimary,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -450,7 +702,7 @@ private fun UserDrawerHeaderCard(
                                 )
                                 Text(
                                     text = stringResource(R.string.edit_profile_title),
-                                    color = Color.White,
+                                    color = semantic.tripCardTextPrimary,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
@@ -491,7 +743,7 @@ private fun UserDrawerHeaderCard(
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = if (isArabic) "مرحبًا بك يا ضيف" else "Welcome, Guest",
-                                color = Color.White,
+                                color = semantic.tripCardTextPrimary,
                                 fontSize = 15.5.sp,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -537,7 +789,7 @@ private fun UserDrawerHeaderCard(
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             border = BorderStroke(1.dp, semantic.tripCardBorder),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = semantic.tripCardTextPrimary),
                         ) {
                             Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -599,6 +851,17 @@ fun UserAvatarCircle(
     }
 }
 
+private data class DrawerNavEntry(
+    val order: Int,
+    val label: String,
+    val selected: Boolean,
+    val icon: ImageVector,
+    val selectedIcon: ImageVector,
+    val badgeCount: Int = 0,
+    val testTag: String,
+    val onClick: () -> Unit,
+)
+
 @Composable
 private fun DrawerNavItem(
     label: String,
@@ -638,7 +901,7 @@ private fun DrawerNavItem(
                 )
                 Text(
                     text = label,
-                    color = if (selected) Color.White else Color(0xFFE2E8F0),
+                    color = if (selected) semantic.tripCardTextPrimary else semantic.tripCardTextPrimary.copy(alpha = 0.86f),
                     fontSize = 14.5.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 )

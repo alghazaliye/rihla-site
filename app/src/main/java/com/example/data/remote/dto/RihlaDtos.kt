@@ -4,6 +4,7 @@ import com.example.core.config.NetworkConfig
 import com.example.core.validation.SeatLayoutCalculator
 import com.example.domain.model.AppNotification
 import com.example.domain.model.BankAccountOption
+import com.example.domain.model.BookingFormatters
 import com.example.domain.model.BookingRecord
 import com.example.domain.model.BookingStatus
 import com.example.domain.model.BusSeat
@@ -142,6 +143,7 @@ data class RegisterRequestDto(
     @Json(name = "city_id") val cityId: String? = null,
     val email: String,
     val password: String,
+    val username: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -161,21 +163,26 @@ data class AuthResponseDto(
     @Json(name = "expires_at") val expiresAt: String? = null,
     val user: UserDto? = null,
     @Json(name = "otp_required") val otpRequired: Boolean? = null,
+    @Json(name = "requires_otp") val requiresOtp: Boolean? = null,
     @Json(name = "challenge") val challenge: OtpChallengeDto? = null,
+    @Json(name = "otp_challenge") val otpChallenge: OtpChallengeDto? = null,
     @Json(name = "challenge_id") val challengeId: String? = null,
     val channel: String? = null,
     val destination: String? = null,
     @Json(name = "masked_destination") val maskedDestination: String? = null,
     @Json(name = "resend_after_seconds") val resendAfterSeconds: Int? = null,
+    @Json(name = "code_min_length") val codeMinLength: Int? = null,
+    @Json(name = "code_max_length") val codeMaxLength: Int? = null,
     @Json(name = "available_channels") val availableChannels: List<OtpChannelDto>? = null,
     val message: String? = null,
 ) {
     fun extractChallenge(): OtpChallengeDto? {
-        if (challenge != null) {
-            return if (challenge.availableChannels == null && !availableChannels.isNullOrEmpty()) {
-                challenge.copy(availableChannels = availableChannels)
+        val nested = challenge ?: otpChallenge
+        if (nested != null) {
+            return if (nested.availableChannels == null && !availableChannels.isNullOrEmpty()) {
+                nested.copy(availableChannels = availableChannels)
             } else {
-                challenge
+                nested
             }
         }
         if (!challengeId.isNullOrBlank()) {
@@ -185,6 +192,8 @@ data class AuthResponseDto(
                 maskedDestination = maskedDestination,
                 channel = channel,
                 resendAfterSeconds = resendAfterSeconds,
+                codeMinLength = codeMinLength,
+                codeMaxLength = codeMaxLength,
                 availableChannels = availableChannels,
                 expiresAt = expiresAt,
             )
@@ -260,9 +269,11 @@ data class OtpChannelDto(
 
 @JsonClass(generateAdapter = true)
 data class OtpSettingsDto(
+    val enabled: Boolean? = null,
     @Json(name = "code_length") val codeLength: Int? = null,
     @Json(name = "ttl_minutes") val ttlMinutes: Int? = null,
     @Json(name = "resend_after_seconds") val resendAfterSeconds: Int? = null,
+    @Json(name = "max_attempts") val maxAttempts: Int? = null,
     @Json(name = "default_channel") val defaultChannel: String? = null,
 )
 
@@ -802,6 +813,9 @@ data class BusSeatDto(
             "R2", "RIGHT_2" -> 4
             "M", "MID", "MIDDLE", "CENTER" -> 5
             else -> {
+                val colNum = Regex("^(?:COL|C)_?(\\d+)$").matchEntire(trimmed)
+                    ?.groupValues?.getOrNull(1)?.toIntOrNull()
+                if (colNum != null) return colNum.coerceAtLeast(1)
                 val ch = trimmed.firstOrNull() ?: return 1
                 if (ch in 'A'..'Z') (ch - 'A' + 1) else 1
             }
@@ -887,15 +901,22 @@ data class SeatMapDto(
 @JsonClass(generateAdapter = true)
 data class PassengerRequestDto(
     @Json(name = "seat_id") val seatId: String,
-    @Json(name = "full_name_ar") val fullNameAr: String,
-    val gender: String,
-    @Json(name = "phone_country_code") val phoneCountryCode: String,
-    val phone: String,
-    @Json(name = "passport_number") val passportNumber: String,
-    @Json(name = "birth_date") val birthDate: String,
-    @Json(name = "birth_place") val birthPlace: String,
-    @Json(name = "passport_issue_date") val passportIssueDate: String,
-    @Json(name = "passport_issue_place") val passportIssuePlace: String,
+    @Json(name = "full_name_ar") val fullNameAr: String? = null,
+    val gender: String? = null,
+    @Json(name = "phone_country_code") val phoneCountryCode: String? = null,
+    val phone: String? = null,
+    @Json(name = "passport_number") val passportNumber: String? = null,
+    @Json(name = "birth_date") val birthDate: String? = null,
+    @Json(name = "birth_place") val birthPlace: String? = null,
+    @Json(name = "passport_issue_date") val passportIssueDate: String? = null,
+    @Json(name = "passport_issue_place") val passportIssuePlace: String? = null,
+    @Json(name = "saved_passenger_id") val savedPassengerId: String? = null,
+    val nationality: String? = null,
+    @Json(name = "visa_type") val visaType: String? = null,
+    @Json(name = "visa_number") val visaNumber: String? = null,
+    @Json(name = "passport_image") val passportImage: String? = null,
+    @Json(name = "consent_save") val consentSave: Boolean? = null,
+    @Json(name = "dynamic_fields") val dynamicFields: Map<String, String>? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -1056,11 +1077,16 @@ data class BookingDto(
         val depTime = departureAt ?: departureTime.orEmpty()
         val resolvedId = id.orEmpty()
 
+        val parsedStatus = BookingStatus.fromApi(status)
         return BookingRecord(
             id = resolvedId,
             bookingNumber = bookingNumber ?: resolvedId,
-            status = BookingStatus.fromApi(status),
-            statusLabel = statusLabel ?: status.orEmpty(),
+            status = parsedStatus,
+            statusLabel = BookingFormatters.bookingStatusLabel(
+                status = parsedStatus,
+                rawLabel = statusLabel ?: status,
+                isArabic = true,
+            ),
             routeSummary = computedRoute,
             travelDate = travelDate ?: departureAt?.take(10).orEmpty(),
             departureTime = depTime,
@@ -1101,6 +1127,11 @@ data class TicketDto(
     val id: String? = null,
     @Json(name = "ticket_number") val ticketNumber: String? = null,
     @Json(name = "booking_id") val bookingId: String? = null,
+    @Json(name = "booking_number") val bookingNumber: String? = null,
+    @Json(name = "booking_status") val bookingStatus: String? = null,
+    @Json(name = "payment_status") val paymentStatus: String? = null,
+    @Json(name = "payment_channel") val paymentChannel: String? = null,
+    @Json(name = "company_name") val companyName: String? = null,
     @Json(name = "qr_token") val qrToken: String? = null,
     @Json(name = "qr_payload") val qrPayload: String? = null,
     @Json(name = "qr_image_url") val qrImageUrl: String? = null,
@@ -1115,6 +1146,9 @@ data class TicketDto(
     @Json(name = "issued_at") val issuedAt: String? = null,
     val status: String? = null,
     val amount: Double? = null,
+    @Json(name = "currency_code") val currencyCode: String? = null,
+    @Json(name = "currency_symbol") val currencySymbol: String? = null,
+    val gender: String? = null,
 ) {
     fun toDomain(): TicketRecord = TicketRecord(
         id = id.orEmpty(),
@@ -1129,6 +1163,13 @@ data class TicketDto(
         issuedAt = issuedAt.orEmpty(),
         status = status ?: "active",
         amount = amount,
+        companyName = companyName.orEmpty(),
+        bookingNumber = bookingNumber.orEmpty(),
+        bookingStatus = bookingStatus.orEmpty(),
+        paymentStatus = paymentStatus.orEmpty(),
+        paymentChannel = paymentChannel.orEmpty(),
+        currencyCode = currencySymbol ?: currencyCode.orEmpty(),
+        gender = gender,
     )
 }
 
@@ -1173,6 +1214,8 @@ data class ApiEnvelope<T>(
     val success: Boolean? = null,
     val data: T? = null,
     val message: String? = null,
+    @Json(name = "otp_required") val otpRequired: Boolean? = null,
+    @Json(name = "requires_otp") val requiresOtp: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)

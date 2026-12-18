@@ -3,9 +3,14 @@ package com.example.data.repository
 import com.example.core.config.NetworkConfig
 import com.example.core.network.ApiError
 import com.example.core.network.ApiResult
+import com.example.core.network.QueuedErrorReport
 import com.example.data.local.LocalRihlaDataSource
+import com.example.domain.model.AndroidAppSettings
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.AppNotification
+import com.example.domain.model.AppSectionItem
+import com.example.domain.model.AppStatusInfo
+import com.example.domain.model.AppVersionInfo
 import com.example.domain.model.BookingRecord
 import com.example.domain.model.BookingRequestRecord
 import com.example.domain.model.CityOption
@@ -15,23 +20,38 @@ import com.example.domain.model.ContactChannelOption
 import com.example.domain.model.CountryOption
 import com.example.domain.model.CurrencyOption
 import com.example.domain.model.CustomerSavedProfile
+import com.example.domain.model.ErrorReportResult
 import com.example.domain.model.FeePolicy
+import com.example.domain.model.HomeBannerElement
 import com.example.domain.model.HostedPaymentAttempt
 import com.example.domain.model.OtpChallenge
 import com.example.domain.model.OtpChannel
 import com.example.domain.model.OtpPurpose
+import com.example.domain.model.PassengerFieldDef
 import com.example.domain.model.PassengerForm
+import com.example.domain.model.PassportDocument
+import com.example.domain.model.PassportRulesConfig
 import com.example.domain.model.PaymentChannelOption
+import com.example.domain.model.RegistrationSettings
 import com.example.domain.model.RouteSummary
+import com.example.domain.model.SavedPassenger
+import com.example.domain.model.SavedPassengerUpsert
 import com.example.domain.model.SeatMap
 import com.example.domain.model.StationOption
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.TicketRecord
+import com.example.domain.model.TicketTemplate
+import com.example.domain.model.TimezoneOption
 import com.example.domain.model.TripDetail
 import com.example.domain.model.TripSummary
+import com.example.domain.model.TrustedDeviceItem
+import com.example.domain.model.TrustedDeviceStatus
+import com.example.domain.model.TrustedDeviceTrustResult
 import com.example.domain.model.UserActivityItem
 import com.example.domain.model.UserProfile
 import com.example.domain.model.UserSessionItem
+import com.example.domain.model.UserTimezoneInfo
+import com.example.domain.model.VisaTypeOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,17 +84,34 @@ class HybridRihlaRepository(
     val isLocalDemoMode: StateFlow<Boolean> = _isLocalDemoMode.asStateFlow()
 
     override val languageFlow: Flow<AppLanguage> = remote.languageFlow
+    override suspend fun hasExplicitLanguage(): Boolean = remote.hasExplicitLanguage()
     override suspend fun setLanguage(language: AppLanguage) = remote.setLanguage(language)
 
     override val themeModeFlow: Flow<ThemeMode> = remote.themeModeFlow
     override suspend fun setThemeMode(mode: ThemeMode) = remote.setThemeMode(mode)
 
+    override val timezoneFlow: Flow<String> = remote.timezoneFlow
+    override val onboardingSeenFlow: Flow<Boolean> = remote.onboardingSeenFlow
+    override suspend fun setOnboardingSeen(seen: Boolean) = remote.setOnboardingSeen(seen)
+    override suspend fun getLocalDeviceIdentifier(): String = remote.getLocalDeviceIdentifier()
+    override suspend fun isLocalTrustValid(): Boolean = remote.isLocalTrustValid()
+
     override suspend fun checkHealth(): ApiResult<Boolean> {
+        if (isConfiguredProvider()) {
+            _isLocalDemoMode.value = false
+            modeResolved = true
+            return remote.checkHealth()
+        }
         resolveBackendReachability()
         return ApiResult.Success(true)
     }
 
     private suspend fun resolveBackendReachability() {
+        if (isConfiguredProvider()) {
+            _isLocalDemoMode.value = false
+            modeResolved = true
+            return
+        }
         if (modeResolved) return
         modeMutex.withLock {
             if (modeResolved) return
@@ -98,35 +135,27 @@ class HybridRihlaRepository(
         crossinline remoteCall: suspend () -> ApiResult<T>,
         crossinline localCall: suspend () -> ApiResult<T>,
     ): ApiResult<T> {
+        if (isConfiguredProvider()) {
+            _isLocalDemoMode.value = false
+            modeResolved = true
+            return remoteCall()
+        }
         resolveBackendReachability()
-        if (_isLocalDemoMode.value) {
-            return localCall()
-        }
-        return when (val result = remoteCall()) {
-            is ApiResult.Success -> result
-            is ApiResult.Error -> {
-                if (result.error.isConnectivityFailure()) {
-                    _isLocalDemoMode.value = true
-                    localCall()
-                } else {
-                    result
-                }
-            }
-        }
+        return localCall()
     }
 
     private suspend inline fun <T> executeRemoteOnly(
         crossinline remoteCall: suspend () -> ApiResult<T>,
         crossinline unavailableWhenDemo: suspend () -> ApiResult<T>,
     ): ApiResult<T> {
+        if (isConfiguredProvider()) {
+            _isLocalDemoMode.value = false
+            modeResolved = true
+            return remoteCall()
+        }
         resolveBackendReachability()
-        return if (_isLocalDemoMode.value) unavailableWhenDemo() else remoteCall()
+        return unavailableWhenDemo()
     }
-
-    private fun ApiError.isConnectivityFailure(): Boolean =
-        this is ApiError.NetworkUnavailable ||
-            this is ApiError.Timeout ||
-            this is ApiError.UnconfiguredBackend
 
     override suspend fun getCurrentUser(): ApiResult<UserProfile> =
         execute(remoteCall = { remote.getCurrentUser() }, localCall = { local.getCurrentUser() })
@@ -157,6 +186,24 @@ class HybridRihlaRepository(
     ): ApiResult<LoginOutcome> = execute(
         remoteCall = {
             remote.register(fullName, phoneCountryCode, phone, countryId, cityId, email, password)
+        },
+        localCall = {
+            local.register(fullName, phoneCountryCode, phone, countryId, cityId, email, password)
+        },
+    )
+
+    override suspend fun registerWithUsername(
+        fullName: String,
+        username: String?,
+        phoneCountryCode: String,
+        phone: String,
+        countryId: String,
+        cityId: String,
+        email: String,
+        password: String,
+    ): ApiResult<LoginOutcome> = execute(
+        remoteCall = {
+            remote.registerWithUsername(fullName, username, phoneCountryCode, phone, countryId, cityId, email, password)
         },
         localCall = {
             local.register(fullName, phoneCountryCode, phone, countryId, cityId, email, password)
@@ -285,9 +332,9 @@ class HybridRihlaRepository(
             unavailableWhenDemo = { ApiResult.Success(profile) },
         )
 
-    override suspend fun getSessions(): ApiResult<List<UserSessionItem>> =
+    override suspend fun getSessions(scope: String?): ApiResult<List<UserSessionItem>> =
         executeRemoteOnly(
-            remoteCall = { remote.getSessions() },
+            remoteCall = { remote.getSessions(scope) },
             unavailableWhenDemo = { ApiResult.Success(emptyList()) },
         )
 
@@ -303,9 +350,13 @@ class HybridRihlaRepository(
             unavailableWhenDemo = { ApiResult.Success(Unit) },
         )
 
-    override suspend fun getActivity(): ApiResult<List<UserActivityItem>> =
+    override suspend fun getActivity(
+        action: String?,
+        from: String?,
+        to: String?,
+    ): ApiResult<List<UserActivityItem>> =
         executeRemoteOnly(
-            remoteCall = { remote.getActivity() },
+            remoteCall = { remote.getActivity(action, from, to) },
             unavailableWhenDemo = { ApiResult.Success(emptyList()) },
         )
 
@@ -385,12 +436,13 @@ class HybridRihlaRepository(
         bankAccountId: String?,
         transferReference: String?,
     ): ApiResult<BookingRecord> {
-        resolveBackendReachability()
-        if (_isLocalDemoMode.value) {
-            return local.createBooking(tripId, segmentId, seatIds, passengers, paymentChannelCode, bankAccountId, transferReference)
+        if (isConfiguredProvider()) {
+            _isLocalDemoMode.value = false
+            modeResolved = true
+            return remote.createBooking(tripId, segmentId, seatIds, passengers, paymentChannelCode, bankAccountId, transferReference)
         }
-        // Never silently swallow a live-mode timeout/network failure into local simulation!
-        return remote.createBooking(tripId, segmentId, seatIds, passengers, paymentChannelCode, bankAccountId, transferReference)
+        resolveBackendReachability()
+        return local.createBooking(tripId, segmentId, seatIds, passengers, paymentChannelCode, bankAccountId, transferReference)
     }
 
     override suspend fun getBookings(): ApiResult<List<BookingRecord>> =
@@ -483,10 +535,23 @@ class HybridRihlaRepository(
         execute(remoteCall = { remote.getTickets() }, localCall = { local.getTickets() })
 
     override suspend fun getTicketsFiltered(bookingId: String?, status: String?): ApiResult<List<TicketRecord>> =
-        execute(
-            remoteCall = { remote.getTicketsFiltered(bookingId, status) },
-            localCall = { local.getTickets() },
-        )
+        getTicketsFiltered(bookingId, status, null, null, null, null)
+
+    override suspend fun getTicketsFiltered(
+        bookingId: String?,
+        status: String?,
+        bookingDateFrom: String?,
+        bookingDateTo: String?,
+        travelDateFrom: String?,
+        travelDateTo: String?,
+    ): ApiResult<List<TicketRecord>> = execute(
+        remoteCall = {
+            remote.getTicketsFiltered(bookingId, status, bookingDateFrom, bookingDateTo, travelDateFrom, travelDateTo)
+        },
+        localCall = {
+            local.getTickets(bookingId, status, bookingDateFrom, bookingDateTo, travelDateFrom, travelDateTo)
+        },
+    )
 
     override suspend fun getTicketDetail(ticketId: String): ApiResult<TicketRecord> =
         execute(remoteCall = { remote.getTicketDetail(ticketId) }, localCall = { local.getTicketDetail(ticketId) })
@@ -533,5 +598,138 @@ class HybridRihlaRepository(
     ): ApiResult<Unit> = executeRemoteOnly(
         remoteCall = { remote.sendContactMessage(name, email, phone, subject, message) },
         unavailableWhenDemo = { ApiResult.Error(ApiError.UnsupportedEndpoint("يتطلب الاتصال بالخادم.")) },
+    )
+
+    override suspend fun getAppStatus(): ApiResult<AppStatusInfo> = execute(
+        remoteCall = { remote.getAppStatus() },
+        localCall = { local.getAppStatus() },
+    )
+
+    override suspend fun checkAppVersion(currentVersion: String): ApiResult<AppVersionInfo> = execute(
+        remoteCall = { remote.checkAppVersion(currentVersion) },
+        localCall = { local.getAppVersion() },
+    )
+
+    override suspend fun submitErrorReport(report: QueuedErrorReport): ApiResult<ErrorReportResult> = executeRemoteOnly(
+        remoteCall = { remote.submitErrorReport(report) },
+        unavailableWhenDemo = { ApiResult.Error(ApiError.UnsupportedEndpoint("يتطلب الاتصال بالخادم.")) },
+    )
+
+    override suspend fun getAndroidAppSettings(): ApiResult<AndroidAppSettings> = execute(
+        remoteCall = { remote.getAndroidAppSettings() },
+        localCall = { local.getAndroidAppSettings() },
+    )
+
+    override suspend fun getAndroidAppSections(): ApiResult<List<AppSectionItem>> = execute(
+        remoteCall = { remote.getAndroidAppSections() },
+        localCall = { local.getAndroidAppSections() },
+    )
+
+    override suspend fun getAndroidAppHomeElements(): ApiResult<List<HomeBannerElement>> = execute(
+        remoteCall = { remote.getAndroidAppHomeElements() },
+        localCall = { local.getAndroidAppHomeElements() },
+    )
+
+    override suspend fun getRegistrationSettings(): ApiResult<RegistrationSettings> = execute(
+        remoteCall = { remote.getRegistrationSettings() },
+        localCall = { local.getRegistrationSettings() },
+    )
+
+    override suspend fun getPassengerFields(
+        nationalityCode: String?,
+        visaTypeId: String?,
+        channel: String,
+    ): ApiResult<List<PassengerFieldDef>> = execute(
+        remoteCall = { remote.getPassengerFields(nationalityCode, visaTypeId, channel) },
+        localCall = { local.getPassengerFields() },
+    )
+
+    override suspend fun getVisaTypes(): ApiResult<List<VisaTypeOption>> = execute(
+        remoteCall = { remote.getVisaTypes() },
+        localCall = { local.getVisaTypes() },
+    )
+
+    override suspend fun getPassportRules(): ApiResult<PassportRulesConfig> = execute(
+        remoteCall = { remote.getPassportRules() },
+        localCall = { local.getPassportRules() },
+    )
+
+    override suspend fun getTicketTemplate(channel: String): ApiResult<TicketTemplate> = execute(
+        remoteCall = { remote.getTicketTemplate(channel) },
+        localCall = { local.getTicketTemplate() },
+    )
+
+    override suspend fun getTimezones(): ApiResult<List<TimezoneOption>> = execute(
+        remoteCall = { remote.getTimezones() },
+        localCall = { local.getTimezones() },
+    )
+
+    override suspend fun getMyTimezone(): ApiResult<UserTimezoneInfo> = execute(
+        remoteCall = { remote.getMyTimezone() },
+        localCall = { local.getMyTimezone() },
+    )
+
+    override suspend fun updateMyTimezone(timezone: String): ApiResult<UserTimezoneInfo> = execute(
+        remoteCall = { remote.updateMyTimezone(timezone) },
+        localCall = { local.updateMyTimezone(timezone) },
+    )
+
+    override suspend fun getSavedPassengers(): ApiResult<List<SavedPassenger>> = execute(
+        remoteCall = { remote.getSavedPassengers() },
+        localCall = { local.getSavedPassengers() },
+    )
+
+    override suspend fun getSavedPassenger(passengerId: String): ApiResult<SavedPassenger> = executeRemoteOnly(
+        remoteCall = { remote.getSavedPassenger(passengerId) },
+        unavailableWhenDemo = { ApiResult.Error(ApiError.UnsupportedEndpoint("غير متاح في الوضع المحلي.")) },
+    )
+
+    override suspend fun createSavedPassenger(input: SavedPassengerUpsert): ApiResult<SavedPassenger> = execute(
+        remoteCall = { remote.createSavedPassenger(input) },
+        localCall = { local.createSavedPassenger(input) },
+    )
+
+    override suspend fun updateSavedPassenger(
+        passengerId: String,
+        input: SavedPassengerUpsert,
+    ): ApiResult<SavedPassenger> = execute(
+        remoteCall = { remote.updateSavedPassenger(passengerId, input) },
+        localCall = { local.updateSavedPassenger(passengerId, input) },
+    )
+
+    override suspend fun deleteSavedPassenger(passengerId: String): ApiResult<Unit> = execute(
+        remoteCall = { remote.deleteSavedPassenger(passengerId) },
+        localCall = { local.deleteSavedPassenger(passengerId) },
+    )
+
+    override suspend fun uploadPassportDocument(
+        bytes: ByteArray,
+        fileName: String,
+        mimeType: String,
+        passengerId: String?,
+        bookingId: String?,
+    ): ApiResult<PassportDocument> = execute(
+        remoteCall = { remote.uploadPassportDocument(bytes, fileName, mimeType, passengerId, bookingId) },
+        localCall = { local.uploadPassportDocument(bytes.size.toLong(), mimeType) },
+    )
+
+    override suspend fun getMyDevices(): ApiResult<List<TrustedDeviceItem>> = execute(
+        remoteCall = { remote.getMyDevices() },
+        localCall = { local.getMyDevices() },
+    )
+
+    override suspend fun checkDeviceStatus(): ApiResult<TrustedDeviceStatus> = execute(
+        remoteCall = { remote.checkDeviceStatus() },
+        localCall = { local.checkDeviceStatus(remote.getLocalDeviceIdentifier()) },
+    )
+
+    override suspend fun trustCurrentDevice(): ApiResult<TrustedDeviceTrustResult> = execute(
+        remoteCall = { remote.trustCurrentDevice() },
+        localCall = { local.trustDevice(remote.getLocalDeviceIdentifier()) },
+    )
+
+    override suspend fun untrustDevice(deviceIdentifier: String): ApiResult<Unit> = execute(
+        remoteCall = { remote.untrustDevice(deviceIdentifier) },
+        localCall = { local.untrustDevice(deviceIdentifier) },
     )
 }

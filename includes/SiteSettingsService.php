@@ -71,6 +71,15 @@ final class SiteSettingsService
                     break;
                 }
             }
+            $arabicSiteName = trim((string) ($settings['site_name_ar'] ?? ''));
+            if ($arabicSiteName === '' || preg_match('/^\?[\?\s]*$/u', $arabicSiteName) === 1) {
+                $arabicSiteName = 'منصة رِحلة';
+                $settings['site_name_ar'] = $arabicSiteName;
+            }
+            $translatedSiteName = trim((string) ($settings['site_name'] ?? ''));
+            if ($translatedSiteName === '' || preg_match('/^\?[\?\s]*$/u', $translatedSiteName) === 1) {
+                $settings['site_name'] = $arabicSiteName;
+            }
             return $settings;
         } catch (\Throwable) {
             return $defaults;

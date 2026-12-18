@@ -1,10 +1,12 @@
 package com.example.ui.screens
 
+import android.graphics.BitmapFactory
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,22 +25,29 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,24 +70,31 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.BackendConfigStatus
 import com.example.domain.model.ThemeMode
+import com.example.domain.model.TimezoneFormatter
 import com.example.domain.model.UserProfile
 import com.example.ui.components.BackendStatusNoticeBanner
 import com.example.ui.components.InlineErrorBanner
 import com.example.ui.components.LtrOutlinedTextField
 import com.example.ui.components.PasswordOutlinedTextField
+import com.example.ui.components.PasswordPolicyRequirementsCard
 import com.example.ui.components.RihlaLanguageControl
 import com.example.ui.components.RihlaPrimaryButton
 import com.example.ui.components.RihlaThemeModeControl
@@ -107,10 +123,19 @@ fun AccountScreen(
     onOpenSecurity: () -> Unit = {},
     onOpenSupport: () -> Unit = {},
     unreadNotificationsCount: Int = 0,
+    onOpenSavedPassengers: () -> Unit = {},
+    onOpenTickets: () -> Unit = {},
+    currentTimezone: String = "Asia/Riyadh",
+    availableTimezones: List<com.example.domain.model.TimezoneOption> = emptyList(),
+    isSavingTimezone: Boolean = false,
+    timezoneMessage: String? = null,
+    onLoadTimezones: () -> Unit = {},
+    onUpdateTimezone: (String) -> Unit = {},
 ) {
     val isArabic = language == AppLanguage.ARABIC
     val semantic = LocalRihlaSemanticColors.current
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var showTimezoneDialog by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -176,7 +201,7 @@ fun AccountScreen(
                                 ) {
                                     Text(
                                         text = user.fullName.ifBlank { if (isArabic) "عميل رحلة" else "Rihla User" },
-                                        color = Color.White,
+                                        color = semantic.tripCardTextPrimary,
                                         style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.Bold,
                                     )
@@ -221,7 +246,7 @@ fun AccountScreen(
                                         )
                                         Text(
                                             text = if (isArabic) "تعديل" else "Edit",
-                                            color = Color.White,
+                                            color = semantic.tripCardTextPrimary,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
                                         )
@@ -261,6 +286,20 @@ fun AccountScreen(
                             )
                             HorizontalDivider()
                             AccountMenuRow(
+                                icon = Icons.Filled.QrCode2,
+                                title = stringResource(R.string.my_tickets_title),
+                                onClick = onOpenTickets,
+                                testTag = "account_tickets_row",
+                            )
+                            HorizontalDivider()
+                            AccountMenuRow(
+                                icon = Icons.Filled.People,
+                                title = stringResource(R.string.saved_passengers_title),
+                                onClick = onOpenSavedPassengers,
+                                testTag = "account_passengers_row",
+                            )
+                            HorizontalDivider()
+                            AccountMenuRow(
                                 icon = Icons.Filled.Security,
                                 title = stringResource(R.string.security_profile_title),
                                 onClick = onOpenSecurity,
@@ -288,7 +327,7 @@ fun AccountScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
                                         text = if (isArabic) "أنت تتصفح كزائر" else "Browsing as Guest",
-                                        color = Color.White,
+                                        color = semantic.tripCardTextPrimary,
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                     )
@@ -320,13 +359,13 @@ fun AccountScreen(
                                 Icon(
                                     imageVector = Icons.Filled.PersonAdd,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = semantic.tripCardTextPrimary,
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = stringResource(R.string.action_register),
-                                    color = Color.White,
+                                    color = semantic.tripCardTextPrimary,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
@@ -362,6 +401,37 @@ fun AccountScreen(
                     onSelectLanguage = onSetLanguage,
                     modifier = Modifier.padding(16.dp),
                 )
+            }
+
+            // Timezone preference
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column {
+                    val localizedTz = remember(currentTimezone, availableTimezones, isArabic) {
+                        TimezoneFormatter.localizedDisplayById(currentTimezone, availableTimezones, isArabic)
+                    }
+                    AccountMenuRow(
+                        icon = Icons.Filled.Public,
+                        title = "${stringResource(R.string.timezone_setting)}: $localizedTz",
+                        onClick = {
+                            onLoadTimezones()
+                            showTimezoneDialog = true
+                        },
+                        testTag = "account_timezone_row",
+                    )
+                    timezoneMessage?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                }
             }
 
             // Help, CMS Policies & Support
@@ -432,6 +502,20 @@ fun AccountScreen(
             },
         )
     }
+
+    if (showTimezoneDialog) {
+        TimezonePickerDialog(
+            currentTimezone = currentTimezone,
+            availableTimezones = availableTimezones,
+            isArabic = isArabic,
+            isSaving = isSavingTimezone,
+            onSelectTimezone = { code ->
+                onUpdateTimezone(code)
+                showTimezoneDialog = false
+            },
+            onDismiss = { showTimezoneDialog = false },
+        )
+    }
 }
 
 @Composable
@@ -495,7 +579,9 @@ fun EditProfileScreen(
     onInit: (UserProfile?) -> Unit,
     onFieldChange: (fullName: String?, email: String?, phoneCode: String?, phone: String?, newPassword: String?) -> Unit,
     onTogglePasswordVisibility: () -> Unit,
-    onUploadPhoto: (ByteArray, String, String) -> Unit,
+    onStagePhoto: (ByteArray, String, String) -> Unit = { _, _, _ -> },
+    onClearPendingPhoto: () -> Unit = {},
+    onUploadPhoto: (ByteArray, String, String) -> Unit = { _, _, _ -> },
     onSave: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -520,8 +606,14 @@ fun EditProfileScreen(
             }
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             if (bytes != null) {
-                onUploadPhoto(bytes, fileName, mimeType)
+                onStagePhoto(bytes, fileName, mimeType)
             }
+        }
+    }
+
+    val pendingBitmap = remember(state.pendingPhoto) {
+        state.pendingPhoto?.bytes?.let { raw ->
+            runCatching { BitmapFactory.decodeByteArray(raw, 0, raw.size)?.asImageBitmap() }.getOrNull()
         }
     }
 
@@ -564,23 +656,227 @@ fun EditProfileScreen(
                     }
                 }
 
-                OutlinedButton(
-                    onClick = {
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
-                    },
-                    enabled = !state.isUploadingImage,
+                // Avatar preview frame (shows selected photo before saving)
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("edit_profile_photo_button"),
+                        .testTag("edit_profile_avatar_preview_frame"),
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(
+                        width = if (state.hasPendingPhoto) 1.5.dp else 1.dp,
+                        color = if (state.hasPendingPhoto) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant
+                        },
+                    ),
                 ) {
-                    Icon(Icons.Filled.CameraAlt, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (isArabic) "تغيير الصورة" else "Change Photo",
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Surface(
+                                modifier = Modifier.size(124.dp),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                border = BorderStroke(
+                                    width = if (state.hasPendingPhoto) 3.dp else 2.dp,
+                                    color = if (state.hasPendingPhoto) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                                    },
+                                ),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(4.dp)
+                                        .clip(CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    when {
+                                        pendingBitmap != null -> Image(
+                                            bitmap = pendingBitmap,
+                                            contentDescription = if (isArabic) "معاينة الصورة الجديدة" else "New profile photo preview",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .testTag("edit_profile_pending_avatar_image"),
+                                        )
+                                        !state.currentImageUrl.isNullOrBlank() -> AsyncImage(
+                                            model = state.currentImageUrl,
+                                            contentDescription = if (isArabic) "الصورة الشخصية الحالية" else "Current profile photo",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .testTag("edit_profile_current_avatar_image"),
+                                        )
+                                        else -> {
+                                            val initial = state.fullName.trim().firstOrNull()?.uppercaseChar()?.toString()
+                                            if (!initial.isNullOrBlank()) {
+                                                Text(
+                                                    text = initial,
+                                                    style = MaterialTheme.typography.displaySmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Person,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(54.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (state.isUploadingImage) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(30.dp),
+                                                color = Color.White,
+                                                strokeWidth = 3.dp,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (state.hasPendingPhoto) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .minimumInteractiveComponentSize()
+                                        .size(48.dp)
+                                        .clickable(
+                                            enabled = !state.isSaving && !state.isUploadingImage,
+                                            onClick = onClearPendingPhoto,
+                                        )
+                                        .testTag("edit_profile_discard_photo_button"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Surface(
+                                        modifier = Modifier.size(28.dp),
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Close,
+                                                contentDescription = if (isArabic) "إلغاء الصورة المختارة" else "Discard selected photo",
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (state.hasPendingPhoto) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = semantic.warningContainer,
+                            ) {
+                                Text(
+                                    text = if (isArabic) "معاينة الصورة قبل الحفظ" else "Preview before saving",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = semantic.warning,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                )
+                            }
+                            state.pendingPhoto?.let { photo ->
+                                val sizeKb = (photo.bytes.size / 1024.0).coerceAtLeast(1.0).toInt()
+                                Text(
+                                    text = "${photo.fileName} • ${sizeKb} KB",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = if (isArabic) {
+                                    "اضغط على زر (حفظ) بالأسفل لاعتماد الصورة الجديدة مع بيانات الحساب."
+                                } else {
+                                    "Tap Save below to upload this photo and save your profile."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        } else {
+                            Text(
+                                text = if (isArabic) "صورة الحساب الشخصية" else "Profile Photo",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = if (isArabic) {
+                                    "اختر صورة لمعاينتها داخل الإطار قبل الحفظ (JPG أو PNG أو WebP، بحد أقصى 2MB)."
+                                } else {
+                                    "Pick a photo to preview it in the frame before saving (JPG, PNG, or WebP, max 2MB)."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                enabled = !state.isSaving && !state.isUploadingImage,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("edit_profile_photo_button"),
+                            ) {
+                                Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (state.hasPendingPhoto) {
+                                        if (isArabic) "اختيار صورة أخرى" else "Choose Another"
+                                    } else {
+                                        if (isArabic) "اختيار / تغيير الصورة" else "Choose / Change Photo"
+                                    },
+                                )
+                            }
+                            if (state.hasPendingPhoto) {
+                                TextButton(
+                                    onClick = onClearPendingPhoto,
+                                    enabled = !state.isSaving && !state.isUploadingImage,
+                                    modifier = Modifier.minimumInteractiveComponentSize(),
+                                ) {
+                                    Text(
+                                        text = if (isArabic) "إلغاء الصورة" else "Discard",
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 OutlinedTextField(
@@ -630,6 +926,12 @@ fun EditProfileScreen(
                     )
                 }
 
+                val editPassKeyboardType = if (state.registrationSettings.effectivePolicyCode() == "numeric") {
+                    KeyboardType.NumberPassword
+                } else {
+                    KeyboardType.Password
+                }
+
                 PasswordOutlinedTextField(
                     value = state.newPassword,
                     onValueChange = { onFieldChange(null, null, null, null, it) },
@@ -638,9 +940,19 @@ fun EditProfileScreen(
                     onToggleVisibility = onTogglePasswordVisibility,
                     isError = state.fieldErrors["password"] != null,
                     supportingText = state.fieldErrors["password"],
+                    keyboardType = editPassKeyboardType,
                     onDone = onSave,
                     testTag = "edit_profile_password_input",
                 )
+
+                if (state.newPassword.isNotEmpty() || state.registrationSettings.isPolicyLoadedFromServer) {
+                    PasswordPolicyRequirementsCard(
+                        settings = state.registrationSettings,
+                        password = state.newPassword,
+                        isArabic = isArabic,
+                        testTag = "edit_profile_password_policy_card",
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

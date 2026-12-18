@@ -14,6 +14,7 @@ import com.example.domain.model.OtpChallenge
 import com.example.domain.model.OtpChannel
 import com.example.domain.model.OtpPurpose
 import com.example.domain.model.RegisterDraft
+import com.example.domain.model.RegistrationSettings
 import com.example.domain.model.UserProfile
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -35,6 +36,7 @@ data class LoginUiState(
 
 data class RegisterUiState(
     val draft: RegisterDraft = RegisterDraft(),
+    val registrationSettings: RegistrationSettings = RegistrationSettings(),
     val isPasswordVisible: Boolean = false,
     val isConfirmPasswordVisible: Boolean = false,
     val countries: List<CountryOption> = emptyList(),
@@ -61,6 +63,7 @@ data class OtpUiState(
     val remainingSeconds: Int = 0,
     val isVerifying: Boolean = false,
     val isResending: Boolean = false,
+    val pendingDeviceTrust: Boolean = false,
     val codeError: String? = null,
     val bannerError: String? = null,
 )
@@ -72,11 +75,33 @@ data class ResetPasswordUiState(
     val showNewPassword: Boolean = false,
     val showConfirmPassword: Boolean = false,
     val isSubmitting: Boolean = false,
+    val registrationSettings: RegistrationSettings = RegistrationSettings(),
     val newPasswordError: String? = null,
     val confirmPasswordError: String? = null,
     val bannerError: String? = null,
     val isSuccess: Boolean = false,
 )
+
+data class PendingProfilePhoto(
+    val bytes: ByteArray,
+    val fileName: String,
+    val mimeType: String,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is PendingProfilePhoto) return false
+        return bytes.contentEquals(other.bytes) &&
+            fileName == other.fileName &&
+            mimeType == other.mimeType
+    }
+
+    override fun hashCode(): Int {
+        var result = bytes.contentHashCode()
+        result = 31 * result + fileName.hashCode()
+        result = 31 * result + mimeType.hashCode()
+        return result
+    }
+}
 
 data class EditProfileUiState(
     val fullName: String = "",
@@ -86,12 +111,16 @@ data class EditProfileUiState(
     val newPassword: String = "",
     val showNewPassword: Boolean = false,
     val currentImageUrl: String? = null,
+    val pendingPhoto: PendingProfilePhoto? = null,
     val isSaving: Boolean = false,
     val isUploadingImage: Boolean = false,
+    val registrationSettings: RegistrationSettings = RegistrationSettings(),
     val fieldErrors: Map<String, String> = emptyMap(),
     val bannerError: String? = null,
     val successMessage: String? = null,
-)
+) {
+    val hasPendingPhoto: Boolean get() = pendingPhoto != null
+}
 
 class AuthViewModel(
     private val repository: RihlaRepository,
@@ -153,11 +182,28 @@ class AuthViewModel(
             _loginState.update { it.copy(isLoading = true, bannerError = null) }
             when (val res = repository.login(current.identifier, current.password)) {
                 is ApiResult.Success -> {
-                    _loginState.update { it.copy(isLoading = false) }
                     when (val outcome = res.data) {
-                        is LoginOutcome.Authenticated -> onAuthenticated(outcome.user)
+                        is LoginOutcome.Authenticated -> {
+                            handlePostAuthDeviceCheck(
+                                identifier = current.identifier.trim(),
+                                user = outcome.user,
+                                isArabic = isArabic,
+                                onAuthenticated = { u ->
+                                    _loginState.update { it.copy(isLoading = false) }
+                                    onAuthenticated(u)
+                                },
+                                onOtpRequired = { challenge ->
+                                    _loginState.update { it.copy(isLoading = false) }
+                                    onOtpRequired(challenge)
+                                },
+                                onBlockedError = { msg ->
+                                    _loginState.update { it.copy(isLoading = false, bannerError = msg) }
+                                },
+                            )
+                        }
                         is LoginOutcome.OtpRequired -> {
-                            startOtpChallenge(outcome.challenge)
+                            _loginState.update { it.copy(isLoading = false) }
+                            startOtpChallenge(outcome.challenge, pendingDeviceTrust = true)
                             onOtpRequired(outcome.challenge)
                         }
                     }
@@ -176,6 +222,49 @@ class AuthViewModel(
                 }
             }
         }
+    }
+
+    private suspend fun handlePostAuthDeviceCheck(
+        identifier: String,
+        user: UserProfile?,
+        isArabic: Boolean,
+        onAuthenticated: (UserProfile?) -> Unit,
+        onOtpRequired: (OtpChallenge) -> Unit,
+        onBlockedError: (String) -> Unit,
+    ) {
+        val statusRes = runCatching { repository.getAppStatus() }.getOrNull()
+        val policyEnabled = (statusRes as? ApiResult.Success)?.data?.trustedDevicePolicy?.trustedDevicesEnabled == true
+        val devStatusRes = runCatching { repository.checkDeviceStatus() }.getOrNull()
+        val devStatus = (devStatusRes as? ApiResult.Success)?.data
+        if (devStatus?.blocked == true) {
+            runCatching { repository.logout() }
+            onBlockedError(
+                if (isArabic) "هذا الجهاز محظور من الدخول. يرجى التواصل مع الدعم."
+                else "This device is blocked from signing in. Please contact support.",
+            )
+            return
+        }
+        val needsDeviceOtp = devStatus?.requiresOtp == true &&
+            (policyEnabled || devStatus.policy.trustedDevicesEnabled || devStatus.policy.requireOtpNewDevice)
+        if (needsDeviceOtp && identifier.isNotBlank()) {
+            when (val otpRes = repository.requestOtp(identifier, OtpPurpose.LOGIN, null)) {
+                is ApiResult.Success -> {
+                    startOtpChallenge(otpRes.data, pendingDeviceTrust = true)
+                    onOtpRequired(otpRes.data)
+                    return
+                }
+                is ApiResult.Error -> {
+                    if (devStatus?.policy?.requireOtpNewDevice == true) {
+                        onBlockedError(otpRes.error.userMessage)
+                        return
+                    }
+                }
+            }
+        }
+        if (policyEnabled && devStatus != null && !devStatus.trusted) {
+            runCatching { repository.trustCurrentDevice() }
+        }
+        onAuthenticated(user)
     }
 
     fun requestLoginOtp(
@@ -203,6 +292,19 @@ class AuthViewModel(
                 is ApiResult.Error -> {
                     _loginState.update { it.copy(isLoading = false, bannerError = res.error.userMessage) }
                 }
+            }
+        }
+    }
+
+    fun loadRegistrationSettings() {
+        viewModelScope.launch {
+            when (val res = repository.getRegistrationSettings()) {
+                is ApiResult.Success -> {
+                    _registerState.update { it.copy(registrationSettings = res.data) }
+                    _resetState.update { it.copy(registrationSettings = res.data) }
+                    _editProfileState.update { it.copy(registrationSettings = res.data) }
+                }
+                is ApiResult.Error -> Unit
             }
         }
     }
@@ -363,18 +465,19 @@ class AuthViewModel(
     }
 
     private fun validateRegisterDraft(draft: RegisterDraft, isArabic: Boolean): Map<String, String> {
+        val settings = _registerState.value.registrationSettings
         val errors = mutableMapOf<String, String>()
-        if (draft.fullName.trim().length < 3) {
+        if (settings.fullNameRequired && draft.fullName.trim().length < 3) {
             errors["full_name"] = if (isArabic) "أدخل الاسم الكامل (3 أحرف على الأقل)" else "Enter full name (min 3 chars)"
         }
-        if (!Validators.isValidPhone(draft.phone)) {
+        if (settings.phoneVisible && (settings.phoneRequired || draft.phone.isNotBlank()) && !Validators.isValidPhone(draft.phone)) {
             errors["phone"] = if (isArabic) "أدخل رقم هاتف صحيح" else "Enter valid phone number"
         }
-        if (!Validators.isValidEmail(draft.email)) {
+        if (settings.emailVisible && (settings.emailRequired || draft.email.isNotBlank()) && !Validators.isValidEmail(draft.email)) {
             errors["email"] = if (isArabic) "أدخل بريدًا إلكترونيًا صحيحًا" else "Enter valid email address"
         }
-        if (!Validators.isValidPassword(draft.password)) {
-            errors["password"] = if (isArabic) "الرمز السري يجب أن يكون 8 أحرف على الأقل" else "Password must be at least 8 characters"
+        Validators.validatePasswordWithPolicy(draft.password, settings, isArabic)?.let {
+            errors["password"] = it
         }
         if (draft.confirmPassword.isEmpty()) {
             errors["confirm_password"] = if (isArabic) "يرجى تأكيد الرمز السري" else "Please confirm your password"
@@ -401,8 +504,19 @@ class AuthViewModel(
 
         viewModelScope.launch {
             _registerState.update { it.copy(isSubmitting = true, bannerError = null) }
-            when (
-                val res = repository.register(
+            val result = if (draft.username.isNotBlank()) {
+                repository.registerWithUsername(
+                    fullName = draft.fullName,
+                    username = draft.username,
+                    phoneCountryCode = draft.phoneCountryCode,
+                    phone = draft.phone,
+                    countryId = draft.countryId,
+                    cityId = draft.cityId,
+                    email = draft.email,
+                    password = draft.password,
+                )
+            } else {
+                repository.register(
                     fullName = draft.fullName,
                     phoneCountryCode = draft.phoneCountryCode,
                     phone = draft.phone,
@@ -411,22 +525,40 @@ class AuthViewModel(
                     email = draft.email,
                     password = draft.password,
                 )
-            ) {
+            }
+            when (result) {
                 is ApiResult.Success -> {
-                    _registerState.update { it.copy(isSubmitting = false) }
-                    when (val outcome = res.data) {
+                    when (val outcome = result.data) {
                         is LoginOutcome.Authenticated -> {
-                            clearRegisterDraft()
-                            onAuthenticated(outcome.user)
+                            val idForOtp = draft.email.ifBlank { draft.phone }.ifBlank { draft.username }
+                            handlePostAuthDeviceCheck(
+                                identifier = idForOtp,
+                                user = outcome.user,
+                                isArabic = isArabic,
+                                onAuthenticated = { u ->
+                                    _registerState.update { it.copy(isSubmitting = false) }
+                                    clearRegisterDraft()
+                                    onAuthenticated(u)
+                                },
+                                onOtpRequired = { ch ->
+                                    _registerState.update { it.copy(isSubmitting = false) }
+                                    clearRegisterDraft()
+                                    onOtpRequired(ch)
+                                },
+                                onBlockedError = { msg ->
+                                    _registerState.update { it.copy(isSubmitting = false, bannerError = msg) }
+                                },
+                            )
                         }
                         is LoginOutcome.OtpRequired -> {
-                            startOtpChallenge(outcome.challenge)
+                            _registerState.update { it.copy(isSubmitting = false) }
+                            startOtpChallenge(outcome.challenge, pendingDeviceTrust = true)
                             onOtpRequired(outcome.challenge)
                         }
                     }
                 }
                 is ApiResult.Error -> {
-                    val err = res.error
+                    val err = result.error
                     val serverFields = (err as? ApiError.ValidationError)?.fieldErrors.orEmpty()
                     _registerState.update {
                         it.copy(
@@ -474,12 +606,13 @@ class AuthViewModel(
         }
     }
 
-    fun startOtpChallenge(challenge: OtpChallenge) {
+    fun startOtpChallenge(challenge: OtpChallenge, pendingDeviceTrust: Boolean = false) {
         _otpState.value = OtpUiState(
             challenge = challenge,
             channels = challenge.availableChannels,
             selectedChannel = challenge.channel,
             remainingSeconds = challenge.resendAfterSeconds,
+            pendingDeviceTrust = pendingDeviceTrust,
         )
         startCountdown(challenge.resendAfterSeconds)
         viewModelScope.launch {
@@ -588,6 +721,12 @@ class AuthViewModel(
             _otpState.update { it.copy(isVerifying = true, bannerError = null) }
             when (val res = repository.verifyOtp(challenge.challengeId, state.code, challenge.purpose)) {
                 is ApiResult.Success -> {
+                    if (state.pendingDeviceTrust ||
+                        challenge.purpose == OtpPurpose.LOGIN ||
+                        challenge.purpose == OtpPurpose.REGISTRATION
+                    ) {
+                        runCatching { repository.trustCurrentDevice() }
+                    }
                     _otpState.update { it.copy(isVerifying = false) }
                     when (challenge.purpose) {
                         OtpPurpose.REGISTRATION -> {
@@ -596,7 +735,14 @@ class AuthViewModel(
                         }
                         OtpPurpose.LOGIN -> onAuthenticated(res.data)
                         OtpPurpose.PASSWORD_RECOVERY -> {
-                            _resetState.value = ResetPasswordUiState(challengeId = challenge.challengeId)
+                            val loadedSettings = _registerState.value.registrationSettings
+                            _resetState.value = ResetPasswordUiState(
+                                challengeId = challenge.challengeId,
+                                registrationSettings = loadedSettings,
+                            )
+                            if (!loadedSettings.isPolicyLoadedFromServer) {
+                                loadRegistrationSettings()
+                            }
                             onRecoveryVerified(challenge.challengeId)
                         }
                         OtpPurpose.VERIFICATION -> {
@@ -642,9 +788,12 @@ class AuthViewModel(
         val state = _resetState.value
         if (state.isSubmitting) return
 
-        val passErr = if (!Validators.isValidPassword(state.newPassword)) {
-            if (isArabic) "كلمة المرور يجب أن تكون 8 أحرف على الأقل" else "Password must be at least 8 characters"
-        } else null
+        val policySettings = if (state.registrationSettings.isPolicyLoadedFromServer) {
+            state.registrationSettings
+        } else {
+            _registerState.value.registrationSettings
+        }
+        val passErr = Validators.validatePasswordWithPolicy(state.newPassword, policySettings, isArabic)
         val confirmErr = if (state.newPassword != state.confirmPassword) {
             if (isArabic) "كلمتا المرور غير متطابقتين" else "Passwords do not match"
         } else null
@@ -671,7 +820,9 @@ class AuthViewModel(
             phoneCountryCode = user.phoneCountryCode.ifBlank { "+966" },
             phone = user.phone,
             currentImageUrl = user.profileImageUrl,
+            registrationSettings = _registerState.value.registrationSettings,
         )
+        loadRegistrationSettings()
     }
 
     fun updateEditProfileFields(
@@ -699,9 +850,43 @@ class AuthViewModel(
         _editProfileState.update { it.copy(showNewPassword = !it.showNewPassword) }
     }
 
+    fun stageProfilePhoto(
+        bytes: ByteArray,
+        fileName: String,
+        mimeType: String,
+        isArabic: Boolean,
+    ) {
+        val validationError = Validators.validateReceiptAttachment(
+            mimeType = mimeType,
+            sizeBytes = bytes.size.toLong(),
+            allowedMimeTypes = listOf("image/jpeg", "image/png", "image/webp"),
+            maxBytes = 2L * 1024L * 1024L,
+            isArabic = isArabic,
+        )
+        if (validationError != null) {
+            _editProfileState.update { it.copy(bannerError = validationError) }
+            return
+        }
+        _editProfileState.update {
+            it.copy(
+                pendingPhoto = PendingProfilePhoto(
+                    bytes = bytes,
+                    fileName = fileName.ifBlank { "profile.jpg" },
+                    mimeType = mimeType.ifBlank { "image/jpeg" },
+                ),
+                bannerError = null,
+                successMessage = null,
+            )
+        }
+    }
+
+    fun clearPendingProfilePhoto() {
+        _editProfileState.update { it.copy(pendingPhoto = null, bannerError = null) }
+    }
+
     fun saveProfile(isArabic: Boolean, onUpdated: (UserProfile) -> Unit) {
         val state = _editProfileState.value
-        if (state.isSaving) return
+        if (state.isSaving || state.isUploadingImage) return
         val errors = mutableMapOf<String, String>()
         if (state.fullName.trim().length < 3) {
             errors["full_name"] = if (isArabic) "الاسم الكامل مطلوب" else "Full name is required"
@@ -712,8 +897,15 @@ class AuthViewModel(
         if (!Validators.isValidPhone(state.phone)) {
             errors["phone"] = if (isArabic) "رقم الهاتف غير صحيح" else "Invalid phone number"
         }
-        if (state.newPassword.isNotEmpty() && !Validators.isValidPassword(state.newPassword)) {
-            errors["password"] = if (isArabic) "كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل" else "Min 8 chars"
+        if (state.newPassword.isNotEmpty()) {
+            val policySettings = if (state.registrationSettings.isPolicyLoadedFromServer) {
+                state.registrationSettings
+            } else {
+                _registerState.value.registrationSettings
+            }
+            Validators.validatePasswordWithPolicy(state.newPassword, policySettings, isArabic)?.let {
+                errors["password"] = it
+            }
         }
 
         if (errors.isNotEmpty()) {
@@ -722,7 +914,42 @@ class AuthViewModel(
         }
 
         viewModelScope.launch {
-            _editProfileState.update { it.copy(isSaving = true, bannerError = null, successMessage = null) }
+            var uploadedImageUrl: String? = null
+            val staged = state.pendingPhoto
+            _editProfileState.update {
+                it.copy(
+                    isSaving = true,
+                    isUploadingImage = staged != null,
+                    bannerError = null,
+                    successMessage = null,
+                )
+            }
+
+            if (staged != null) {
+                when (val uploadRes = repository.uploadProfileImage(staged.bytes, staged.fileName, staged.mimeType)) {
+                    is ApiResult.Success -> {
+                        uploadedImageUrl = uploadRes.data.profileImageUrl
+                        _editProfileState.update {
+                            it.copy(
+                                isUploadingImage = false,
+                                currentImageUrl = uploadRes.data.profileImageUrl ?: it.currentImageUrl,
+                                pendingPhoto = null,
+                            )
+                        }
+                    }
+                    is ApiResult.Error -> {
+                        _editProfileState.update {
+                            it.copy(
+                                isSaving = false,
+                                isUploadingImage = false,
+                                bannerError = uploadRes.error.userMessage,
+                            )
+                        }
+                        return@launch
+                    }
+                }
+            }
+
             when (
                 val res = repository.updateProfile(
                     fullName = state.fullName,
@@ -733,19 +960,32 @@ class AuthViewModel(
                 )
             ) {
                 is ApiResult.Success -> {
+                    val finalProfile = if (!uploadedImageUrl.isNullOrBlank() && res.data.profileImageUrl.isNullOrBlank()) {
+                        res.data.copy(profileImageUrl = uploadedImageUrl)
+                    } else {
+                        res.data
+                    }
                     _editProfileState.update {
                         it.copy(
                             isSaving = false,
+                            isUploadingImage = false,
                             newPassword = "",
+                            currentImageUrl = finalProfile.profileImageUrl ?: it.currentImageUrl,
+                            pendingPhoto = null,
                             successMessage = if (isArabic) "تم حفظ بيانات الحساب بنجاح" else "Profile updated successfully",
                         )
                     }
-                    onUpdated(res.data)
+                    onUpdated(finalProfile)
                 }
                 is ApiResult.Error -> {
                     val fieldErrors = (res.error as? ApiError.ValidationError)?.fieldErrors.orEmpty()
                     _editProfileState.update {
-                        it.copy(isSaving = false, fieldErrors = fieldErrors, bannerError = res.error.userMessage)
+                        it.copy(
+                            isSaving = false,
+                            isUploadingImage = false,
+                            fieldErrors = fieldErrors,
+                            bannerError = res.error.userMessage,
+                        )
                     }
                 }
             }

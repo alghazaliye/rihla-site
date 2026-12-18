@@ -139,7 +139,7 @@ fun NotificationsScreen(
                     ) {
                         Text(
                             text = stringResource(R.string.notifications_title),
-                            color = Color.White,
+                            color = semantic.tripCardTextPrimary,
                             fontWeight = FontWeight.Bold,
                         )
                         if (unreadCount > 0) {
@@ -168,7 +168,7 @@ fun NotificationsScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.cd_back),
-                            tint = Color.White,
+                            tint = semantic.tripCardTextPrimary,
                         )
                     }
                 },
@@ -197,7 +197,7 @@ fun NotificationsScreen(
                             Icon(
                                 imageVector = Icons.Filled.Refresh,
                                 contentDescription = stringResource(R.string.cd_refresh),
-                                tint = Color.White,
+                                tint = semantic.tripCardTextPrimary,
                             )
                         }
                     }
@@ -291,7 +291,7 @@ fun NotificationsScreen(
                                                 isArabic -> "جميع إشعاراتك مقروءة"
                                                 else -> "All notifications read"
                                             },
-                                            color = Color.White,
+                                            color = semantic.tripCardTextPrimary,
                                             fontSize = 14.5.sp,
                                             fontWeight = FontWeight.Bold,
                                         )
@@ -330,7 +330,7 @@ fun NotificationsScreen(
                                             )
                                             Text(
                                                 text = stringResource(R.string.notifications_mark_all_read),
-                                                color = Color.White,
+                                                color = semantic.tripCardTextPrimary,
                                                 fontSize = 11.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                             )
@@ -404,7 +404,7 @@ fun NotificationsScreen(
         ModalBottomSheet(
             onDismissRequest = { openedNotification = null },
             containerColor = semantic.tripCardSurface,
-            contentColor = Color.White,
+            contentColor = semantic.tripCardTextPrimary,
         ) {
             Column(
                 modifier = Modifier
@@ -450,7 +450,7 @@ fun NotificationsScreen(
                         }
                         Text(
                             text = item.title.ifBlank { if (isArabic) "إشعار" else "Notification" },
-                            color = Color.White,
+                            color = semantic.tripCardTextPrimary,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
                         )
@@ -468,7 +468,7 @@ fun NotificationsScreen(
                     ) {
                         Text(
                             text = item.body,
-                            color = Color(0xFFE2E8F0),
+                            color = semantic.tripCardTextPrimary.copy(alpha = 0.88f),
                             fontSize = 14.5.sp,
                             lineHeight = 22.sp,
                             modifier = Modifier.padding(14.dp),
@@ -529,7 +529,7 @@ fun NotificationsScreen(
                             .testTag("notification_close_sheet_button"),
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, semantic.tripCardBorder),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = semantic.tripCardTextPrimary),
                     ) {
                         Text(stringResource(R.string.close))
                     }
@@ -628,7 +628,7 @@ private fun NotificationCardItem(
 
                 Text(
                     text = item.title.ifBlank { if (isArabic) "إشعار" else "Notification" },
-                    color = Color.White,
+                    color = semantic.tripCardTextPrimary,
                     fontSize = 14.5.sp,
                     fontWeight = if (item.isRead) FontWeight.SemiBold else FontWeight.Bold,
                     maxLines = 2,
@@ -638,7 +638,7 @@ private fun NotificationCardItem(
                 if (item.body.isNotBlank()) {
                     Text(
                         text = item.body,
-                        color = Color(0xFFCBD5E1),
+                        color = semantic.tripCardTextMuted,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
                         maxLines = 2,
@@ -727,7 +727,7 @@ private fun GuestNotificationsCard(
             }
             Text(
                 text = if (isArabic) "سجّل دخولك لعرض الإشعارات" else "Sign in to view notifications",
-                color = Color.White,
+                color = semantic.tripCardTextPrimary,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
@@ -799,7 +799,7 @@ private fun NotificationsEmptyCard(
             }
             Text(
                 text = title,
-                color = Color.White,
+                color = semantic.tripCardTextPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
@@ -818,7 +818,7 @@ private fun NotificationsEmptyCard(
                         .testTag("notifications_empty_action_button"),
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, semantic.tripCardBorder),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = semantic.tripCardTextPrimary),
                 ) {
                     Text(actionLabel)
                 }

@@ -890,6 +890,78 @@ class RihlaDomainAndMappingTest {
         assertTrue(explicitRows[0][1] is CoachSlot.Aisle)
         assertEquals(SeatType.DOOR, (explicitRows[0][2] as CoachSlot.Seat).seat.type)
         assertEquals("2", (explicitRows[0][3] as CoachSlot.Seat).seat.displayNumber)
+
+        // 6. C1..C4 column codes + skipped aisle col 3 in 2+1 + offset renumbering on 32-seat bus
+        val cCode32 = SeatMapDto(
+            tripId = "t-c-code",
+            rows = 1,
+            columns = 4,
+            seats = listOf(
+                BusSeatDto(id = "41", seatCode = "41", seatRow = 1, columnCode = "C1", seatIsAvailable = true),
+                BusSeatDto(id = "42", seatCode = "42", seatRow = 1, columnCode = "C2", seatIsAvailable = true),
+                BusSeatDto(id = "43", seatCode = "43", seatRow = 1, columnCode = "C4", seatIsAvailable = true),
+            ),
+        ).toDomain()
+        assertEquals(listOf("1", "2", "3"), cCode32.seats.map { it.displayNumber })
+        val cRows = SeatLayoutCalculator.buildCoachRows(cCode32)
+        assertEquals(4, cRows[0].size) // 2 seats + aisle + 1 seat
+        assertEquals("1", (cRows[0][0] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("2", (cRows[0][1] as CoachSlot.Seat).seat.displayNumber)
+        assertTrue(cRows[0][2] is CoachSlot.Aisle)
+        assertEquals("3", (cRows[0][3] as CoachSlot.Seat).seat.displayNumber)
+
+        // 7. Live-server 7001..7032 32-seat 2+2 grid renumbers sequentially & serpentine (1..4, 8..5, ...)
+        val colsABCD = listOf("A", "B", "C", "D")
+        val seats7001 = (0 until 32).map { idx ->
+            val r = (idx / 4) + 1
+            val c = colsABCD[idx % 4]
+            val code = (7001 + idx).toString()
+            BusSeatDto(
+                id = code,
+                seatCode = code,
+                seatRow = r,
+                columnCode = c,
+                seatIsAvailable = idx > 1,
+                isBooked = idx <= 1,
+                seatGender = when (idx) {
+                    0 -> "male"
+                    1 -> "female"
+                    else -> null
+                },
+            )
+        }
+        val map7001 = SeatMapDto(tripId = "t-7001", rows = 8, columns = 4, seats = seats7001).toDomain()
+        val rows7001 = SeatLayoutCalculator.buildCoachRows(map7001)
+        assertEquals(8, rows7001.size)
+        assertEquals("1", (rows7001[0][0] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("7001", (rows7001[0][0] as CoachSlot.Seat).seat.seatNumber)
+        assertEquals("2", (rows7001[0][1] as CoachSlot.Seat).seat.displayNumber)
+        assertTrue(rows7001[0][2] is CoachSlot.Aisle)
+        assertEquals("3", (rows7001[0][3] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("4", (rows7001[0][4] as CoachSlot.Seat).seat.displayNumber)
+        // Row 2 serpentine: 8, 7 | Aisle | 6, 5
+        assertEquals("8", (rows7001[1][0] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("7", (rows7001[1][1] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("6", (rows7001[1][3] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("5", (rows7001[1][4] as CoachSlot.Seat).seat.displayNumber)
+
+        // 8. Straight row-by-row 1..32 from backend is normalized to serpentine Row 2 = 8,7 | 6,5
+        val straight32 = (0 until 32).map { idx ->
+            BusSeatDto(
+                id = "${idx + 1}",
+                seatCode = "${idx + 1}",
+                seatRow = (idx / 4) + 1,
+                columnCode = colsABCD[idx % 4],
+                seatIsAvailable = true,
+            )
+        }
+        val rowsStraight32 = SeatLayoutCalculator.buildCoachRows(
+            SeatMapDto(tripId = "t-straight-32", rows = 8, columns = 4, seats = straight32).toDomain(),
+        )
+        assertEquals("8", (rowsStraight32[1][0] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("7", (rowsStraight32[1][1] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("6", (rowsStraight32[1][3] as CoachSlot.Seat).seat.displayNumber)
+        assertEquals("5", (rowsStraight32[1][4] as CoachSlot.Seat).seat.displayNumber)
     }
 
     @Test
