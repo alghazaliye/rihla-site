@@ -221,7 +221,7 @@ foreach (($managedPage['sections'] ?? []) as $section) {
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/trip-sort.js?v=20260824-1" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/public-template.js?v=20261216-04" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/i18n.js?v=20261215-03" defer></script>
-  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/app.js?v=20261220-03" defer></script>
+  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/app.js?v=20261220-06" defer></script>
 </body>
 
 </html>
