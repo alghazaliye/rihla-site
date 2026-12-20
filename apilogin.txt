@@ -1,0 +1,5 @@
+{
+    "UserName":"الغزالي",
+    "Password": "f2abcccedce5b04c2e40df2024856de405ecf6b95507a5c3999629bf3c56df7deb7b11e75f3cdf04343ee1080d75acde2be38e7a55c1ed77d11dca67908f8371",
+    "DeviceID":"de785654663bef53e927ca3daac17f21166f6309e12800bc8271d29a27c8e200"                
+}

@@ -188,7 +188,7 @@ function adminForbidden(array $user, string $title): never
         <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
         <link rel="stylesheet" href="<?= Security::escape($bootstrapCss) ?>">
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-        <link rel="stylesheet" href="assets.php?asset=main-routes-css&v=20261220-03">
+        <link rel="stylesheet" href="assets.php?asset=main-routes-css&v=20261220-05">
         <link rel="stylesheet" href="../assets/css/app.css?v=20261220-02">
         <link rel="stylesheet" href="../assets/css/admin-seats.css?v=20261213-02">
         <link rel="stylesheet" href="../assets/css/admin-modal-theme.css?v=20261209-01">
