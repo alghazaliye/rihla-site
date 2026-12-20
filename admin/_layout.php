@@ -35,6 +35,7 @@ function adminPages(): array
         'agent_credit' => ['title' => 'شحن رصيد الوكيل', 'page' => 'agent_credit', 'permissions' => ['manage_agents'], 'any' => false],
         'agent_transactions' => ['title' => 'كشف حساب الوكيل', 'page' => 'agent_transactions', 'permissions' => ['manage_agents'], 'any' => false],
         'agent_requests' => ['title' => 'طلبات الوكلاء', 'page' => 'agent_requests', 'permissions' => ['manage_agent_requests', 'approve_agent_requests', 'manage_platform_requests', 'view_request_status'], 'any' => true],
+        'fee_policy' => ['title' => 'سياسات الغرامات', 'page' => 'fee_policy', 'permissions' => ['manage_fee_policies', 'manage_platform_policies'], 'any' => true],
         'financial' => ['title' => 'المالية والحسابات', 'page' => 'transactions', 'permissions' => ['manage_payments'], 'any' => false],
         'company_finance' => ['title' => 'كشف حساب الشركة', 'page' => 'company_finance', 'permissions' => ['manage_payments', 'view_financial_reports'], 'any' => true],
         'company_finance_ops' => ['title' => 'السندات والمصروفات', 'page' => 'company_finance_ops', 'permissions' => ['manage_company_finance', 'view_company_finance', 'manage_payments'], 'any' => true],
@@ -71,7 +72,7 @@ function adminForbidden(array $user, string $title): never
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>403 | غير مصرح</title>
         <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Tajawal:wght@400;700;900&display=swap" rel="stylesheet">
-        <link rel="stylesheet" href="../assets/css/apple-liquid-glass.css?v=20261215-02">
+        <link rel="stylesheet" href="../assets/css/apple-liquid-glass.css?v=20261220-03">
         <script src="../assets/js/apple-ui.js?v=20261212-01"></script>
         <style>
             body {
@@ -187,12 +188,12 @@ function adminForbidden(array $user, string $title): never
         <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
         <link rel="stylesheet" href="<?= Security::escape($bootstrapCss) ?>">
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-        <link rel="stylesheet" href="assets.php?asset=main-routes-css&v=20260825-13">
-        <link rel="stylesheet" href="../assets/css/app.css?v=20261219-06">
+        <link rel="stylesheet" href="assets.php?asset=main-routes-css&v=20261220-03">
+        <link rel="stylesheet" href="../assets/css/app.css?v=20261220-02">
         <link rel="stylesheet" href="../assets/css/admin-seats.css?v=20261213-02">
         <link rel="stylesheet" href="../assets/css/admin-modal-theme.css?v=20261209-01">
         <link rel="stylesheet" href="../assets/css/design-system.css?v=20261209-01"><?= $page['page'] === 'translations' ? '<link rel="stylesheet" href="../assets/css/admin-translations.css?v=20261129-02">' : '' ?>
-        <link rel="stylesheet" href="../assets/css/apple-liquid-glass.css?v=20261215-02">
+        <link rel="stylesheet" href="../assets/css/apple-liquid-glass.css?v=20261220-03">
         <script src="../assets/js/apple-ui.js?v=20261212-01"></script>
     </head>
 
@@ -217,8 +218,8 @@ function adminForbidden(array $user, string $title): never
         <script src="../assets/js/qrcode.min.js?v=1" defer></script>
         <script src="../assets/js/qrcode-compat.js?v=1" defer></script>
         <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
-<script src="../assets/js/i18n.js?v=20261212-01" defer></script><?= $page['page'] === 'translations' ? '<script src="../assets/js/admin-translations.js?v=20261129-02" defer></script>' : '' ?><script src="../assets/js/app.js?v=20261219-05" defer></script><?= $page['page'] === 'otp_settings' ? '<script src="../assets/js/admin-otp-settings.js?v=20261217-06" defer></script>' : '' ?><?= $page['page'] === 'settings' ? '<script src="../assets/js/admin-settings-extra.js?v=20261216-01" defer></script>' : '' ?><?= $page['page'] === 'android_app' ? '<script src="../assets/js/admin-android-app.js?v=20261219-09" defer></script>' : '' ?><?= $loadSubroutesModule ? '<script src="assets.php?asset=subroutes-js&v=20260825-10" defer></script>' : '' ?><script src="assets.php?asset=stations-js&v=20260827-03" defer></script>
-        <script src="assets.php?asset=main-routes-js&v=20260825-16" defer></script>
+<script src="../assets/js/i18n.js?v=20261212-01" defer></script><?= $page['page'] === 'translations' ? '<script src="../assets/js/admin-translations.js?v=20261129-02" defer></script>' : '' ?><script src="../assets/js/app.js?v=20261220-05" defer></script><?= $page['page'] === 'otp_settings' ? '<script src="../assets/js/admin-otp-settings.js?v=20261217-06" defer></script>' : '' ?><?= $page['page'] === 'settings' ? '<script src="../assets/js/admin-settings-extra.js?v=20261216-01" defer></script>' : '' ?><?= $page['page'] === 'android_app' ? '<script src="../assets/js/admin-android-app.js?v=20261219-09" defer></script>' : '' ?><?= $loadSubroutesModule ? '<script src="assets.php?asset=subroutes-js&v=20261220-01" defer></script>' : '' ?><script src="assets.php?asset=stations-js&v=20261220-02" defer></script>
+        <script src="assets.php?asset=main-routes-js&v=20261220-02" defer></script>
 
     </body>
 

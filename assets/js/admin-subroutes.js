@@ -5,8 +5,22 @@
 
   const cityOptions = (catalog) => `<option value="">اختر المدينة</option>${catalog.cities.filter((item) => Number(item.is_active)).map((item) => `<option value="${item.id}">${core.esc(item.name_ar)}</option>`).join('')}`;
   const currencyOptions = (catalog) => `<option value="">اختر العملة</option>${catalog.currencies.map((item) => `<option value="${item.id}">${core.esc(item.code)} — ${core.esc(item.name_ar)}</option>`).join('')}`;
+  const stationOptions = (stations, cityId, selected = '') => {
+    if (!cityId) return '<option value="">اختر مدينة الانطلاق أولًا</option>';
+    const list = (stations || []).filter((station) => String(station.city_id) === String(cityId) && Number(station.is_active) === 1);
+    if (!list.length) return '<option value="">لا توجد محطة نشطة لهذه المدينة</option>';
+    return '<option value="">بدون محطة محددة</option>' + list.map((station) => `<option value="${station.id}" ${String(station.id) === String(selected) ? 'selected' : ''}>${core.esc(station.name_ar)}${station.address ? ` — ${core.esc(station.address)}` : ''}</option>`).join('');
+  };
   const money = (value, symbol) => core.money(value, symbol || '');
   const time = (value) => value ? core.esc(String(value).slice(0, 5)) : '—';
+
+  function bindOriginStation(ctx, form) {
+    const citySelect = form.querySelector('[name="origin_city_id"]');
+    const stationSelect = form.querySelector('[name="origin_station_id"]');
+    if (!citySelect || !stationSelect) return;
+    citySelect.addEventListener('change', () => { stationSelect.innerHTML = stationOptions(ctx.operations.stations, citySelect.value, ''); });
+    stationSelect.innerHTML = stationOptions(ctx.operations.stations, citySelect.value, stationSelect.value);
+  }
 
   function bindProfitNote(form) {
     const sale = form.querySelector('[name="amount"]');
@@ -30,6 +44,7 @@
       const links = Number(item.linked_route_count || 0);
       return `<tr>
         <td><b>${core.esc(item.origin_city_name)}</b> ← ${core.esc(item.destination_city_name)}</td>
+        <td>${item.origin_station_name ? core.esc(item.origin_station_name) : '<span class="muted">بدون محطة</span>'}</td>
         <td>${time(item.destination_arrival_time)}</td>
         <td>${time(item.origin_departure_time)}</td>
         <td>${money(item.amount, item.currency_symbol)}</td>
@@ -38,14 +53,15 @@
         <td>${links ? `<span class="status active">مرتبط بـ ${links} مسار ${links === 1 ? 'رئيسي' : 'رئيسية'}</span>` : '<span class="muted">غير مرتبط بعد</span>'}</td>
         <td>${core.status(item.status)}</td>
       </tr>`;
-    }).join('') || `<tr><td colspan="${canManageFinance ? 9 : 7}">${core.empty('لا توجد مسارات فرعية بعد.')}</td></tr>`;
-    return `<div class="table-scroll"><table class="data-table subroute-table"><thead><tr><th>المسار</th><th>وقت الحضور</th><th>وقت المغادرة</th><th>سعر البيع</th><th>العملة</th>${canManageFinance ? '<th>سعر الشركة علينا</th><th>هامش الربح</th>' : ''}<th>الارتباط</th><th>الحالة</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    }).join('') || `<tr><td colspan="${canManageFinance ? 10 : 8}">${core.empty('لا توجد مسارات فرعية بعد.')}</td></tr>`;
+    return `<div class="table-scroll"><table class="data-table subroute-table"><thead><tr><th>المسار</th><th>محطة الانطلاق</th><th>وقت الحضور</th><th>وقت المغادرة</th><th>سعر البيع</th><th>العملة</th>${canManageFinance ? '<th>سعر الشركة علينا</th><th>هامش الربح</th>' : ''}<th>الارتباط</th><th>الحالة</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
 
   function form(ctx) {
     const financialFields = ctx.canManageFinance ? `<div class="field"><label>سعر الشركة علينا</label><input name="company_amount" type="number" min="0" step="0.01" value="0"><small>التكلفة المستحقة لشركة النقل.</small></div><div class="field"><label>هامش الربح</label><output class="subroute-profit" data-subroute-profit></output><small>يُحسب تلقائيًا ولا يُحفظ كحقل مستقل.</small></div>` : '';
     return `<form id="subroute-page-create" class="form-grid">
       <div class="field"><label>مدينة الانطلاق</label><select name="origin_city_id" required>${cityOptions(ctx.catalog)}</select></div>
+      <div class="field"><label>محطة الانطلاق</label><select name="origin_station_id">${stationOptions(ctx.operations.stations, '')}</select><small>تُعرض محطات مدينة الانطلاق المختارة وتُربط بالمسار الرئيسي.</small></div>
       <div class="field"><label>مدينة الوصول</label><select name="destination_city_id" required>${cityOptions(ctx.catalog)}</select></div>
       <div class="field"><label>العملة</label><select name="currency_id" required>${currencyOptions(ctx.catalog)}</select></div>
       ${financialFields}
@@ -68,6 +84,7 @@
       title: 'إضافة مسار فرعي',
       buttonText: 'إضافة مسار فرعي',
       bind: (modalForm) => {
+        bindOriginStation(ctx, modalForm);
         core.bindSubrouteTimeSuggestion(modalForm);
         bindProfitNote(modalForm);
         core.bindSeparatedCreateForm(modalForm, 'admin/subroutes', host, renderSubroutes, core.buildSubrouteBody);

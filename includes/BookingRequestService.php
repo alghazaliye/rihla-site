@@ -34,26 +34,17 @@ final class BookingRequestService
     {
         $platform = $this->one('SELECT * FROM platform_fee_policy WHERE id = 1') ?? [];
         $company = $companyId === null ? null : $this->one('SELECT * FROM company_fee_policies WHERE company_id = :company_id', ['company_id' => $companyId]);
-        $effective = $company ?? $platform;
-        return [
-            'source' => $company === null ? 'platform' : 'company',
+        // أولوية التطبيق: سياسة الشركة إن وُجدت ومفعّلة وضمن مدّتها، وإلا السياسة العامة للمنصة.
+        $useCompany = $company !== null && self::policyRowActive($company);
+        $effective = $useCompany ? $company : $platform;
+        return array_merge(self::normalizePolicyRow($effective, $useCompany ? $companyId : null), [
+            'source' => $useCompany ? 'company' : 'platform',
+            'scope' => $useCompany ? 'company' : 'platform',
             'company_id' => $companyId,
-            'cancellation_fee_percent' => (float) ($effective['cancellation_fee_percent'] ?? 0),
-            'cancellation_fee_fixed' => (float) ($effective['cancellation_fee_fixed'] ?? 0),
-            'modification_fee_amount' => (float) ($effective['modification_fee_amount'] ?? 0),
-            'route_change_fee_amount' => (float) ($effective['route_change_fee_amount'] ?? 0),
-            'reschedule_fee_amount' => (float) ($effective['reschedule_fee_amount'] ?? 0),
-            'allow_cancel' => (int) ($effective['allow_cancel'] ?? 1),
-            'allow_modify' => (int) ($effective['allow_modify'] ?? 1),
-            'allow_route_change' => (int) ($effective['allow_route_change'] ?? 1),
-            'allow_reschedule' => (int) ($effective['allow_reschedule'] ?? 1),
-            'cancel_min_hours_before' => (int) ($effective['cancel_min_hours_before'] ?? 0),
-            'modify_min_hours_before' => (int) ($effective['modify_min_hours_before'] ?? 0),
-            'reschedule_min_hours_before' => (int) ($effective['reschedule_min_hours_before'] ?? 0),
-            'terms_ar' => $effective['terms_ar'] ?? null,
             'platform' => self::normalizePolicyRow($platform, null),
             'company' => $company === null ? null : self::normalizePolicyRow($company, $companyId),
-        ];
+            'tiers' => $this->tiersFor($useCompany ? $companyId : null),
+        ]);
     }
 
     /**
@@ -67,14 +58,19 @@ final class BookingRequestService
     {
         $this->assertPermission($actor, ['manage_fee_policies', 'manage_platform_policies']);
         TenantScope::assertCompanyAccess($actor, $companyId);
-        $data = $this->validatedPolicy($input);
         $pdo = $this->database->pdo();
+        $current = $this->one('SELECT * FROM company_fee_policies WHERE company_id = :company_id', ['company_id' => $companyId]) ?? [];
+        // الحقول غير المُرسلة من الواجهة تحافظ على قيمها الحالية بدل تصفيرها.
+        $data = $this->validatedPolicy($input, $current);
+        $columns = array_keys($data);
+        $placeholders = ':' . implode(', :', $columns);
+        $assignments = implode(', ', array_map(static fn (string $column): string => $column . ' = VALUES(' . $column . ')', $columns));
         $pdo->prepare(
-            'INSERT INTO company_fee_policies (company_id, cancellation_fee_percent, cancellation_fee_fixed, modification_fee_amount, route_change_fee_amount, reschedule_fee_amount, allow_cancel, allow_modify, allow_route_change, allow_reschedule, cancel_min_hours_before, modify_min_hours_before, reschedule_min_hours_before, terms_ar, updated_by_user_id)
-             VALUES (:company_id, :cancellation_fee_percent, :cancellation_fee_fixed, :modification_fee_amount, :route_change_fee_amount, :reschedule_fee_amount, :allow_cancel, :allow_modify, :allow_route_change, :allow_reschedule, :cancel_min_hours_before, :modify_min_hours_before, :reschedule_min_hours_before, :terms_ar, :updated_by_user_id)
-             ON DUPLICATE KEY UPDATE cancellation_fee_percent = VALUES(cancellation_fee_percent), cancellation_fee_fixed = VALUES(cancellation_fee_fixed), modification_fee_amount = VALUES(modification_fee_amount), route_change_fee_amount = VALUES(route_change_fee_amount), reschedule_fee_amount = VALUES(reschedule_fee_amount), allow_cancel = VALUES(allow_cancel), allow_modify = VALUES(allow_modify), allow_route_change = VALUES(allow_route_change), allow_reschedule = VALUES(allow_reschedule), cancel_min_hours_before = VALUES(cancel_min_hours_before), modify_min_hours_before = VALUES(modify_min_hours_before), reschedule_min_hours_before = VALUES(reschedule_min_hours_before), terms_ar = VALUES(terms_ar), updated_by_user_id = VALUES(updated_by_user_id)'
+            'INSERT INTO company_fee_policies (company_id, ' . implode(', ', $columns) . ', updated_by_user_id)'
+            . ' VALUES (:company_id, ' . $placeholders . ', :updated_by_user_id)'
+            . ' ON DUPLICATE KEY UPDATE ' . $assignments . ', updated_by_user_id = VALUES(updated_by_user_id)'
         )->execute($data + ['company_id' => $companyId, 'updated_by_user_id' => (int) $actor['id']]);
-        $this->audit->log((int) $actor['id'], $companyId, 'company_fee_policy_updated', 'company', $companyId, null, $data);
+        $this->audit->log((int) $actor['id'], $companyId, 'company_fee_policy_updated', 'company', $companyId, $current === [] ? null : self::normalizePolicyRow($current, $companyId), self::normalizePolicyRow($data, $companyId));
         return $this->policy($companyId);
     }
 
@@ -88,12 +84,259 @@ final class BookingRequestService
     public function savePlatformPolicy(array $actor, array $input): array
     {
         $this->assertPermission($actor, ['manage_platform_policies']);
-        $data = $this->validatedPolicy($input);
-        $this->database->pdo()->prepare(
-            'UPDATE platform_fee_policy SET cancellation_fee_percent = :cancellation_fee_percent, cancellation_fee_fixed = :cancellation_fee_fixed, modification_fee_amount = :modification_fee_amount, route_change_fee_amount = :route_change_fee_amount, reschedule_fee_amount = :reschedule_fee_amount, allow_cancel = :allow_cancel, allow_modify = :allow_modify, allow_route_change = :allow_route_change, allow_reschedule = :allow_reschedule, cancel_min_hours_before = :cancel_min_hours_before, modify_min_hours_before = :modify_min_hours_before, reschedule_min_hours_before = :reschedule_min_hours_before, terms_ar = :terms_ar, updated_by_user_id = :updated_by_user_id WHERE id = 1'
-        )->execute($data + ['updated_by_user_id' => (int) $actor['id']]);
-        $this->audit->log((int) $actor['id'], null, 'platform_fee_policy_updated', 'platform', 1, null, $data);
+        $pdo = $this->database->pdo();
+        $current = $this->one('SELECT * FROM platform_fee_policy WHERE id = 1') ?? [];
+        $data = $this->validatedPolicy($input, $current);
+        $assignments = implode(', ', array_map(static fn (string $column): string => $column . ' = :' . $column, array_keys($data)));
+        $pdo->prepare('UPDATE platform_fee_policy SET ' . $assignments . ', updated_by_user_id = :updated_by_user_id WHERE id = 1')
+            ->execute($data + ['updated_by_user_id' => (int) $actor['id']]);
+        $this->audit->log((int) $actor['id'], null, 'platform_fee_policy_updated', 'platform', 1, self::normalizePolicyRow($current, null), self::normalizePolicyRow($data, null));
         return $this->policy(null);
+    }
+
+    /**
+     * يتحقق من أن صف السياسة مفعّل وضمن مدّته الزمنية (effective_from/effective_to).
+     * الحدود شاملة: التاريخ الحالي مسموح عند بلوغ effective_from وقبل تجاوز effective_to.
+     *
+     * @param array<string, mixed> $row
+     */
+    private static function policyRowActive(array $row): bool
+    {
+        if ($row === [] || (int) ($row['is_active'] ?? 1) !== 1) {
+            return false;
+        }
+        $now = time();
+        $from = trim((string) ($row['effective_from'] ?? ''));
+        if ($from !== '') {
+            $ts = strtotime($from);
+            if ($ts !== false && $ts > $now) {
+                return false;
+            }
+        }
+        $to = trim((string) ($row['effective_to'] ?? ''));
+        if ($to !== '') {
+            $ts = strtotime($to);
+            if ($ts !== false && $ts < $now) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * شرائح النطاق المطبّق: شرائح الشركة إن وُجدت، وإلا شرائح المنصة العامة.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function tiersFor(?int $companyId): array
+    {
+        if ($companyId !== null) {
+            $rows = $this->all(
+                'SELECT * FROM fee_policy_tiers WHERE scope = \'company\' AND company_id = :company_id AND is_active = 1 ORDER BY request_type, position, hours_from',
+                ['company_id' => $companyId]
+            );
+            if ($rows !== []) {
+                return $rows;
+            }
+        }
+        return $this->all('SELECT * FROM fee_policy_tiers WHERE scope = \'platform\' AND is_active = 1 ORDER BY request_type, position, hours_from');
+    }
+
+    /**
+     * شرائح النطاق المطلوب كما هي محفوظة (بلا رجوع احتياطي)، مجمّعة حسب نوع العملية،
+     * لتعرضها شاشة إدارة الشرائح لكل نطاق على حدة.
+     *
+     * @param array<string, mixed> $actor
+     * @return array<string, list<array<string, mixed>>>
+     */
+    public function tiers(array $actor, string $scope, ?int $companyId = null): array
+    {
+        if (!in_array($scope, ['platform', 'company'], true)) {
+            Response::error('نطاق السياسة غير صحيح.', 'VALIDATION_ERROR', 422);
+        }
+        $this->assertPermission($actor, ['manage_fee_policies', 'manage_platform_policies']);
+        if ($scope === 'company') {
+            if ($companyId === null) {
+                Response::error('حدّد الشركة المطلوبة.', 'VALIDATION_ERROR', 422);
+            }
+            TenantScope::assertCompanyAccess($actor, $companyId);
+        } else {
+            $companyId = null;
+        }
+        $rows = $this->all(
+            'SELECT * FROM fee_policy_tiers WHERE scope = :scope AND '
+            . ($companyId === null ? 'company_id IS NULL' : 'company_id = :company_id')
+            . ' ORDER BY request_type, position, hours_from',
+            $companyId === null ? ['scope' => $scope] : ['scope' => $scope, 'company_id' => $companyId]
+        );
+        $grouped = [];
+        foreach ($rows as $row) {
+            $grouped[(string) $row['request_type']][] = $row;
+        }
+        return $grouped;
+    }
+
+    /**
+     * يحفظ شرائح نوع عملية واحد لنطاق محدّد، مع منع التداخل والفجوات:
+     * - تبدأ أول شريحة من 0 ساعة.
+     * - كل شريحة تبدأ عند نهاية التي قبلها تمامًا (تغطية متّصلة).
+     * - الشريحة الأخيرة مفتوحة بلا حد أعلى.
+     * الحد الأدنى شامل (from <= h) والحد الأعلى غير شامل (h < to).
+     *
+     * @param array<string, mixed> $actor
+     * @param list<array<string, mixed>> $tiers
+     * @return list<array<string, mixed>>
+     */
+    public function saveTiers(array $actor, string $scope, ?int $companyId, string $requestType, array $tiers): array
+    {
+        if (!in_array($scope, ['platform', 'company'], true)) {
+            Response::error('نطاق السياسة غير صحيح.', 'VALIDATION_ERROR', 422);
+        }
+        if (!in_array($requestType, ['cancel', 'modify', 'route_change', 'time_change', 'reschedule', 'no_show', 'refund'], true)) {
+            Response::error('نوع العملية غير صحيح.', 'VALIDATION_ERROR', 422);
+        }
+        if ($scope === 'platform') {
+            $this->assertPermission($actor, ['manage_platform_policies']);
+            $companyId = null;
+        } else {
+            if ($companyId === null) {
+                Response::error('حدّد الشركة المطلوبة.', 'VALIDATION_ERROR', 422);
+            }
+            $this->assertPermission($actor, ['manage_fee_policies', 'manage_platform_policies']);
+            TenantScope::assertCompanyAccess($actor, $companyId);
+        }
+
+        // تجهيز الشرائح والتحقق من قيمها.
+        $normalized = [];
+        foreach ($tiers as $tier) {
+            if (!is_array($tier)) {
+                continue;
+            }
+            $from = filter_var($tier['hours_from'] ?? null, FILTER_VALIDATE_FLOAT, ['options' => ['min_range' => 0]]);
+            if ($from === false) {
+                Response::error('قيمة «من ساعة» غير صحيحة.', 'VALIDATION_ERROR', 422);
+            }
+            $toRaw = $tier['hours_to'] ?? null;
+            $to = ($toRaw === null || $toRaw === '') ? null : filter_var($toRaw, FILTER_VALIDATE_FLOAT, ['options' => ['min_range' => 0]]);
+            if ($to === false) {
+                Response::error('قيمة «إلى ساعة» غير صحيحة.', 'VALIDATION_ERROR', 422);
+            }
+            $method = in_array((string) ($tier['calc_method'] ?? 'percent'), ['percent', 'fixed', 'free'], true) ? (string) $tier['calc_method'] : 'percent';
+            $percent = filter_var($tier['fee_percent'] ?? 0, FILTER_VALIDATE_FLOAT, ['options' => ['min_range' => 0, 'max_range' => 100]]);
+            $fixed = filter_var($tier['fee_fixed'] ?? 0, FILTER_VALIDATE_FLOAT, ['options' => ['min_range' => 0]]);
+            $normalized[] = [
+                'hours_from' => (float) $from,
+                'hours_to' => $to === null ? null : (float) $to,
+                'calc_method' => $method,
+                'fee_percent' => $percent === false ? 0.0 : (float) $percent,
+                'fee_fixed' => $fixed === false ? 0.0 : (float) $fixed,
+                'is_free' => $method === 'free' ? 1 : (int) (bool) ($tier['is_free'] ?? 0),
+                'notes_ar' => $this->optionalText($tier['notes_ar'] ?? null, 500),
+            ];
+        }
+        usort($normalized, static fn (array $a, array $b): int => $a['hours_from'] <=> $b['hours_from']);
+
+        $count = count($normalized);
+        if ($count > 0 && $normalized[0]['hours_from'] !== 0.0) {
+            Response::error('يجب أن تبدأ أول شريحة من 0 ساعة.', 'VALIDATION_ERROR', 422);
+        }
+        $cursor = 0.0;
+        foreach ($normalized as $i => $tier) {
+            if ($tier['hours_from'] !== $cursor) {
+                Response::error('هناك تداخل أو فجوة بين الشرائح؛ يجب أن تكون متّصلة وتغطي كامل المدى بلا تكرار.', 'VALIDATION_ERROR', 422);
+            }
+            $to = $tier['hours_to'];
+            if ($i === $count - 1) {
+                if ($to !== null) {
+                    Response::error('يجب أن تكون الشريحة الأخيرة مفتوحة بلا حد أعلى.', 'VALIDATION_ERROR', 422);
+                }
+            } else {
+                if ($to === null) {
+                    Response::error('شريحة واحدة فقط يمكن أن تكون بلا حد أعلى (يجب أن تكون الأخيرة).', 'VALIDATION_ERROR', 422);
+                }
+                if ($to <= $tier['hours_from']) {
+                    Response::error('الحد الأعلى للشريحة يجب أن يكون أكبر من حدّها الأدنى.', 'VALIDATION_ERROR', 422);
+                }
+                $cursor = $to;
+            }
+        }
+
+        $pdo = $this->database->pdo();
+        $pdo->beginTransaction();
+        try {
+            $delete = $pdo->prepare(
+                'DELETE FROM fee_policy_tiers WHERE scope = :scope AND request_type = :request_type AND '
+                . ($companyId === null ? 'company_id IS NULL' : 'company_id = :company_id')
+            );
+            $deleteParams = ['scope' => $scope, 'request_type' => $requestType];
+            if ($companyId !== null) {
+                $deleteParams['company_id'] = $companyId;
+            }
+            $delete->execute($deleteParams);
+            $insert = $pdo->prepare(
+                'INSERT INTO fee_policy_tiers (scope, company_id, request_type, position, hours_from, hours_to, calc_method, fee_percent, fee_fixed, is_free, is_active, notes_ar)
+                 VALUES (:scope, :company_id, :request_type, :position, :hours_from, :hours_to, :calc_method, :fee_percent, :fee_fixed, :is_free, 1, :notes_ar)'
+            );
+            foreach ($normalized as $i => $tier) {
+                $insert->execute([
+                    'scope' => $scope,
+                    'company_id' => $companyId,
+                    'request_type' => $requestType,
+                    'position' => $i,
+                    'hours_from' => number_format($tier['hours_from'], 2, '.', ''),
+                    'hours_to' => $tier['hours_to'] === null ? null : number_format($tier['hours_to'], 2, '.', ''),
+                    'calc_method' => $tier['calc_method'],
+                    'fee_percent' => number_format($tier['fee_percent'], 3, '.', ''),
+                    'fee_fixed' => number_format($tier['fee_fixed'], 2, '.', ''),
+                    'is_free' => $tier['is_free'],
+                    'notes_ar' => $tier['notes_ar'],
+                ]);
+            }
+            $pdo->commit();
+        } catch (\Throwable $exception) {
+            $pdo->rollBack();
+            throw $exception;
+        }
+        $this->audit->log((int) $actor['id'], $companyId, 'fee_tiers_updated', 'fee_policy_tiers', null, null, ['scope' => $scope, 'request_type' => $requestType, 'count' => $count]);
+
+        $where = 'scope = :scope AND request_type = :request_type AND ' . ($companyId === null ? 'company_id IS NULL' : 'company_id = :company_id');
+        $fetchParams = ['scope' => $scope, 'request_type' => $requestType];
+        if ($companyId !== null) {
+            $fetchParams['company_id'] = $companyId;
+        }
+        return $this->all('SELECT * FROM fee_policy_tiers WHERE ' . $where . ' ORDER BY position', $fetchParams);
+    }
+
+    /**
+     * معاينة الرسوم محليًا للعرض للوكيل قبل تقديم الطلب (الحساب النهائي يتم على الخادم عند الإنشاء).
+     *
+     * @param array<string, mixed> $actor
+     * @return array<string, mixed>
+     */
+    public function previewFees(array $actor, int $bookingId, string $type): array
+    {
+        if (!in_array($type, ['cancel', 'modify', 'route_change', 'time_change', 'reschedule', 'no_show', 'refund'], true)) {
+            Response::error('نوع العملية غير صحيح.', 'VALIDATION_ERROR', 422);
+        }
+        $pdo = $this->database->pdo();
+        $booking = $this->oneOn(
+            $pdo,
+            'SELECT b.id, b.company_id, b.agent_id, b.status, b.total_amount, b.currency_id, t.departure_at FROM bookings b INNER JOIN trips t ON t.id = b.trip_id WHERE b.id = :id LIMIT 1',
+            ['id' => $bookingId]
+        );
+        if ($booking === null) {
+            Response::error('الحجز غير موجود.', 'NOT_FOUND', 404);
+        }
+        $this->assertBookingScope($actor, $booking);
+        $policy = $this->policy((int) $booking['company_id']);
+        $ticket = $this->ticketAmount($pdo, $bookingId, (float) $booking['total_amount']);
+        $hours = round((strtotime((string) $booking['departure_at']) - time()) / 3600, 2);
+        $computed = $this->computePenalty($type, $ticket, $policy, 0.0, $hours);
+        return $computed + [
+            'policy_source' => $policy['source'],
+            'ticket_amount' => $ticket,
+            'currency_id' => (int) $booking['currency_id'],
+        ];
     }
 
     /**
@@ -106,7 +349,7 @@ final class BookingRequestService
     public function create(array $actor, array $input): array
     {
         $type = (string) ($input['request_type'] ?? '');
-        if (!in_array($type, ['cancel', 'modify', 'route_change', 'time_change', 'reschedule'], true)) {
+        if (!in_array($type, ['cancel', 'modify', 'route_change', 'time_change', 'reschedule', 'refund', 'no_show'], true)) {
             Response::error('نوع الطلب غير صحيح.', 'VALIDATION_ERROR', 422);
         }
         $bookingId = filter_var($input['booking_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
@@ -120,7 +363,7 @@ final class BookingRequestService
         $changes = is_array($input['requested_changes'] ?? null) ? $input['requested_changes'] : [];
 
         // الصلاحية حسب نوع الطلب.
-        $permMap = ['cancel' => 'request_cancel', 'modify' => 'request_modify', 'route_change' => 'request_route_change', 'time_change' => 'request_time_change', 'reschedule' => 'request_reschedule'];
+        $permMap = ['cancel' => 'request_cancel', 'modify' => 'request_modify', 'route_change' => 'request_route_change', 'time_change' => 'request_time_change', 'reschedule' => 'request_reschedule', 'refund' => 'request_refund', 'no_show' => 'manage_agent_requests'];
         $this->assertPermission($actor, [$permMap[$type], 'manage_agent_requests', 'manage_platform_requests']);
 
         return $this->database->transaction(function (PDO $pdo) use ($actor, $type, $bookingId, $reason, $changes): array {
@@ -149,17 +392,28 @@ final class BookingRequestService
             }
 
             $policy = $this->policy((int) $booking['company_id']);
-            $allowedKey = ['cancel' => 'allow_cancel', 'modify' => 'allow_modify', 'route_change' => 'allow_route_change', 'time_change' => 'allow_reschedule', 'reschedule' => 'allow_reschedule'][$type];
-            if (($policy[$allowedKey] ?? 1) !== 1) {
+            $allowedKey = ['cancel' => 'allow_cancel', 'modify' => 'allow_modify', 'route_change' => 'allow_route_change', 'time_change' => 'allow_reschedule', 'reschedule' => 'allow_reschedule', 'refund' => 'refund_enabled', 'no_show' => 'no_show_enabled'][$type];
+            if ((int) ($policy[$allowedKey] ?? 1) !== 1) {
                 Response::error('هذا النوع من الطلبات غير مسموح حسب سياسة الشركة.', 'REQUEST_NOT_ALLOWED', 403);
             }
-            $minHoursKey = $type === 'cancel' ? 'cancel_min_hours_before' : (in_array($type, ['reschedule', 'time_change'], true) ? 'reschedule_min_hours_before' : 'modify_min_hours_before');
-            $minHours = (int) $policy[$minHoursKey];
-            if ($minHours > 0) {
-                $hoursLeft = (strtotime((string) $booking['departure_at']) - time()) / 3600;
-                if ($hoursLeft < $minHours) {
-                    Response::error("لا يمكن تقديم الطلب قبل أقل من {$minHours} ساعة من موعد السفر.", 'REQUEST_WINDOW_CLOSED', 409);
-                }
+            // الساعات المتبقية حتى انطلاق الرحلة من وقت الخادم (لا يُعتمد وقت المتصفح إطلاقًا).
+            $remainingHours = round((strtotime((string) $booking['departure_at']) - time()) / 3600, 2);
+            // أدنى مهلة مسموحة قبل السفر حسب النوع (الاسترداد وعدم الحضور بلا مهلة مسبقة).
+            $minHours = 0;
+            if ($type === 'cancel') {
+                $minHours = (int) $policy['cancel_min_hours_before'];
+            } elseif (in_array($type, ['reschedule', 'time_change'], true)) {
+                $minHours = (int) $policy['reschedule_min_hours_before'];
+            } elseif (in_array($type, ['modify', 'route_change'], true)) {
+                $minHours = (int) $policy['modify_min_hours_before'];
+            }
+            if ($minHours > 0 && $remainingHours < $minHours) {
+                Response::error("لا يمكن تقديم الطلب قبل أقل من {$minHours} ساعة من موعد السفر.", 'REQUEST_WINDOW_CLOSED', 409);
+            }
+            // نافذة الاسترداد: لا يُقبل طلب الاسترداد بعد انقضاء فترته المحددة في السياسة.
+            $refundPeriod = (int) ($policy['refund_period_hours'] ?? 0);
+            if ($type === 'refund' && $refundPeriod > 0 && $remainingHours > $refundPeriod) {
+                Response::error('انقضت فترة الاسترداد المسموح بها حسب السياسة.', 'REFUND_WINDOW_CLOSED', 409);
             }
 
             $ticketAmount = $this->ticketAmount($pdo, $bookingId, (float) $booking['total_amount']);
@@ -218,13 +472,37 @@ final class BookingRequestService
                 $this->resolveSeatCodes($pdo, (int) $newTripId, (int) $newTrip['bus_id'], $seatCodes, (int) $newTrip['origin_order'], (int) $newTrip['destination_order']);
             }
 
-            ['penalty' => $penalty, 'refund' => $refund, 'extra' => $extra, 'refundable' => $refundable] = $this->computePenalty($type, $ticketAmount, $policy, $priceDifference);
+            // العمولة المسجّلة على الحجز (للعرض كعمولة مستحقة؛ لا تُخصم مرتين عند التنفيذ).
+            $commissionStmt = $pdo->prepare('SELECT COALESCE(SUM(amount), 0) FROM agent_commissions WHERE booking_id = :booking_id');
+            $commissionStmt->execute(['booking_id' => $bookingId]);
+            $commissionDue = round((float) $commissionStmt->fetchColumn(), 2);
+
+            $computed = $this->computePenalty($type, $ticketAmount, $policy, $priceDifference, $remainingHours, $commissionDue);
+            $penalty = $computed['penalty'];
+            $refund = $computed['refund'];
+            $extra = $computed['extra'];
+            $refundable = $computed['refundable'];
+            // نسبة الغرامة الفعلية تُعرض فقط لعمليات الإلغاء/عدم الحضور المبنية على نسبة.
+            $penaltyRate = (in_array($type, ['cancel', 'no_show'], true) && $ticketAmount > 0) ? round($computed['penalty'] / $ticketAmount * 100, 3) : 0.0;
+            // لقطة السياسة تُثبّت مكوّنات الحساب لحظة الطلب حتى لا تتغيّر حسابات الطلبات القديمة.
+            $snapshot = array_merge($policy, ['applied' => [
+                'method' => $computed['method'],
+                'tier_id' => $computed['tier_id'],
+                'tier_label' => $computed['tier_label'],
+                'remaining_hours' => $remainingHours,
+                'ticket_amount' => $ticketAmount,
+                'penalty' => $penalty,
+                'price_difference' => $priceDifference,
+                'commission_due' => $commissionDue,
+                'computed_at' => date('Y-m-d H:i:s'),
+            ]]);
+
             $requestNumber = $this->newRequestNumber($pdo);
             $summary = $this->bookingSummary($pdo, $booking);
 
             $insert = $pdo->prepare(
-                "INSERT INTO booking_requests (request_number, booking_id, trip_id, new_trip_id, new_segment_id, company_id, agent_id, requested_by_user_id, request_type, status, current_summary, requested_changes_json, reason, ticket_amount, penalty_rate, penalty_amount, refund_amount, price_difference, extra_amount, refundable_amount, currency_id, fee_snapshot_json, refund_status)
-                 VALUES (:request_number, :booking_id, :trip_id, :new_trip_id, :new_segment_id, :company_id, :agent_id, :requested_by, :type, 'new', :summary, :changes, :reason, :ticket_amount, :penalty_rate, :penalty_amount, :refund_amount, :price_difference, :extra_amount, :refundable_amount, :currency_id, :fee_snapshot, 'none')"
+                "INSERT INTO booking_requests (request_number, booking_id, trip_id, new_trip_id, new_segment_id, company_id, agent_id, requested_by_user_id, request_type, status, current_summary, requested_changes_json, reason, ticket_amount, penalty_rate, penalty_amount, computed_penalty_amount, applied_tier_id, applied_tier_label, remaining_hours, commission_due_amount, refund_amount, price_difference, extra_amount, refundable_amount, currency_id, fee_snapshot_json, refund_status)
+                 VALUES (:request_number, :booking_id, :trip_id, :new_trip_id, :new_segment_id, :company_id, :agent_id, :requested_by, :type, 'new', :summary, :changes, :reason, :ticket_amount, :penalty_rate, :penalty_amount, :computed_penalty_amount, :applied_tier_id, :applied_tier_label, :remaining_hours, :commission_due_amount, :refund_amount, :price_difference, :extra_amount, :refundable_amount, :currency_id, :fee_snapshot, 'none')"
             );
             $insert->execute([
                 'request_number' => $requestNumber,
@@ -240,14 +518,19 @@ final class BookingRequestService
                 'changes' => json_encode($changes, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 'reason' => $reason,
                 'ticket_amount' => number_format($ticketAmount, 2, '.', ''),
-                'penalty_rate' => number_format((float) ($type === 'cancel' ? $policy['cancellation_fee_percent'] : 0), 3, '.', ''),
+                'penalty_rate' => number_format($penaltyRate, 3, '.', ''),
                 'penalty_amount' => number_format($penalty, 2, '.', ''),
+                'computed_penalty_amount' => number_format($penalty, 2, '.', ''),
+                'applied_tier_id' => $computed['tier_id'],
+                'applied_tier_label' => $computed['tier_label'],
+                'remaining_hours' => number_format($remainingHours, 2, '.', ''),
+                'commission_due_amount' => number_format($commissionDue, 2, '.', ''),
                 'refund_amount' => number_format($refund, 2, '.', ''),
                 'price_difference' => number_format($priceDifference, 2, '.', ''),
                 'extra_amount' => number_format($extra, 2, '.', ''),
                 'refundable_amount' => number_format($refundable, 2, '.', ''),
                 'currency_id' => (int) $booking['currency_id'],
-                'fee_snapshot' => json_encode($policy, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'fee_snapshot' => json_encode($snapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             ]);
             $requestId = (int) $pdo->lastInsertId();
             $this->logAction($pdo, $requestId, 'created', null, 'new', $actor, $reason);
@@ -296,7 +579,7 @@ final class BookingRequestService
             $conditions[] = 'br.status = :status';
             $params['status'] = (string) $filters['status'];
         }
-        if (!empty($filters['request_type']) && in_array((string) $filters['request_type'], ['cancel', 'modify', 'route_change', 'time_change', 'reschedule'], true)) {
+        if (!empty($filters['request_type']) && in_array((string) $filters['request_type'], ['cancel', 'modify', 'route_change', 'time_change', 'reschedule', 'refund', 'no_show'], true)) {
             $conditions[] = 'br.request_type = :request_type';
             $params['request_type'] = (string) $filters['request_type'];
         }
@@ -311,7 +594,7 @@ final class BookingRequestService
         $where = $conditions === [] ? '1=1' : implode(' AND ', $conditions);
         $limit = max(1, min(500, (int) ($filters['limit'] ?? 200)));
         $statement = $pdo->prepare(
-            "SELECT br.id, br.request_number, br.booking_id, br.company_id, br.request_type, br.status, br.current_summary, br.reason, br.decision_reason, br.ticket_amount, br.penalty_amount, br.refund_amount, br.price_difference, br.extra_amount, br.refundable_amount, br.refund_status, br.created_at, br.handled_at, br.executed_at, br.updated_at,
+            "SELECT br.id, br.request_number, br.booking_id, br.company_id, br.request_type, br.status, br.current_summary, br.reason, br.decision_reason, br.ticket_amount, br.penalty_rate, br.penalty_amount, br.computed_penalty_amount, br.approved_penalty_amount, br.penalty_adjustment_reason, br.applied_tier_id, br.applied_tier_label, br.remaining_hours, br.commission_due_amount, br.no_show, br.refund_amount, br.price_difference, br.extra_amount, br.refundable_amount, br.refund_status, br.created_at, br.handled_at, br.executed_at, br.updated_at,
                     b.booking_number, b.status AS booking_status, co.trade_name AS company_name, co.logo_path AS company_logo, cu.code AS currency_code, cu.symbol_ar AS currency_symbol,
                     ntc.id AS new_company_id, ntc.trade_name AS new_company_name, ntc.logo_path AS new_company_logo,
                     ag.agent_code, au.profile_image_path AS agent_image, u.full_name AS requested_by_name,
@@ -399,6 +682,7 @@ final class BookingRequestService
         return $this->database->transaction(function (PDO $pdo) use ($actor, $requestId): array {
             $request = $this->requestRow($pdo, $requestId, true);
             $this->assertRequestManageScope($actor, $request);
+            // حارس التكرار (Idempotency): لا يُنفَّذ إلا طلب معتمد ولم يُنفَّذ سابقًا.
             if ((string) $request['status'] !== 'approved') {
                 Response::error('لا يمكن التنفيذ إلا لطلب معتمد.', 'INVALID_STATE', 409);
             }
@@ -408,8 +692,14 @@ final class BookingRequestService
             $changes = is_array($changes) ? $changes : [];
             $refundStatus = 'none';
 
-            if ($type === 'cancel') {
+            if (in_array($type, ['cancel', 'refund', 'no_show'], true)) {
+                // الإلغاء والاسترداد وعدم الحضور: تُحرَّر التذاكر ويُعاد المبلغ القابل للاسترداد
+                // محسوبًا من الغرامة المعتمدة (لا من الأصلية) عند وجود تعديل إداري.
                 $this->executeCancel($pdo, $request, (int) $actor['id']);
+                if ($type === 'no_show') {
+                    // عدم الحضور: يُسجَّل على الطلب فقط ولا يُلغى الحجز تلقائيًا قبل التحقق.
+                    $request['no_show'] = 1;
+                }
                 $refundStatus = (float) $request['refund_amount'] > 0 ? 'refunded' : 'none';
             } else {
                 $this->executeChange($pdo, $request, $changes, (int) $actor['id']);
@@ -423,7 +713,9 @@ final class BookingRequestService
                 $refundStatus = $refundable > 0 ? 'refunded' : 'none';
             }
 
-            $pdo->prepare("UPDATE booking_requests SET status = 'executed', executed_at = NOW(), refund_status = :refund_status WHERE id = :id")->execute(['refund_status' => $refundStatus, 'id' => $requestId]);
+            // يُثبَّت علم عدم الحضور على سجل الطلب عند التنفيذ (بعد التحقق الإداري، لا تلقائيًا).
+            $noShowFlag = $type === 'no_show' ? 1 : (int) ($request['no_show'] ?? 0);
+            $pdo->prepare("UPDATE booking_requests SET status = 'executed', executed_at = NOW(), refund_status = :refund_status, no_show = :no_show WHERE id = :id")->execute(['refund_status' => $refundStatus, 'no_show' => $noShowFlag, 'id' => $requestId]);
             $this->logAction($pdo, $requestId, 'executed', 'approved', 'executed', $actor, null);
             $this->audit->log((int) $actor['id'], $request['company_id'] === null ? null : (int) $request['company_id'], 'booking_request_executed', 'booking_request', $requestId, ['booking_id' => $bookingId], ['type' => $type, 'refund_status' => $refundStatus]);
             $this->notifyRequester($pdo, $request, 'executed', null);
@@ -471,11 +763,96 @@ final class BookingRequestService
     // التنفيذ الداخلي
     // ---------------------------------------------------------------------
 
+    /**
+     * تعديل الغرامة المعتمدة لطلب مع إلزام سبب التعديل وتسجيل القيم قبل/بعد وسجل التدقيق.
+     *
+     * @param array<string, mixed> $actor
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function adjustApprovedPenalty(array $actor, int $requestId, array $input): array
+    {
+        $this->assertPermission($actor, ['adjust_approved_penalty', 'manage_agent_requests', 'manage_platform_requests']);
+        return $this->database->transaction(function (PDO $pdo) use ($actor, $requestId, $input): array {
+            $request = $this->requestRow($pdo, $requestId, true);
+            $this->assertRequestManageScope($actor, $request);
+            if (!in_array((string) $request['status'], ['new', 'under_review', 'approved'], true)) {
+                Response::error('لا يمكن تعديل غرامة طلب منفّذ أو مرفوض.', 'INVALID_STATE', 409);
+            }
+            $amount = filter_var($input['approved_penalty_amount'] ?? null, FILTER_VALIDATE_FLOAT, ['options' => ['min_range' => 0]]);
+            if ($amount === false) {
+                Response::error('قيمة الغرامة المعتمدة غير صحيحة.', 'VALIDATION_ERROR', 422);
+            }
+            $reason = $this->optionalText($input['penalty_adjustment_reason'] ?? null, 500);
+            if ($reason === null || mb_strlen($reason) < 3) {
+                Response::error('سبب تعديل الغرامة إلزامي (3 أحرف على الأقل).', 'VALIDATION_ERROR', 422);
+            }
+            $ticket = (float) $request['ticket_amount'];
+            $approved = round((float) $amount, 2);
+            if ($ticket > 0) {
+                $approved = min($approved, round($ticket, 2));
+            }
+            $before = $request['approved_penalty_amount'] === null ? (float) $request['penalty_amount'] : (float) $request['approved_penalty_amount'];
+            // إعادة حساب المسترد عند تغيير الغرامة لعمليات الإلغاء/الاسترداد/عدم الحضور.
+            $recomputeRefund = in_array((string) $request['request_type'], ['cancel', 'refund', 'no_show'], true);
+            $refund = ($recomputeRefund && $ticket > 0) ? max(0.0, round($ticket - $approved, 2)) : (float) $request['refund_amount'];
+            $pdo->prepare(
+                'UPDATE booking_requests SET approved_penalty_amount = :approved, penalty_adjustment_reason = :reason,
+                 penalty_adjusted_by_user_id = :by, penalty_adjusted_at = NOW(), refund_amount = :refund WHERE id = :id'
+            )->execute([
+                'approved' => number_format($approved, 2, '.', ''),
+                'reason' => $reason,
+                'by' => (int) $actor['id'],
+                'refund' => number_format($refund, 2, '.', ''),
+                'id' => $requestId,
+            ]);
+            $this->logAction($pdo, $requestId, 'penalty_adjusted', (string) $request['status'], (string) $request['status'], $actor, $reason);
+            $this->audit->log((int) $actor['id'], $request['company_id'] === null ? null : (int) $request['company_id'], 'booking_request_penalty_adjusted', 'booking_request', $requestId, ['approved_penalty' => $before], ['approved_penalty' => $approved, 'reason' => $reason]);
+            return $this->requestDetails($pdo, $requestId);
+        });
+    }
+
+    /**
+     * سجل الغرامات: الطلبات التي لها غرامة محسوبة أو معتمدة، مع ملخّص مالي حسب نطاق المستخدم.
+     *
+     * @param array<string, mixed> $actor
+     * @param array<string, mixed> $filters
+     * @return array<string, mixed>
+     */
+    public function penaltiesLog(array $actor, array $filters = []): array
+    {
+        $rows = $this->listFor($actor, $filters);
+        $items = [];
+        $totalComputed = 0.0;
+        $totalApproved = 0.0;
+        foreach ($rows as $row) {
+            $computed = (float) ($row['computed_penalty_amount'] ?? $row['penalty_amount'] ?? 0);
+            $approved = $row['approved_penalty_amount'] === null ? null : (float) $row['approved_penalty_amount'];
+            if ($computed <= 0 && ($approved === null || $approved <= 0)) {
+                continue;
+            }
+            $row['penalty_effective'] = round($approved ?? $computed, 2);
+            $totalComputed += $computed;
+            $totalApproved += $row['penalty_effective'];
+            $items[] = $row;
+        }
+        return [
+            'total' => count($items),
+            'total_computed_penalty' => round($totalComputed, 2),
+            'total_approved_penalty' => round($totalApproved, 2),
+            'items' => $items,
+        ];
+    }
+
     /** @param array<string, mixed> $request */
     private function executeCancel(PDO $pdo, array $request, int $actorId): void
     {
         $bookingId = (int) $request['booking_id'];
-        $refundAmount = (float) $request['refund_amount'];
+        // المبلغ المسترد يُحسب من الغرامة المعتمدة إن وُجدت (الغرامة المعتمدة لا الأصلية)،
+        // مع الحفاظ على قيمة مخزّنة صحيحة عند غياب قيمة التذكرة.
+        $effectivePenalty = $request['approved_penalty_amount'] === null ? (float) $request['penalty_amount'] : (float) $request['approved_penalty_amount'];
+        $ticket = (float) $request['ticket_amount'];
+        $refundAmount = $ticket > 0 ? max(0.0, round($ticket - $effectivePenalty, 2)) : (float) $request['refund_amount'];
         $pdo->prepare("UPDATE bookings SET status = 'cancelled', cancelled_at = NOW(), cancellation_reason = :reason, payment_status = CASE WHEN :refund > 0 THEN 'refunded' ELSE payment_status END WHERE id = :id AND status IN ('pending','confirmed')")->execute([
             'reason' => Security::cleanText(($request['reason'] ?? 'طلب إلغاء') . ' — تنفيذ طلب ' . $request['request_number'], 500),
             'refund' => number_format($refundAmount, 2, '.', ''),
@@ -650,30 +1027,206 @@ final class BookingRequestService
 
     /**
      * يحتسب الرسوم والفرق المالي:
-     * - cancel: رسم إلغاء و مبلغ الاسترداد.
+     * - cancel: رسم إلغاء (شرائح زمنية أو نسبة/مبلغ) و مبلغ الاسترداد.
      * - modify/route_change/reschedule: رسم التعديل + فرق السعر (إضافي أو قابل للاسترداد).
+     * - no_show: غرامة عدم الحضور مع النسبة غير المستردة.
+     * - refund: رسوم الاسترداد.
+     *
+     * القاعدة الموحّدة للحدود: «الشريحة» تُطبَّق عند hours_from <= الساعات المتبقية < hours_to،
+     * والفترة المجانية تُطبَّق عند الساعات المتبقية >= المدة المجانية (الحد الأدنى شامل).
      *
      * @param array<string, mixed> $policy
-     * @return array{penalty: float, refund: float, extra: float, refundable: float}
+     * @return array{penalty: float, refund: float, extra: float, refundable: float, tier_id: int|null, tier_label: string|null, remaining_hours: float|null, method: string}
      */
-    private function computePenalty(string $type, float $ticketAmount, array $policy, float $priceDifference = 0.0): array
+    private function computePenalty(string $type, float $ticketAmount, array $policy, float $priceDifference = 0.0, ?float $remainingHours = null, float $commissionDue = 0.0): array
     {
+        $result = ['penalty' => 0.0, 'refund' => 0.0, 'extra' => 0.0, 'refundable' => 0.0, 'tier_id' => null, 'tier_label' => null, 'remaining_hours' => $remainingHours, 'method' => 'legacy'];
+        $hours = $remainingHours ?? 0.0;
+
         if ($type === 'cancel') {
-            $penalty = $ticketAmount * ((float) $policy['cancellation_fee_percent'] / 100) + (float) $policy['cancellation_fee_fixed'];
-            $penalty = max(0.0, min($ticketAmount, round($penalty, 2)));
-            return ['penalty' => $penalty, 'refund' => round(max(0.0, $ticketAmount - $penalty), 2), 'extra' => 0.0, 'refundable' => 0.0];
+            $freeHours = self::freePeriodHours($policy);
+            $tier = null;
+            if ($freeHours !== null && $hours >= $freeHours) {
+                // داخل الفترة المجانية للإلغاء (الحد الأدنى للساعات المتبقية شامل).
+                $penalty = 0.0;
+                $method = 'free_period';
+            } else {
+                $tier = $this->pickTier($policy['tiers'] ?? [], 'cancel', $hours);
+                if ($tier !== null) {
+                    [$penalty, $method] = $this->tierPenalty($tier, $ticketAmount);
+                    $result['tier_id'] = (int) $tier['id'];
+                    $result['tier_label'] = $this->tierLabel($tier);
+                } else {
+                    // الرجوع للسلوك القديم: نسبة/مبلغ ثابت حسب طريقة الاحتساب المختارة.
+                    $methodChoice = (string) ($policy['cancel_calc_method'] ?? 'both');
+                    $percentPart = $methodChoice === 'fixed' ? 0.0 : $ticketAmount * ((float) $policy['cancellation_fee_percent'] / 100);
+                    $fixedPart = $methodChoice === 'percent' ? 0.0 : (float) $policy['cancellation_fee_fixed'];
+                    $penalty = $percentPart + $fixedPart;
+                    $method = 'legacy_' . $methodChoice;
+                }
+            }
+            $result['penalty'] = self::clampPenalty($penalty, $ticketAmount, $policy);
+            $result['refund'] = round(max(0.0, $ticketAmount - $result['penalty']), 2);
+            $result['method'] = $method;
+            return $result;
         }
-        if ($type === 'route_change') {
+
+        if ($type === 'no_show') {
+            [$penalty, $method] = $this->noShowPenalty($ticketAmount, $policy, $hours);
+            $result['penalty'] = self::clampPenalty($penalty, $ticketAmount, $policy);
+            $result['refund'] = round(max(0.0, $ticketAmount - $result['penalty']), 2);
+            $result['method'] = $method;
+            return $result;
+        }
+
+        if ($type === 'refund') {
+            $penalty = (float) ($policy['refund_fee_fixed'] ?? 0) + $ticketAmount * ((float) ($policy['refund_fee_percent'] ?? 0) / 100);
+            $penalty = self::clampRefundFee($penalty, $policy);
+            $result['penalty'] = $penalty;
+            $result['refund'] = round(max(0.0, $ticketAmount - $penalty), 2);
+            $result['method'] = 'refund';
+            return $result;
+        }
+
+        // تعديل / تغيير مسار / تعديل وقت / تأجيل: الشريحة أولًا ثم الحقول القديمة.
+        $tierType = $type;
+        $tier = $this->pickTier($policy['tiers'] ?? [], $tierType, $hours);
+        if ($tier !== null) {
+            [$penalty, $method] = $this->tierPenalty($tier, $ticketAmount);
+            $result['tier_id'] = (int) $tier['id'];
+            $result['tier_label'] = $this->tierLabel($tier);
+        } elseif ($type === 'route_change') {
             $penalty = (float) $policy['route_change_fee_amount'];
+            $method = 'legacy';
         } elseif (in_array($type, ['reschedule', 'time_change'], true)) {
             $penalty = (float) $policy['reschedule_fee_amount'];
+            $method = 'legacy';
         } else {
             $penalty = (float) $policy['modification_fee_amount'];
+            $method = 'legacy';
         }
+        $result['penalty'] = self::clampPenalty($penalty, $ticketAmount, $policy);
+        // فرق سعر التذكرة منفصل عن الغرامة، ويُجمعان فقط في المبلغ الإضافي الواحد مع توضيح المكونات.
+        $result['extra'] = round(max(0.0, $priceDifference + $result['penalty']), 2);
+        $result['refundable'] = round(max(0.0, -$priceDifference), 2);
+        $result['method'] = $method;
+        return $result;
+    }
+
+    /**
+     * حساب غرامة عدم الحضور: نسبة/مبلغ ثابت + نسبة غير مستردة إضافية.
+     *
+     * @param array<string, mixed> $policy
+     * @return array{0: float, 1: string}
+     */
+    private function noShowPenalty(float $ticketAmount, array $policy, float $hours): array
+    {
+        $tier = $this->pickTier($policy['tiers'] ?? [], 'no_show', $hours);
+        if ($tier !== null) {
+            return $this->tierPenalty($tier, $ticketAmount);
+        }
+        $penalty = (float) ($policy['no_show_fee_fixed'] ?? 0) + $ticketAmount * ((float) ($policy['no_show_fee_percent'] ?? 0) / 100);
+        $nonRefundable = $ticketAmount * ((float) ($policy['no_show_non_refundable_percent'] ?? 0) / 100);
+        return [max($penalty, $nonRefundable), 'no_show'];
+    }
+
+    /**
+     * يحوّل شريحة إلى مبلغ غرامة ويعيد طريقة الاحتساب.
+     *
+     * @param array<string, mixed> $tier
+     * @return array{0: float, 1: string}
+     */
+    private function tierPenalty(array $tier, float $ticketAmount): array
+    {
+        $isFree = (int) ($tier['is_free'] ?? 0) === 1 || (string) ($tier['calc_method'] ?? '') === 'free';
+        if ($isFree) {
+            return [0.0, 'tier_free'];
+        }
+        if ((string) $tier['calc_method'] === 'fixed') {
+            return [(float) $tier['fee_fixed'], 'tier_fixed'];
+        }
+        return [$ticketAmount * ((float) $tier['fee_percent'] / 100), 'tier_percent'];
+    }
+
+    /**
+     * يختار الشريحة المطابقة للنوع والساعات المتبقية (hours_from شامل و hours_to غير شامل).
+     *
+     * @param list<array<string, mixed>> $tiers
+     * @return array<string, mixed>|null
+     */
+    private function pickTier(array $tiers, string $type, float $hours): ?array
+    {
+        foreach ($tiers as $tier) {
+            if ((string) ($tier['request_type'] ?? '') !== $type || (int) ($tier['is_active'] ?? 1) !== 1) {
+                continue;
+            }
+            $from = (float) ($tier['hours_from'] ?? 0);
+            $to = ($tier['hours_to'] ?? null) === null || $tier['hours_to'] === '' ? null : (float) $tier['hours_to'];
+            if ($hours >= $from && ($to === null || $hours < $to)) {
+                return $tier;
+            }
+        }
+        return null;
+    }
+
+    /** وصف عربي مختصر للشريحة يُخزَّن مع الطلب للعرض والتتبع. */
+    private function tierLabel(array $tier): string
+    {
+        $from = (float) ($tier['hours_from'] ?? 0);
+        $to = ($tier['hours_to'] ?? null) === null || $tier['hours_to'] === '' ? null : (float) $tier['hours_to'];
+        $range = $to === null ? "أكثر من {$from} ساعة" : "من {$from} إلى أقل من {$to} ساعة";
+        $isFree = (int) ($tier['is_free'] ?? 0) === 1 || (string) ($tier['calc_method'] ?? '') === 'free';
+        if ($isFree) {
+            $desc = 'إلغاء مجاني';
+        } elseif ((string) $tier['calc_method'] === 'fixed') {
+            $desc = 'مبلغ ثابت ' . (float) $tier['fee_fixed'];
+        } else {
+            $desc = 'نسبة ' . (float) $tier['fee_percent'] . '%';
+        }
+        return Security::cleanText("{$range} ({$desc})", 191);
+    }
+
+    /** المدة المجانية بالساعات (يدعم الوحدة أيام) أو null عند عدم وجود فترة مجانية. */
+    private static function freePeriodHours(array $policy): ?float
+    {
+        $value = (float) ($policy['free_period_hours'] ?? 0);
+        if ($value <= 0) {
+            return null;
+        }
+        return (string) ($policy['free_period_unit'] ?? 'hours') === 'days' ? $value * 24.0 : $value;
+    }
+
+    /** يقيّد الغرامة بين الحد الأدنى/الأعلى وبسقف قيمة التذكرة. */
+    private static function clampPenalty(float $penalty, float $ticketAmount, array $policy): float
+    {
         $penalty = max(0.0, round($penalty, 2));
-        $extra = round(max(0.0, $priceDifference + $penalty), 2);
-        $refundable = round(max(0.0, -$priceDifference), 2);
-        return ['penalty' => $penalty, 'refund' => 0.0, 'extra' => $extra, 'refundable' => $refundable];
+        $min = (float) ($policy['min_penalty'] ?? 0);
+        if ($min > 0) {
+            $penalty = max($penalty, round($min, 2));
+        }
+        $max = $policy['max_penalty'] ?? null;
+        if ($max !== null && $max !== '' && (float) $max > 0) {
+            $penalty = min($penalty, round((float) $max, 2));
+        }
+        if ($ticketAmount > 0) {
+            $penalty = min($penalty, round($ticketAmount, 2));
+        }
+        return max(0.0, round($penalty, 2));
+    }
+
+    /** يقيّد رسوم الاسترداد بين refund_min_fee و refund_max_fee. */
+    private static function clampRefundFee(float $fee, array $policy): float
+    {
+        $fee = max(0.0, round($fee, 2));
+        $min = (float) ($policy['refund_min_fee'] ?? 0);
+        if ($min > 0) {
+            $fee = max($fee, round($min, 2));
+        }
+        $max = $policy['refund_max_fee'] ?? null;
+        if ($max !== null && $max !== '' && (float) $max > 0) {
+            $fee = min($fee, round((float) $max, 2));
+        }
+        return max(0.0, round($fee, 2));
     }
 
     /** عدد المسافرين في الحجز (1 على الأقل لتفادي القسمة على صفر). */
@@ -915,36 +1468,121 @@ final class BookingRequestService
     }
 
     /**
+     * يتحقق من قيم السياسة ويعيد مصفوفة (عمود => قيمة) جاهزة للإدراج/التحديث.
+     * كل حقل غير مُرسل في المدخل يحافظ على قيمته الحالية من $current بدل تصفيره.
+     *
      * @param array<string, mixed> $input
+     * @param array<string, mixed> $current
      * @return array<string, mixed>
      */
-    private function validatedPolicy(array $input): array
+    private function validatedPolicy(array $input, array $current = []): array
     {
-        $percent = filter_var($input['cancellation_fee_percent'] ?? 0, FILTER_VALIDATE_FLOAT, ['options' => ['min_range' => 0]]);
-        $fixed = filter_var($input['cancellation_fee_fixed'] ?? 0, FILTER_VALIDATE_FLOAT, ['options' => ['min_range' => 0]]);
-        $modify = filter_var($input['modification_fee_amount'] ?? 0, FILTER_VALIDATE_FLOAT, ['options' => ['min_range' => 0]]);
-        $route = filter_var($input['route_change_fee_amount'] ?? 0, FILTER_VALIDATE_FLOAT, ['options' => ['min_range' => 0]]);
-        $reschedule = filter_var($input['reschedule_fee_amount'] ?? 0, FILTER_VALIDATE_FLOAT, ['options' => ['min_range' => 0]]);
-        if ($percent === false || $fixed === false || $modify === false || $route === false || $reschedule === false || $percent > 100) {
+        $raw = static fn (string $key): mixed => array_key_exists($key, $input) ? $input[$key] : ($current[$key] ?? null);
+        $float = function (string $key, float $default = 0.0) use ($raw): float {
+            $value = filter_var($raw($key) ?? $default, FILTER_VALIDATE_FLOAT, ['options' => ['min_range' => 0]]);
+            if ($value === false) {
+                Response::error('قيمة رقمية غير صحيحة في السياسة.', 'VALIDATION_ERROR', 422);
+            }
+            return (float) $value;
+        };
+        $floatOrNull = function (string $key) use ($raw): ?float {
+            $value = $raw($key);
+            if ($value === null || $value === '') {
+                return null;
+            }
+            $parsed = filter_var($value, FILTER_VALIDATE_FLOAT, ['options' => ['min_range' => 0]]);
+            if ($parsed === false) {
+                Response::error('قيمة رقمية غير صحيحة في السياسة.', 'VALIDATION_ERROR', 422);
+            }
+            return (float) $parsed;
+        };
+        $int = function (string $key, int $max = 100000, int $default = 0) use ($raw): int {
+            $value = filter_var($raw($key) ?? $default, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => $max]]);
+            return $value === false ? $default : (int) $value;
+        };
+        $intOrNull = function (string $key) use ($raw): ?int {
+            $value = $raw($key);
+            if ($value === null || $value === '') {
+                return null;
+            }
+            $parsed = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            return $parsed === false ? null : (int) $parsed;
+        };
+        $boolInt = function (string $key, int $default = 1) use ($raw): int {
+            $value = $raw($key);
+            if ($value === null) {
+                return $default;
+            }
+            return (int) (bool) $value;
+        };
+        $text = function (string $key, int $max) use ($raw): ?string {
+            return $this->optionalText($raw($key), $max);
+        };
+        $choice = function (string $key, array $allowed, string $default) use ($raw): string {
+            $value = (string) ($raw($key) ?? $default);
+            return in_array($value, $allowed, true) ? $value : $default;
+        };
+        $date = function (string $key) use ($raw): ?string {
+            $value = trim((string) ($raw($key) ?? ''));
+            if ($value === '') {
+                return null;
+            }
+            $timestamp = strtotime($value);
+            return $timestamp === false ? null : date('Y-m-d H:i:s', $timestamp);
+        };
+
+        if ($float('cancellation_fee_percent') > 100) {
             Response::error('قيم الرسوم غير صحيحة (النسبة بين 0 و100).', 'VALIDATION_ERROR', 422);
         }
-        $cancelHours = filter_var($input['cancel_min_hours_before'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 720]]);
-        $modifyHours = filter_var($input['modify_min_hours_before'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 720]]);
-        $rescheduleHours = filter_var($input['reschedule_min_hours_before'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 720]]);
+        $maxPenalty = $floatOrNull('max_penalty');
+        $refundMax = $floatOrNull('refund_max_fee');
         return [
-            'cancellation_fee_percent' => number_format((float) $percent, 3, '.', ''),
-            'cancellation_fee_fixed' => number_format((float) $fixed, 2, '.', ''),
-            'modification_fee_amount' => number_format((float) $modify, 2, '.', ''),
-            'route_change_fee_amount' => number_format((float) $route, 2, '.', ''),
-            'reschedule_fee_amount' => number_format((float) $reschedule, 2, '.', ''),
-            'allow_cancel' => (int) (bool) ($input['allow_cancel'] ?? 1),
-            'allow_modify' => (int) (bool) ($input['allow_modify'] ?? 1),
-            'allow_route_change' => (int) (bool) ($input['allow_route_change'] ?? 1),
-            'allow_reschedule' => (int) (bool) ($input['allow_reschedule'] ?? 1),
-            'cancel_min_hours_before' => $cancelHours === false ? 0 : $cancelHours,
-            'modify_min_hours_before' => $modifyHours === false ? 0 : $modifyHours,
-            'reschedule_min_hours_before' => $rescheduleHours === false ? 0 : $rescheduleHours,
-            'terms_ar' => $this->optionalText($input['terms_ar'] ?? null, 1200),
+            'cancellation_fee_percent' => number_format($float('cancellation_fee_percent'), 3, '.', ''),
+            'cancellation_fee_fixed' => number_format($float('cancellation_fee_fixed'), 2, '.', ''),
+            'modification_fee_amount' => number_format($float('modification_fee_amount'), 2, '.', ''),
+            'route_change_fee_amount' => number_format($float('route_change_fee_amount'), 2, '.', ''),
+            'reschedule_fee_amount' => number_format($float('reschedule_fee_amount'), 2, '.', ''),
+            'allow_cancel' => $boolInt('allow_cancel'),
+            'allow_modify' => $boolInt('allow_modify'),
+            'allow_route_change' => $boolInt('allow_route_change'),
+            'allow_reschedule' => $boolInt('allow_reschedule'),
+            'cancel_min_hours_before' => $int('cancel_min_hours_before', 720),
+            'modify_min_hours_before' => $int('modify_min_hours_before', 720),
+            'reschedule_min_hours_before' => $int('reschedule_min_hours_before', 720),
+            'terms_ar' => $text('terms_ar', 1200),
+            // السياسة العامة.
+            'policy_name' => $text('policy_name', 191),
+            'policy_description' => $text('policy_description', 1000),
+            'is_active' => $boolInt('is_active'),
+            'effective_from' => $date('effective_from'),
+            'effective_to' => $date('effective_to'),
+            'currency_id' => $intOrNull('currency_id'),
+            'min_penalty' => number_format($float('min_penalty'), 2, '.', ''),
+            'max_penalty' => $maxPenalty === null ? null : number_format($maxPenalty, 2, '.', ''),
+            'requires_approval' => $boolInt('requires_approval', 0),
+            'notes_ar' => $text('notes_ar', 1000),
+            'free_period_hours' => $int('free_period_hours'),
+            'free_period_unit' => $choice('free_period_unit', ['hours', 'days'], 'hours'),
+            'cancel_calc_method' => $choice('cancel_calc_method', ['percent', 'fixed', 'both'], 'both'),
+            'allow_modify_count' => $int('allow_modify_count', 1000),
+            'modify_last_hours_before' => $int('modify_last_hours_before'),
+            'route_change_last_hours_before' => $int('route_change_last_hours_before'),
+            // سياسة عدم الحضور.
+            'no_show_enabled' => $boolInt('no_show_enabled', 0),
+            'no_show_fee_percent' => number_format($float('no_show_fee_percent'), 3, '.', ''),
+            'no_show_fee_fixed' => number_format($float('no_show_fee_fixed'), 2, '.', ''),
+            'no_show_non_refundable_percent' => number_format($float('no_show_non_refundable_percent'), 3, '.', ''),
+            'no_show_requires_approval' => $boolInt('no_show_requires_approval', 0),
+            // سياسة الاسترداد.
+            'refund_enabled' => $boolInt('refund_enabled', 0),
+            'refund_period_hours' => $int('refund_period_hours'),
+            'refund_fee_percent' => number_format($float('refund_fee_percent'), 3, '.', ''),
+            'refund_fee_fixed' => number_format($float('refund_fee_fixed'), 2, '.', ''),
+            'refund_min_fee' => number_format($float('refund_min_fee'), 2, '.', ''),
+            'refund_max_fee' => $refundMax === null ? null : number_format($refundMax, 2, '.', ''),
+            'refund_requires_approval' => $boolInt('refund_requires_approval', 0),
+            'refund_method' => $text('refund_method', 191),
+            'refund_processing_days' => $int('refund_processing_days', 365),
         ];
     }
 
@@ -969,12 +1607,43 @@ final class BookingRequestService
             'modify_min_hours_before' => (int) ($row['modify_min_hours_before'] ?? 0),
             'reschedule_min_hours_before' => (int) ($row['reschedule_min_hours_before'] ?? 0),
             'terms_ar' => $row['terms_ar'] ?? null,
+            // حقول السياسة الموسّعة (عامة + إلغاء + تعديل + مسار + عدم حضور + استرداد).
+            'policy_name' => $row['policy_name'] ?? null,
+            'policy_description' => $row['policy_description'] ?? null,
+            'is_active' => (int) ($row['is_active'] ?? 1),
+            'effective_from' => $row['effective_from'] ?? null,
+            'effective_to' => $row['effective_to'] ?? null,
+            'currency_id' => ($row['currency_id'] ?? null) === null ? null : (int) $row['currency_id'],
+            'min_penalty' => (float) ($row['min_penalty'] ?? 0),
+            'max_penalty' => ($row['max_penalty'] ?? null) === null ? null : (float) $row['max_penalty'],
+            'requires_approval' => (int) ($row['requires_approval'] ?? 0),
+            'notes_ar' => $row['notes_ar'] ?? null,
+            'free_period_hours' => (int) ($row['free_period_hours'] ?? 0),
+            'free_period_unit' => (string) ($row['free_period_unit'] ?? 'hours'),
+            'cancel_calc_method' => (string) ($row['cancel_calc_method'] ?? 'both'),
+            'allow_modify_count' => (int) ($row['allow_modify_count'] ?? 0),
+            'modify_last_hours_before' => (int) ($row['modify_last_hours_before'] ?? 0),
+            'route_change_last_hours_before' => (int) ($row['route_change_last_hours_before'] ?? 0),
+            'no_show_enabled' => (int) ($row['no_show_enabled'] ?? 0),
+            'no_show_fee_percent' => (float) ($row['no_show_fee_percent'] ?? 0),
+            'no_show_fee_fixed' => (float) ($row['no_show_fee_fixed'] ?? 0),
+            'no_show_non_refundable_percent' => (float) ($row['no_show_non_refundable_percent'] ?? 0),
+            'no_show_requires_approval' => (int) ($row['no_show_requires_approval'] ?? 0),
+            'refund_enabled' => (int) ($row['refund_enabled'] ?? 0),
+            'refund_period_hours' => (int) ($row['refund_period_hours'] ?? 0),
+            'refund_fee_percent' => (float) ($row['refund_fee_percent'] ?? 0),
+            'refund_fee_fixed' => (float) ($row['refund_fee_fixed'] ?? 0),
+            'refund_min_fee' => (float) ($row['refund_min_fee'] ?? 0),
+            'refund_max_fee' => ($row['refund_max_fee'] ?? null) === null ? null : (float) $row['refund_max_fee'],
+            'refund_requires_approval' => (int) ($row['refund_requires_approval'] ?? 0),
+            'refund_method' => $row['refund_method'] ?? null,
+            'refund_processing_days' => (int) ($row['refund_processing_days'] ?? 0),
         ];
     }
 
     private function typeLabel(string $type): string
     {
-        return ['cancel' => 'إلغاء', 'modify' => 'تعديل', 'route_change' => 'تغيير مسار', 'time_change' => 'تعديل وقت الرحلة', 'reschedule' => 'تأجيل رحلة'][$type] ?? $type;
+        return ['cancel' => 'إلغاء', 'modify' => 'تعديل', 'route_change' => 'تغيير مسار', 'time_change' => 'تعديل وقت الرحلة', 'reschedule' => 'تأجيل رحلة', 'refund' => 'استرداد مالي', 'no_show' => 'عدم حضور'][$type] ?? $type;
     }
 
     /**
@@ -997,6 +1666,14 @@ final class BookingRequestService
         $statement->execute($params);
         $row = $statement->fetch();
         return is_array($row) ? $row : null;
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function all(string $sql, array $params = []): array
+    {
+        $statement = $this->database->pdo()->prepare($sql);
+        $statement->execute($params);
+        return $statement->fetchAll();
     }
 
     /** @return array<string, mixed>|null */

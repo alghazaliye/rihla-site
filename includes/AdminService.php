@@ -18,12 +18,14 @@ final class AdminService
         $this->ensureMainRouteColumns();
         $this->ensureStationOwnershipColumns();
         $this->ensureOperationalFinanceColumns();
+        $this->ensureSubrouteOriginStationColumn();
         $this->ensureBrokerTripColumns();
         $this->ensureBusFeatureColumns();
         $this->ensureBusLayoutDesigner();
         $this->ensureCurrencyDefaultColumn();
         $this->ensureCurrencyDefaultValue();
         $this->ensureAgentCodeColumn();
+        $this->ensureAgentAccountColumn();
         $this->ensureUserAdminNotesColumn();
         $this->ensureTripPriceChangeLogTable();
         $this->ensureAdminRbacFoundation();
@@ -39,7 +41,12 @@ final class AdminService
         $companyWhere = $companyId === null ? '1=1' : 'co.id = :company_id';
         $entityWhere = $companyId === null ? '1=1' : 'entity.company_id = :company_id';
         $routeWhere = $companyId === null ? '1=1' : 'r.company_id = :company_id';
-        $stationWhere = $companyId === null ? '1=1' : '(s.company_id IS NULL OR s.company_id = :company_id OR a.company_id = :company_id)';
+        // لا يمكن تكرار اسم المعامل نفسه في استعلام واحد مع PDO::ATTR_EMULATE_PREPARES = false؛
+        // لذلك نستخدم اسمين مختلفين للقيمتين ولهما مجموعة معاملات خاصة.
+        $stationWhere = $companyId === null ? '1=1' : '(s.company_id IS NULL OR s.company_id = :station_scope_company_id OR a.company_id = :agent_scope_company_id)';
+        $stationParams = $companyId === null ? [] : ['station_scope_company_id' => $companyId, 'agent_scope_company_id' => $companyId];
+        // مدراء المحطات يرون المحطات الموقوفة أيضًا لإعادة تفعيلها؛ بقية المستخدمين لا يرون إلا النشطة.
+        $stationActiveOnly = $this->canManageStationCatalog($actor) ? '' : 's.is_active = 1 AND ';
         $subrouteWhere = $companyId === null ? '1=1' : '(sr.company_id IS NULL OR sr.company_id = :company_id)';
         $canViewInternalPrices = $this->canManageFinancialAmounts($actor);
         $subrouteCompanyAmount = $canViewInternalPrices ? 'sr.company_amount' : 'NULL AS company_amount';
@@ -49,10 +56,10 @@ final class AdminService
             'companies' => $this->all("SELECT co.id, co.trade_name, co.legal_name, co.country_id, co.city_id, co.address, co.base_currency_id, co.phone, co.email, co.latitude, co.longitude, co.logo_path, co.cover_image_path, co.status, ci.name_ar AS city_name, cu.code AS currency_code FROM companies co LEFT JOIN cities ci ON ci.id = co.city_id INNER JOIN currencies cu ON cu.id = co.base_currency_id WHERE {$companyWhere} ORDER BY co.trade_name", $params),
             'company_images' => $this->all("SELECT image.id, image.company_id, image.image_path, image.image_order, image.status, co.trade_name AS company_name FROM company_images image INNER JOIN companies co ON co.id = image.company_id WHERE {$companyWhere} ORDER BY image.company_id, image.image_order", $params),
             'routes' => $this->all("SELECT entity.id, entity.company_id, entity.code, entity.name_ar, entity.route_type, entity.journey_type, entity.status, entity.created_at, co.trade_name AS company_name, (SELECT COUNT(*) FROM route_subroute_links link WHERE link.route_id = entity.id) AS subroute_count FROM routes entity INNER JOIN companies co ON co.id = entity.company_id WHERE {$entityWhere} ORDER BY entity.created_at DESC", $params),
-            'subroutes' => $this->all("SELECT sr.id, sr.company_id, sr.origin_city_id, sr.destination_city_id, sr.currency_id, {$subrouteCompanyAmount}, sr.amount, sr.status, sr.origin_arrival_time, sr.origin_departure_time, sr.destination_arrival_time, sr.destination_departure_time, COALESCE(co.trade_name, 'مشترك') AS company_name, origin_city.name_ar AS origin_city_name, destination_city.name_ar AS destination_city_name, cu.code AS currency_code, cu.symbol_ar AS currency_symbol, (SELECT COUNT(*) FROM route_subroute_links linked WHERE linked.subroute_id = sr.id) AS linked_route_count FROM route_subroutes sr LEFT JOIN companies co ON co.id = sr.company_id INNER JOIN cities origin_city ON origin_city.id = sr.origin_city_id INNER JOIN cities destination_city ON destination_city.id = sr.destination_city_id INNER JOIN currencies cu ON cu.id = sr.currency_id WHERE {$subrouteWhere} ORDER BY COALESCE(co.trade_name, 'مشترك'), origin_city.name_ar, destination_city.name_ar", $params),
-            'route_subroute_links' => $this->all("SELECT link.route_id, link.subroute_id, link.stop_order, r.code AS route_code, r.name_ar AS route_name, origin_city.name_ar AS origin_city_name, destination_city.name_ar AS destination_city_name, sr.amount, sr.origin_arrival_time, sr.origin_departure_time, sr.destination_arrival_time, sr.destination_departure_time, cu.code AS currency_code FROM route_subroute_links link INNER JOIN routes r ON r.id = link.route_id INNER JOIN route_subroutes sr ON sr.id = link.subroute_id INNER JOIN cities origin_city ON origin_city.id = sr.origin_city_id INNER JOIN cities destination_city ON destination_city.id = sr.destination_city_id INNER JOIN currencies cu ON cu.id = sr.currency_id WHERE {$routeWhere} ORDER BY r.name_ar, link.stop_order", $params),
+            'subroutes' => $this->all("SELECT sr.id, sr.company_id, sr.origin_city_id, sr.destination_city_id, sr.origin_station_id, sr.currency_id, {$subrouteCompanyAmount}, sr.amount, sr.status, sr.origin_arrival_time, sr.origin_departure_time, sr.destination_arrival_time, sr.destination_departure_time, COALESCE(co.trade_name, 'مشترك') AS company_name, origin_city.name_ar AS origin_city_name, destination_city.name_ar AS destination_city_name, origin_station.name_ar AS origin_station_name, origin_station.address AS origin_station_address, cu.code AS currency_code, cu.symbol_ar AS currency_symbol, (SELECT COUNT(*) FROM route_subroute_links linked WHERE linked.subroute_id = sr.id) AS linked_route_count FROM route_subroutes sr LEFT JOIN companies co ON co.id = sr.company_id LEFT JOIN stations origin_station ON origin_station.id = sr.origin_station_id INNER JOIN cities origin_city ON origin_city.id = sr.origin_city_id INNER JOIN cities destination_city ON destination_city.id = sr.destination_city_id INNER JOIN currencies cu ON cu.id = sr.currency_id WHERE {$subrouteWhere} ORDER BY COALESCE(co.trade_name, 'مشترك'), origin_city.name_ar, destination_city.name_ar", $params),
+            'route_subroute_links' => $this->all("SELECT link.route_id, link.subroute_id, link.stop_order, r.code AS route_code, r.name_ar AS route_name, origin_city.name_ar AS origin_city_name, destination_city.name_ar AS destination_city_name, origin_station.name_ar AS origin_station_name, sr.amount, sr.origin_arrival_time, sr.origin_departure_time, sr.destination_arrival_time, sr.destination_departure_time, cu.code AS currency_code FROM route_subroute_links link INNER JOIN routes r ON r.id = link.route_id INNER JOIN route_subroutes sr ON sr.id = link.subroute_id LEFT JOIN stations origin_station ON origin_station.id = sr.origin_station_id INNER JOIN cities origin_city ON origin_city.id = sr.origin_city_id INNER JOIN cities destination_city ON destination_city.id = sr.destination_city_id INNER JOIN currencies cu ON cu.id = sr.currency_id WHERE {$routeWhere} ORDER BY r.name_ar, link.stop_order", $params),
             'route_stops' => $this->all("SELECT rs.id, rs.route_id, rs.station_id, r.name_ar AS route_name, s.name_ar AS station_name, c.id AS city_id, c.name_ar AS city_name, rs.stop_order, rs.arrival_offset_minutes, rs.departure_offset_minutes FROM route_stops rs INNER JOIN routes r ON r.id = rs.route_id INNER JOIN stations s ON s.id = rs.station_id INNER JOIN cities c ON c.id = s.city_id WHERE {$routeWhere} ORDER BY r.name_ar, rs.stop_order", $params),
-            'stations' => $this->all("SELECT s.id, s.city_id, s.name_ar, s.address, s.latitude, s.longitude, s.station_type, s.company_id, s.agent_id, c.name_ar AS city_name, co.trade_name AS company_name, au.full_name AS agent_name FROM stations s INNER JOIN cities c ON c.id = s.city_id LEFT JOIN companies co ON co.id = s.company_id LEFT JOIN agents a ON a.id = s.agent_id LEFT JOIN users au ON au.id = a.user_id WHERE s.is_active = 1 AND {$stationWhere} ORDER BY c.name_ar, s.name_ar", $params),
+            'stations' => $this->all("SELECT s.id, s.city_id, s.name_ar, s.address, s.latitude, s.longitude, s.station_type, s.company_id, s.agent_id, s.is_active, c.name_ar AS city_name, co.trade_name AS company_name, au.full_name AS agent_name FROM stations s INNER JOIN cities c ON c.id = s.city_id LEFT JOIN companies co ON co.id = s.company_id LEFT JOIN agents a ON a.id = s.agent_id LEFT JOIN users au ON au.id = a.user_id WHERE {$stationActiveOnly}{$stationWhere} ORDER BY c.name_ar, s.name_ar", $stationParams),
             'agents' => $this->all($companyId === null ? "SELECT a.id, a.company_id, u.full_name AS full_name, co.trade_name AS company_name FROM agents a INNER JOIN users u ON u.id = a.user_id INNER JOIN companies co ON co.id = a.company_id WHERE a.status = 'active' ORDER BY u.full_name" : "SELECT a.id, a.company_id, u.full_name AS full_name, co.trade_name AS company_name FROM agents a INNER JOIN users u ON u.id = a.user_id INNER JOIN companies co ON co.id = a.company_id WHERE a.status = 'active' AND a.company_id = :company_id ORDER BY u.full_name", $params),
             'route_segments' => $this->all("SELECT seg.id, seg.route_id, r.name_ar AS route_name, origin_station.name_ar AS origin_station, destination_station.name_ar AS destination_station, seg.origin_order, seg.destination_order FROM route_segments seg INNER JOIN routes r ON r.id = seg.route_id INNER JOIN route_stops origin_stop ON origin_stop.id = seg.origin_stop_id INNER JOIN route_stops destination_stop ON destination_stop.id = seg.destination_stop_id INNER JOIN stations origin_station ON origin_station.id = origin_stop.station_id INNER JOIN stations destination_station ON destination_station.id = destination_stop.station_id WHERE {$routeWhere} ORDER BY r.name_ar, seg.origin_order, seg.destination_order", $params),
             'buses' => $this->all("SELECT entity.id, entity.company_id, entity.name_ar, entity.bus_number, entity.plate_number, entity.bus_type, entity.is_air_conditioned, entity.has_usb_charging, entity.has_wifi, entity.has_toilet, entity.has_entertainment, entity.has_power_outlet, entity.has_seat_belts, entity.interior_image_path, entity.exterior_image_path, entity.seat_count, entity.status, co.trade_name AS company_name FROM buses entity INNER JOIN companies co ON co.id = entity.company_id WHERE {$entityWhere} AND COALESCE(entity.is_virtual, 0) = 0 ORDER BY entity.created_at DESC", $params),
@@ -277,7 +284,7 @@ final class AdminService
             foreach ($cityIds as $index => $cityId) {
                 $requestedStationId = filter_var($originStationIds[(string) $cityId] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
                 $station = $requestedStationId !== false
-                    ? $this->one($pdo, 'SELECT s.id FROM stations s LEFT JOIN agents a ON a.id = s.agent_id WHERE s.id = :station_id AND s.city_id = :city_id AND s.is_active = 1 AND (s.company_id IS NULL OR s.company_id = :company_id OR a.company_id = :company_id)', ['station_id' => $requestedStationId, 'city_id' => $cityId, 'company_id' => $companyId])
+                    ? $this->one($pdo, 'SELECT s.id FROM stations s LEFT JOIN agents a ON a.id = s.agent_id WHERE s.id = :station_id AND s.city_id = :city_id AND s.is_active = 1 AND (s.company_id IS NULL OR s.company_id = :station_scope_company_id OR a.company_id = :agent_scope_company_id)', ['station_id' => $requestedStationId, 'city_id' => $cityId, 'station_scope_company_id' => $companyId, 'agent_scope_company_id' => $companyId])
                     : $this->one($pdo, 'SELECT s.id FROM stations s WHERE s.city_id = :city_id AND s.is_active = 1 ORDER BY s.id LIMIT 1', ['city_id' => $cityId]);
                 if ($requestedStationId !== false && $station === null) {
                     Response::error('محطة الانطلاق المختارة لا تتبع المدينة المحددة أو غير نشطة.', 'VALIDATION_ERROR', 422);
@@ -542,7 +549,7 @@ final class AdminService
         $counts = [
             (int) $this->one($pdo, 'SELECT COUNT(*) AS total FROM companies WHERE city_id = :id', ['id' => $cityId])['total'],
             (int) $this->one($pdo, 'SELECT COUNT(*) AS total FROM stations WHERE city_id = :id', ['id' => $cityId])['total'],
-            (int) $this->one($pdo, 'SELECT COUNT(*) AS total FROM route_subroutes WHERE origin_city_id = :id OR destination_city_id = :id', ['id' => $cityId])['total'],
+            (int) $this->one($pdo, 'SELECT COUNT(*) AS total FROM route_subroutes WHERE origin_city_id = :origin_city_id OR destination_city_id = :destination_city_id', ['origin_city_id' => $cityId, 'destination_city_id' => $cityId])['total'],
             (int) $this->one($pdo, 'SELECT COUNT(*) AS total FROM customers WHERE city_id = :id', ['id' => $cityId])['total'],
         ];
         if (array_sum($counts) > 0) {
@@ -623,11 +630,28 @@ final class AdminService
         if (count($cities) !== 2 || $this->one($pdo, 'SELECT id FROM currencies WHERE id = :id AND is_active = 1', ['id' => $currencyId]) === null) {
             Response::error('المدينة أو العملة المختارة غير نشطة.', 'VALIDATION_ERROR', 422);
         }
-        $statement = $pdo->prepare('INSERT INTO route_subroutes (company_id, origin_city_id, destination_city_id, currency_id, company_amount, amount, origin_arrival_time, origin_departure_time, destination_arrival_time, destination_departure_time, status, created_by) VALUES (:company_id, :origin_city_id, :destination_city_id, :currency_id, :company_amount, :amount, :origin_arrival_time, :origin_departure_time, :destination_arrival_time, :destination_departure_time, :status, :created_by)');
-        $statement->execute(['company_id' => $companyId, 'origin_city_id' => $originId, 'destination_city_id' => $destinationId, 'currency_id' => $currencyId, 'company_amount' => $companyAmount, 'amount' => $amount, 'origin_arrival_time' => $times['origin_arrival_time'], 'origin_departure_time' => $times['origin_departure_time'], 'destination_arrival_time' => $times['destination_arrival_time'], 'destination_departure_time' => $times['destination_departure_time'], 'status' => $status, 'created_by' => $actor['id']]);
+        $originStationId = $this->resolveOriginStationId($input, $pdo, $originId);
+        $statement = $pdo->prepare('INSERT INTO route_subroutes (company_id, origin_city_id, destination_city_id, origin_station_id, currency_id, company_amount, amount, origin_arrival_time, origin_departure_time, destination_arrival_time, destination_departure_time, status, created_by) VALUES (:company_id, :origin_city_id, :destination_city_id, :origin_station_id, :currency_id, :company_amount, :amount, :origin_arrival_time, :origin_departure_time, :destination_arrival_time, :destination_departure_time, :status, :created_by)');
+        $statement->execute(['company_id' => $companyId, 'origin_city_id' => $originId, 'destination_city_id' => $destinationId, 'origin_station_id' => $originStationId, 'currency_id' => $currencyId, 'company_amount' => $companyAmount, 'amount' => $amount, 'origin_arrival_time' => $times['origin_arrival_time'], 'origin_departure_time' => $times['origin_departure_time'], 'destination_arrival_time' => $times['destination_arrival_time'], 'destination_departure_time' => $times['destination_departure_time'], 'status' => $status, 'created_by' => $actor['id']]);
         $id = (int) $pdo->lastInsertId();
-        $this->audit->log((int) $actor['id'], $companyId, 'subroute_created', 'route_subroute', $id, null, ['origin_city_id' => $originId, 'destination_city_id' => $destinationId, 'company_amount' => $companyAmount, 'amount' => $amount, 'currency_id' => $currencyId, 'times' => $times]);
-        return ['id' => $id, 'company_id' => $companyId, 'origin_city_id' => $originId, 'destination_city_id' => $destinationId, 'currency_id' => $currencyId, 'company_amount' => $companyAmount, 'amount' => $amount, 'status' => $status] + $times;
+        $this->audit->log((int) $actor['id'], $companyId, 'subroute_created', 'route_subroute', $id, null, ['origin_city_id' => $originId, 'destination_city_id' => $destinationId, 'origin_station_id' => $originStationId, 'company_amount' => $companyAmount, 'amount' => $amount, 'currency_id' => $currencyId, 'times' => $times]);
+        return ['id' => $id, 'company_id' => $companyId, 'origin_city_id' => $originId, 'destination_city_id' => $destinationId, 'origin_station_id' => $originStationId, 'currency_id' => $currencyId, 'company_amount' => $companyAmount, 'amount' => $amount, 'status' => $status] + $times;
+    }
+
+    /** يتحقق من محطة الانطلاق المختارة ويعيد معرّفها أو null عند عدم التحديد. */
+    private function resolveOriginStationId(array $input, PDO $pdo, int $originCityId): ?int
+    {
+        if (!isset($input['origin_station_id']) || $input['origin_station_id'] === '' || $input['origin_station_id'] === null) {
+            return null;
+        }
+        $stationId = filter_var($input['origin_station_id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($stationId === false) {
+            Response::error('المحطة المختارة غير صالحة.', 'VALIDATION_ERROR', 422);
+        }
+        if ($this->one($pdo, 'SELECT id FROM stations WHERE id = :id AND city_id = :city_id AND is_active = 1', ['id' => $stationId, 'city_id' => $originCityId]) === null) {
+            Response::error('المحطة المختارة لا تنتمي إلى مدينة الانطلاق أو أنها موقوفة.', 'VALIDATION_ERROR', 422);
+        }
+        return (int) $stationId;
     }
 
     /** @return array<string, mixed> */
@@ -779,10 +803,11 @@ final class AdminService
             Response::error('اختر مدينتين مختلفتين مع العملة وسعري الشركة والبيع.', 'VALIDATION_ERROR', 422);
         }
         $times = $this->subrouteTimes($input);
-        $statement = $pdo->prepare('UPDATE route_subroutes SET origin_city_id = :origin_city_id, destination_city_id = :destination_city_id, currency_id = :currency_id, company_amount = :company_amount, amount = :amount, origin_arrival_time = :origin_arrival_time, origin_departure_time = :origin_departure_time, destination_arrival_time = :destination_arrival_time, destination_departure_time = :destination_departure_time, status = :status WHERE id = :id');
-        $statement->execute(['origin_city_id' => $originId, 'destination_city_id' => $destinationId, 'currency_id' => $currencyId, 'company_amount' => $companyAmount, 'amount' => $amount, 'origin_arrival_time' => $times['origin_arrival_time'], 'origin_departure_time' => $times['origin_departure_time'], 'destination_arrival_time' => $times['destination_arrival_time'], 'destination_departure_time' => $times['destination_departure_time'], 'status' => $status, 'id' => $subrouteId]);
-        $this->audit->log((int) $actor['id'], $existing['company_id'] === null ? null : (int) $existing['company_id'], 'subroute_updated', 'route_subroute', $subrouteId, null, ['company_amount' => $companyAmount, 'amount' => $amount, 'status' => $status, 'times' => $times]);
-        return ['id' => $subrouteId, 'company_amount' => $companyAmount, 'amount' => $amount, 'status' => $status] + $times;
+        $originStationId = $this->resolveOriginStationId($input, $pdo, $originId);
+        $statement = $pdo->prepare('UPDATE route_subroutes SET origin_city_id = :origin_city_id, destination_city_id = :destination_city_id, origin_station_id = :origin_station_id, currency_id = :currency_id, company_amount = :company_amount, amount = :amount, origin_arrival_time = :origin_arrival_time, origin_departure_time = :origin_departure_time, destination_arrival_time = :destination_arrival_time, destination_departure_time = :destination_departure_time, status = :status WHERE id = :id');
+        $statement->execute(['origin_city_id' => $originId, 'destination_city_id' => $destinationId, 'origin_station_id' => $originStationId, 'currency_id' => $currencyId, 'company_amount' => $companyAmount, 'amount' => $amount, 'origin_arrival_time' => $times['origin_arrival_time'], 'origin_departure_time' => $times['origin_departure_time'], 'destination_arrival_time' => $times['destination_arrival_time'], 'destination_departure_time' => $times['destination_departure_time'], 'status' => $status, 'id' => $subrouteId]);
+        $this->audit->log((int) $actor['id'], $existing['company_id'] === null ? null : (int) $existing['company_id'], 'subroute_updated', 'route_subroute', $subrouteId, null, ['company_amount' => $companyAmount, 'amount' => $amount, 'origin_station_id' => $originStationId, 'status' => $status, 'times' => $times]);
+        return ['id' => $subrouteId, 'origin_station_id' => $originStationId, 'company_amount' => $companyAmount, 'amount' => $amount, 'status' => $status] + $times;
     }
 
     /** @return array<string, mixed> */
@@ -1399,9 +1424,10 @@ final class AdminService
                 $pdo->prepare('UPDATE trips SET status = ? WHERE id IN (' . implode(',', array_fill(0, count($tripIds), '?')) . ')')->execute(array_merge([$prepared['status']], $tripIds));
             } elseif ($prepared['action'] === 'reschedule') {
                 $shift = $prepared['shift_minutes'];
-                $statement = $pdo->prepare('UPDATE trips SET departure_at = DATE_ADD(departure_at, INTERVAL :shift MINUTE), arrival_at = DATE_ADD(arrival_at, INTERVAL :shift MINUTE), booking_close_at = DATE_ADD(booking_close_at, INTERVAL :shift MINUTE) WHERE id = :id');
+                // لا يمكن تكرار :shift في الاستعلام نفسه مع PDO::ATTR_EMULATE_PREPARES = false؛ نستخدم اسمًا لكل عمود.
+                $statement = $pdo->prepare('UPDATE trips SET departure_at = DATE_ADD(departure_at, INTERVAL :shift_departure MINUTE), arrival_at = DATE_ADD(arrival_at, INTERVAL :shift_arrival MINUTE), booking_close_at = DATE_ADD(booking_close_at, INTERVAL :shift_close MINUTE) WHERE id = :id');
                 foreach ($lockedTrips as $trip) {
-                    $statement->execute(['shift' => $shift, 'id' => $trip['id']]);
+                    $statement->execute(['shift_departure' => $shift, 'shift_arrival' => $shift, 'shift_close' => $shift, 'id' => $trip['id']]);
                 }
             } else {
                 $bus = $this->one($pdo, 'SELECT id, company_id FROM buses WHERE id = :id AND status = \'active\' FOR UPDATE', ['id' => $prepared['bus_id']]);
@@ -1500,7 +1526,8 @@ final class AdminService
             Response::error('الرحلة غير موجودة.', 'NOT_FOUND', 404);
         }
         $companyId = $this->companyScope($actor, $trip['company_id']);
-        $tripHasBookings = (int) $this->one($pdo, 'SELECT COUNT(*) AS total FROM bookings WHERE trip_id = :id', ['id' => $tripId])['total'] > 0;
+        // يُعتبر الحجز مرتبطًا فقط إذا كان فعّالًا (غير ملغى/مرفوض/منتهٍ)، بما يوافق ما تعرضه الواجهة في booked_seats.
+        $tripHasBookings = (int) $this->one($pdo, "SELECT COUNT(*) AS total FROM bookings WHERE trip_id = :id AND status NOT IN ('cancelled', 'rejected', 'expired')", ['id' => $tripId])['total'] > 0;
         $agentCommissionType = in_array($input['agent_commission_type'] ?? null, ['percentage', 'fixed'], true) ? (string) $input['agent_commission_type'] : null;
         $agentCommissionValue = trim((string) ($input['agent_commission_value'] ?? '')) === '' ? null : filter_var($input['agent_commission_value'], FILTER_VALIDATE_FLOAT, ['options' => ['min_range' => 0, 'max_range' => 999999999]]);
         if ($agentCommissionValue === false || ($agentCommissionValue !== null && $agentCommissionType === null) || ($agentCommissionType === 'percentage' && $agentCommissionValue !== null && $agentCommissionValue > 100)) {
@@ -1897,6 +1924,105 @@ final class AdminService
         return ['id' => $id, 'type' => $type, 'deleted' => true];
     }
 
+    /** صلاحية إدارة شاشة محطات التشغيل (نفس صلاحية إضافة المحطات). */
+    private function canManageStationCatalog(array $actor): bool
+    {
+        return $this->isSuperAdmin($actor) || in_array('manage_routes', $actor['permissions'] ?? [], true);
+    }
+
+    /** يوحّد التحقق من بيانات المحطة ويجهّز قيم الحفظ (الاسم، المدينة، المالك، العنوان، الإحداثيات). */
+    private function stationPayload(array $input, PDO $pdo): array
+    {
+        $cityId = filter_var($input['city_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $name = Security::cleanText($input['name_ar'] ?? '', 180);
+        if ($cityId === false || mb_strlen($name) < 2) {
+            Response::error('اسم المحطة ومدينتها مطلوبان.', 'VALIDATION_ERROR', 422);
+        }
+        if ($this->one($pdo, 'SELECT id FROM cities WHERE id = :id', ['id' => $cityId]) === null) {
+            Response::error('مدينة المحطة غير موجودة.', 'VALIDATION_ERROR', 422);
+        }
+        $stationType = ($input['station_type'] ?? 'company') === 'agent' ? 'agent' : 'company';
+        $ownerId = filter_var($input['owner_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($ownerId === false) {
+            Response::error('اختر الشركة أو الوكيل المرتبط بالمحطة.', 'VALIDATION_ERROR', 422);
+        }
+        if ($stationType === 'company' && $this->one($pdo, "SELECT id FROM companies WHERE id = :id AND status = 'active'", ['id' => $ownerId]) === null) {
+            Response::error('الشركة المرتبطة بالمحطة غير موجودة أو غير نشطة.', 'VALIDATION_ERROR', 422);
+        }
+        if ($stationType === 'agent' && $this->one($pdo, 'SELECT id FROM agents WHERE id = :id AND status = \'active\'', ['id' => $ownerId]) === null) {
+            Response::error('الوكيل المرتبط بالمحطة غير موجود أو غير نشط.', 'VALIDATION_ERROR', 422);
+        }
+        $coordinates = $this->coordinates($input);
+        return [
+            'city_id' => (int) $cityId,
+            'name_ar' => $name,
+            'address' => trim((string) ($input['address'] ?? '')) !== '' ? Security::cleanText($input['address'], 400) : null,
+            'latitude' => $coordinates['latitude'],
+            'longitude' => $coordinates['longitude'],
+            'station_type' => $stationType,
+            'company_id' => $stationType === 'company' ? (int) $ownerId : null,
+            'agent_id' => $stationType === 'agent' ? (int) $ownerId : null,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public function updateStation(array $actor, int $stationId, array $input): array
+    {
+        if (!$this->canManageStationCatalog($actor)) {
+            Response::error('لا تملك صلاحية إدارة المحطات.', 'FORBIDDEN', 403);
+        }
+        $pdo = $this->database->pdo();
+        $existing = $this->one($pdo, 'SELECT id, name_ar, is_active FROM stations WHERE id = :id', ['id' => $stationId]);
+        if ($existing === null) {
+            Response::error('المحطة غير موجودة.', 'NOT_FOUND', 404);
+        }
+        $values = $this->stationPayload($input, $pdo);
+        $pdo->prepare('UPDATE stations SET city_id = :city_id, name_ar = :name_ar, address = :address, latitude = :latitude, longitude = :longitude, station_type = :station_type, company_id = :company_id, agent_id = :agent_id WHERE id = :id')
+            ->execute($values + ['id' => $stationId]);
+        $this->audit->log((int) $actor['id'], $values['company_id'], 'station_updated', 'station', $stationId, $existing, $values);
+        return $values + ['id' => $stationId, 'status' => (int) $existing['is_active'] === 1 ? 'active' : 'inactive'];
+    }
+
+    /** @return array<string, mixed> */
+    public function updateStationStatus(array $actor, int $stationId, array $input): array
+    {
+        if (!$this->canManageStationCatalog($actor)) {
+            Response::error('لا تملك صلاحية إدارة المحطات.', 'FORBIDDEN', 403);
+        }
+        $status = (string) ($input['status'] ?? '');
+        if (!in_array($status, ['active', 'inactive'], true)) {
+            Response::error('حالة المحطة غير صالحة.', 'VALIDATION_ERROR', 422);
+        }
+        $pdo = $this->database->pdo();
+        if ($this->one($pdo, 'SELECT id FROM stations WHERE id = :id', ['id' => $stationId]) === null) {
+            Response::error('المحطة غير موجودة.', 'NOT_FOUND', 404);
+        }
+        $pdo->prepare('UPDATE stations SET is_active = :is_active WHERE id = :id')->execute(['is_active' => $status === 'active' ? 1 : 0, 'id' => $stationId]);
+        $this->audit->log((int) $actor['id'], null, 'station_status_updated', 'station', $stationId, null, ['status' => $status]);
+        return ['id' => $stationId, 'status' => $status];
+    }
+
+    /** @return array<string, mixed> */
+    public function deleteStation(array $actor, int $stationId): array
+    {
+        if (!$this->canManageStationCatalog($actor)) {
+            Response::error('لا تملك صلاحية إدارة المحطات.', 'FORBIDDEN', 403);
+        }
+        $pdo = $this->database->pdo();
+        $station = $this->one($pdo, 'SELECT id, name_ar FROM stations WHERE id = :id', ['id' => $stationId]);
+        if ($station === null) {
+            Response::error('المحطة غير موجودة.', 'NOT_FOUND', 404);
+        }
+        $blocking = (int) $this->one($pdo, 'SELECT COUNT(*) AS total FROM route_stops WHERE station_id = :id', ['id' => $stationId])['total']
+            + (int) $this->one($pdo, 'SELECT COUNT(*) AS total FROM route_subroutes WHERE origin_station_id = :id', ['id' => $stationId])['total'];
+        if ($blocking > 0) {
+            Response::error('لا يمكن حذف محطة مرتبطة بمسارات أو مسارات فرعية. أوقف المحطة بدلًا من الحذف.', 'DEPENDENCY_EXISTS', 409);
+        }
+        $this->audit->log((int) $actor['id'], null, 'station_deleted', 'station', $stationId, $station, []);
+        $pdo->prepare('DELETE FROM stations WHERE id = :id')->execute(['id' => $stationId]);
+        return ['id' => $stationId, 'deleted' => true];
+    }
+
     /**
      * يعيد أسماء الكيانات التشغيلية التي تستخدم العملة (لمنع حذفها دون قصد).
      *
@@ -2262,7 +2388,7 @@ final class AdminService
         }
         $agentWhere = $isSuper ? '' : ' WHERE a.company_id = :company_id';
         $agentParams = $isSuper ? [] : ['company_id' => (int) ($actor['company_id'] ?? 0)];
-        $agents = $this->allPdo($pdo, "SELECT a.id, a.user_id, a.agent_code, a.company_id, a.country_id, a.latitude, a.longitude, u.username, a.commission_type, a.commission_value, a.status AS agent_status, a.credit_enabled, a.block_at_minimum_balance, (SELECT w.currency_id FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS wallet_currency_id, (SELECT w.credit_limit FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS credit_limit, (SELECT w.minimum_balance FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS minimum_balance, (SELECT w.balance FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS wallet_balance, (SELECT w.used_debt FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS used_debt, (SELECT GREATEST(0, w.balance - IF(a.block_at_minimum_balance = 1, w.minimum_balance, 0)) + IF(a.credit_enabled = 1, GREATEST(0, w.credit_limit - w.used_debt), 0) FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS booking_available, u.full_name, u.email, u.phone, u.status AS user_status, co.trade_name AS company_name, c.name_ar AS country_name FROM agents a INNER JOIN users u ON u.id = a.user_id INNER JOIN companies co ON co.id = a.company_id INNER JOIN countries c ON c.id = a.country_id{$agentWhere} ORDER BY u.full_name", $agentParams);
+        $agents = $this->allPdo($pdo, "SELECT a.id, a.user_id, a.agent_code, a.account_id, a.company_id, a.country_id, a.latitude, a.longitude, u.username, a.commission_type, a.commission_value, a.status AS agent_status, a.credit_enabled, a.block_at_minimum_balance, (SELECT ac.account_code FROM accounts ac WHERE ac.id = a.account_id) AS agent_account_number, (SELECT w.currency_id FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS wallet_currency_id, (SELECT w.credit_limit FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS credit_limit, (SELECT w.minimum_balance FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS minimum_balance, (SELECT w.balance FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS wallet_balance, (SELECT w.used_debt FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS used_debt, (SELECT GREATEST(0, w.balance - IF(a.block_at_minimum_balance = 1, w.minimum_balance, 0)) + IF(a.credit_enabled = 1, GREATEST(0, w.credit_limit - w.used_debt), 0) FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS booking_available, u.full_name, u.email, u.phone, u.status AS user_status, co.trade_name AS company_name, c.name_ar AS country_name FROM agents a INNER JOIN users u ON u.id = a.user_id INNER JOIN companies co ON co.id = a.company_id INNER JOIN countries c ON c.id = a.country_id{$agentWhere} ORDER BY u.full_name", $agentParams);
         // عزل العملاء: يُعرض العميل للشركة فقط إذا كانت له حجوزات عائدة إليها،
         // وللوكيل فقط إذا كانت له حجوزات مسجّلة باسمه. مدير النظام يرى الجميع.
         if ($isSuper) {
@@ -2394,7 +2520,9 @@ final class AdminService
                 ]);
                 $agentId = (int) $pdo->lastInsertId();
                 $pdo->prepare('INSERT INTO agent_wallets (agent_id, currency_id) VALUES (:agent_id, :currency_id)')->execute(['agent_id' => $agentId, 'currency_id' => $currencyId]);
-                $profile = ['agent_id' => $agentId, 'agent_code' => $agentCode];
+                // رقم حساب تلقائي من ستة أرقام يُنشأ في شجرة الحسابات ويُربط بالوكيل (يظهر في العرض فقط).
+                $agentAccountCode = $this->createAgentAccount($pdo, $agentId, $companyId === null ? null : (int) $companyId, $currencyId, $fullName);
+                $profile = ['agent_id' => $agentId, 'agent_code' => $agentCode, 'agent_account_code' => $agentAccountCode];
             } elseif ($roleCode === 'customer') {
                 $pdo->prepare('INSERT INTO customers (user_id, country_id, city_id) VALUES (:user_id, :country_id, :city_id)')->execute(['user_id' => $userId, 'country_id' => $countryId, 'city_id' => $cityId]);
                 $profile = ['customer_user_id' => $userId];
@@ -2944,6 +3072,75 @@ final class AdminService
         $this->database->ensureColumn('agents', 'agent_code', "ALTER TABLE agents ADD COLUMN agent_code CHAR(10) NULL AFTER user_id, ADD UNIQUE KEY uq_agents_agent_code (agent_code)");
     }
 
+    private function ensureAgentAccountColumn(): void
+    {
+        $this->database->ensureColumn('agents', 'account_id', 'ALTER TABLE agents ADD COLUMN account_id BIGINT UNSIGNED NULL AFTER agent_code');
+        try {
+            $this->backfillAgentAccounts();
+        } catch (\Throwable $exception) {
+            // لا نُفشل تحميل الخدمة إن تعذّر توليد حسابات الوكلاء المسبقين.
+        }
+    }
+
+    /**
+     * يولّد رقم حساب فريدًا من ستة أرقام ضمن نطاق الشركة والعملة (مفتاح accounts الفريد).
+     */
+    private function generateAgentAccountCode(PDO $pdo, int $companyId, int $currencyId): string
+    {
+        for ($attempt = 0; $attempt < 120; $attempt++) {
+            $code = (string) random_int(100000, 999999);
+            $exists = $this->one($pdo, 'SELECT id FROM accounts WHERE company_id = :company_id AND currency_id = :currency_id AND account_code = :code LIMIT 1', ['company_id' => $companyId, 'currency_id' => $currencyId, 'code' => $code]);
+            if ($exists === null) {
+                return $code;
+            }
+        }
+        $row = $this->one($pdo, 'SELECT MAX(CAST(account_code AS UNSIGNED)) AS max_code FROM accounts WHERE company_id = :company_id AND currency_id = :currency_id AND account_code REGEXP \'^[0-9]{6}$\'', ['company_id' => $companyId, 'currency_id' => $currencyId]);
+        $next = max(100000, (int) ($row['max_code'] ?? 0) + 1);
+        return (string) min($next, 999999);
+    }
+
+    /**
+     * ينشئ حسابًا فعليًا في شجرة الحسابات للوكيل (ذمم الوكلاء) ويربطه بسجل الوكيل.
+     * يعيد رقم الحساب المكوّن من ستة أرقام، أو null إن تعذّر التوليد (وكيل بلا شركة/عملة).
+     */
+    private function createAgentAccount(PDO $pdo, int $agentId, ?int $companyId, ?int $currencyId, string $agentName): ?string
+    {
+        // حساب شجرة الحسابات يشترط شركة وعملة صالحتين؛ نتخطى وكيل النظام (بلا شركة) بدل إدراج صف بمعرّف 0.
+        if ($companyId === null || $companyId <= 0 || $currencyId === null || $currencyId <= 0) {
+            return null;
+        }
+        $code = $this->generateAgentAccountCode($pdo, $companyId, $currencyId);
+        $pdo->prepare('INSERT INTO accounts (company_id, currency_id, account_code, name_ar, account_type, current_balance, is_active) VALUES (:company_id, :currency_id, :account_code, :name_ar, \'asset\', 0, 1)')->execute([
+            'company_id' => $companyId,
+            'currency_id' => $currencyId,
+            'account_code' => $code,
+            'name_ar' => 'ذمم الوكيل — ' . ($agentName === '' ? 'وكيل' : $agentName),
+        ]);
+        $accountId = (int) $pdo->lastInsertId();
+        $pdo->prepare('UPDATE agents SET account_id = :account_id WHERE id = :id')->execute(['account_id' => $accountId, 'id' => $agentId]);
+        return $code;
+    }
+
+    /**
+     * يمنح حسابات في شجرة الحسابات للوكلاء القدامى الذين لا يملكون رقم حساب بعد.
+     */
+    private function backfillAgentAccounts(): void
+    {
+        $pdo = $this->database->pdo();
+        $agents = $this->allPdo($pdo, 'SELECT a.id, a.company_id, u.full_name, (SELECT w.currency_id FROM agent_wallets w WHERE w.agent_id = a.id ORDER BY w.id LIMIT 1) AS currency_id FROM agents a INNER JOIN users u ON u.id = a.user_id WHERE a.account_id IS NULL', []);
+        foreach ($agents as $agent) {
+            $currencyId = (int) ($agent['currency_id'] ?? 0);
+            if ($currencyId <= 0) {
+                continue;
+            }
+            try {
+                $this->createAgentAccount($pdo, (int) $agent['id'], $agent['company_id'] === null ? null : (int) $agent['company_id'], $currencyId, (string) $agent['full_name']);
+            } catch (\Throwable $exception) {
+                // نتجاهل الوكيل المتعذّر ونتابع البقية.
+            }
+        }
+    }
+
     private function ensureUserAdminNotesColumn(): void
     {
         $this->database->ensureColumn('users', 'admin_notes', "ALTER TABLE users ADD COLUMN admin_notes VARCHAR(500) NULL");
@@ -3019,7 +3216,7 @@ final class AdminService
         foreach ($cityIds as $index => $cityId) {
             $requestedStationId = filter_var($originStationIds[(string) $cityId] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
             $station = $requestedStationId !== false
-                ? $this->one($pdo, 'SELECT s.id FROM stations s LEFT JOIN agents a ON a.id = s.agent_id WHERE s.id = :station_id AND s.city_id = :city_id AND s.is_active = 1 AND (s.company_id IS NULL OR s.company_id = :company_id OR a.company_id = :company_id)', ['station_id' => $requestedStationId, 'city_id' => $cityId, 'company_id' => $companyId])
+                ? $this->one($pdo, 'SELECT s.id FROM stations s LEFT JOIN agents a ON a.id = s.agent_id WHERE s.id = :station_id AND s.city_id = :city_id AND s.is_active = 1 AND (s.company_id IS NULL OR s.company_id = :station_scope_company_id OR a.company_id = :agent_scope_company_id)', ['station_id' => $requestedStationId, 'city_id' => $cityId, 'station_scope_company_id' => $companyId, 'agent_scope_company_id' => $companyId])
                 : $this->one($pdo, 'SELECT s.id FROM stations s WHERE s.city_id = :city_id AND s.is_active = 1 ORDER BY s.id LIMIT 1', ['city_id' => $cityId]);
             if ($requestedStationId !== false && $station === null) {
                 Response::error('محطة الانطلاق المختارة لا تتبع المدينة المحددة أو غير نشطة.', 'VALIDATION_ERROR', 422);
@@ -3257,6 +3454,12 @@ final class AdminService
         foreach ($columns as [$table, $column, $definition]) {
             $this->database->ensureColumn($table, $column, "ALTER TABLE `{$table}` ADD COLUMN `{$column}` {$definition}");
         }
+    }
+
+    /** يضيف عمود محطة الانطلاق للمسار الفرعي (اختياري، يُربط بمدينة الانطلاق). */
+    private function ensureSubrouteOriginStationColumn(): void
+    {
+        $this->database->ensureColumn('route_subroutes', 'origin_station_id', 'ALTER TABLE `route_subroutes` ADD COLUMN `origin_station_id` BIGINT UNSIGNED NULL AFTER `destination_city_id`');
     }
 
     /** @return list<int> */

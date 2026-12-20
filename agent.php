@@ -47,7 +47,7 @@ $agentRoles = is_array($agentUser['roles'] ?? null) ? $agentUser['roles'] : [];
 if (!in_array('agent', $agentRoles, true)) {
   http_response_code(403);
   header('Cache-Control: no-store, private');
-  $forbiddenCss = Security::escape($agentBasePath) . '/assets/css/apple-liquid-glass.css?v=20261215-02';
+  $forbiddenCss = Security::escape($agentBasePath) . '/assets/css/apple-liquid-glass.css?v=20261220-02';
   $forbiddenJs = Security::escape($agentBasePath) . '/assets/js/apple-ui.js?v=20261212-02';
 ?>
   <!doctype html>
@@ -99,10 +99,10 @@ $bootstrapCss = (string) ($languageContext['bootstrap_css'] ?? 'https://cdn.jsde
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="<?= Security::escape($bootstrapCss) ?>">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="<?= Security::escape($agentBasePath) ?>/assets/css/app.css?v=20261216-08">
+  <link rel="stylesheet" href="<?= Security::escape($agentBasePath) ?>/assets/css/app.css?v=20261220-01">
   <link rel="stylesheet" href="<?= Security::escape($agentBasePath) ?>/assets/css/design-system.css?v=20261209-01">
   <link rel="stylesheet" href="<?= Security::escape($agentBasePath) ?>/assets/css/public-template.css?v=20261212-04">
-  <link rel="stylesheet" href="<?= Security::escape($agentBasePath) ?>/assets/css/apple-liquid-glass.css?v=20261215-02">
+  <link rel="stylesheet" href="<?= Security::escape($agentBasePath) ?>/assets/css/apple-liquid-glass.css?v=20261220-02">
   <style>
     /* تضمين نموذج البحث وبطاقات الرحلات العامة داخل قسم حجز رحلة جديدة في لوحة الوكيل
        دون التأثير على بقية مكوّنات اللوحة (النموذج مُقيّد داخل .agent-public-embed). */
@@ -146,7 +146,7 @@ $bootstrapCss = (string) ($languageContext['bootstrap_css'] ?? 'https://cdn.jsde
   <script src="<?= Security::escape($agentBasePath) ?>/assets/js/qrcode-compat.js?v=1" defer></script>
   <script src="<?= Security::escape($agentBasePath) ?>/assets/js/public-template.js?v=20261215-04" defer></script>
   <script src="<?= Security::escape($agentBasePath) ?>/assets/js/i18n.js?v=20261212-01" defer></script>
-  <script src="<?= Security::escape($agentBasePath) ?>/assets/js/app.js?v=20261219-05" defer></script>
+  <script src="<?= Security::escape($agentBasePath) ?>/assets/js/app.js?v=20261220-03" defer></script>
 </body>
 
 </html>

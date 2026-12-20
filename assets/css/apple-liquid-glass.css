@@ -2698,6 +2698,615 @@ body.dashboard-page .login-gate {
   color: var(--apple-text) !important;
 }
 
+/* ==========================================================================
+   لوحة الإدارة — مظهر مسطّح عملي (إزالة نمط Apple الزجاجي من شاشات الإدارة)
+   لا يؤثر على الواجهة العامة ولا بوابة العميل ولا لوحة الوكيل؛
+   كل القواعد مقيّدة بـ body.dashboard-page (صفحات لوحة الإدارة فقط).
+   ========================================================================== */
+
+/* 1) لوحة ألوان مسطّحة للإدارة: أسطح صلبة، حواف صغيرة، بلا زجاج أو تدرّجات Apple. */
+body.dashboard-page {
+  --flat-bg: #eef2f6;
+  --flat-card: #ffffff;
+  --flat-soft: #f4f7fa;
+  --flat-line: #dbe3ec;
+  --flat-line-strong: #c6d3e1;
+  --flat-text: #1f3550;
+  --flat-muted: #6d7e92;
+  --flat-primary: #2563a6;
+  --flat-primary-hover: #1d4f86;
+  --flat-navy: #142d4c;
+  --flat-navy-2: #0d2139;
+  --flat-danger: #b3261e;
+  --flat-success: #1f7a4d;
+  --flat-warning: #b26a00;
+  --flat-shadow: 0 2px 8px rgba(24, 50, 79, 0.07);
+  --flat-shadow-lg: 0 10px 26px rgba(24, 50, 79, 0.16);
+  --flat-radius: 8px;
+  background-color: var(--flat-bg) !important;
+  background-image: none !important;
+  color: var(--flat-text) !important;
+}
+
+html[data-theme="dark"] body.dashboard-page,
+body.dashboard-page[data-theme="dark"] {
+  --flat-bg: #111b29;
+  --flat-card: #1b293b;
+  --flat-soft: #22334a;
+  --flat-line: #34475d;
+  --flat-line-strong: #3f5570;
+  --flat-text: #e7eef7;
+  --flat-muted: #aab8c8;
+  --flat-primary: #3d82c9;
+  --flat-primary-hover: #4b93da;
+  --flat-danger: #e0685f;
+  --flat-success: #54b487;
+  --flat-warning: #d69742;
+  --flat-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+  --flat-shadow-lg: 0 12px 30px rgba(0, 0, 0, 0.4);
+  background-color: #111b29 !important;
+  background-image: none !important;
+  color: #e7eef7 !important;
+}
+
+/* 2) تحييد رموز التصميم الزجاجي (Apple) داخل الإدارة دون حذف مصادرها. */
+body.dashboard-page,
+body.dashboard-page .template-dashboard {
+  --apple-bg: var(--flat-bg) !important;
+  --apple-bg-elevated: var(--flat-card) !important;
+  --apple-glass-bg: var(--flat-card) !important;
+  --apple-glass-strong: var(--flat-card) !important;
+  --apple-glass-subtle: var(--flat-soft) !important;
+  --apple-glass-input: var(--flat-card) !important;
+  --apple-glass-hover: var(--flat-soft) !important;
+  --apple-sidebar-bg: var(--flat-navy) !important;
+  --apple-text: var(--flat-text) !important;
+  --apple-text-secondary: var(--flat-text) !important;
+  --apple-text-muted: var(--flat-muted) !important;
+  --apple-text-tertiary: var(--flat-muted) !important;
+  --apple-border: var(--flat-line) !important;
+  --apple-border-strong: var(--flat-line-strong) !important;
+  --apple-glass-rim: transparent !important;
+  --apple-glass-rim-bottom: transparent !important;
+  --apple-blue: var(--flat-primary) !important;
+  --apple-blue-hover: var(--flat-primary-hover) !important;
+  --apple-blue-deep: var(--flat-primary-hover) !important;
+  --apple-green: var(--flat-success) !important;
+  --apple-green-vivid: var(--flat-success) !important;
+  --apple-orange: var(--flat-warning) !important;
+  --apple-orange-vivid: var(--flat-warning) !important;
+  --apple-red: var(--flat-danger) !important;
+  --apple-red-vivid: var(--flat-danger) !important;
+  --apple-blur: none !important;
+  --apple-blur-heavy: none !important;
+  --apple-radius-sm: 6px !important;
+  --apple-radius-md: 8px !important;
+  --apple-radius-lg: 10px !important;
+  --apple-radius-xl: 12px !important;
+  --apple-shadow-xs: 0 1px 2px rgba(24, 50, 79, 0.06) !important;
+  --apple-shadow-sm: var(--flat-shadow) !important;
+  --apple-shadow-md: var(--flat-shadow) !important;
+  --apple-shadow-lg: var(--flat-shadow-lg) !important;
+  --apple-shadow-blue: none !important;
+  --apple-focus-ring: 0 0 0 3px rgba(37, 99, 166, 0.22) !important;
+  --apple-font: "IBM Plex Sans Arabic", Tajawal, system-ui, sans-serif !important;
+  --ui-bg: var(--flat-bg) !important;
+  --ui-surface: var(--flat-card) !important;
+  --ui-solid: var(--flat-card) !important;
+  --ui-text: var(--flat-text) !important;
+  --ui-muted: var(--flat-muted) !important;
+  --ui-line: var(--flat-line) !important;
+  --ui-blue: var(--flat-primary) !important;
+  --ui-green: var(--flat-success) !important;
+  --ui-orange: var(--flat-warning) !important;
+  --ui-red: var(--flat-danger) !important;
+  --ui-radius: var(--flat-radius) !important;
+  --ui-shadow: var(--flat-shadow) !important;
+  /* جسور المتغيّرات القديمة التي تعتمد عليها ملفات الإدارة الأخرى */
+  --primary: var(--flat-primary) !important;
+  --primary-rgb: 37, 99, 166 !important;
+  --bg-main: var(--flat-bg) !important;
+  --bg-card: var(--flat-card) !important;
+  --text-main: var(--flat-text) !important;
+  --text-muted: var(--flat-muted) !important;
+  --border: var(--flat-line) !important;
+  --border-color: var(--flat-line) !important;
+}
+
+/* 3) إيقاف كل تأثيرات الزجاج الضبابي داخل الإدارة. */
+body.dashboard-page,
+body.dashboard-page * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* 4) الشريط الجانبي: كحلي صلب بدل الزجاج الأبيض الشفاف. */
+body.dashboard-page .template-dashboard .template-sidebar {
+  border: 1px solid rgba(255, 255, 255, 0.10) !important;
+  border-radius: 12px !important;
+  background: linear-gradient(180deg, var(--flat-navy), var(--flat-navy-2)) !important;
+  box-shadow: 0 10px 26px rgba(8, 28, 51, 0.20) !important;
+  color: #dbe7f3 !important;
+}
+
+body.dashboard-page .template-dashboard .template-brand {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10) !important;
+}
+
+body.dashboard-page .template-dashboard .template-brand-text {
+  color: #ffffff !important;
+}
+
+body.dashboard-page .template-dashboard .template-logo {
+  border-radius: 8px !important;
+  background: var(--flat-primary) !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+}
+
+body.dashboard-page .template-dashboard .template-section-label {
+  color: #8fa8c4 !important;
+}
+
+body.dashboard-page .template-dashboard .template-nav-btn {
+  border-radius: 6px !important;
+  color: #b9cbe0 !important;
+}
+
+body.dashboard-page .template-dashboard .template-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.09) !important;
+  color: #ffffff !important;
+  transform: none !important;
+}
+
+body.dashboard-page .template-dashboard .template-nav-btn.active {
+  background: var(--flat-primary) !important;
+  color: #ffffff !important;
+  box-shadow: inset 3px 0 #8fc4f1 !important;
+  transform: none !important;
+}
+
+body.dashboard-page .template-dashboard .template-nav-btn.active .template-nav-icon {
+  color: #ffffff !important;
+}
+
+body.dashboard-page .template-dashboard .template-nav-hint {
+  background: #fff0c9 !important;
+  color: #94641b !important;
+}
+
+body.dashboard-page .template-dashboard .template-sidebar-search label {
+  border-radius: 7px !important;
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  color: #a9c1d1 !important;
+}
+
+body.dashboard-page .template-dashboard .template-sidebar-search input {
+  color: #eaf2fa !important;
+}
+
+body.dashboard-page .template-dashboard .sidebar-nav-results {
+  border: 1px solid var(--flat-line-strong) !important;
+  border-radius: 8px !important;
+  background: var(--flat-card) !important;
+  box-shadow: var(--flat-shadow-lg) !important;
+}
+
+body.dashboard-page .template-dashboard .sidebar-search-result {
+  border-radius: 6px !important;
+  color: var(--flat-text) !important;
+}
+
+body.dashboard-page .template-dashboard .sidebar-search-result:hover {
+  background: var(--flat-soft) !important;
+  color: var(--flat-primary) !important;
+}
+
+/* 4-ب) الشريط الجانبي في الوضع النهاري: أسطح فاتحة وبنص داكن بدل الكحلي الليلي. */
+html:not([data-theme="dark"]) body.dashboard-page .template-dashboard .template-sidebar,
+body.dashboard-page:not([data-theme="dark"]) .template-dashboard .template-sidebar {
+  border: 1px solid var(--flat-line) !important;
+  background: linear-gradient(180deg, #f7fafd, #e8eff7) !important;
+  box-shadow: 0 10px 26px rgba(24, 50, 79, 0.10) !important;
+  color: var(--flat-text) !important;
+}
+
+html:not([data-theme="dark"]) body.dashboard-page .template-dashboard .template-brand,
+body.dashboard-page:not([data-theme="dark"]) .template-dashboard .template-brand {
+  border-bottom: 1px solid var(--flat-line) !important;
+}
+
+html:not([data-theme="dark"]) body.dashboard-page .template-dashboard .template-brand-text,
+body.dashboard-page:not([data-theme="dark"]) .template-dashboard .template-brand-text {
+  color: var(--flat-text) !important;
+}
+
+html:not([data-theme="dark"]) body.dashboard-page .template-dashboard .template-section-label,
+body.dashboard-page:not([data-theme="dark"]) .template-dashboard .template-section-label {
+  color: var(--flat-muted) !important;
+}
+
+html:not([data-theme="dark"]) body.dashboard-page .template-dashboard .template-nav-btn,
+body.dashboard-page:not([data-theme="dark"]) .template-dashboard .template-nav-btn {
+  color: #37506b !important;
+}
+
+html:not([data-theme="dark"]) body.dashboard-page .template-dashboard .template-nav-btn:hover,
+body.dashboard-page:not([data-theme="dark"]) .template-dashboard .template-nav-btn:hover {
+  background: rgba(37, 99, 166, 0.10) !important;
+  color: var(--flat-text) !important;
+}
+
+html:not([data-theme="dark"]) body.dashboard-page .template-dashboard .template-sidebar-search label,
+body.dashboard-page:not([data-theme="dark"]) .template-dashboard .template-sidebar-search label {
+  border-color: var(--flat-line) !important;
+  background: #eef3f9 !important;
+  color: var(--flat-muted) !important;
+}
+
+html:not([data-theme="dark"]) body.dashboard-page .template-dashboard .template-sidebar-search input,
+body.dashboard-page:not([data-theme="dark"]) .template-dashboard .template-sidebar-search input {
+  color: var(--flat-text) !important;
+}
+
+/* 5) الشريط العلوي: سطح صلب بحواف صغيرة بدل الزجاج العائم. */
+body.dashboard-page .template-dashboard .template-topbar {
+  border: 1px solid var(--flat-line) !important;
+  border-radius: 8px !important;
+  background: var(--flat-card) !important;
+  box-shadow: 0 2px 8px rgba(24, 50, 79, 0.06) !important;
+}
+
+body.dashboard-page .template-dashboard .template-topbar h1 {
+  color: var(--flat-text) !important;
+  letter-spacing: 0 !important;
+}
+
+body.dashboard-page .template-dashboard .template-breadcrumb {
+  color: var(--flat-muted) !important;
+}
+
+body.dashboard-page .template-dashboard .template-icon-btn {
+  width: 38px !important;
+  height: 38px !important;
+  border: 1px solid var(--flat-line) !important;
+  border-radius: 8px !important;
+  background: var(--flat-soft) !important;
+  color: #456278 !important;
+  box-shadow: none !important;
+}
+
+body.dashboard-page .template-dashboard .template-icon-btn:hover {
+  background: var(--flat-primary) !important;
+  border-color: var(--flat-primary) !important;
+  color: #ffffff !important;
+}
+
+body.dashboard-page .template-dashboard .template-search input {
+  border: 1px solid var(--flat-line) !important;
+  border-radius: 8px !important;
+  background: var(--flat-soft) !important;
+}
+
+body.dashboard-page .template-dashboard .template-user {
+  border: 1px solid var(--flat-line) !important;
+  border-radius: 8px !important;
+  background: var(--flat-soft) !important;
+}
+
+body.dashboard-page .template-dashboard .template-user-avatar {
+  background: var(--flat-primary) !important;
+  box-shadow: none !important;
+}
+
+/* 6) منطقة المحتوى والعناوين. */
+body.dashboard-page .template-dashboard .template-main,
+body.dashboard-page .template-dashboard .dash-page,
+body.dashboard-page .template-dashboard #dash-page {
+  background: transparent !important;
+  color: var(--flat-text) !important;
+}
+
+body.dashboard-page .template-dashboard .dash-title h2 {
+  color: var(--flat-text) !important;
+  letter-spacing: -0.01em !important;
+}
+
+body.dashboard-page .template-dashboard .dash-title p,
+body.dashboard-page .template-dashboard .muted {
+  color: var(--flat-muted) !important;
+}
+
+/* 7) البطاقات واللوحات: بيضاء صلبة بحواف 10px وظل خفيف (بلا زجاج). */
+body.dashboard-page .template-dashboard .panel,
+body.dashboard-page .template-dashboard .stat-card,
+body.dashboard-page .template-dashboard .info-box,
+body.dashboard-page .template-dashboard .small-box,
+body.dashboard-page .template-dashboard .dashboard-smart-card,
+body.dashboard-page .template-dashboard .small-box.dashboard-smart-card,
+body.dashboard-page .template-dashboard .dashboard-trip-card,
+body.dashboard-page .template-dashboard .dashboard-agent-highlight,
+body.dashboard-page .template-dashboard .insight-card,
+body.dashboard-page .template-dashboard .settings-section-card,
+body.dashboard-page .template-dashboard .settings-navigation,
+body.dashboard-page .template-dashboard .permission-group-card,
+body.dashboard-page .template-dashboard .permission-item-card,
+body.dashboard-page .template-dashboard .finance-account-card,
+body.dashboard-page .template-dashboard .system-setup-page-card,
+body.dashboard-page .template-dashboard .dashboard-extra-info-box,
+body.dashboard-page .template-dashboard .security-overview-cards article,
+body.dashboard-page .template-dashboard .contact-settings-overview article,
+body.dashboard-page .template-dashboard .translation-summary-card,
+body.dashboard-page .template-dashboard .otp-provider-card,
+body.dashboard-page .template-dashboard .otp-provider-summary,
+body.dashboard-page .template-dashboard .payment-setting-card,
+body.dashboard-page .template-dashboard .login-gate {
+  border: 1px solid var(--flat-line) !important;
+  border-radius: 10px !important;
+  background: var(--flat-card) !important;
+  box-shadow: var(--flat-shadow) !important;
+  color: var(--flat-text) !important;
+}
+
+body.dashboard-page .template-dashboard .panel-head,
+body.dashboard-page .template-dashboard .permission-group-card-head {
+  background: var(--flat-soft) !important;
+  border-bottom: 1px solid var(--flat-line) !important;
+}
+
+body.dashboard-page .template-dashboard .panel-head h3,
+body.dashboard-page .template-dashboard .stat-value,
+body.dashboard-page .template-dashboard .dashboard-smart-card .stat-value,
+body.dashboard-page .template-dashboard .dashboard-trip-card strong {
+  color: var(--flat-text) !important;
+}
+
+body.dashboard-page .template-dashboard .stat-icon,
+body.dashboard-page .template-dashboard .small-box-badge,
+body.dashboard-page .template-dashboard .template-activity-dot {
+  border-radius: 8px !important;
+  background: var(--card-accent, var(--flat-primary)) !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+}
+
+/* 8) الجداول والشارات: ألوان مسطّحة وحواف مستقيمة. */
+body.dashboard-page .data-table {
+  color: var(--flat-text) !important;
+}
+
+body.dashboard-page .data-table th {
+  padding: 12px 14px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  border-bottom: 1px solid var(--flat-line) !important;
+  background: var(--flat-soft) !important;
+  color: var(--flat-muted) !important;
+  font-size: 0.76rem !important;
+  font-weight: 800 !important;
+}
+
+body.dashboard-page .data-table td {
+  padding: 13px 14px !important;
+  border-bottom: 1px solid var(--flat-line) !important;
+  color: var(--flat-text) !important;
+}
+
+body.dashboard-page .data-table tbody tr:hover td {
+  background: var(--flat-soft) !important;
+}
+
+body.dashboard-page .status,
+body.dashboard-page .badge {
+  border-radius: 6px !important;
+}
+
+body.dashboard-page .status {
+  padding: 4px 9px !important;
+  font-size: 0.72rem !important;
+  font-weight: 800 !important;
+  border: 1px solid transparent !important;
+}
+
+body.dashboard-page .status.active,
+body.dashboard-page .status.confirmed {
+  background: #e7f7f1 !important;
+  border-color: #bde5d2 !important;
+  color: var(--flat-success) !important;
+}
+
+body.dashboard-page .status.pending {
+  background: #fdf3e3 !important;
+  border-color: #f0dcb8 !important;
+  color: var(--flat-warning) !important;
+}
+
+body.dashboard-page .status.inactive,
+body.dashboard-page .status.suspended,
+body.dashboard-page .status.cancelled,
+body.dashboard-page .status.rejected,
+body.dashboard-page .status.expired {
+  background: #fdeceb !important;
+  border-color: #f2cdc9 !important;
+  color: var(--flat-danger) !important;
+}
+
+/* 9) الحقول والنماذج. */
+body.dashboard-page input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]),
+body.dashboard-page select,
+body.dashboard-page textarea,
+body.dashboard-page .search-input,
+body.dashboard-page .form-control,
+body.dashboard-page .field input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]),
+body.dashboard-page .field select,
+body.dashboard-page .field textarea {
+  border: 1px solid var(--flat-line-strong) !important;
+  border-radius: 7px !important;
+  background: var(--flat-card) !important;
+  color: var(--flat-text) !important;
+  box-shadow: none !important;
+}
+
+body.dashboard-page input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]):focus,
+body.dashboard-page select:focus,
+body.dashboard-page textarea:focus,
+body.dashboard-page .search-input:focus,
+body.dashboard-page .form-control:focus,
+body.dashboard-page .field input:focus,
+body.dashboard-page .field select:focus,
+body.dashboard-page .field textarea:focus {
+  border-color: var(--flat-primary) !important;
+  background: var(--flat-card) !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 166, 0.18) !important;
+}
+
+body.dashboard-page input::placeholder,
+body.dashboard-page textarea::placeholder {
+  color: var(--flat-muted) !important;
+}
+
+body.dashboard-page label {
+  color: var(--flat-text) !important;
+}
+
+body.dashboard-page input[type="checkbox"],
+body.dashboard-page input[type="radio"] {
+  accent-color: var(--flat-primary) !important;
+}
+
+/* 10) الأزرار: صلبة، بحواف 6px وبلا ظلال ملوّنة. */
+body.dashboard-page .btn {
+  border-radius: 6px !important;
+  font-weight: 800 !important;
+  box-shadow: none !important;
+}
+
+body.dashboard-page .btn:active {
+  transform: none !important;
+}
+
+body.dashboard-page .btn-primary {
+  border: 1px solid var(--flat-primary) !important;
+  background: var(--flat-primary) !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+}
+
+body.dashboard-page .btn-primary:hover {
+  border-color: var(--flat-primary-hover) !important;
+  background: var(--flat-primary-hover) !important;
+}
+
+body.dashboard-page .btn-outline {
+  border: 1px solid var(--flat-line-strong) !important;
+  background: var(--flat-card) !important;
+  color: var(--flat-text) !important;
+  box-shadow: none !important;
+}
+
+body.dashboard-page .btn-outline:hover {
+  border-color: var(--flat-primary) !important;
+  background: var(--flat-soft) !important;
+  color: var(--flat-primary) !important;
+}
+
+body.dashboard-page .btn-success {
+  border: 1px solid var(--flat-success) !important;
+  background: var(--flat-success) !important;
+  color: #ffffff !important;
+}
+
+body.dashboard-page .btn-warning {
+  border: 1px solid var(--flat-warning) !important;
+  background: var(--flat-warning) !important;
+  color: #ffffff !important;
+}
+
+body.dashboard-page .btn-danger {
+  border: 1px solid var(--flat-danger) !important;
+  background: var(--flat-danger) !important;
+  color: #ffffff !important;
+}
+
+body.dashboard-page .btn-danger-outline {
+  border: 1px solid #e8b4b0 !important;
+  background: var(--flat-card) !important;
+  color: var(--flat-danger) !important;
+}
+
+body.dashboard-page .btn-danger-outline:hover {
+  background: rgba(179, 38, 30, 0.08) !important;
+}
+
+/* 11) النوافذ المنبثقة والإشعارات والقوائم المنسدلة. */
+body.dashboard-page .modal-backdrop {
+  background: rgba(8, 30, 50, 0.55) !important;
+}
+
+body.dashboard-page .modal,
+body.dashboard-page .modal-shell,
+body.dashboard-page .modal-card,
+body.dashboard-page .modal-content,
+body.dashboard-page .modal-dialog {
+  border: 1px solid var(--flat-line) !important;
+  border-radius: 12px !important;
+  background: var(--flat-card) !important;
+  color: var(--flat-text) !important;
+  box-shadow: 0 18px 44px rgba(5, 26, 47, 0.28) !important;
+}
+
+body.dashboard-page .modal h2,
+body.dashboard-page .modal h3,
+body.dashboard-page .modal-card h2,
+body.dashboard-page .modal-card h3,
+body.dashboard-page .modal-content h2,
+body.dashboard-page .modal-content h3 {
+  color: var(--flat-text) !important;
+}
+
+body.dashboard-page .toast,
+body.dashboard-page .notification-panel,
+body.dashboard-page .dropdown-menu,
+body.dashboard-page .notifications-heading {
+  border: 1px solid var(--flat-line) !important;
+  border-radius: 10px !important;
+  background: var(--flat-card) !important;
+  color: var(--flat-text) !important;
+  box-shadow: var(--flat-shadow-lg) !important;
+}
+
+body.dashboard-page .toast-body > span {
+  color: var(--flat-muted) !important;
+}
+
+/* 12) مبدّل المظهر (تلقائي/نهاري/ليلي) + أزرار تبديل المظهر. */
+body.dashboard-page .apple-theme-segmented {
+  border: 1px solid var(--flat-line) !important;
+  border-radius: 8px !important;
+  background: var(--flat-soft) !important;
+  box-shadow: none !important;
+}
+
+body.dashboard-page .apple-theme-segmented button {
+  border-radius: 6px !important;
+  color: var(--flat-muted) !important;
+  font-weight: 800 !important;
+}
+
+body.dashboard-page .apple-theme-segmented button.is-active {
+  background: var(--flat-primary) !important;
+  color: #ffffff !important;
+}
+
+body.dashboard-page .drawer-theme-toggle,
+body.dashboard-page .profile-theme-toggle {
+  border: 1px solid var(--flat-line) !important;
+  border-radius: 8px !important;
+  background: var(--flat-card) !important;
+  color: var(--flat-text) !important;
+}
+
 body.dashboard-page .login-gate .brand {
   display: inline-flex;
   align-items: center;
@@ -3047,4 +3656,138 @@ html[data-theme="dark"] .toast .toast-close {
 
 @media (prefers-reduced-motion: reduce) {
   .toast { animation: none !important; transition: none !important; }
+}
+
+/* ==========================================================================
+   نوافذ المحطات: نموذج إضافة/تعديل المحطة وخريطة تحديد الموقع.
+   هذه النوافذ تُلحق بـ document.body خارج #template-dashboard، لذلك تُكتب المحدِّدات
+   على body.dashboard-page مباشرةً بدل الاعتماد على .template-dashboard[data-theme="dark"]
+   الذي لا ينطبق عليها — وهو سبب ظهور عناصر الخريطة بألوان نهاري في الوضع الليلي.
+   ========================================================================== */
+
+/* 1) نافذة نموذج المحطة: ترويسة ملوّنة ثم النموذج في مساحة واحدة بلا فراغات. */
+body.dashboard-page .modal-backdrop .station-form-modal {
+  width: min(780px, calc(100vw - 24px)) !important;
+  max-width: 780px !important;
+  padding: 0 !important;
+}
+body.dashboard-page .modal-backdrop .station-form-modal .modal-content-wrap,
+body.dashboard-page .modal-backdrop .station-map-dialog .modal-content-wrap {
+  padding: 0 !important;
+  gap: 0 !important;
+}
+body.dashboard-page .modal-backdrop .station-form-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 24px 26px 18px;
+  border-bottom: 1px solid #dbe6f4;
+  background: linear-gradient(135deg, #eff6ff, #ffffff 62%, #ecfdf5);
+}
+body.dashboard-page .modal-backdrop .station-form-dialog-head h2 {
+  margin: 7px 0 5px;
+  color: #0f274d;
+  font-size: 1.3rem;
+}
+body.dashboard-page .modal-backdrop .station-form-dialog-head p {
+  margin: 0;
+  font-size: .78rem;
+  line-height: 1.7;
+}
+body.dashboard-page .modal-backdrop .station-form-modal #station-create-form {
+  padding: 18px 26px 24px;
+}
+body.dashboard-page .modal-backdrop .station-form-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+/* 2) الوضع الليلي لنافذة النموذج. */
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-form-dialog-head,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-form-dialog-head {
+  border-bottom-color: #29415f !important;
+  background: linear-gradient(135deg, #122a4d, #172554 60%, #12352f) !important;
+}
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-form-dialog-head h2,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-form-dialog-head h2 { color: #f3f7fb !important; }
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-form-dialog-head p,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-form-dialog-head p { color: #a9b8cd !important; }
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-form-dialog-head .system-setup-eyebrow,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-form-dialog-head .system-setup-eyebrow { color: #60a5fa !important; }
+
+/* 3) بطاقة «تحديد موقع المحطة» وشارة الإحداثيات داخل النموذج. */
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-map-tools,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-tools {
+  border-color: #29415f !important;
+  background: #152541 !important;
+}
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-map-heading label,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-heading label { color: #e7eef7 !important; }
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-map-status,
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-map-dialog-status,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-status,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-dialog-status { color: #93c5fd !important; }
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-coordinate-badge,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-coordinate-badge { background: #1b293b !important; color: #a9b8cd !important; }
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-coordinate-badge.is-set,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-coordinate-badge.is-set { background: #12352f !important; color: #6ee7b7 !important; }
+
+/* 4) نافذة الخريطة: الترويسة وحقل البحث والنتائج وإطار الخريطة. */
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-map-dialog-head,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-dialog-head {
+  border-bottom-color: #29415f !important;
+  background: linear-gradient(135deg, #122a4d, #172554 60%, #12352f) !important;
+}
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-map-dialog-head h2,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-dialog-head h2 { color: #f8fafc !important; }
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-map-dialog-head p,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-dialog-head p { color: #a9b8cd !important; }
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-map-live-coordinates,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-live-coordinates {
+  border-color: #29415f !important;
+  background: #122a4d !important;
+  color: #bfdbfe !important;
+}
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-map-search-row label,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-search-row label {
+  border-color: #29415f !important;
+  background: #152541 !important;
+  color: #a9b8cd !important;
+}
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-map-search-row input,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-search-row input {
+  background: transparent !important;
+  color: #f8fafc !important;
+}
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-map-result,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-result {
+  border-color: #29415f !important;
+  background: #152541 !important;
+  color: #e2e8f0 !important;
+}
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-map-result:hover,
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-map-result.is-selected,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-result:hover,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-result.is-selected {
+  border-color: #60a5fa !important;
+  background: #1b355b !important;
+}
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-map-result small,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-result small { color: #a9b8cd !important; }
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-map-result > i,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-result > i { color: #60a5fa !important; }
+html[data-theme="dark"] body.dashboard-page .modal-backdrop .station-map-frame-wrap,
+body.dashboard-page[data-theme="dark"] .modal-backdrop .station-map-frame-wrap {
+  border-color: #29415f !important;
+  background: #152541 !important;
+}
+
+/* 5) تكييف نافذة النموذج على الشاشات الصغيرة. */
+@media (max-width: 700px) {
+  body.dashboard-page .modal-backdrop .station-form-dialog-head { padding: 20px 18px 16px; }
+  body.dashboard-page .modal-backdrop .station-form-modal #station-create-form { padding: 14px 18px 20px; }
 }

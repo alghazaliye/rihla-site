@@ -49,11 +49,12 @@ final class CompanyFinanceService
         $statement = $this->database->pdo()->prepare(
             "SELECT tx.id, tx.transaction_type, tx.debit_amount, tx.credit_amount, tx.reference_type, tx.reference_id,
                     tx.note_ar, tx.created_at, a.id AS account_id, a.account_code, a.name_ar AS account_name,
+                    tx.exchange_rate, tx.base_amount,
                     c.code AS currency_code, c.name_ar AS currency_name, c.symbol_ar AS currency_symbol,
                     b.booking_number, b.status AS booking_status, u.full_name AS created_by
              FROM account_transactions tx
              INNER JOIN accounts a ON a.id = tx.account_id
-             INNER JOIN currencies c ON c.id = a.currency_id
+             INNER JOIN currencies c ON c.id = COALESCE(tx.currency_id, a.currency_id)
              LEFT JOIN bookings b ON b.id = tx.booking_id
              LEFT JOIN users u ON u.id = tx.created_by_user_id
              WHERE {$where} ORDER BY tx.created_at DESC, tx.id DESC LIMIT 500"
@@ -174,40 +175,23 @@ final class CompanyFinanceService
             Response::error('تحقق من نوع السند والعملة والمبلغ وبيانات الطرف وطريقة الدفع.', 'VALIDATION_ERROR', 422);
         }
         return $this->database->transaction(function (PDO $pdo) use ($actor, $companyId, $voucherType, $currencyId, $accountId, $amount, $partyType, $partyId, $partyName, $paymentMethod, $bankId, $description): array {
-            if ($this->one($pdo, 'SELECT id FROM currencies WHERE id = :id AND is_active = 1', ['id' => $currencyId]) === null) {
-                Response::error('العملة المختارة غير متاحة.', 'VALIDATION_ERROR', 422);
-            }
-            $account = null;
-            if ($accountId !== false) {
-                $account = $this->one($pdo, 'SELECT id FROM accounts WHERE id = :id AND company_id = :company_id', ['id' => $accountId, 'company_id' => $companyId]);
-                if ($account === null) {
-                    Response::error('الحساب المختار لا يتبع هذه الشركة.', 'VALIDATION_ERROR', 422);
-                }
-            }
-            $prefix = $voucherType === 'receipt' ? 'RCP' : 'PAY';
-            $seq = $pdo->prepare("SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(voucher_number, '-', -1) AS UNSIGNED)), 0) FROM vouchers WHERE company_id = :company_id AND voucher_type = :voucher_type");
-            $seq->execute(['company_id' => $companyId, 'voucher_type' => $voucherType]);
-            $voucherNumber = $prefix . '-' . str_pad((string) ((int) $seq->fetchColumn() + 1), 6, '0', STR_PAD_LEFT);
-            $pdo->prepare('INSERT INTO vouchers (company_id, currency_id, account_id, voucher_number, voucher_type, amount, party_type, party_id, party_name, payment_method, bank_id, description_ar, status, created_by_user_id, posted_at) VALUES (:company_id, :currency_id, :account_id, :voucher_number, :voucher_type, :amount, :party_type, :party_id, :party_name, :payment_method, :bank_id, :description_ar, \'posted\', :created_by_user_id, NOW())')->execute([
-                'company_id' => $companyId,
-                'currency_id' => $currencyId,
-                'account_id' => $account === null ? null : (int) $account['id'],
-                'voucher_number' => $voucherNumber,
-                'voucher_type' => $voucherType,
-                'amount' => $amount,
-                'party_type' => $partyType,
-                'party_id' => $partyId === false ? null : (int) $partyId,
-                'party_name' => $partyName !== '' ? $partyName : null,
-                'payment_method' => $paymentMethod,
-                'bank_id' => $bankId === false ? null : (int) $bankId,
-                'description_ar' => $description !== '' ? $description : null,
-                'created_by_user_id' => (int) $actor['id'],
-            ]);
-            $voucherId = (int) $pdo->lastInsertId();
-            if ($account !== null) {
-                $this->postVoucherToAccount($pdo, $accountId, $voucherType, $amount, $voucherId, $voucherNumber, (int) $actor['id']);
-            }
-            return ['id' => $voucherId, 'voucher_number' => $voucherNumber];
+            // الترحيل بقيد مزدوج عبر الإجراء sp_voucher_create (FIN-13) مع لقطة سعر الصرف.
+            $result = $this->callProcedure($pdo, 'sp_voucher_create', [
+                'p_actor_user_id' => (int) $actor['id'],
+                'p_company_id' => $companyId,
+                'p_voucher_type' => $voucherType,
+                'p_currency_id' => (int) $currencyId,
+                'p_account_id' => $accountId === false ? null : (int) $accountId,
+                'p_amount' => $amount,
+                'p_party_type' => $partyType,
+                'p_party_id' => $partyId === false ? null : (int) $partyId,
+                'p_party_name' => $partyName,
+                'p_payment_method' => $paymentMethod,
+                'p_bank_id' => $bankId === false ? null : (int) $bankId,
+                'p_description' => $description,
+            ], ['p_voucher_id', 'p_voucher_number', 'p_error']);
+            $this->failFromProcedure(isset($result['p_error']) ? (string) $result['p_error'] : null);
+            return ['id' => (int) $result['p_voucher_id'], 'voucher_number' => (string) $result['p_voucher_number']];
         });
     }
 
@@ -215,22 +199,15 @@ final class CompanyFinanceService
     public function cancelVoucher(array $actor, int $voucherId): array
     {
         $this->assertFinanceWrite($actor);
-        $pdo = $this->database->pdo();
-        $voucher = $this->one($pdo, 'SELECT id, company_id, account_id, voucher_type, amount, voucher_number, status FROM vouchers WHERE id = :id', ['id' => $voucherId]);
-        if ($voucher === null) {
-            Response::error('السند غير موجود.', 'NOT_FOUND', 404);
-        }
-        $this->assertCompanyScope($actor, (int) $voucher['company_id']);
-        if ((string) $voucher['status'] !== 'posted') {
-            Response::error('لا يمكن إلغاء سند غير مُرحّل.', 'VALIDATION_ERROR', 422);
-        }
-        return $this->database->transaction(function (PDO $pdo) use ($voucher, $actor): array {
-            if ($voucher['account_id'] !== null) {
-                $reverseType = (string) $voucher['voucher_type'] === 'receipt' ? 'payment' : 'receipt';
-                $this->postVoucherToAccount($pdo, (int) $voucher['account_id'], $reverseType, (float) $voucher['amount'], (int) $voucher['id'], (string) $voucher['voucher_number'] . '-REV', (int) $actor['id']);
-            }
-            $pdo->prepare("UPDATE vouchers SET status = 'cancelled', cancelled_at = NOW() WHERE id = :id")->execute(['id' => $voucher['id']]);
-            return ['id' => (int) $voucher['id'], 'status' => 'cancelled'];
+        return $this->database->transaction(function (PDO $pdo) use ($actor, $voucherId): array {
+            // عكس قيود السند بقيد مقابل ووسمه كملغى عبر الإجراء sp_voucher_cancel (FIN-13)
+            // بدل التعديل اليدوي على الدفاتر (لا حذف بيانات).
+            $result = $this->callProcedure($pdo, 'sp_voucher_cancel', [
+                'p_voucher_id' => $voucherId,
+                'p_actor_user_id' => (int) $actor['id'],
+            ], ['p_error']);
+            $this->failFromProcedure($result['p_error'] ?? null);
+            return ['id' => $voucherId, 'status' => 'cancelled'];
         });
     }
 
@@ -417,24 +394,6 @@ final class CompanyFinanceService
         $code = trim($parts[0]) !== '' ? trim($parts[0]) : 'PROCEDURE_ERROR';
         $message = trim($parts[1] ?? '') !== '' ? trim($parts[1]) : 'تعذر تنفيذ العملية.';
         Response::error($message, $code, in_array($code, ['NOT_FOUND'], true) ? 404 : (str_starts_with($code, 'FORBIDDEN') ? 403 : 422));
-    }
-
-    private function postVoucherToAccount(PDO $pdo, int $accountId, string $voucherType, float $amount, int $voucherId, string $voucherNumber, int $actorId): void
-    {
-        $isReceipt = $voucherType === 'receipt';
-        $pdo->prepare('INSERT INTO account_transactions (account_id, transaction_type, debit_amount, credit_amount, reference_type, reference_id, note_ar, created_by_user_id) VALUES (:account_id, :transaction_type, :debit_amount, :credit_amount, \'voucher\', :reference_id, :note_ar, :created_by_user_id)')->execute([
-            'account_id' => $accountId,
-            'transaction_type' => $isReceipt ? 'voucher_receipt' : 'voucher_payment',
-            'debit_amount' => $isReceipt ? $amount : 0,
-            'credit_amount' => $isReceipt ? 0 : $amount,
-            'reference_id' => $voucherId,
-            'note_ar' => ($isReceipt ? 'سند قبض ' : 'سند صرف ') . $voucherNumber,
-            'created_by_user_id' => $actorId,
-        ]);
-        $pdo->prepare('UPDATE accounts SET current_balance = current_balance + :delta WHERE id = :id')->execute([
-            'delta' => $isReceipt ? $amount : -$amount,
-            'id' => $accountId,
-        ]);
     }
 
     private function assertFinanceWrite(array $actor): void

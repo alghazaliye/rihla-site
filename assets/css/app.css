@@ -2154,6 +2154,14 @@ body.public-dark .route-price{color:#83d2d5}
 #app[data-admin-page="trips"] .trip-actions-cell .btn{white-space:nowrap}
 #app[data-admin-page="trips"] .trip-pagination{padding:18px 2px 2px}
 #app[data-admin-page="trips"] .trip-pagination .btn{min-width:38px}
+/* تنبيهات التحقق الفوري داخل نموذج الرحلة (عمولة الوكيل والمواعيد) */
+.trip-commission-alert,.trip-arrival-alert{margin-top:6px;padding:8px 10px;border:1px solid #f0b4ad;border-radius:9px;background:#fff4f2;color:#a63c33;font-size:.78rem;font-weight:700;line-height:1.7}
+.trip-commission-alert[hidden],.trip-arrival-alert[hidden]{display:none}
+.field input.is-invalid,.field select.is-invalid{border-color:#d9534f!important;box-shadow:0 0 0 3px rgb(217 83 79/.15)!important}
+.template-dashboard[data-theme="dark"] .trip-commission-alert,
+.template-dashboard[data-theme="dark"] .trip-arrival-alert{background:#3a2422;border-color:#7a4a44;color:#f4c6c0}
+.template-dashboard[data-theme="dark"] .field input.is-invalid,
+.template-dashboard[data-theme="dark"] .field select.is-invalid{border-color:#e2776f!important;box-shadow:0 0 0 3px rgb(226 119 111/.2)!important}
 .template-dashboard[data-theme="dark"] #app[data-admin-page="trips"] .trip-management-board,
 .template-dashboard[data-theme="dark"] #app[data-admin-page="trips"] .trips-management-table td{background:var(--dash-card,#19333f);color:var(--dash-ink,#edf7f7)}
 .template-dashboard[data-theme="dark"] #app[data-admin-page="trips"] .trip-management-board>.panel-head{background:linear-gradient(180deg,#203f4b,#19333f)}
@@ -2173,6 +2181,39 @@ body.public-dark .route-price{color:#83d2d5}
   #app[data-admin-page="trips"] .trip-price-tools{align-items:stretch;flex-direction:column}
   #app[data-admin-page="trips"] .trip-price-tools .btn{width:100%}
 }
+
+/* صفحة الرحلات: مظهر تشغيلي مسطّح (غير شبيه بنظام Apple) + سلسلة وجهات واضحة + دعم الوضعين. */
+#app[data-admin-page="trips"] .trip-management-board{border-radius:14px;border:1px solid var(--dash-border,#dce6ef);background:var(--dash-card,#fff);box-shadow:0 8px 22px rgb(16 47 78/.05)}
+#app[data-admin-page="trips"] .trip-management-board>.panel-head{position:relative;padding-inline-start:24px;border-bottom:2px solid var(--dash-blue,#1e88c9);background:var(--dash-card,#fff);-webkit-backdrop-filter:none;backdrop-filter:none}
+#app[data-admin-page="trips"] .trip-management-board>.panel-head::before{content:'';position:absolute;inset-inline-start:0;top:0;bottom:0;width:5px;background:linear-gradient(180deg,var(--dash-blue,#1e88c9),var(--dash-accent,#d89b35))}
+#app[data-admin-page="trips"] .table-scroll{border-radius:10px;background:var(--dash-card,#fff)}
+#app[data-admin-page="trips"] .trips-management-table thead th{background:var(--dash-bg,#f4f7fa);color:var(--dash-muted,#5c7690);border-bottom:2px solid var(--dash-border,#dce6ef);font-weight:900}
+#app[data-admin-page="trips"] .trips-management-table tbody td{background:var(--dash-card,#fff);color:var(--dash-ink,#102b43);border-bottom:1px solid var(--dash-border,#dce6ef)}
+#app[data-admin-page="trips"] .trips-management-table tbody tr:nth-child(even) td{background:#f7fafd}
+#app[data-admin-page="trips"] .trips-management-table tbody tr:hover td{background:#eef5fb}
+#app[data-admin-page="trips"] .trip-actions-cell .btn{border-radius:8px}
+/* سلسلة مدن/وجهات الرحلة */
+.trip-route-chain{display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-width:0}
+.trip-city-chip{display:inline-flex;align-items:center;gap:4px;max-width:180px;padding:3px 9px;border:1px solid #cfe0ee;border-radius:7px;background:#f2f8fd;color:#124064;font-size:.76rem;font-weight:800}
+.trip-city-chip i{font-size:.72rem;opacity:.85}
+.trip-city-origin{border-color:#a9d3c4;background:#e9f7f1;color:#145e46}
+.trip-city-destination{border-color:#f0cfa0;background:#fdf4e4;color:#8a5a11}
+.trip-city-stop{background:#f4f7fa;color:#42596f}
+.trip-route-arrow{color:#9db4c6;font-size:.72rem}
+.trip-city-count{align-self:center;margin-inline-start:2px;padding:2px 7px;border-radius:99px;background:var(--dash-bg,#eef4f9);color:var(--dash-muted,#5c7690);font-size:.66rem;font-weight:800;white-space:nowrap}
+.trip-city-empty{color:var(--dash-muted,#8aa0b0);font-weight:800}
+.template-dashboard[data-theme="dark"] #app[data-admin-page="trips"] .trip-management-board{background:var(--dash-card,#19333f);border-color:var(--dash-border,#31515b)}
+.template-dashboard[data-theme="dark"] #app[data-admin-page="trips"] .trip-management-board>.panel-head{background:var(--dash-card,#19333f);border-bottom-color:#3d8fc0}
+.template-dashboard[data-theme="dark"] #app[data-admin-page="trips"] .trips-management-table thead th{background:#13303c;color:#a9c6cf;border-bottom-color:#31515b}
+.template-dashboard[data-theme="dark"] #app[data-admin-page="trips"] .trips-management-table tbody td{background:var(--dash-card,#19333f);border-bottom-color:#2b4a55}
+.template-dashboard[data-theme="dark"] #app[data-admin-page="trips"] .trips-management-table tbody tr:nth-child(even) td{background:#1b3643}
+.template-dashboard[data-theme="dark"] #app[data-admin-page="trips"] .trips-management-table tbody tr:hover td{background:#22434f}
+.template-dashboard[data-theme="dark"] .trip-city-chip{background:#1d3b47;border-color:#33586a;color:#cfe4ee}
+.template-dashboard[data-theme="dark"] .trip-city-origin{background:#123a3a;border-color:#2c6a5f;color:#8fd7bf}
+.template-dashboard[data-theme="dark"] .trip-city-destination{background:#3a2f18;border-color:#8a6a2c;color:#f0cf94}
+.template-dashboard[data-theme="dark"] .trip-city-stop{background:#1b3643;color:#b9d3de}
+.template-dashboard[data-theme="dark"] .trip-route-arrow{color:#5f8296}
+.template-dashboard[data-theme="dark"] .trip-city-count{background:#16303b;color:#a9c6cf}
 
 /* Final shared admin theme layer: companies, users and all modal forms */
 .template-dashboard .company-media-card,

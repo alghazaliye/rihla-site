@@ -419,8 +419,9 @@ final class PaymentService
         if ($settings === null) throw new RuntimeException('بوابة الدفع غير مفعلة في بيئة هذه العملية.');
         $gateway = $this->gateway($settings);
         $key = $this->uuid4();
-        $stmt = $pdo->prepare('INSERT INTO refunds (payment_id, currency_id, amount, status, provider_payment_id, idempotency_key, reason_ar, approved_by_user_id, net_refund_amount) VALUES (:payment_id, :currency_id, :amount, \'pending\', :provider_payment_id, :key, :reason, :user_id, :amount)');
-        $stmt->execute(['payment_id' => $paymentId, 'currency_id' => (int) $payment['currency_id'], 'amount' => $requestedAmount, 'provider_payment_id' => $providerId, 'key' => $key, 'reason' => Security::cleanText($reason ?: 'استرداد بناءً على طلب الإدارة', 500), 'user_id' => (int) $actor['id']]);
+        // :amount كان مكررًا لعمودي amount و net_refund_amount، وهو غير مدعوم مع PDO::ATTR_EMULATE_PREPARES = false.
+        $stmt = $pdo->prepare('INSERT INTO refunds (payment_id, currency_id, amount, status, provider_payment_id, idempotency_key, reason_ar, approved_by_user_id, net_refund_amount) VALUES (:payment_id, :currency_id, :amount, \'pending\', :provider_payment_id, :key, :reason, :user_id, :net_refund_amount)');
+        $stmt->execute(['payment_id' => $paymentId, 'currency_id' => (int) $payment['currency_id'], 'amount' => $requestedAmount, 'provider_payment_id' => $providerId, 'key' => $key, 'reason' => Security::cleanText($reason ?: 'استرداد بناءً على طلب الإدارة', 500), 'user_id' => (int) $actor['id'], 'net_refund_amount' => $requestedAmount]);
         $refundId = (int) $pdo->lastInsertId();
         try {
             $response = $gateway->refund($providerId, $this->toMinor($requestedAmount, (int) $currency['decimal_places']), $key);

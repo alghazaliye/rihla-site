@@ -222,12 +222,14 @@ final class AgentService
         $creditEnabled = filter_var($input['credit_enabled'] ?? null, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
         $blockAtMinimum = filter_var($input['block_at_minimum_balance'] ?? null, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
         $status = (string) ($input['status'] ?? '');
-        $commissionType = (string) ($input['commission_type'] ?? 'percentage');
-        $commissionValue = filter_var($input['commission_value'] ?? 0, FILTER_VALIDATE_FLOAT, ['options' => ['min_range' => 0]]);
-        if ($currencyId === false || $creditLimit === false || $minimumBalance === false || $creditEnabled === null || $blockAtMinimum === null || !in_array($status, ['active', 'financially_blocked', 'suspended'], true) || !in_array($commissionType, ['percentage', 'fixed'], true) || $commissionValue === false) {
+        // حقول العمولة لم تعد ضمن شاشة الإعدادات المالية؛ عند غيابها نحافظ على قيم الوكيل الحالية بدل تصفيرها.
+        $hasCommission = array_key_exists('commission_type', $input) || array_key_exists('commission_value', $input);
+        $commissionType = $hasCommission ? (string) ($input['commission_type'] ?? '') : null;
+        $commissionValue = $hasCommission ? filter_var($input['commission_value'] ?? null, FILTER_VALIDATE_FLOAT, ['options' => ['min_range' => 0]]) : null;
+        if ($currencyId === false || $creditLimit === false || $minimumBalance === false || $creditEnabled === null || $blockAtMinimum === null || !in_array($status, ['active', 'financially_blocked', 'suspended'], true) || ($hasCommission && (!in_array($commissionType, ['percentage', 'fixed'], true) || $commissionValue === false))) {
             Response::error('إعدادات الوكيل المالية غير صالحة.', 'VALIDATION_ERROR', 422);
         }
-        return $this->database->transaction(function (PDO $pdo) use ($actor, $agentId, $currencyId, $creditLimit, $minimumBalance, $creditEnabled, $blockAtMinimum, $status, $commissionType, $commissionValue): array {
+        return $this->database->transaction(function (PDO $pdo) use ($actor, $agentId, $currencyId, $creditLimit, $minimumBalance, $creditEnabled, $blockAtMinimum, $status, $hasCommission, $commissionType, $commissionValue): array {
             $agent = $this->one($pdo, 'SELECT * FROM agents WHERE id = :id FOR UPDATE', ['id' => $agentId]);
             if ($agent === null) {
                 Response::error('الوكيل المطلوب غير موجود.', 'NOT_FOUND', 404);
@@ -243,7 +245,9 @@ final class AgentService
             if ((float) $wallet['used_debt'] > $creditLimit) {
                 Response::error('لا يمكن خفض الحد الائتماني إلى أقل من الدين المستخدم حاليًا.', 'VALIDATION_ERROR', 409);
             }
-            $pdo->prepare('UPDATE agents SET status = :status, credit_enabled = :credit_enabled, block_at_minimum_balance = :block_at_minimum_balance, commission_type = :commission_type, commission_value = :commission_value WHERE id = :id')->execute(['status' => $status, 'credit_enabled' => $creditEnabled ? 1 : 0, 'block_at_minimum_balance' => $blockAtMinimum ? 1 : 0, 'commission_type' => $commissionType, 'commission_value' => $commissionValue, 'id' => $agentId]);
+            $effectiveCommissionType = $hasCommission ? $commissionType : (string) ($agent['commission_type'] ?? 'percentage');
+            $effectiveCommissionValue = $hasCommission ? (float) $commissionValue : (float) ($agent['commission_value'] ?? 0);
+            $pdo->prepare('UPDATE agents SET status = :status, credit_enabled = :credit_enabled, block_at_minimum_balance = :block_at_minimum_balance, commission_type = :commission_type, commission_value = :commission_value WHERE id = :id')->execute(['status' => $status, 'credit_enabled' => $creditEnabled ? 1 : 0, 'block_at_minimum_balance' => $blockAtMinimum ? 1 : 0, 'commission_type' => $effectiveCommissionType, 'commission_value' => $effectiveCommissionValue, 'id' => $agentId]);
             $pdo->prepare('UPDATE agent_wallets SET credit_limit = :credit_limit, minimum_balance = :minimum_balance WHERE id = :id')->execute(['credit_limit' => $creditLimit, 'minimum_balance' => $minimumBalance, 'id' => $wallet['id']]);
             $this->audit->log((int) $actor['id'], (int) $agent['company_id'], 'agent_financial_settings_updated', 'agent', $agentId, ['status' => $agent['status'], 'credit_enabled' => $agent['credit_enabled'], 'credit_limit' => $wallet['credit_limit']], ['status' => $status, 'credit_enabled' => $creditEnabled, 'credit_limit' => $creditLimit, 'minimum_balance' => $minimumBalance]);
             $this->notifications->send((int) $agent['user_id'], (int) $agent['company_id'], 'agent_financial_settings_updated', 'تم تحديث إعدادات حسابك', 'تم تعديل إعدادات الائتمان أو الحد المالي لحساب الوكيل.', 'agent', $agentId);

@@ -1397,6 +1397,23 @@ if ($route === 'booking-requests/report' && $method === 'GET') {
     Response::success('تم جلب تقرير الطلبات.', ['report' => $bookingRequests->report($actor, $filters)]);
 }
 
+// معاينة الرسوم المتوقعة على الخادم (للوكيل/الشركة) قبل تقديم الطلب — لا يُعتمد أي مبلغ من المتصفح.
+if ($route === 'booking-requests/preview' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    $bookingId = filter_var($_GET['booking_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if ($bookingId === false) {
+        Response::error('معرّف الحجز مطلوب.', 'VALIDATION_ERROR', 422);
+    }
+    Response::success('تم احتساب الرسوم المتوقعة.', ['preview' => $bookingRequests->previewFees($actor, (int) $bookingId, (string) ($_GET['type'] ?? 'cancel'))]);
+}
+
+// تعديل الغرامة المعتمدة من الإدارة (يحتاج صلاحية مستقلة وسببًا إلزاميًا).
+if (preg_match('#^booking-requests/(\d+)/adjust-penalty$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    Response::success('تم تعديل الغرامة المعتمدة.', ['request' => $bookingRequests->adjustApprovedPenalty($actor, (int) $matches[1], Security::jsonInput())]);
+}
+
 if ($route === 'booking-requests' && $method === 'POST') {
     Security::assertCsrf();
     $actor = $auth->requireUser();
@@ -1458,6 +1475,40 @@ if ($route === 'platform/fee-policy' && $method === 'PUT') {
     Security::assertCsrf();
     $actor = $auth->requirePermissions(['manage_platform_policies']);
     Response::success('تم تحديث السياسة العامة للمنصة.', ['policy' => $bookingRequests->savePlatformPolicy($actor, Security::jsonInput())]);
+}
+
+// شرائح الغرامات الزمنية: قراءة النطاق (منصة/شركة) وحفظ شرائح نوع عملية واحد.
+if ($route === 'fee-policy/tiers' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    $scope = in_array((string) ($_GET['scope'] ?? 'platform'), ['platform', 'company'], true) ? (string) $_GET['scope'] : 'platform';
+    $companyId = isset($_GET['company_id']) ? (int) $_GET['company_id'] : null;
+    Response::success('تم جلب الشرائح الزمنية.', ['tiers' => $bookingRequests->tiers($actor, $scope, $companyId)]);
+}
+
+if ($route === 'fee-policy/tiers' && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $input = Security::jsonInput();
+    $scope = in_array((string) ($input['scope'] ?? 'platform'), ['platform', 'company'], true) ? (string) $input['scope'] : 'platform';
+    $companyId = isset($input['company_id']) ? (int) $input['company_id'] : null;
+    Response::success('تم حفظ الشرائح الزمنية.', ['tiers' => $bookingRequests->saveTiers($actor, $scope, $companyId, (string) ($input['request_type'] ?? ''), is_array($input['tiers'] ?? null) ? $input['tiers'] : [])]);
+}
+
+// سجل الغرامات والعمليات المالية (يحتاج صلاحية عرض السجل/إدارة الطلبات).
+if ($route === 'booking-requests/penalties-log' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    $perms = $actor['permissions'] ?? [];
+    if (!TenantScope::isSuperAdmin($actor) && array_intersect(['view_penalties_log', 'manage_agent_requests', 'manage_platform_requests'], $perms) === []) {
+        Response::error('لا تملك الصلاحية المطلوبة لعرض سجل الغرامات.', 'FORBIDDEN', 403);
+    }
+    $filters = [
+        'status' => $_GET['status'] ?? null,
+        'request_type' => $_GET['request_type'] ?? null,
+        'company_id' => isset($_GET['company_id']) && $_GET['company_id'] !== '' ? (int) $_GET['company_id'] : null,
+        'date_from' => $_GET['date_from'] ?? null,
+        'date_to' => $_GET['date_to'] ?? null,
+    ];
+    Response::success('تم جلب سجل الغرامات.', ['log' => $bookingRequests->penaltiesLog($actor, $filters)]);
 }
 
 // --- مدن وعملات الشركة المستقلة (عزل كامل لكل شركة) ---
@@ -1942,6 +1993,24 @@ if (preg_match('#^admin/references/(countries|cities|stations|currencies|exchang
     $actor = $auth->requireUser();
     $reference = $adminOps->createReference($actor, $matches[1], Security::jsonInput());
     Response::success('تمت إضافة البيانات المرجعية.', ['reference' => $reference], 201);
+}
+
+if (preg_match('#^admin/references/stations/(\d+)/status$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    Response::success('تم تحديث حالة المحطة.', ['item' => $adminOps->updateStationStatus($actor, (int) $matches[1], Security::jsonInput())]);
+}
+
+if (preg_match('#^admin/references/stations/(\d+)$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    Response::success('تم تعديل بيانات المحطة.', ['station' => $adminOps->updateStation($actor, (int) $matches[1], Security::jsonInput())]);
+}
+
+if (preg_match('#^admin/references/stations/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    Response::success('تم حذف المحطة.', ['station' => $adminOps->deleteStation($actor, (int) $matches[1])]);
 }
 
 if (preg_match('#^admin/references/(currencies|exchange-rates)/(\d+)$#', $route, $matches) === 1 && $method === 'PUT') {

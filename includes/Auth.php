@@ -695,8 +695,9 @@ final class Auth
         $companyWhere = '';
         $companyParams = [];
         if ($companyId !== null) {
-            $companyWhere = ' AND (EXISTS (SELECT 1 FROM company_users cu WHERE cu.user_id = u.id AND cu.company_id = :company_id) OR EXISTS (SELECT 1 FROM user_roles urc WHERE urc.user_id = u.id AND urc.company_id = :company_id))';
-            $companyParams['company_id'] = $companyId;
+            $companyWhere = ' AND (EXISTS (SELECT 1 FROM company_users cu WHERE cu.user_id = u.id AND cu.company_id = :company_user_scope) OR EXISTS (SELECT 1 FROM user_roles urc WHERE urc.user_id = u.id AND urc.company_id = :role_user_scope))';
+            $companyParams['company_user_scope'] = $companyId;
+            $companyParams['role_user_scope'] = $companyId;
         }
         $summaryStatement = $pdo->prepare("SELECT SUM(s.status = 'active' AND s.expires_at > NOW()) AS active_count, SUM(s.status = 'active' AND s.expires_at > NOW() AND s.last_activity_at >= NOW() - INTERVAL 5 MINUTE) AS online_count, SUM(s.status = 'expired') AS expired_count, SUM(s.status = 'revoked') AS revoked_count, SUM(s.status = 'logged_out') AS logged_out_count FROM user_sessions s INNER JOIN users u ON u.id = s.user_id WHERE 1=1{$companyWhere}");
         $summaryStatement->execute($companyParams);

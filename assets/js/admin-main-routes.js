@@ -20,7 +20,7 @@
 
   function chipsMarkup(items, selectedIds) {
     const selected = items.filter((item) => selectedIds.includes(Number(item.id)));
-    return selected.length ? selected.map((item) => `<span class="main-route-chip" data-chip-id="${item.id}">${core.esc(subrouteLabel(item))}<button type="button" aria-label="إزالة ${core.esc(subrouteLabel(item))}" data-remove-subroute="${item.id}">×</button></span>`).join('') : '<small class="muted">لم يتم اختيار أي مسار فرعي بعد.</small>';
+    return selected.length ? selected.map((item) => `<span class="main-route-chip" data-chip-id="${item.id}" title="${core.esc(item.origin_station_name ? `محطة الانطلاق: ${item.origin_station_name}` : 'بدون محطة انطلاق')}">${core.esc(subrouteLabel(item))}${item.origin_station_name ? ` · <i class="bi bi-geo-alt" aria-hidden="true"></i> ${core.esc(item.origin_station_name)}` : ''}<button type="button" aria-label="إزالة ${core.esc(subrouteLabel(item))}" data-remove-subroute="${item.id}">×</button></span>`).join('') : '<small class="muted">لم يتم اختيار أي مسار فرعي بعد.</small>';
   }
 
   function autoRouteName(items, selectedIds) {
@@ -42,7 +42,17 @@
     const selectedIds = [...select.selectedOptions].map((option) => Number(option.value));
     const available = visibleSubroutes(ctx, companyId, selectedIds);
     const query = String(form.querySelector('[data-subroute-search]')?.value || '').trim().toLocaleLowerCase('ar');
-    checklist.innerHTML = available.length ? available.map((item) => { const haystack = `${subrouteLabel(item)} ${item.currency_code || ''}`.toLocaleLowerCase('ar'); return '<label class="main-route-check-item"' + (query && !haystack.includes(query) ? ' hidden' : '') + '><input type="checkbox" data-subroute-check value="' + item.id + '"' + (selectedIds.includes(Number(item.id)) ? ' checked' : '') + '><span><b>' + core.esc(subrouteLabel(item)) + '</b><small>' + core.esc(item.currency_code || '') + ' · ' + core.money(item.amount, item.currency_symbol || '') + '</small></span></label>'; }).join('') : '<small class="muted">لا توجد مسارات فرعية نشطة متاحة لهذه الشركة.</small>';
+    // بطاقة كل مسار فرعي تُظهر بوضوح مدينة الانطلاق والوصول ومحطة الانطلاق مع العملة والمبلغ.
+    const subrouteCard = (item) => {
+      const haystack = `${subrouteLabel(item)} ${item.origin_station_name || ''} ${item.currency_code || ''}`.toLocaleLowerCase('ar');
+      const hidden = query && !haystack.includes(query) ? ' hidden' : '';
+      const checked = selectedIds.includes(Number(item.id)) ? ' checked' : '';
+      const station = item.origin_station_name
+        ? `<span class="subroute-station"><i class="bi bi-geo-alt" aria-hidden="true"></i> محطة الانطلاق: <b>${core.esc(item.origin_station_name)}</b></span>`
+        : '<span class="subroute-station is-empty"><i class="bi bi-geo-alt" aria-hidden="true"></i> بدون محطة انطلاق</span>';
+      return `<label class="main-route-check-item"${hidden}><input type="checkbox" data-subroute-check value="${item.id}"${checked}><span class="subroute-body"><span class="subroute-cities"><span class="subroute-city">من: <b>${core.esc(item.origin_city_name)}</b></span><span class="subroute-city">إلى: <b>${core.esc(item.destination_city_name)}</b></span></span>${station}<span class="subroute-price">${core.esc(item.currency_code || '')} · ${core.money(item.amount, item.currency_symbol || '')}</span></span></label>`;
+    };
+    checklist.innerHTML = available.length ? available.map(subrouteCard).join('') : '<small class="muted">لا توجد مسارات فرعية نشطة متاحة لهذه الشركة.</small>';
     checklist.querySelectorAll('[data-subroute-check]').forEach((checkbox) => checkbox.addEventListener('change', () => {
       const option = select.querySelector('option[value="' + checkbox.value + '"]');
       if (option) option.selected = checkbox.checked;
@@ -57,8 +67,9 @@
     const stationPicker = form.querySelector('[data-origin-station-pickers]');
     if (stationPicker) {
       stationPicker.innerHTML = origins.length ? origins.map((item) => {
-        const stations = (ctx.operations.stations || []).filter((station) => Number(station.city_id) === Number(item.origin_city_id));
-        const selectedStation = Number(stationDefaults[item.origin_city_id] || stations[0]?.id || 0);
+        const stations = (ctx.operations.stations || []).filter((station) => Number(station.city_id) === Number(item.origin_city_id) && Number(station.is_active) === 1);
+        const preferred = stationDefaults[item.origin_city_id] || item.origin_station_id || stations[0]?.id || 0;
+        const selectedStation = Number(preferred);
         return `<div class="field"><label>محطة انطلاق ${core.esc(item.origin_city_name)}</label><select data-origin-station-city="${item.origin_city_id}" ${stations.length ? 'required' : 'disabled'}>${stations.length ? stations.map((station) => `<option value="${station.id}" ${Number(station.id) === selectedStation ? 'selected' : ''}>${core.esc(station.name_ar)}${station.address ? ` — ${core.esc(station.address)}` : ''}</option>`).join('') : '<option value="">لا توجد محطة لهذه المدينة</option>'}</select></div>`;
       }).join('') : '<small class="muted">اختر مسارًا فرعيًا لعرض محطات الانطلاق.</small>';
     }
@@ -128,9 +139,42 @@
     });
   }
 
+  const clockLabel = (value) => {
+    const text = String(value || '').trim();
+    return text ? text.slice(0, 5) : '—';
+  };
+
   function routeLinksModal(ctx, route) {
-    const links = ctx.operations.route_subroute_links.filter((item) => Number(item.route_id) === Number(route.id));
-    core.modal(`<h2>المسارات الفرعية المرتبطة</h2><p class="muted">${core.esc(route.code)} — ${core.esc(route.name_ar)}</p><ol class="main-route-links">${links.length ? links.map((link) => `<li>${core.esc(link.origin_city_name)} ← ${core.esc(link.destination_city_name)}</li>`).join('') : '<li>لا توجد مسارات فرعية مرتبطة.</li>'}</ol>`,'main-route-links-dialog');
+    if (!route) return;
+    const links = ctx.operations.route_subroute_links
+      .filter((item) => Number(item.route_id) === Number(route.id))
+      .sort((a, b) => Number(a.stop_order) - Number(b.stop_order));
+    const stops = ctx.operations.route_stops
+      .filter((stop) => Number(stop.route_id) === Number(route.id))
+      .sort((a, b) => Number(a.stop_order) - Number(b.stop_order));
+    // تفصيل كامل لبيانات المسار الرئيسي: الرمز والشركة والنوع والحالة وتاريخ الإنشاء.
+    const summary = `<div class="route-detail-grid">
+      <div class="route-detail-cell"><span>رمز المسار</span><b dir="ltr">${core.esc(route.code || '—')}</b></div>
+      <div class="route-detail-cell"><span>اسم المسار</span><b>${core.esc(route.name_ar || '—')}</b></div>
+      <div class="route-detail-cell"><span>الشركة</span><b>${core.esc(route.company_name || '—')}</b></div>
+      <div class="route-detail-cell"><span>نوع المسار</span><b>${routeTypeLabel(route.route_type)}</b></div>
+      <div class="route-detail-cell"><span>نوع الرحلة</span><b>${journeyTypeLabel(route.journey_type)}</b></div>
+      <div class="route-detail-cell"><span>الحالة</span><b>${core.status(route.status)}</b></div>
+      <div class="route-detail-cell"><span>عدد المسارات الفرعية</span><b>${links.length}</b></div>
+      <div class="route-detail-cell"><span>تاريخ الإنشاء</span><b>${core.dateTime(route.created_at)}</b></div>
+    </div>`;
+    const linkCards = links.length ? `<div class="route-detail-sections">${links.map((link, index) => `<article class="route-detail-section">
+      <header><span class="route-detail-index">${index + 1}</span><b>${core.esc(link.origin_city_name)} ← ${core.esc(link.destination_city_name)}</b><span class="route-detail-price">${core.esc(link.currency_code || '')} · ${core.money(link.amount, '')}</span></header>
+      <div class="route-detail-rows">
+        <div><span>محطة الانطلاق</span><b class="route-detail-station">${link.origin_station_name ? core.esc(link.origin_station_name) : 'بدون محطة انطلاق'}</b></div>
+        <div><span>وصول إلى محطة الانطلاق</span><b dir="ltr">${clockLabel(link.origin_arrival_time)}</b></div>
+        <div><span>مغادرة من محطة الانطلاق</span><b dir="ltr">${clockLabel(link.origin_departure_time)}</b></div>
+        <div><span>وصول إلى الوجهة</span><b dir="ltr">${clockLabel(link.destination_arrival_time)}</b></div>
+        <div><span>مغادرة من الوجهة</span><b dir="ltr">${clockLabel(link.destination_departure_time)}</b></div>
+      </div>
+    </article>`).join('')}</div>` : '<p class="muted">لا توجد مسارات فرعية مرتبطة بهذا المسار بعد.</p>';
+    const stopsBlock = stops.length ? `<h3 class="route-detail-heading">محطات الانطلاق المسجلة على المسار</h3><ol class="route-detail-stops">${stops.map((stop) => `<li><b>${core.esc(stop.city_name || '')}</b><span>${core.esc(stop.station_name || '')}</span></li>`).join('')}</ol>` : '';
+    core.modal(`<h2>تفصيل المسار الرئيسي</h2><p class="muted">${core.esc(route.code || '')} — ${core.esc(route.name_ar || '')}</p>${summary}<h3 class="route-detail-heading">المسارات الفرعية المرتبطة (${links.length})</h3>${linkCards}${stopsBlock}`, 'main-route-links-dialog');
   }
 
   function filteredRoutes(host, ctx) {
@@ -143,7 +187,7 @@
 
   function rowsMarkup(host, ctx) {
     const routes = filteredRoutes(host, ctx);
-    return routes.length ? routes.map((route, index) => `<tr><td>${index + 1}</td><td><b>${core.esc(route.code)}</b></td><td>${core.esc(route.name_ar)}</td><td>${core.esc(route.company_name)}</td><td>${routeTypeLabel(route.route_type)}</td><td>${journeyTypeLabel(route.journey_type)}</td><td><button class="route-link-count" data-route-links="${route.id}">${Number(route.subroute_count)} مسارات فرعية</button></td><td>${core.status(route.status)}</td><td>${core.dateTime(route.created_at)}</td><td><div class="route-actions"><button class="route-action-btn route-action-view" type="button" title="عرض المسارات المرتبطة" data-route-links="${route.id}">عرض</button><button class="route-action-btn route-action-edit" type="button" title="تعديل المسار" data-route-edit="${route.id}">تعديل</button><details class="route-more"><summary title="مزيد من الإجراءات">المزيد</summary><div><button type="button" data-route-toggle="${route.id}">${route.status === 'active' ? 'تعطيل' : 'تفعيل'}</button><button type="button" class="danger" data-route-delete="${route.id}">حذف</button></div></details></div></td></tr>`).join('') : `<tr><td colspan="10">${core.empty('لا توجد مسارات مطابقة للفلاتر.')}</td></tr>`;
+    return routes.length ? routes.map((route, index) => `<tr><td>${index + 1}</td><td><b>${core.esc(route.code)}</b></td><td>${core.esc(route.name_ar)}</td><td>${core.esc(route.company_name)}</td><td>${routeTypeLabel(route.route_type)}</td><td>${journeyTypeLabel(route.journey_type)}</td><td><button class="route-link-count" data-route-links="${route.id}">${Number(route.subroute_count)} مسارات فرعية</button></td><td>${core.status(route.status)}</td><td>${core.dateTime(route.created_at)}</td><td><div class="route-actions"><button class="route-action-btn route-action-view" type="button" title="عرض التفصيل الكامل" data-route-links="${route.id}">عرض</button><button class="route-action-btn route-action-edit" type="button" title="تعديل المسار" data-route-edit="${route.id}">تعديل</button><details class="route-more"><summary title="مزيد من الإجراءات">المزيد</summary><div><button type="button" data-route-toggle="${route.id}">${route.status === 'active' ? 'تعطيل' : 'تفعيل'}</button><button type="button" class="danger" data-route-delete="${route.id}">حذف</button></div></details></div></td></tr>`).join('') : `<tr><td colspan="10">${core.empty('لا توجد مسارات مطابقة للفلاتر.')}</td></tr>`;
   }
 
   function bindActions(host, ctx) {
