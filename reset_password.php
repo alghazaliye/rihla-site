@@ -16,7 +16,7 @@ if ($current !== null) {
   exit;
 }
 $siteSettings = (new \App\Includes\SiteSettingsService($database))->publicSettings((string) ($languageService->context()['code'] ?? 'ar'));
-$siteName = (string) ($siteSettings['site_name_ar'] ?? 'منصة رحلة');
+$siteName = (string) ($siteSettings['site_name_ar'] ?? 'هيّا نسافر');
 $languageContext = $languageService->context();
 $languageCode = (string) ($languageContext['code'] ?? 'ar');
 $languageDirection = (string) ($languageContext['direction'] ?? 'rtl');
@@ -28,8 +28,8 @@ $policyMin = (int) ($policy['min_length'] ?? 10);
 $policyDescription = (string) ($policy['description'] ?? '');
 $seoTags = \App\Includes\Seo::tags([
   'site_name' => $siteName,
-  'title' => 'استعادة كلمة المرور | منصة رِحلة',
-  'description' => 'استعد كلمة مرور حسابك في منصة رِحلة عبر رمز تحقق آمن.',
+  'title' => 'استعادة كلمة المرور | هيّا نسافر',
+  'description' => 'استعد كلمة مرور حسابك في هيّا نسافر عبر رمز تحقق آمن.',
   'path' => 'reset_password.php',
   'robots' => 'noindex,nofollow,noarchive',
 ]);
@@ -44,7 +44,8 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
   <meta name="csrf-token" content="<?= Security::escape(Security::csrfToken()) ?>">
   <?php if ($logoHref !== ''): ?>
     <link rel="icon" href="<?= $logoHref ?>"><?php endif; ?>
-  <title>استعادة كلمة المرور | منصة رِحلة</title>
+  <?= \App\Includes\Seo::brandHeadTags('') ?>
+  <title>استعادة كلمة المرور | هيّا نسافر</title>
   <?= $seoTags ?>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -56,8 +57,8 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
   <style>
     :root {
       --rp-ink: #102b43;
-      --rp-primary: #174a7e;
-      --rp-blue: #1e88c9;
+      --rp-primary: #0B2D5D;
+      --rp-blue: #007BFF;
       --rp-gold: #d89b35;
       --rp-muted: #668096;
       --rp-border: #dce6ef;
@@ -127,7 +128,7 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       width: 46px;
       height: 46px;
       border-radius: 15px;
-      background: linear-gradient(145deg, #174a7e, #1e88c9);
+      background: linear-gradient(145deg, #0B2D5D, #007BFF);
       color: #fff;
       box-shadow: 0 9px 18px rgb(23 74 126/.22);
       font-size: 1.3rem
@@ -209,7 +210,7 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
 
     .rp-steps li.active b {
       border-color: transparent;
-      background: linear-gradient(135deg, #174a7e, #1e88c9);
+      background: linear-gradient(135deg, #0B2D5D, #007BFF);
       color: #fff
     }
 
@@ -411,7 +412,7 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       margin-top: 4px;
       border: 0;
       border-radius: 13px;
-      background: linear-gradient(135deg, #174a7e, #1e88c9);
+      background: linear-gradient(135deg, #0B2D5D, #007BFF);
       box-shadow: 0 11px 21px rgb(23 74 126/.22);
       color: #fff;
       font: 900 .95rem Tajawal, sans-serif;
@@ -551,7 +552,7 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
     }
 
     .rp-dark .rp-steps li.active b {
-      background: linear-gradient(135deg, #174a7e, #1e88c9);
+      background: linear-gradient(135deg, #0B2D5D, #007BFF);
       color: #fff
     }
 

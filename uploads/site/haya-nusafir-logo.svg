@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 300" width="920" height="300" role="img" aria-labelledby="t d">
+  <title id="t">هيّا نسافر — شعار أفقي بالعربية</title>
+  <desc id="d">شعار هيّا نسافر الأفقي بالعربية</desc>
+  <g transform="translate(590.6 -39.4) scale(0.74)">
+    <rect x="120" y="128" width="72" height="256" rx="36" fill="#0B2D5D"/>
+    <rect x="320" y="128" width="72" height="256" rx="36" fill="#0B2D5D"/>
+    <rect x="188" y="240" width="136" height="64" rx="32" fill="#007BFF"/>
+    <rect x="206" y="266" width="24" height="12" rx="6" fill="#FFFFFF"/>
+    <rect x="244" y="266" width="24" height="12" rx="6" fill="#FFFFFF"/>
+    <rect x="282" y="266" width="24" height="12" rx="6" fill="#FFFFFF"/>
+    <path d="M296 124 L204 174 L246 190 Z" fill="#16B8A6"/>
+    <path d="M296 124 L246 190 L286 220 Z" fill="#0F9E8E"/>
+  </g>
+  <text x="596" y="158" text-anchor="end" font-family="Cairo, Tajawal, 'Segoe UI', Tahoma, sans-serif" font-size="96" font-weight="800" fill="#0B2D5D">هيّا نسافر</text>
+  <text x="596" y="222" text-anchor="end" font-family="Cairo, Tajawal, 'Segoe UI', Tahoma, sans-serif" font-size="42" font-weight="600" fill="#007BFF">لا تلف.. قارن واحجز!</text>
+</svg>

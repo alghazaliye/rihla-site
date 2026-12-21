@@ -6,13 +6,39 @@ namespace App\Includes;
 
 final class Seo
 {
+    /**
+     * وسوم الأيقونات والهوية المشتركة (favicon / Apple Touch / PWA / manifest / theme-color)
+     * تُبنى من مسار المشروع كي تعمل مع أي عمق للصفحة أو المسار المختصر.
+     */
+    public static function brandHeadTags(string $basePath = ''): string
+    {
+        $base = $basePath === '' ? '' : rtrim(str_replace('\\', '/', $basePath), '/') . '/';
+        $version = '20261222-01';
+        $url = static fn(string $rel): string => htmlspecialchars($base . ltrim($rel, '/'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '?v=' . $version;
+        $tags = [
+            '<link rel="icon" href="' . $url('uploads/site/brand/favicon.ico') . '" sizes="any">',
+            '<link rel="icon" type="image/png" sizes="32x32" href="' . $url('uploads/site/brand/favicon-32.png') . '">',
+            '<link rel="icon" type="image/png" sizes="16x16" href="' . $url('uploads/site/brand/favicon-16.png') . '">',
+            '<link rel="apple-touch-icon" sizes="180x180" href="' . $url('uploads/site/brand/apple-touch-icon.png') . '">',
+            '<link rel="manifest" href="' . $url('manifest.json') . '">',
+            '<meta name="theme-color" content="#0B2D5D">',
+            '<meta name="apple-mobile-web-app-capable" content="yes">',
+            '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
+            '<meta name="apple-mobile-web-app-title" content="هيّا نسافر">',
+            '<meta name="application-name" content="هيّا نسافر">',
+            '<meta name="msapplication-TileColor" content="#0B2D5D">',
+            '<meta name="msapplication-TileImage" content="' . $url('uploads/site/brand/favicon-256.png') . '">',
+        ];
+        return implode("\n  ", $tags);
+    }
+
     /** @param array<string,mixed> $input */
     public static function tags(array $input = []): string
     {
         $origin = 'https://rihla.kesug.com';
-        $siteName = trim((string) ($input['site_name'] ?? 'منصة رِحلة')) ?: 'منصة رِحلة';
+        $siteName = trim((string) ($input['site_name'] ?? 'هيّا نسافر')) ?: 'هيّا نسافر';
         $title = trim((string) ($input['title'] ?? $siteName)) ?: $siteName;
-        $description = trim((string) ($input['description'] ?? 'احجز رحلات الباصات بين المدن بسهولة وأمان مع منصة رِحلة. ابحث عن الرحلة، اختر مقعدك، وتابع حجزك من حسابك.'));
+        $description = trim((string) ($input['description'] ?? 'لا تلف.. قارن واحجز! هيّا نسافر منصة حجز تذاكر الباصات والنقل البري بين المدن: ابحث عن رحلتك، اختر مقعدك، وأكمل حجزك بثقة.'));
         $path = trim((string) ($input['path'] ?? '/'));
         if ($path === '') $path = '/';
         if ($path[0] !== '/') $path = '/' . $path;
@@ -27,7 +53,7 @@ final class Seo
             ? $canonicalInput
             : $localizedUrl;
         $imageInput = trim((string) ($input['image'] ?? ''));
-        $image = $imageInput !== '' ? $imageInput : $origin . '/uploads/site/logo.png';
+        $image = $imageInput !== '' ? $imageInput : $origin . '/uploads/site/brand/og-image.png';
         if (!preg_match('#^https://#i', $image)) $image = $origin . '/' . ltrim($image, '/');
         $keywords = trim((string) ($input['keywords'] ?? ''));
         $type = (string) ($input['type'] ?? 'website');

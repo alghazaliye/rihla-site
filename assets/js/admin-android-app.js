@@ -122,7 +122,7 @@
             ${imageField('مسار الشعار', 'logo_path', 'logo', s.logo_path, 'رابط أو مسار صورة شعار التطبيق.')}
             ${imageField('مسار شعار شاشة البداية', 'splash_logo_path', 'splash_logo', s.splash_logo_path, 'شعار يظهر وسط شاشة البداية (Splash).')}
             ${imageField('مسار صورة شاشة البداية', 'splash_image_path', 'splash_image', s.splash_image_path, 'صورة الخلفية الكاملة لشاشة البداية.')}
-            <div class="field"><label>اللون الأساسي</label><input name="primary_color" type="color" value="${esc(s.primary_color || '#0b6e4f')}">${fieldHint('اللون الرئيسي للأزرار والعناوين في التطبيق.')}</div>
+            <div class="field"><label>اللون الأساسي</label><input name="primary_color" type="color" value="${esc(s.primary_color || '#0B2D5D')}">${fieldHint('اللون الرئيسي للأزرار والعناوين في التطبيق.')}</div>
             <div class="field"><label>اللون الثانوي</label><input name="secondary_color" type="color" value="${esc(s.secondary_color || '#111111')}">${fieldHint('لون النصوص الثانوية والعناصر المساندة.')}</div>
             <div class="field"><label>لون الخلفية</label><input name="background_color" type="color" value="${esc(s.background_color || '#ffffff')}">${fieldHint('لون خلفية شاشات التطبيق.')}</div>
             ${textField('مهلة الاتصال (ثوانٍ)', 'connect_timeout_seconds', toInt(s.connect_timeout_seconds, 15), 'number', 'min="5" max="120"', 'أقصى مدة انتظار لإنشاء الاتصال بالخادم.')}

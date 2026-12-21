@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 560" width="560" height="560" role="img" aria-labelledby="t d">
+  <title id="t">هيّا نسافر — شعار رأسي بالعربية</title>
+  <desc id="d">شعار هيّا نسافر المستقل بالعربية</desc>
+  <g transform="translate(95.7 15.7) scale(0.72)">
+    <rect x="120" y="128" width="72" height="256" rx="36" fill="#0B2D5D"/>
+    <rect x="320" y="128" width="72" height="256" rx="36" fill="#0B2D5D"/>
+    <rect x="188" y="240" width="136" height="64" rx="32" fill="#007BFF"/>
+    <rect x="206" y="266" width="24" height="12" rx="6" fill="#FFFFFF"/>
+    <rect x="244" y="266" width="24" height="12" rx="6" fill="#FFFFFF"/>
+    <rect x="282" y="266" width="24" height="12" rx="6" fill="#FFFFFF"/>
+    <path d="M296 124 L204 174 L246 190 Z" fill="#16B8A6"/>
+    <path d="M296 124 L246 190 L286 220 Z" fill="#0F9E8E"/>
+  </g>
+  <text x="280" y="362" text-anchor="middle" font-family="Cairo, Tajawal, 'Segoe UI', Tahoma, sans-serif" font-size="92" font-weight="800" fill="#0B2D5D">هيّا نسافر</text>
+  <text x="280" y="438" text-anchor="middle" font-family="Cairo, Tajawal, 'Segoe UI', Tahoma, sans-serif" font-size="40" font-weight="600" fill="#007BFF">لا تلف.. قارن واحجز!</text>
+  <text x="280" y="500" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="30" font-weight="700" letter-spacing="3" fill="#16B8A6">HAYYA NSAFFER</text>
+</svg>

@@ -1,6 +1,6 @@
 {
-  "name": "رِحلة",
-  "description": "تطبيق أندرويد أصلي لمنصة حجز الحافلات رِحلة",
+  "name": "هيّا نسافر | HAYYA NSAFFER",
+  "description": "لا تلف.. قارن واحجز! تطبيق أندرويد أصلي لمنصة حجز الحافلات والنقل البري هيّا نسافر.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

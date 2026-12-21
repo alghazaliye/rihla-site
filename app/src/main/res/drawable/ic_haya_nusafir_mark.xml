@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <!-- HAYYA NSAFFER mark: H monogram (two stems) + road crossbar + paper plane -->
+    <path
+        android:fillColor="#FF0B2D5D"
+        android:pathData="M156,128 L156,128 A36,36 0 0 1 192,164 L192,348 A36,36 0 0 1 156,384 A36,36 0 0 1 120,348 L120,164 A36,36 0 0 1 156,128 Z" />
+    <path
+        android:fillColor="#FF0B2D5D"
+        android:pathData="M356,128 A36,36 0 0 1 392,164 L392,348 A36,36 0 0 1 356,384 A36,36 0 0 1 320,348 L320,164 A36,36 0 0 1 356,128 Z" />
+    <path
+        android:fillColor="#FF007BFF"
+        android:pathData="M220,240 L292,240 A32,32 0 0 1 324,272 A32,32 0 0 1 292,304 L220,304 A32,32 0 0 1 188,272 A32,32 0 0 1 220,240 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M212,266 L230,266 A6,6 0 0 1 236,272 A6,6 0 0 1 230,278 L212,278 A6,6 0 0 1 206,272 A6,6 0 0 1 212,266 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M250,266 L268,266 A6,6 0 0 1 274,272 A6,6 0 0 1 268,278 L250,278 A6,6 0 0 1 244,272 A6,6 0 0 1 250,266 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M288,266 L306,266 A6,6 0 0 1 312,272 A6,6 0 0 1 306,278 L288,278 A6,6 0 0 1 282,272 A6,6 0 0 1 288,266 Z" />
+    <path
+        android:fillColor="#FF16B8A6"
+        android:pathData="M296,124 L204,174 L246,190 Z" />
+    <path
+        android:fillColor="#FF0F9E8E"
+        android:pathData="M296,124 L246,190 L286,220 Z" />
+</vector>

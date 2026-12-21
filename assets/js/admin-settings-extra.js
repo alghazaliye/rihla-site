@@ -634,7 +634,7 @@
         ${selectField('القناة', 'channel', [['shared', 'مشترك'], ['site', 'الموقع'], ['app', 'التطبيق']], isEdit ? t.channel : 'shared')}
         ${field('العنوان الظاهر', 'title', isEdit ? (t.title || '') : '')}
         ${field('مسار الشعار', 'logo_path', isEdit ? (t.logo_path || '') : '', 'text', 'dir="ltr"')}
-        ${field('اللون الأساسي', 'primary_color', isEdit ? (t.primary_color || '#0b6e4f') : '#0b6e4f', 'color')}
+        ${field('اللون الأساسي', 'primary_color', isEdit ? (t.primary_color || '#0B2D5D') : '#0B2D5D', 'color')}
         ${field('اللون الثانوي', 'secondary_color', isEdit ? (t.secondary_color || '#111111') : '#111111', 'color')}
         ${field('لون الخلفية', 'background_color', isEdit ? (t.background_color || '#ffffff') : '#ffffff', 'color')}
         ${field('لون النص', 'text_color', isEdit ? (t.text_color || '#111111') : '#111111', 'color')}

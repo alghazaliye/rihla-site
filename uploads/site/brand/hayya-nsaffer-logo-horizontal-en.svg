@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 300" width="920" height="300" role="img" aria-labelledby="t d">
+  <title id="t">HAYYA NSAFFER — horizontal logo (English)</title>
+  <desc id="d">شعار هيّا نسافر الأفقي بالإنجليزية</desc>
+  <g transform="translate(-49.4 -39.4) scale(0.74)">
+    <rect x="120" y="128" width="72" height="256" rx="36" fill="#0B2D5D"/>
+    <rect x="320" y="128" width="72" height="256" rx="36" fill="#0B2D5D"/>
+    <rect x="188" y="240" width="136" height="64" rx="32" fill="#007BFF"/>
+    <rect x="206" y="266" width="24" height="12" rx="6" fill="#FFFFFF"/>
+    <rect x="244" y="266" width="24" height="12" rx="6" fill="#FFFFFF"/>
+    <rect x="282" y="266" width="24" height="12" rx="6" fill="#FFFFFF"/>
+    <path d="M296 124 L204 174 L246 190 Z" fill="#16B8A6"/>
+    <path d="M296 124 L246 190 L286 220 Z" fill="#0F9E8E"/>
+  </g>
+  <text x="292" y="156" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="72" font-weight="800" letter-spacing="1.5" fill="#0B2D5D">HAYYA NSAFFER</text>
+  <text x="294" y="214" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="32" font-weight="600" letter-spacing="0.5" fill="#007BFF">Don't Wander. Compare &amp; Book!</text>
+</svg>

@@ -44,13 +44,13 @@ final class SiteSettingsService
             $this->database->pdo()->exec("UPDATE site_settings SET default_language_code = COALESCE(default_language_code, 'ar') WHERE id = 1");
         } catch (\Throwable) {
         }
-        $this->database->pdo()->exec("INSERT IGNORE INTO site_settings (id, site_name_ar, tagline_ar, footer_text_ar, password_policy, default_language_code) VALUES (1, 'منصة رحلة', 'احجز رحلتك بسهولة وأمان', '© " . date('Y') . " منصة رحلة', 'medium', 'ar')");
+        $this->database->pdo()->exec("INSERT IGNORE INTO site_settings (id, site_name_ar, tagline_ar, logo_path, icon_path, footer_text_ar, password_policy, default_language_code) VALUES (1, 'هيّا نسافر', 'لا تلف.. قارن واحجز!', 'uploads/site/haya-nusafir-logo.png', 'uploads/site/icon.png', '© " . date('Y') . " هيّا نسافر', 'medium', 'ar')");
     }
 
     /** @return array<string, mixed> */
     public function publicSettings(?string $languageCode = null): array
     {
-        $defaults = ['id' => 1, 'site_name_ar' => 'منصة رحلة', 'tagline_ar' => 'احجز رحلتك بسهولة وأمان', 'logo_path' => null, 'icon_path' => null, 'footer_text_ar' => '© ' . date('Y') . ' منصة رحلة', 'password_policy' => 'medium', 'password_min_length' => 10, 'default_language_code' => 'ar', 'site_name' => 'منصة رحلة', 'tagline' => 'احجز رحلتك بسهولة وأمان', 'footer_text' => '© ' . date('Y') . ' منصة رحلة', 'languages' => [], 'identity_translations' => []];
+        $defaults = ['id' => 1, 'site_name_ar' => 'هيّا نسافر', 'tagline_ar' => 'لا تلف.. قارن واحجز!', 'logo_path' => 'uploads/site/haya-nusafir-logo.png', 'icon_path' => 'uploads/site/icon.png', 'footer_text_ar' => '© ' . date('Y') . ' هيّا نسافر', 'password_policy' => 'medium', 'password_min_length' => 10, 'default_language_code' => 'ar', 'site_name' => 'هيّا نسافر', 'tagline' => 'لا تلف.. قارن واحجز!', 'footer_text' => '© ' . date('Y') . ' هيّا نسافر', 'languages' => [], 'identity_translations' => []];
         try {
             $row = $this->database->pdo()->query("SELECT id,site_name_ar,tagline_ar,logo_path,icon_path,footer_text_ar,password_policy,password_min_length,COALESCE(default_language_code,'ar') AS default_language_code FROM site_settings WHERE id=1 LIMIT 1")->fetch();
             if (!is_array($row)) return $defaults;
@@ -73,7 +73,7 @@ final class SiteSettingsService
             }
             $arabicSiteName = trim((string) ($settings['site_name_ar'] ?? ''));
             if ($arabicSiteName === '' || preg_match('/^\?[\?\s]*$/u', $arabicSiteName) === 1) {
-                $arabicSiteName = 'منصة رِحلة';
+                $arabicSiteName = 'هيّا نسافر';
                 $settings['site_name_ar'] = $arabicSiteName;
             }
             $translatedSiteName = trim((string) ($settings['site_name'] ?? ''));
@@ -152,8 +152,15 @@ final class SiteSettingsService
         if (!in_array($slot, ['logo', 'icon'], true)) {
             Response::error('نوع الملف المطلوب غير صالح.', 'VALIDATION_ERROR', 422);
         }
-        if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file((string) ($file['tmp_name'] ?? ''))) {
-            Response::error('تعذر قراءة ملف الصورة المرفوع.', 'UPLOAD_ERROR', 422);
+        $uploadError = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+        if ($uploadError !== UPLOAD_ERR_OK || !is_uploaded_file((string) ($file['tmp_name'] ?? ''))) {
+            $message = match ($uploadError) {
+                UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'حجم الصورة يتجاوز الحد المسموح به في إعدادات الخادم.',
+                UPLOAD_ERR_PARTIAL => 'تم رفع جزء من الصورة فقط. أعد المحاولة.',
+                UPLOAD_ERR_NO_FILE => 'لم يتم اختيار صورة.',
+                default => 'تعذر قراءة ملف الصورة المرفوع.',
+            };
+            Response::error($message, 'UPLOAD_ERROR', 422, ['upload_error' => $uploadError, 'hint' => 'الصيغ المسموحة: JPG أو PNG أو WEBP، والحد الأقصى 5 ميغابايت.']);
         }
         if ((int) ($file['size'] ?? 0) < 1 || (int) $file['size'] > 5 * 1024 * 1024) {
             Response::error('حجم الصورة يجب أن يكون حتى 5 ميغابايت.', 'UPLOAD_SIZE', 422);

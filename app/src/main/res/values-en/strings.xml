@@ -1,13 +1,13 @@
 <resources>
-    <string name="app_name">Rihla</string>
-    <string name="tagline">Your intercity bus booking companion</string>
+    <string name="app_name">HAYYA NSAFFER</string>
+    <string name="tagline">Don\'t Wander. Compare &amp; Book!</string>
 
     <!-- Navigation -->
     <string name="nav_home">Home</string>
     <string name="nav_bookings">My Bookings</string>
     <string name="nav_account">Account</string>
     <string name="cd_back">Back</string>
-    <string name="cd_rihla_logo">Rihla logo</string>
+    <string name="cd_rihla_logo">HAYYA NSAFFER logo</string>
     <string name="cd_swap_cities">Swap origin and destination cities</string>
     <string name="cd_toggle_password">Show or hide password</string>
     <string name="cd_notifications">Notifications</string>
@@ -29,7 +29,7 @@
     <string name="server_status_chip_connected">Server Connected</string>
 
     <!-- Auth -->
-    <string name="login_welcome">Welcome to Rihla</string>
+    <string name="login_welcome">Welcome to HAYYA NSAFFER</string>
     <string name="login_subtitle">Sign in to manage your trips, bookings, and tickets</string>
     <string name="field_email_or_username">Email or Username</string>
     <string name="field_password">Password</string>
@@ -41,7 +41,7 @@
 
     <!-- Register -->
     <string name="register_title">Create Passenger Account</string>
-    <string name="register_subtitle">Enter your details matching the Rihla registration form</string>
+    <string name="register_subtitle">Enter your details to join HAYYA NSAFFER</string>
     <string name="field_full_name">Full Name</string>
     <string name="field_phone">Phone Number</string>
     <string name="field_country">Country</string>

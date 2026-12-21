@@ -2130,6 +2130,39 @@ if (preg_match('#^admin/buses/(\d+)/media$#', $route, $matches) === 1 && $method
     Response::success('تم حفظ صورة الباص.', ['media' => $media]);
 }
 
+if ($route === 'admin/drivers' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    Response::success('تم جلب السائقين.', ['drivers' => $adminOps->drivers($actor)]);
+}
+
+if ($route === 'admin/drivers' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $driver = $adminOps->createDriver($actor, Security::jsonInput());
+    Response::success('تم إضافة السائق.', ['driver' => $driver], 201);
+}
+
+if (preg_match('#^admin/drivers/(\d+)$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $driver = $adminOps->updateDriver($actor, (int) $matches[1], Security::jsonInput());
+    Response::success('تم تعديل بيانات السائق.', ['driver' => $driver]);
+}
+
+if (preg_match('#^admin/drivers/(\d+)/status$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $driver = $adminOps->updateDriverStatus($actor, (int) $matches[1], Security::jsonInput());
+    Response::success('تم تحديث حالة السائق.', ['driver' => $driver]);
+}
+
+if (preg_match('#^admin/drivers/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $driver = $adminOps->deleteDriver($actor, (int) $matches[1]);
+    Response::success('تم حذف السائق.', ['driver' => $driver]);
+}
+
 if (preg_match('#^admin/routes/(\d+)/stops$#', $route, $matches) === 1 && $method === 'POST') {
     Security::assertCsrf();
     $actor = $auth->requireUser();

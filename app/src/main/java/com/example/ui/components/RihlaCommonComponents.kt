@@ -125,7 +125,7 @@ fun RihlaBrandMark(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.DirectionsBus,
+                        painter = painterResource(R.drawable.ic_haya_nusafir_mark),
                         contentDescription = stringResource(R.string.cd_rihla_logo),
                         tint = Color.White,
                         modifier = Modifier.size(if (compact) 22.dp else 30.dp),
