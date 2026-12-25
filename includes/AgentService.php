@@ -117,7 +117,15 @@ final class AgentService
         return $statement->fetchAll();
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * تصحيح حركة شحن مُرحّلة عبر «عكس موثّق» (RC-5) بدل تعديل الحركة الأصلية:
+     *   1) تُسجَّل حركة عكسية (reversal) مرتبطة بالحركة الأصلية عبر reversal_of_transaction_id فتُبطل أثرها.
+     *   2) تُسجَّل حركة شحن جديدة بالمبلغ المصحَّح.
+     * تبقى الحركة الأصلية محفوظة كما هي ولا تُعدَّل أو تُحذف، ويُمنع العكس المزدوج عبر مفتاح فريد.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
     public function updateCredit(array $actor, int $agentId, int $transactionId, array $input): array
     {
         $this->assertManageAgents($actor);
@@ -126,24 +134,28 @@ final class AgentService
         if ($amount === false) {
             Response::error('المبلغ مطلوب بقيمة صحيحة أكبر من صفر.', 'VALIDATION_ERROR', 422);
         }
-        $reason = Security::cleanText($input['reason'] ?? null, 500) ?? 'تعديل حركة شحن';
+        $reason = Security::cleanText($input['reason'] ?? null, 500) ?? 'تصحيح حركة شحن';
         return $this->database->transaction(function (PDO $pdo) use ($actor, $agentId, $transactionId, $amount, $reason): array {
             $transaction = $this->walletTransaction($pdo, $agentId, $transactionId);
             if ((string) $transaction['transaction_type'] !== 'top_up') {
-                Response::error('لا يمكن تعديل إلا حركات الشحن.', 'VALIDATION_ERROR', 422);
+                Response::error('لا يمكن تصحيح إلا حركات الشحن.', 'VALIDATION_ERROR', 422);
             }
             $walletId = (int) $transaction['agent_wallet_id'];
             $base = $this->walletLedgerBase($pdo, $walletId);
-            $pdo->prepare('UPDATE agent_wallet_transactions SET credit_amount = :amount, reason = :reason WHERE id = :id')->execute([
-                'amount' => number_format((float) $amount, 2, '.', ''), 'reason' => $reason, 'id' => $transactionId,
-            ]);
+            $this->insertReversal($pdo, $walletId, $transactionId, (float) $transaction['credit_amount'], (int) $actor['id'], sprintf('عكس حركة شحن رقم %d قبل تصحيح المبلغ.', $transactionId));
+            $this->insertCorrectedCredit($pdo, $walletId, $transactionId, (float) $amount, (int) $actor['id'], $reason);
             $this->recomputeWalletBalances($pdo, $walletId, $base);
-            $this->audit->log((int) $actor['id'], null, 'agent_wallet_credit_updated', 'agent_wallet_transaction', $transactionId, ['credit_amount' => (float) $transaction['credit_amount'], 'reason' => $transaction['reason']], ['credit_amount' => (float) $amount, 'reason' => $reason]);
+            $this->audit->log((int) $actor['id'], null, 'agent_wallet_credit_corrected', 'agent_wallet_transaction', $transactionId, ['credit_amount' => (float) $transaction['credit_amount'], 'reason' => $transaction['reason']], ['reversal_of' => $transactionId, 'new_credit_amount' => (float) $amount, 'reason' => $reason]);
             return $this->walletById($pdo, $walletId);
         });
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * عكس حركة شحن مُرحّلة عبر «عكس موثّق» (RC-5) بدل حذفها:
+     * تبقى الحركة الأصلية محفوظة، وتُضاف حركة عكسية (reversal) مرتبطة بها تُبطل أثرها على الرصيد.
+     *
+     * @return array<string, mixed>
+     */
     public function deleteCredit(array $actor, int $agentId, int $transactionId): array
     {
         $this->assertManageAgents($actor);
@@ -151,15 +163,59 @@ final class AgentService
         return $this->database->transaction(function (PDO $pdo) use ($actor, $agentId, $transactionId): array {
             $transaction = $this->walletTransaction($pdo, $agentId, $transactionId);
             if ((string) $transaction['transaction_type'] !== 'top_up') {
-                Response::error('لا يمكن حذف إلا حركات الشحن.', 'VALIDATION_ERROR', 422);
+                Response::error('لا يمكن عكس إلا حركات الشحن.', 'VALIDATION_ERROR', 422);
             }
             $walletId = (int) $transaction['agent_wallet_id'];
             $base = $this->walletLedgerBase($pdo, $walletId);
-            $pdo->prepare('DELETE FROM agent_wallet_transactions WHERE id = :id')->execute(['id' => $transactionId]);
+            $this->insertReversal($pdo, $walletId, $transactionId, (float) $transaction['credit_amount'], (int) $actor['id'], sprintf('عكس حركة شحن رقم %d.', $transactionId));
             $this->recomputeWalletBalances($pdo, $walletId, $base);
-            $this->audit->log((int) $actor['id'], null, 'agent_wallet_credit_deleted', 'agent_wallet_transaction', $transactionId, ['credit_amount' => (float) $transaction['credit_amount'], 'reason' => $transaction['reason']], null);
+            $this->audit->log((int) $actor['id'], null, 'agent_wallet_credit_reversed', 'agent_wallet_transaction', $transactionId, ['credit_amount' => (float) $transaction['credit_amount'], 'reason' => $transaction['reason']], ['reversal_of' => $transactionId]);
             return $this->walletById($pdo, $walletId);
         });
+    }
+
+    /**
+     * يُسجّل حركة عكسية موثّقة تربط الحركة الأصلية عبر reversal_of_transaction_id وتُبطل أثرها،
+     * دون تعديل الأصلية. يمنع تكرار العكس عبر فحص الربط ومفتاح entry_key الفريد.
+     */
+    private function insertReversal(PDO $pdo, int $walletId, int $originalTransactionId, float $amount, int $actorId, string $reason): void
+    {
+        $existing = $this->one($pdo, 'SELECT id FROM agent_wallet_transactions WHERE reversal_of_transaction_id = :id LIMIT 1', ['id' => $originalTransactionId]);
+        if ($existing !== null) {
+            Response::error('تم عكس هذه الحركة مسبقًا، لا يمكن عكسها مرتين.', 'ALREADY_REVERSED', 409);
+        }
+        $debt = $this->walletDebt($pdo, $walletId);
+        $pdo->prepare('INSERT INTO agent_wallet_transactions (agent_wallet_id, booking_id, transaction_type, debit_amount, credit_amount, balance_before, balance_after, debt_before, debt_after, performed_by_user_id, reason, reversal_of_transaction_id, entry_key) VALUES (:wallet_id, NULL, \'reversal\', :debit_amount, 0.00, 0.00, 0.00, :debt_before, :debt_after, :actor, :reason, :reversal_of, :entry_key)')->execute([
+            'wallet_id' => $walletId,
+            'debit_amount' => number_format(max(0.0, $amount), 2, '.', ''),
+            'debt_before' => number_format($debt, 2, '.', ''),
+            'debt_after' => number_format($debt, 2, '.', ''),
+            'actor' => $actorId,
+            'reason' => $reason,
+            'reversal_of' => $originalTransactionId,
+            'entry_key' => 'credit_reversal:' . $originalTransactionId,
+        ]);
+    }
+
+    /** يُسجّل حركة شحن جديدة بالمبلغ المصحَّح نتيجة عكس حركة شحن سابقة. */
+    private function insertCorrectedCredit(PDO $pdo, int $walletId, int $sourceTransactionId, float $amount, int $actorId, string $reason): void
+    {
+        $debt = $this->walletDebt($pdo, $walletId);
+        $pdo->prepare('INSERT INTO agent_wallet_transactions (agent_wallet_id, booking_id, transaction_type, debit_amount, credit_amount, balance_before, balance_after, debt_before, debt_after, performed_by_user_id, reason, entry_key) VALUES (:wallet_id, NULL, \'top_up\', 0.00, :credit_amount, 0.00, 0.00, :debt_before, :debt_after, :actor, :reason, :entry_key)')->execute([
+            'wallet_id' => $walletId,
+            'credit_amount' => number_format(max(0.0, $amount), 2, '.', ''),
+            'debt_before' => number_format($debt, 2, '.', ''),
+            'debt_after' => number_format($debt, 2, '.', ''),
+            'actor' => $actorId,
+            'reason' => $reason,
+            'entry_key' => 'credit_correction:' . $sourceTransactionId,
+        ]);
+    }
+
+    private function walletDebt(PDO $pdo, int $walletId): float
+    {
+        $wallet = $this->one($pdo, 'SELECT used_debt FROM agent_wallets WHERE id = :id', ['id' => $walletId]);
+        return $wallet === null ? 0.0 : (float) $wallet['used_debt'];
     }
 
     private function assertManageAgents(array $actor): void

@@ -1579,14 +1579,14 @@ if (preg_match('#^admin/agents/(\d+)/wallet/transactions/(\d+)$#', $route, $matc
     Security::assertCsrf();
     $actor = $auth->requirePermissions(['manage_agents']);
     $wallet = $agents->updateCredit($actor, (int) $matches[1], (int) $matches[2], Security::jsonInput());
-    Response::success('تم تعديل حركة الشحن وتسوية الرصيد.', ['wallet' => $wallet]);
+    Response::success('تم عكس حركة الشحن الأصلية وتسجيل المبلغ المصحَّح كحركة جديدة.', ['wallet' => $wallet]);
 }
 
 if (preg_match('#^admin/agents/(\d+)/wallet/transactions/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
     Security::assertCsrf();
     $actor = $auth->requirePermissions(['manage_agents']);
     $wallet = $agents->deleteCredit($actor, (int) $matches[1], (int) $matches[2]);
-    Response::success('تم حذف حركة الشحن وتسوية الرصيد.', ['wallet' => $wallet]);
+    Response::success('تم عكس حركة الشحن وتحديث رصيد المحفظة.', ['wallet' => $wallet]);
 }
 
 if (preg_match('#^admin/agents/(\d+)/financial-settings$#', $route, $matches) === 1 && $method === 'PUT') {
