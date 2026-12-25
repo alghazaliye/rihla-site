@@ -10,7 +10,31 @@ final class SiteSettingsService
 {
     public function __construct(private Database $database)
     {
-        $this->ensureTable();
+        // تشغيل DDL فقط عند الحاجة الفعلية (فحص خفيف بدل DDL في كل طلب).
+        if (!$this->schemaReady()) {
+            $this->ensureTable();
+        }
+    }
+
+    /** فحص خفيف: يتأكد من وجود الجدول والعمود والصف الافتراضي قبل تشغيل أي DDL. */
+    private function schemaReady(): bool
+    {
+        static $ready = false;
+        static $checked = false;
+        if ($checked) {
+            return $ready;
+        }
+        $checked = true;
+        try {
+            $row = $this->database->pdo()
+                ->query("SELECT default_language_code FROM site_settings WHERE id = 1 LIMIT 1")
+                ->fetch();
+            $this->database->pdo()->query("SELECT 1 FROM site_identity_translations LIMIT 1");
+            $ready = is_array($row);
+        } catch (\Throwable) {
+            $ready = false;
+        }
+        return $ready;
     }
 
     private function ensureTable(): void
