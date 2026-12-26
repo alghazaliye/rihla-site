@@ -20,12 +20,12 @@ final class OtpService
         'sms' => ['api_key', 'api_secret'],
         'whatsapp' => ['access_token', 'app_secret'],
     ];
-    /** لوحة ألوان الهوية البصرية لمنصة رِحلة (مصدر موحّد تُبنى منه كل القوالب). */
+    /** لوحة ألوان الهوية البصرية لمنصة هيّا نسافر (مصدر موحّد تُبنى منه كل القوالب). */
     private const BRAND_COLORS = [
-        'primary' => '#174a7e',
-        'primary_light' => '#1e88c9',
-        'accent' => '#d89b35',
-        'dark' => '#102f55',
+        'primary' => '#0B2D5D',
+        'primary_light' => '#007BFF',
+        'accent' => '#16B8A6',
+        'dark' => '#081F42',
     ];
     /** الوسوم المدعومة داخل قوالب الرسائل. */
     private const TEMPLATE_TAGS = ['{OTP_CODE}', '{EXPIRY_MINUTES}', '{BRAND}', '{TAGLINE}', '{SENDER}', '{YEAR}', '{HEADING}', '{INTRO}', '{FOOTER}'];
@@ -904,9 +904,9 @@ final class OtpService
         } catch (\Throwable) { /* إعدادات الموقع غير مهيّأة بعد. */
         }
         $name = trim((string) ($site['site_name_ar'] ?? ''));
-        if ($name === '') $name = 'رِحلة';
+        if ($name === '') $name = 'هيّا نسافر';
         $tagline = trim((string) ($site['tagline_ar'] ?? ''));
-        if ($tagline === '') $tagline = 'رحلتك تبدأ معنا.';
+        if ($tagline === '') $tagline = 'لا تلف.. قارن واحجز!';
         $path = trim((string) ($site['logo_path'] ?? ''));
         if ($path === '') $path = trim((string) ($site['icon_path'] ?? ''));
         $colors = self::BRAND_COLORS;
@@ -1515,7 +1515,7 @@ HTML;
         if ($raw === '') return ['ok' => false, 'message' => 'أدخل رقمًا واحدًا أو أكثر (أو معرّف مجموعة) للاختبار.'];
         $dest = array_values(array_filter(array_map('trim', preg_split('/[\s,;]+/', $raw) ?: []), static fn(string $item): bool => $item !== ''));
         $text = trim((string) ($input['text'] ?? ''));
-        if ($text === '') $text = 'رسالة اختبار من منصة رِحلة عبر Ertiqa Soft.';
+        if ($text === '') $text = 'رسالة اختبار من منصة هيّا نسافر عبر Ertiqa Soft.';
         // وسائط واتساب (صورة/مستند): المحتوى يُمرَّر مُرمَّزًا base64 من الواجهة.
         $mediaType = null;
         $mediaBinary = null;

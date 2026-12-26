@@ -17,7 +17,10 @@ final class CmsMenuService
 
     private function assertCanManage(array $actor): void
     {
-        if (!in_array('super_admin', $actor['roles'] ?? [], true) && !in_array('manage_settings', $actor['permissions'] ?? [], true)) {
+        $permissions = $actor['permissions'] ?? [];
+        if (!in_array('super_admin', $actor['roles'] ?? [], true)
+            && !in_array('manage_settings', $permissions, true)
+            && !in_array('cms.menus.manage', $permissions, true)) {
             Response::error('لا تملك صلاحية إدارة القوائم.', 'FORBIDDEN', 403);
         }
     }

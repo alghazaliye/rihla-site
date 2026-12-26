@@ -19,9 +19,9 @@ final class PublicPageSettingsService
         $this->database->pdo()->exec("CREATE TABLE IF NOT EXISTS public_page_settings (id TINYINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, page_key VARCHAR(40) NOT NULL UNIQUE, is_visible TINYINT(1) NOT NULL DEFAULT 1, title_ar VARCHAR(180) NOT NULL, intro_ar VARCHAR(500) NULL, body_ar TEXT NULL, updated_by BIGINT UNSIGNED NULL, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
         $seed = [
             'about' => ['من نحن', 'منصة رقمية تساعد المسافرين على البحث عن الرحلات وإرسال طلبات الحجز بسهولة.', 'ابدأ بتحديد مدينة الانطلاق ومدينة الوصول وتاريخ السفر، ثم اختر الرحلة والمقاعد المناسبة وأكمل بيانات المسافرين.'],
-            'contact' => ['اتصل بنا', 'قنوات التواصل المعتمدة التي يديرها المشرف من لوحة التحكم.', 'يمكنك التواصل مع فريق منصة رِحلة عبر القنوات النشطة الظاهرة في هذه الصفحة.'],
+            'contact' => ['اتصل بنا', 'قنوات التواصل المعتمدة التي يديرها المشرف من لوحة التحكم.', 'يمكنك التواصل مع فريق منصة هيّا نسافر عبر القنوات النشطة الظاهرة في هذه الصفحة.'],
             'privacy' => ['السياسة والخصوصية', 'نحافظ على بيانات الحساب والحجز ونستخدمها لتقديم خدمات المنصة.', 'يتطلب إتمام طلب الحجز تسجيل الدخول وإدخال بيانات المسافرين المطلوبة للتذكرة. لا تعرض هذه الصفحة وعودًا أو قنوات اتصال غير منشورة في النظام.'],
-            'developers' => ['مركز المطورين وواجهة API', 'توثيق التكامل الفعلي مع منصة رِحلة.', 'يمكن لشركات النقل والمطورين ربط أنظمتهم مع منصة رِحلة باستخدام واجهات API وفق الصلاحيات وقواعد الأمان المعتمدة.'],
+            'developers' => ['مركز المطورين وواجهة API', 'توثيق التكامل الفعلي مع منصة هيّا نسافر.', 'يمكن لشركات النقل والمطورين ربط أنظمتهم مع منصة هيّا نسافر باستخدام واجهات API وفق الصلاحيات وقواعد الأمان المعتمدة.'],
         ];
         $statement = $this->database->pdo()->prepare('INSERT IGNORE INTO public_page_settings (page_key, is_visible, title_ar, intro_ar, body_ar) VALUES (:page_key, 1, :title_ar, :intro_ar, :body_ar)');
         foreach ($seed as $key => [$title, $intro, $body]) {
@@ -77,7 +77,10 @@ final class PublicPageSettingsService
 
     private function assertCanManage(array $actor): void
     {
-        if (!in_array('super_admin', $actor['roles'] ?? [], true) && !in_array('manage_settings', $actor['permissions'] ?? [], true)) {
+        $permissions = $actor['permissions'] ?? [];
+        if (!in_array('super_admin', $actor['roles'] ?? [], true)
+            && !in_array('manage_settings', $permissions, true)
+            && !in_array('cms.pages.manage', $permissions, true)) {
             Response::error('لا تملك صلاحية تعديل محتوى الصفحات.', 'FORBIDDEN', 403);
         }
     }

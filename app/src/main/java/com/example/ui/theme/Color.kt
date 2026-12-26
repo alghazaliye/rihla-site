@@ -4,45 +4,51 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-// Rihla Brand & Liquid Glass Identity Palette
-val RihlaPrimary = Color(0xFF075D66)          // Requested Petroleum Teal (#075D66)
+// HAYYA NSAFFER Brand & Liquid Glass Identity Palette
+// Brand tokens: Navy #0B2D5D, Blue #007BFF, Turquoise #16B8A6, White #FFFFFF
+val BrandNavy = Color(0xFF0B2D5D)
+val BrandBlue = Color(0xFF007BFF)
+val BrandTurquoise = Color(0xFF16B8A6)
+val BrandWhite = Color(0xFFFFFFFF)
+
+val RihlaPrimary = BrandNavy                    // Brand Navy (#0B2D5D)
 val RihlaOnPrimary = Color(0xFFFFFFFF)
-val RihlaPrimaryContainer = Color(0xFFCDE9EC)
-val RihlaOnPrimaryContainer = Color(0xFF03282C)
+val RihlaPrimaryContainer = Color(0xFFD6E4F7)
+val RihlaOnPrimaryContainer = Color(0xFF081F42)
 
-val RihlaBlueAccent = Color(0xFF0875B9)       // Requested Ocean Blue (#0875B9)
-val RihlaSecondary = Color(0xFF0875B9)
+val RihlaBlueAccent = BrandBlue                 // Brand Blue (#007BFF)
+val RihlaSecondary = BrandBlue
 val RihlaOnSecondary = Color(0xFFFFFFFF)
-val RihlaSecondaryContainer = Color(0xFFD6ECFB)
-val RihlaOnSecondaryContainer = Color(0xFF062C47)
+val RihlaSecondaryContainer = Color(0xFFD6E9FF)
+val RihlaOnSecondaryContainer = Color(0xFF052C55)
 
-val RihlaTertiary = Color(0xFFD48C2E)         // Warm Amber Highlight
+val RihlaTertiary = BrandTurquoise              // Brand Turquoise (#16B8A6)
 val RihlaOnTertiary = Color(0xFFFFFFFF)
-val RihlaTertiaryContainer = Color(0xFFFAE8CC)
-val RihlaOnTertiaryContainer = Color(0xFF3B2304)
+val RihlaTertiaryContainer = Color(0xFFD8F5F1)
+val RihlaOnTertiaryContainer = Color(0xFF06403A)
 
 val RihlaBackground = Color(0xFFF3F7FA)       // Requested Light Background (#F3F7FA)
-val RihlaOnBackground = Color(0xFF102027)
+val RihlaOnBackground = Color(0xFF0B2239)
 val RihlaSurface = Color(0xFFFFFFFF)
-val RihlaOnSurface = Color(0xFF102027)
+val RihlaOnSurface = Color(0xFF0B2239)
 val RihlaSurfaceVariant = Color(0xFFE4EEF3)
 val RihlaOnSurfaceVariant = Color(0xFF475B66)
 val RihlaOutline = Color(0xFFBFD0D9)
 val RihlaOutlineVariant = Color(0xFFD9E5EC)
 
 // Dark Theme Palette (Website Midnight-Navy Design)
-val RihlaDarkPrimary = Color(0xFF0E84F5)
+val RihlaDarkPrimary = Color(0xFF3399FF)
 val RihlaDarkOnPrimary = Color(0xFFFFFFFF)
-val RihlaDarkPrimaryContainer = Color(0xFF16325C)
+val RihlaDarkPrimaryContainer = Color(0xFF0B2D5D)
 val RihlaDarkOnPrimaryContainer = Color(0xFFD6EAFF)
-val RihlaDarkSecondary = Color(0xFF1CB4F2)
+val RihlaDarkSecondary = Color(0xFF5CADFF)
 val RihlaDarkOnSecondary = Color(0xFF042238)
-val RihlaDarkSecondaryContainer = Color(0xFF123654)
+val RihlaDarkSecondaryContainer = Color(0xFF0B2D5D)
 val RihlaDarkOnSecondaryContainer = Color(0xFFD6ECFB)
-val RihlaDarkTertiary = Color(0xFFDBA026)
-val RihlaDarkOnTertiary = Color(0xFF2B1C02)
-val RihlaDarkTertiaryContainer = Color(0xFF42310F)
-val RihlaDarkOnTertiaryContainer = Color(0xFFF3C649)
+val RihlaDarkTertiary = Color(0xFF2DD4BF)
+val RihlaDarkOnTertiary = Color(0xFF04302B)
+val RihlaDarkTertiaryContainer = Color(0xFF0B3B37)
+val RihlaDarkOnTertiaryContainer = Color(0xFF7BE8DB)
 val RihlaDarkBackground = Color(0xFF0B1221)
 val RihlaDarkSurface = Color(0xFF141D30)
 val RihlaDarkSurfaceVariant = Color(0xFF182238)
@@ -62,10 +68,10 @@ val RihlaErrorContainer = Color(0xFFFBE4E4)
 
 val SeatLadiesColor = Color(0xFF9C3D7A)
 val SeatLadiesContainer = Color(0xFFF8E3F0)
-val SeatAccessibleColor = Color(0xFF2563EB)
+val SeatAccessibleColor = Color(0xFF007BFF)
 val SeatAccessibleContainer = Color(0xFFE0ECFF)
-val SeatVipColor = Color(0xFFB47418)
-val SeatVipContainer = Color(0xFFFBF0D9)
+val SeatVipColor = Color(0xFF0F9E8E)
+val SeatVipContainer = Color(0xFFD8F5F1)
 
 @Immutable
 data class RihlaSemanticColors(
@@ -86,15 +92,15 @@ data class RihlaSemanticColors(
     val heroScrimTop: Color = Color(0x28081422),
     val heroScrimBottom: Color = Color(0xDB0B1221),
     val heroText: Color = Color(0xFFFFFFFF),
-    val brandTeal: Color = RihlaPrimary,
-    val brandBlue: Color = RihlaBlueAccent,
+    val brandTeal: Color = BrandTurquoise,
+    val brandBlue: Color = BrandBlue,
     val glassSurface: Color = Color(0xCCFFFFFF),
     val glassSurfaceElevated: Color = Color(0xEBFFFFFF),
     val glassFieldBg: Color = Color(0xB8EEF5F9),
     val glassBorder: Color = Color(0x99FFFFFF),
-    val glassStrokeSubtle: Color = Color(0x26075D66),
-    val ambientGlowTeal: Color = Color(0x22075D66),
-    val ambientGlowBlue: Color = Color(0x200875B9),
+    val glassStrokeSubtle: Color = Color(0x260B2D5D),
+    val ambientGlowTeal: Color = Color(0x2216B8A6),
+    val ambientGlowBlue: Color = Color(0x20007BFF),
     val navDockSurface: Color = Color(0xFF0E1526),
     val navDockBorder: Color = Color(0xFF22304A),
     val tripCardSurface: Color = Color(0xFF141D30),
@@ -102,14 +108,14 @@ data class RihlaSemanticColors(
     val tripCardBorder: Color = Color(0xFF263450),
     val tripCardTextPrimary: Color = Color(0xFFFFFFFF),
     val tripCardTextMuted: Color = Color(0xFF94A3B8),
-    val tripCardAmberBadgeBg: Color = Color(0xCC2B2412),
-    val tripCardAmberBadgeBorder: Color = Color(0xFF8C6E23),
-    val tripCardAmberBadgeText: Color = Color(0xFFF3C649),
-    val tripCardGoldStart: Color = Color(0xFFDBA026),
-    val tripCardGoldEnd: Color = Color(0xFFB57C12),
-    val tripCardElectricBlue: Color = Color(0xFF0E84F5),
-    val tripCardElectricBlueEnd: Color = Color(0xFF0969DA),
-    val tripCardCyanAccent: Color = Color(0xFF1CB4F2),
+    val tripCardAmberBadgeBg: Color = Color(0xCC0B2D5D),
+    val tripCardAmberBadgeBorder: Color = Color(0xFF16B8A6),
+    val tripCardAmberBadgeText: Color = Color(0xFF7BE8DB),
+    val tripCardGoldStart: Color = Color(0xFF007BFF),
+    val tripCardGoldEnd: Color = Color(0xFF0B2D5D),
+    val tripCardElectricBlue: Color = Color(0xFF007BFF),
+    val tripCardElectricBlueEnd: Color = Color(0xFF0063CC),
+    val tripCardCyanAccent: Color = Color(0xFF16B8A6),
     val tripCardSeatsGreen: Color = Color(0xFF22C55E),
     val tripCardSeatsTrack: Color = Color(0xFF1F2D47),
     val tripCardHeaderPillBg: Color = Color(0xFF1B273F),
@@ -119,8 +125,8 @@ data class RihlaSemanticColors(
     val seatAvailableFill: Color = Color(0xFFE3EFFD),
     val seatAvailableBorder: Color = Color(0xFF3E5B88),
     val seatAvailableText: Color = Color(0xFF131B2E),
-    val seatMaleFill: Color = Color(0xFF1D8CF8),
-    val seatMaleBorder: Color = Color(0xFF1565C0),
+    val seatMaleFill: Color = Color(0xFF007BFF),
+    val seatMaleBorder: Color = Color(0xFF0063CC),
     val seatFemaleFill: Color = Color(0xFFEC4899),
     val seatFemaleBorder: Color = Color(0xFFBE185D),
     val seatBookedFill: Color = Color(0xFF94A3B8),

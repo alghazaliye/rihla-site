@@ -13,15 +13,34 @@ $bookingPage = in_array($bookingPage, ['search', 'seats', 'passengers', 'payment
 $bookingTripId = filter_var($_GET['trip_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
 $bookingSegmentId = filter_var($_GET['segment_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
 $bookingId = filter_var($_GET['booking_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
+$contentType = (string) ($_GET['content_type'] ?? '');
+$contentType = in_array($contentType, ['article', 'destination', 'offer', 'faq', 'testimonial', 'ad'], true) ? $contentType : '';
+$contentSlug = (string) preg_replace('/[^a-z0-9\-]/', '', strtolower(trim((string) ($_GET['content_slug'] ?? ''))));
+$dynamicContent = null;
+$dynamicContentNotFound = false;
 $publicPage = (string) ($_GET['page'] ?? '');
 $publicPage = in_array($publicPage, ['about', 'contact', 'privacy', 'developers', 'bookings', 'cms'], true) ? $publicPage : '';
-$pageTitle = ['about' => 'من نحن | منصة رحلة', 'contact' => 'اتصل بنا | منصة رحلة', 'privacy' => 'السياسة والخصوصية | منصة رحلة', 'developers' => 'مركز المطورين وواجهة API | منصة رحلة', 'bookings' => 'حجوزاتي | منصة رحلة'][$publicPage] ?? (['search' => 'نتائج الرحلات | منصة رحلة', 'seats' => 'اختيار المقاعد | منصة رحلة', 'passengers' => 'بيانات المسافرين | منصة رحلة', 'payment' => 'الدفع | منصة رحلة', 'ticket' => 'تذكرة الحجز | منصة رحلة'][$bookingPage] ?? 'منصة حجوزات الباصات | احجز رحلتك الآن');
+$pageTitle = ['about' => 'من نحن | هيّا نسافر', 'contact' => 'اتصل بنا | هيّا نسافر', 'privacy' => 'السياسة والخصوصية | هيّا نسافر', 'developers' => 'مركز المطورين وواجهة API | هيّا نسافر', 'bookings' => 'حجوزاتي | هيّا نسافر'][$publicPage] ?? (['search' => 'نتائج الرحلات | هيّا نسافر', 'seats' => 'اختيار المقاعد | هيّا نسافر', 'passengers' => 'بيانات المسافرين | هيّا نسافر', 'payment' => 'الدفع | هيّا نسافر', 'ticket' => 'تذكرة الحجز | هيّا نسافر'][$bookingPage] ?? 'هيّا نسافر | لا تلف.. قارن واحجز!');
 $siteSettings = (new \App\Includes\SiteSettingsService($database))->publicSettings((string) ($languageService->context()['code'] ?? 'ar'));
 $languageContext = $languageService->context();
 $languageCode = (string) ($languageContext['code'] ?? 'ar');
 $languageDirection = (string) ($languageContext['direction'] ?? 'rtl');
 $bootstrapCss = (string) ($languageContext['bootstrap_css'] ?? 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.rtl.min.css');
 $iconPath = (string) ($siteSettings['icon_path'] ?? '');
+if ($contentType !== '' && $contentSlug !== '') {
+  try {
+    $dynamicContent = (new \App\Includes\CmsContentService($database))->publicBySlug($contentType, $contentSlug, $languageCode);
+  } catch (\Throwable) {
+    $dynamicContent = null;
+  }
+  if ($dynamicContent === null) {
+    $dynamicContentNotFound = true;
+    http_response_code(404);
+    $pageTitle = 'المحتوى غير متاح | هيّا نسافر';
+  } else {
+    $pageTitle = trim((string) ($dynamicContent['seo_title'] ?: $dynamicContent['title'])) . ' | ' . (string) ($siteSettings['site_name'] ?? 'هيّا نسافر');
+  }
+}
 // --- صفحات المحتوى الديناميكية المُدارة من لوحة التحكم (Full CMS) ---
 $cmsSlug = '';
 $cmsPage = null;
@@ -60,11 +79,11 @@ if ($publicPage === 'cms') {
     $managedPage = $cmsPage;
   }
   $cmsTitle = $managedPage !== null ? trim((string) (($managedPage['seo_title'] ?? '') ?: ($managedPage['title_ar'] ?? ''))) : '';
-  $brandName = trim((string) ($siteSettings['site_name'] ?? 'Rihla'));
+  $brandName = trim((string) ($siteSettings['site_name'] ?? 'HAYYA NSAFFER'));
   $pageTitle = $cmsTitle !== ''
     ? ($brandName !== '' && stripos($cmsTitle, $brandName) !== false ? $cmsTitle : $cmsTitle . ' | ' . $brandName)
-    : ($languageCode === 'en' ? 'Page not found | Rihla' : 'الصفحة غير متاحة | منصة رحلة');
-} elseif (in_array($publicPage, ['', 'about', 'contact', 'privacy', 'developers', 'terms'], true)) {
+    : ($languageCode === 'en' ? 'Page not found | HAYYA NSAFFER' : 'الصفحة غير متاحة | هيّا نسافر');
+} elseif ($contentType === '' && in_array($publicPage, ['', 'about', 'contact', 'privacy', 'developers', 'terms'], true)) {
   $managedSlug = $publicPage !== '' ? $publicPage : 'home';
   $cmsService = new \App\Includes\CmsService($database, false);
   try {
@@ -76,20 +95,20 @@ if ($publicPage === 'cms') {
     $managedPage = $cmsService->localizePage($managedPage, $languageCode);
     $managedTitle = trim((string) (($managedPage['seo_title'] ?? '') ?: ($managedPage['title_ar'] ?? '')));
     if ($managedTitle !== '') {
-      $brandName = trim((string) ($siteSettings['site_name'] ?? 'منصة رحلة'));
+      $brandName = trim((string) ($siteSettings['site_name'] ?? 'هيّا نسافر'));
       $pageTitle = $brandName !== '' && stripos($managedTitle, $brandName) !== false
         ? $managedTitle
-        : $managedTitle . ' | ' . ($brandName !== '' ? $brandName : 'منصة رحلة');
+        : $managedTitle . ' | ' . ($brandName !== '' ? $brandName : 'هيّا نسافر');
     }
   }
 }
 $seoDescriptions = [
-  '' => 'احجز رحلات الباصات بين المدن بسهولة وأمان مع منصة رِحلة. ابحث عن الرحلة، اختر مقعدك، وتابع حجزك من حسابك.',
-  'about' => 'تعرف على منصة رِحلة، المنصة الرقمية التي تساعد المسافرين على البحث عن رحلات الباصات وإرسال طلبات الحجز بسهولة.',
-  'contact' => 'تواصل مع فريق منصة رِحلة للحصول على المساعدة والاستفسارات المتعلقة بالرحلات والحجوزات.',
-  'privacy' => 'اطلع على سياسة الخصوصية في منصة رِحلة وكيفية التعامل مع بيانات الحساب والحجز.',
-  'developers' => 'مركز مطوري منصة رِحلة: تعرف على طريقة التكامل مع واجهة API وقواعد الأمان والصلاحيات.',
-  'bookings' => 'تابع حجوزاتك وتذاكرك وحالة الدفع من حسابك في منصة رِحلة.',
+  '' => 'احجز رحلات الباصات بين المدن بسهولة وأمان مع هيّا نسافر. ابحث عن الرحلة، اختر مقعدك، وتابع حجزك من حسابك.',
+  'about' => 'تعرف على هيّا نسافر، المنصة الرقمية التي تساعد المسافرين على البحث عن رحلات الباصات وإرسال طلبات الحجز بسهولة.',
+  'contact' => 'تواصل مع فريق هيّا نسافر للحصول على المساعدة والاستفسارات المتعلقة بالرحلات والحجوزات.',
+  'privacy' => 'اطلع على سياسة الخصوصية في هيّا نسافر وكيفية التعامل مع بيانات الحساب والحجز.',
+  'developers' => 'مركز مطوري هيّا نسافر: تعرف على طريقة التكامل مع واجهة API وقواعد الأمان والصلاحيات.',
+  'bookings' => 'تابع حجوزاتك وتذاكرك وحالة الدفع من حسابك في هيّا نسافر.',
 ];
 $seoPath = match ($bookingPage) {
   'search' => '/search/',
@@ -97,10 +116,10 @@ $seoPath = match ($bookingPage) {
   'passengers' => "/passenger-details/{$bookingTripId}/{$bookingSegmentId}/",
   'payment' => '/payment/',
   'ticket' => "/ticket/{$bookingId}/",
-  default => $publicPage === '' ? '/' : ($publicPage === 'bookings' ? '/bookings/' : ($publicPage === 'cms' ? ($cmsSlug !== '' ? '/' . \App\Includes\CmsService::publicUrlForSlug($cmsSlug) : '/') : $publicPage . '.php')),
+  default => $contentType !== '' ? "/content/{$contentType}/{$contentSlug}/" : ($publicPage === '' ? '/' : ($publicPage === 'bookings' ? '/bookings/' : ($publicPage === 'cms' ? ($cmsSlug !== '' ? '/' . \App\Includes\CmsService::publicUrlForSlug($cmsSlug) : '/') : $publicPage . '.php'))),
 };
 $seoInput = [
-  'site_name' => (string) ($siteSettings['site_name'] ?? 'منصة رِحلة'),
+  'site_name' => (string) ($siteSettings['site_name'] ?? 'هيّا نسافر'),
   'title' => $pageTitle,
   'description' => $seoDescriptions[$publicPage] ?? $seoDescriptions[''],
   'path' => $seoPath,
@@ -112,10 +131,10 @@ if ($managedPage !== null) {
   $cmsSeoTitle = trim((string) (($managedPage['seo_title'] ?? '') ?: ($managedPage['og_title'] ?? '')));
   $cmsSeoDescription = trim((string) (($managedPage['seo_description'] ?? '') ?: ($managedPage['og_description'] ?? '')));
   if ($cmsSeoTitle !== '') {
-    $brandName = trim((string) ($siteSettings['site_name'] ?? 'منصة رحلة'));
+    $brandName = trim((string) ($siteSettings['site_name'] ?? 'هيّا نسافر'));
     $seoInput['title'] = $brandName !== '' && stripos($cmsSeoTitle, $brandName) !== false
       ? $cmsSeoTitle
-      : $cmsSeoTitle . ' | ' . ($brandName !== '' ? $brandName : 'منصة رحلة');
+      : $cmsSeoTitle . ' | ' . ($brandName !== '' ? $brandName : 'هيّا نسافر');
   }
   if ($cmsSeoDescription !== '') {
     $seoInput['description'] = $cmsSeoDescription;
@@ -143,15 +162,17 @@ if ($managedPage !== null) {
     $seoInput['og_description'] = (string) $managedPage['og_description'];
   }
 } elseif ($publicPage === 'cms' && $cmsNotFound) {
-  $seoInput['title'] = 'الصفحة غير متاحة | منصة رحلة';
-  $seoInput['description'] = 'الصفحة المطلوبة غير موجودة أو غير منشورة على منصة رِحلة.';
+  $seoInput['title'] = 'الصفحة غير متاحة | هيّا نسافر';
+  $seoInput['description'] = 'الصفحة المطلوبة غير موجودة أو غير منشورة على هيّا نسافر.';
   $seoInput['robots'] = 'noindex,nofollow';
 }
 $seoTags = \App\Includes\Seo::tags($seoInput);
 $iconHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $iconPath) === 1 ? Security::escape($publicBasePath . '/' . $iconPath) . '?v=' . rawurlencode((string) time()) : '';
 $isEnglish = str_starts_with(strtolower($languageCode), 'en');
 $fallbackHeading = $managedPage !== null ? trim((string) ($managedPage['title_ar'] ?? '')) : '';
-if ($publicPage === '' && $bookingPage === '') {
+if ($dynamicContentNotFound) {
+  $fallbackHeading = $isEnglish ? 'Content not found' : 'المحتوى غير متاح';
+} elseif ($publicPage === '' && $bookingPage === '') {
   $fallbackHeading = $isEnglish ? 'Find your next intercity trip' : 'ابحث عن رحلتك القادمة بين المدن';
 } elseif ($cmsNotFound) {
   $fallbackHeading = $isEnglish ? 'Page not found' : 'الصفحة غير متاحة';
@@ -181,10 +202,21 @@ foreach (($managedPage['sections'] ?? []) as $section) {
   <meta name="csrf-token" content="<?= Security::escape(Security::csrfToken()) ?>">
   <title><?= Security::escape($pageTitle) ?></title>
   <?= $seoTags ?>
+  <?php if ($dynamicContent !== null): ?>
+    <?php
+      $schemaType = $contentType === 'article' ? 'Article' : ($contentType === 'faq' ? 'FAQPage' : 'WebPage');
+      $schema = ['@context' => 'https://schema.org', '@type' => $schemaType, 'headline' => (string) ($dynamicContent['title'] ?? ''), 'description' => (string) ($dynamicContent['seo_description'] ?: ($dynamicContent['excerpt'] ?? '')), 'url' => $seoPath];
+      if (!empty($dynamicContent['published_at'])) $schema['datePublished'] = (string) $dynamicContent['published_at'];
+      if (!empty($dynamicContent['updated_at'])) $schema['dateModified'] = (string) $dynamicContent['updated_at'];
+      if (!empty($dynamicContent['og_image'])) $schema['image'] = (string) $dynamicContent['og_image'];
+    ?>
+    <script type="application/ld+json"><?= json_encode($schema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+  <?php endif; ?>
   <?php if ($bookingPage !== ''): ?>
     <meta name="robots" content="noindex,nofollow"><?php endif; ?>
   <?php if ($iconHref !== ''): ?>
     <link rel="icon" type="image/png" href="<?= $iconHref ?>"><?php endif; ?>
+  <?= \App\Includes\Seo::brandHeadTags($publicBasePath) ?>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
@@ -193,8 +225,8 @@ foreach (($managedPage['sections'] ?? []) as $section) {
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="<?= Security::escape($bootstrapCss) ?>">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/app.css?v=20261216-08">
-  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/public-template.css?v=20261216-01">
+  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/app.css?v=20261222-10">
+  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/public-template.css?v=20261226-01">
   <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/bus-features.css?v=20261203-04">
   <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/design-system.css?v=20261212-01">
   <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/apple-liquid-glass.css?v=20261216-05">
@@ -202,9 +234,9 @@ foreach (($managedPage['sections'] ?? []) as $section) {
 </head>
 
 <body class="customer-page" data-api-base="<?= Security::escape($publicBasePath) ?>/api/v1" data-language-code="<?= Security::escape($languageCode) ?>" data-language-direction="<?= Security::escape($languageDirection) ?>">
-  <main id="app" data-role="customer" data-public-page="<?= Security::escape($publicPage) ?>" data-cms-slug="<?= Security::escape($cmsSlug) ?>" data-cms-not-found="<?= $cmsNotFound ? '1' : '0' ?>" data-booking-page="<?= Security::escape($bookingPage) ?>" data-trip-id="<?= $bookingTripId ?>" data-segment-id="<?= $bookingSegmentId ?>" data-booking-id="<?= $bookingId ?>">
-    <section class="boot-shell seo-ssr-fallback" aria-label="<?= Security::escape((string) ($siteSettings['site_name'] ?? 'Rihla')) ?>" aria-busy="false">
-      <p class="seo-fallback-kicker"><?= Security::escape((string) ($siteSettings['site_name'] ?? 'Rihla')) ?></p>
+  <main id="app" data-role="customer" data-public-page="<?= Security::escape($contentType !== '' ? 'content' : $publicPage) ?>" data-content-type="<?= Security::escape($contentType) ?>" data-content-slug="<?= Security::escape($contentSlug) ?>" data-content-not-found="<?= $dynamicContentNotFound ? '1' : '0' ?>" data-cms-slug="<?= Security::escape($cmsSlug) ?>" data-cms-not-found="<?= $cmsNotFound ? '1' : '0' ?>" data-booking-page="<?= Security::escape($bookingPage) ?>" data-trip-id="<?= $bookingTripId ?>" data-segment-id="<?= $bookingSegmentId ?>" data-booking-id="<?= $bookingId ?>">
+    <section class="boot-shell seo-ssr-fallback" aria-label="<?= Security::escape((string) ($siteSettings['site_name'] ?? 'HAYYA NSAFFER')) ?>" aria-busy="false">
+      <p class="seo-fallback-kicker"><?= Security::escape((string) ($siteSettings['site_name'] ?? 'HAYYA NSAFFER')) ?></p>
       <h1><?= Security::escape($fallbackHeading) ?></h1>
       <?php if ($fallbackIntro !== ''): ?><p class="seo-fallback-intro"><?= Security::escape($fallbackIntro) ?></p><?php endif; ?>
       <?php foreach ($fallbackSections as $section): ?>
@@ -219,9 +251,9 @@ foreach (($managedPage['sections'] ?? []) as $section) {
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/qrcode.min.js?v=1" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/qrcode-compat.js?v=1" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/trip-sort.js?v=20260824-1" defer></script>
-  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/public-template.js?v=20261216-04" defer></script>
-  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/i18n.js?v=20261215-03" defer></script>
-  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/app.js?v=20261220-06" defer></script>
+  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/public-template.js?v=20261226-01" defer></script>
+  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/i18n.js?v=20261222-10" defer></script>
+  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/app.js?v=20261226-07" defer></script>
 </body>
 
 </html>

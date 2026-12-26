@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-labelledby="t d">
+  <title id="t">HAYYA NSAFFER | هيّا نسافر</title>
+  <desc id="d">صورة المشاركة الاجتماعية لهويّة هيّا نسافر</desc>
+  <rect width="1200" height="630" fill="#0B2D5D"/>
+  <path d="M0 630 L1200 630 L1200 574 L0 618 Z" fill="#081F42"/>
+  <rect x="0" y="612" width="1200" height="6" fill="#16B8A6"/>
+  <g transform="translate(-56 59)">
+    <rect x="120" y="128" width="72" height="256" rx="36" fill="#FFFFFF"/>
+    <rect x="320" y="128" width="72" height="256" rx="36" fill="#FFFFFF"/>
+    <rect x="188" y="240" width="136" height="64" rx="32" fill="#3399FF"/>
+    <rect x="206" y="266" width="24" height="12" rx="6" fill="#FFFFFF"/>
+    <rect x="244" y="266" width="24" height="12" rx="6" fill="#FFFFFF"/>
+    <rect x="282" y="266" width="24" height="12" rx="6" fill="#FFFFFF"/>
+    <path d="M296 124 L204 174 L246 190 Z" fill="#16B8A6"/>
+    <path d="M296 124 L246 190 L286 220 Z" fill="#0F9E8E"/>
+  </g>
+  <text x="392" y="264" font-family="Inter, Arial, sans-serif" font-size="74" font-weight="800" letter-spacing="1" fill="#FFFFFF">HAYYA NSAFFER</text>
+  <text x="396" y="352" direction="rtl" font-family="Cairo, Tahoma, Arial, sans-serif" font-size="62" font-weight="800" fill="#16B8A6">هيّا نسافر</text>
+  <rect x="396" y="386" width="640" height="4" rx="2" fill="#007BFF"/>
+  <text x="396" y="452" font-family="Inter, Arial, sans-serif" font-size="34" font-weight="600" letter-spacing="0.5" fill="#BFD8FF">Don't Wander. Compare &amp; Book!</text>
+  <text x="396" y="516" direction="rtl" font-family="Cairo, Tahoma, Arial, sans-serif" font-size="36" font-weight="700" fill="#7FE3D5">لا تلف.. قارن واحجز!</text>
+</svg>

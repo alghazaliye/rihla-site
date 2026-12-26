@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Includes;
 
 /**
- * محوّل مزود Ertiqa Soft (Provider Adapter) لإرسال WhatsApp وSMS عبر نظام OTP في منصة رِحلة.
+ * محوّل مزود Ertiqa Soft (Provider Adapter) لإرسال WhatsApp وSMS عبر نظام OTP في منصة هيّا نسافر.
  *
  * - كل الطلبات تُنفَّذ من PHP على الخادم (cURL) ولا تُعرَض بيانات الاعتماد في المتصفح.
  * - أسماء الروابط والحقول مطابقة تمامًا لوثائق المزود كما وردت (login/resetPassword/authenticator/

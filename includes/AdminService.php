@@ -20,6 +20,7 @@ final class AdminService
         $this->ensureOperationalFinanceColumns();
         $this->ensureSubrouteOriginStationColumn();
         $this->ensureBrokerTripColumns();
+        $this->ensureDriversAndAssignment();
         $this->ensureBusFeatureColumns();
         $this->ensureBusLayoutDesigner();
         $this->ensureCurrencyDefaultColumn();
@@ -63,7 +64,8 @@ final class AdminService
             'agents' => $this->all($companyId === null ? "SELECT a.id, a.company_id, u.full_name AS full_name, co.trade_name AS company_name FROM agents a INNER JOIN users u ON u.id = a.user_id INNER JOIN companies co ON co.id = a.company_id WHERE a.status = 'active' ORDER BY u.full_name" : "SELECT a.id, a.company_id, u.full_name AS full_name, co.trade_name AS company_name FROM agents a INNER JOIN users u ON u.id = a.user_id INNER JOIN companies co ON co.id = a.company_id WHERE a.status = 'active' AND a.company_id = :company_id ORDER BY u.full_name", $params),
             'route_segments' => $this->all("SELECT seg.id, seg.route_id, r.name_ar AS route_name, origin_station.name_ar AS origin_station, destination_station.name_ar AS destination_station, seg.origin_order, seg.destination_order FROM route_segments seg INNER JOIN routes r ON r.id = seg.route_id INNER JOIN route_stops origin_stop ON origin_stop.id = seg.origin_stop_id INNER JOIN route_stops destination_stop ON destination_stop.id = seg.destination_stop_id INNER JOIN stations origin_station ON origin_station.id = origin_stop.station_id INNER JOIN stations destination_station ON destination_station.id = destination_stop.station_id WHERE {$routeWhere} ORDER BY r.name_ar, seg.origin_order, seg.destination_order", $params),
             'buses' => $this->all("SELECT entity.id, entity.company_id, entity.name_ar, entity.bus_number, entity.plate_number, entity.bus_type, entity.is_air_conditioned, entity.has_usb_charging, entity.has_wifi, entity.has_toilet, entity.has_entertainment, entity.has_power_outlet, entity.has_seat_belts, entity.interior_image_path, entity.exterior_image_path, entity.seat_count, entity.status, co.trade_name AS company_name FROM buses entity INNER JOIN companies co ON co.id = entity.company_id WHERE {$entityWhere} AND COALESCE(entity.is_virtual, 0) = 0 ORDER BY entity.created_at DESC", $params),
-            'trips' => $this->all("SELECT entity.id, entity.company_id, entity.route_id, entity.route_subroute_id, entity.bus_id, entity.trip_number, entity.trip_type, entity.agent_commission_type, entity.agent_commission_value, entity.seat_count, COALESCE(NULLIF(entity.seat_count, 0), b.seat_count, 0) AS total_seats, (SELECT COUNT(*) FROM booking_seats booked_seat INNER JOIN bookings booked ON booked.id = booked_seat.booking_id WHERE booked.trip_id = entity.id AND booked.status NOT IN ('cancelled', 'rejected', 'expired')) AS booked_seats, CASE WHEN EXISTS (SELECT 1 FROM trip_seat_inventory inv WHERE inv.trip_id = entity.id) THEN GREATEST(LEAST(COALESCE(NULLIF(entity.seat_count, 0), b.seat_count, 0), (SELECT COUNT(*) FROM trip_seat_inventory inv2 WHERE inv2.trip_id = entity.id AND inv2.is_available = 1)) - (SELECT COUNT(*) FROM booking_seats booked_seat2 INNER JOIN bookings booked2 ON booked2.id = booked_seat2.booking_id WHERE booked2.trip_id = entity.id AND booked2.status NOT IN ('cancelled', 'rejected', 'expired')), 0) ELSE GREATEST(COALESCE(NULLIF(entity.seat_count, 0), b.seat_count, 0) - (SELECT COUNT(*) FROM booking_seats booked_seat3 INNER JOIN bookings booked3 ON booked3.id = booked_seat3.booking_id WHERE booked3.trip_id = entity.id AND booked3.status NOT IN ('cancelled', 'rejected', 'expired')), 0) END AS available_seats, entity.departure_at, entity.arrival_at, selected_subroute.origin_arrival_time AS attendance_time, selected_subroute.origin_departure_time AS route_departure_time, selected_subroute.destination_arrival_time AS route_arrival_time, entity.status, r.name_ar AS route_name, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN 'مقاعد وسيط' ELSE COALESCE(b.name_ar, 'غير مربوط') END AS bus_name, CASE WHEN COALESCE(NULLIF(entity.bus_type, ''), '') <> '' THEN entity.bus_type ELSE CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.bus_type END END AS bus_type, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.interior_image_path END AS interior_image_path, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.exterior_image_path END AS exterior_image_path, co.trade_name AS company_name, co.logo_path, co.cover_image_path, origin_city.name_ar AS subroute_origin_city_name, destination_city.name_ar AS subroute_destination_city_name, COALESCE((SELECT tsp.amount FROM trip_segment_prices tsp INNER JOIN route_subroute_links price_link ON price_link.route_segment_id = tsp.route_segment_id WHERE tsp.trip_id = entity.id AND price_link.route_id = entity.route_id AND price_link.subroute_id = entity.route_subroute_id ORDER BY price_link.stop_order LIMIT 1), selected_subroute.amount) AS sale_amount, $tripCompanyAmount AS company_amount, COALESCE((SELECT price_currency.code FROM trip_segment_prices tsp2 INNER JOIN currencies price_currency ON price_currency.id = tsp2.currency_id INNER JOIN route_subroute_links price_link2 ON price_link2.route_segment_id = tsp2.route_segment_id WHERE tsp2.trip_id = entity.id AND price_link2.route_id = entity.route_id AND price_link2.subroute_id = entity.route_subroute_id ORDER BY price_link2.stop_order LIMIT 1), trip_currency.code) AS currency_code, COALESCE((SELECT price_currency.symbol_ar FROM trip_segment_prices tsp3 INNER JOIN currencies price_currency ON price_currency.id = tsp3.currency_id INNER JOIN route_subroute_links price_link3 ON price_link3.route_segment_id = tsp3.route_segment_id WHERE tsp3.trip_id = entity.id AND price_link3.route_id = entity.route_id AND price_link3.subroute_id = entity.route_subroute_id ORDER BY price_link3.stop_order LIMIT 1), trip_currency.symbol_ar) AS currency_symbol FROM trips entity INNER JOIN routes r ON r.id = entity.route_id LEFT JOIN buses b ON b.id = entity.bus_id INNER JOIN companies co ON co.id = entity.company_id LEFT JOIN route_subroutes selected_subroute ON selected_subroute.id = entity.route_subroute_id LEFT JOIN currencies trip_currency ON trip_currency.id = selected_subroute.currency_id LEFT JOIN cities origin_city ON origin_city.id = selected_subroute.origin_city_id LEFT JOIN cities destination_city ON destination_city.id = selected_subroute.destination_city_id WHERE {$entityWhere} ORDER BY entity.departure_at DESC", $params),
+            'drivers' => $this->all("SELECT entity.id, entity.company_id, entity.full_name, entity.phone, entity.license_number, entity.notes, entity.status, co.trade_name AS company_name FROM drivers entity INNER JOIN companies co ON co.id = entity.company_id WHERE {$entityWhere} ORDER BY entity.full_name, entity.id", $params),
+            'trips' => $this->all("SELECT entity.id, entity.company_id, entity.route_id, entity.route_subroute_id, entity.bus_id, entity.driver_id, (SELECT driver.full_name FROM drivers driver WHERE driver.id = entity.driver_id) AS driver_name, entity.trip_number, entity.trip_type, entity.agent_commission_type, entity.agent_commission_value, entity.seat_count, COALESCE(NULLIF(entity.seat_count, 0), b.seat_count, 0) AS total_seats, (SELECT COUNT(*) FROM booking_seats booked_seat INNER JOIN bookings booked ON booked.id = booked_seat.booking_id WHERE booked.trip_id = entity.id AND booked.status NOT IN ('cancelled', 'rejected', 'expired')) AS booked_seats, CASE WHEN EXISTS (SELECT 1 FROM trip_seat_inventory inv WHERE inv.trip_id = entity.id) THEN GREATEST(LEAST(COALESCE(NULLIF(entity.seat_count, 0), b.seat_count, 0), (SELECT COUNT(*) FROM trip_seat_inventory inv2 WHERE inv2.trip_id = entity.id AND inv2.is_available = 1)) - (SELECT COUNT(*) FROM booking_seats booked_seat2 INNER JOIN bookings booked2 ON booked2.id = booked_seat2.booking_id WHERE booked2.trip_id = entity.id AND booked2.status NOT IN ('cancelled', 'rejected', 'expired')), 0) ELSE GREATEST(COALESCE(NULLIF(entity.seat_count, 0), b.seat_count, 0) - (SELECT COUNT(*) FROM booking_seats booked_seat3 INNER JOIN bookings booked3 ON booked3.id = booked_seat3.booking_id WHERE booked3.trip_id = entity.id AND booked3.status NOT IN ('cancelled', 'rejected', 'expired')), 0) END AS available_seats, entity.departure_at, entity.arrival_at, selected_subroute.origin_arrival_time AS attendance_time, selected_subroute.origin_departure_time AS route_departure_time, selected_subroute.destination_arrival_time AS route_arrival_time, entity.status, r.name_ar AS route_name, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN 'مقاعد وسيط' ELSE COALESCE(b.name_ar, 'غير مربوط') END AS bus_name, CASE WHEN COALESCE(NULLIF(entity.bus_type, ''), '') <> '' THEN entity.bus_type ELSE CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.bus_type END END AS bus_type, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.interior_image_path END AS interior_image_path, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.exterior_image_path END AS exterior_image_path, COALESCE(b.is_virtual, 0) AS bus_is_virtual, co.trade_name AS company_name, co.logo_path, co.cover_image_path, origin_city.name_ar AS subroute_origin_city_name, destination_city.name_ar AS subroute_destination_city_name, COALESCE((SELECT tsp.amount FROM trip_segment_prices tsp INNER JOIN route_subroute_links price_link ON price_link.route_segment_id = tsp.route_segment_id WHERE tsp.trip_id = entity.id AND price_link.route_id = entity.route_id AND price_link.subroute_id = entity.route_subroute_id ORDER BY price_link.stop_order LIMIT 1), selected_subroute.amount) AS sale_amount, $tripCompanyAmount AS company_amount, COALESCE((SELECT price_currency.code FROM trip_segment_prices tsp2 INNER JOIN currencies price_currency ON price_currency.id = tsp2.currency_id INNER JOIN route_subroute_links price_link2 ON price_link2.route_segment_id = tsp2.route_segment_id WHERE tsp2.trip_id = entity.id AND price_link2.route_id = entity.route_id AND price_link2.subroute_id = entity.route_subroute_id ORDER BY price_link2.stop_order LIMIT 1), trip_currency.code) AS currency_code, COALESCE((SELECT price_currency.symbol_ar FROM trip_segment_prices tsp3 INNER JOIN currencies price_currency ON price_currency.id = tsp3.currency_id INNER JOIN route_subroute_links price_link3 ON price_link3.route_segment_id = tsp3.route_segment_id WHERE tsp3.trip_id = entity.id AND price_link3.route_id = entity.route_id AND price_link3.subroute_id = entity.route_subroute_id ORDER BY price_link3.stop_order LIMIT 1), trip_currency.symbol_ar) AS currency_symbol FROM trips entity INNER JOIN routes r ON r.id = entity.route_id LEFT JOIN buses b ON b.id = entity.bus_id INNER JOIN companies co ON co.id = entity.company_id LEFT JOIN route_subroutes selected_subroute ON selected_subroute.id = entity.route_subroute_id LEFT JOIN currencies trip_currency ON trip_currency.id = selected_subroute.currency_id LEFT JOIN cities origin_city ON origin_city.id = selected_subroute.origin_city_id LEFT JOIN cities destination_city ON destination_city.id = selected_subroute.destination_city_id WHERE {$entityWhere} ORDER BY entity.departure_at DESC", $params),
         ];
     }
 
@@ -1021,6 +1023,109 @@ final class AdminService
         return ['id' => $busId, 'deleted' => true];
     }
 
+    /** @return list<array<string, mixed>> */
+    public function drivers(array $actor): array
+    {
+        $this->assertTripOpsAccess($actor);
+        $companyId = $this->companyScope($actor, null);
+        $params = $companyId === null ? [] : ['company_id' => $companyId];
+        $where = $companyId === null ? '1=1' : 'd.company_id = :company_id';
+        return $this->all("SELECT d.id, d.company_id, d.full_name, d.phone, d.license_number, d.notes, d.status, d.created_at, co.trade_name AS company_name, (SELECT COUNT(*) FROM trips t WHERE t.driver_id = d.id) AS trips_count FROM drivers d INNER JOIN companies co ON co.id = d.company_id WHERE {$where} ORDER BY co.trade_name, d.full_name, d.id", $params);
+    }
+
+    /** @return array<string, mixed> */
+    public function createDriver(array $actor, array $input): array
+    {
+        $this->assertTripOpsAccess($actor);
+        $companyId = $this->companyScope($actor, $input['company_id'] ?? null);
+        if ($companyId === null) {
+            Response::error('يجب تحديد الشركة التابعة للسائق.', 'VALIDATION_ERROR', 422);
+        }
+        $payload = $this->driverPayload($input);
+        $pdo = $this->database->pdo();
+        $pdo->prepare('INSERT INTO drivers (company_id, full_name, phone, license_number, notes, status) VALUES (:company_id, :full_name, :phone, :license_number, :notes, :status)')->execute(['company_id' => $companyId] + $payload);
+        $id = (int) $pdo->lastInsertId();
+        $this->audit->log((int) $actor['id'], (int) $companyId, 'driver_created', 'driver', $id, null, ['full_name' => $payload['full_name']]);
+        return ['id' => $id, 'company_id' => $companyId] + $payload;
+    }
+
+    /** @return array<string, mixed> */
+    public function updateDriver(array $actor, int $driverId, array $input): array
+    {
+        $this->assertTripOpsAccess($actor);
+        $pdo = $this->database->pdo();
+        $driver = $this->one($pdo, 'SELECT id, company_id FROM drivers WHERE id = :id', ['id' => $driverId]);
+        if ($driver === null) {
+            Response::error('السائق غير موجود.', 'NOT_FOUND', 404);
+        }
+        $companyId = $this->companyScope($actor, $driver['company_id']);
+        $payload = $this->driverPayload($input);
+        $pdo->prepare('UPDATE drivers SET full_name = :full_name, phone = :phone, license_number = :license_number, notes = :notes, status = :status WHERE id = :id')->execute(['id' => $driverId] + $payload);
+        $this->audit->log((int) $actor['id'], (int) $companyId, 'driver_updated', 'driver', $driverId, null, ['full_name' => $payload['full_name']]);
+        return ['id' => $driverId, 'company_id' => (int) $companyId] + $payload;
+    }
+
+    /** @return array<string, mixed> */
+    public function updateDriverStatus(array $actor, int $driverId, array $input): array
+    {
+        $this->assertTripOpsAccess($actor);
+        $status = in_array($input['status'] ?? null, ['active', 'inactive'], true) ? (string) $input['status'] : '';
+        if ($status === '') {
+            Response::error('حالة السائق غير صالحة.', 'VALIDATION_ERROR', 422);
+        }
+        $driver = $this->one($this->database->pdo(), 'SELECT company_id FROM drivers WHERE id = :id', ['id' => $driverId]);
+        if ($driver === null) {
+            Response::error('السائق غير موجود.', 'NOT_FOUND', 404);
+        }
+        $companyId = $this->companyScope($actor, $driver['company_id']);
+        $this->database->pdo()->prepare('UPDATE drivers SET status = :status WHERE id = :id')->execute(['status' => $status, 'id' => $driverId]);
+        $this->audit->log((int) $actor['id'], (int) $companyId, 'driver_status_updated', 'driver', $driverId, null, ['status' => $status]);
+        return ['id' => $driverId, 'status' => $status];
+    }
+
+    /** @return array<string, mixed> */
+    public function deleteDriver(array $actor, int $driverId): array
+    {
+        $this->assertTripOpsAccess($actor);
+        $pdo = $this->database->pdo();
+        $driver = $this->one($pdo, 'SELECT id, company_id, full_name FROM drivers WHERE id = :id', ['id' => $driverId]);
+        if ($driver === null) {
+            Response::error('السائق غير موجود.', 'NOT_FOUND', 404);
+        }
+        $companyId = $this->companyScope($actor, $driver['company_id']);
+        if ((int) $this->one($pdo, 'SELECT COUNT(*) AS total FROM trips WHERE driver_id = :id', ['id' => $driverId])['total'] > 0) {
+            Response::error('لا يمكن حذف سائق مرتبط برحلات. عطّله بدل الحذف.', 'DEPENDENCY_EXISTS', 409);
+        }
+        $this->audit->log((int) $actor['id'], (int) $companyId, 'driver_deleted', 'driver', $driverId, $driver, []);
+        $pdo->prepare('DELETE FROM drivers WHERE id = :id')->execute(['id' => $driverId]);
+        return ['id' => $driverId, 'deleted' => true];
+    }
+
+    /** @return array<string, mixed> */
+    private function driverPayload(array $input): array
+    {
+        $fullName = Security::cleanText($input['full_name'] ?? null, 180);
+        $phone = Security::cleanText($input['phone'] ?? null, 40);
+        $license = Security::cleanText($input['license_number'] ?? null, 80);
+        $notes = Security::cleanText($input['notes'] ?? null, 255);
+        $status = in_array($input['status'] ?? 'active', ['active', 'inactive'], true) ? (string) $input['status'] : 'active';
+        if (mb_strlen($fullName) < 2) {
+            Response::error('اسم السائق مطلوب (حرفان على الأقل).', 'VALIDATION_ERROR', 422);
+        }
+        return ['full_name' => $fullName, 'phone' => $phone !== '' ? $phone : null, 'license_number' => $license !== '' ? $license : null, 'notes' => $notes !== '' ? $notes : null, 'status' => $status];
+    }
+
+    private function assertTripOpsAccess(array $actor): void
+    {
+        if ($this->isSuperAdmin($actor)) {
+            return;
+        }
+        $permissions = $actor['permissions'] ?? [];
+        if (!in_array('manage_trips', $permissions, true) && !in_array('manage_buses', $permissions, true)) {
+            Response::error('لا تملك صلاحية إدارة السائقين.', 'FORBIDDEN', 403);
+        }
+    }
+
     /** @return array<string, mixed> */
     public function addRouteStop(array $actor, int $routeId, array $input): array
     {
@@ -1130,6 +1235,8 @@ final class AdminService
         $routeSubrouteId = $routeSubrouteRaw === null || $routeSubrouteRaw === '' ? null : filter_var($routeSubrouteRaw, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $busRaw = $input['bus_id'] ?? null;
         $busId = $busRaw === null || $busRaw === '' ? null : filter_var($busRaw, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $driverRaw = $input['driver_id'] ?? null;
+        $driverId = $driverRaw === null || $driverRaw === '' ? null : filter_var($driverRaw, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $departure = \DateTimeImmutable::createFromFormat('Y-m-d H:i:s', (string) ($input['departure_at'] ?? ''));
         $arrival = \DateTimeImmutable::createFromFormat('Y-m-d H:i:s', (string) ($input['arrival_at'] ?? ''));
         $tripNumber = strtoupper(Security::cleanText($input['trip_number'] ?? null, 64));
@@ -1139,34 +1246,93 @@ final class AdminService
         if ($agentCommissionValue === false || ($agentCommissionValue !== null && $agentCommissionType === null) || ($agentCommissionType === 'percentage' && $agentCommissionValue !== null && $agentCommissionValue > 100)) {
             Response::error('قيمة عمولة الوكيل غير صالحة؛ النسبة يجب أن تكون بين 0 و100.', 'VALIDATION_ERROR', 422);
         }
-        $busTypeRaw = strtolower(trim((string) ($input['bus_type'] ?? 'normal')));
-        $busType = in_array($busTypeRaw, ['vip', 'tourist', 'tourism'], true) ? 'VIP' : 'normal';
+        $busType = $this->normalizeTripBusType($input['bus_type'] ?? 'normal') ?? 'normal';
         $seatCount = filter_var($input['seat_count'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 200]]);
-        if ($routeId === false || $routeSubrouteId === false || ($busId !== null && $busId === false) || $departure === false || $arrival === false || $arrival <= $departure || mb_strlen($tripNumber) < 3 || $seatCount === false) {
+        if ($routeId === false || $routeSubrouteId === false || ($busId !== null && $busId === false) || ($driverId !== null && $driverId === false) || $departure === false || $arrival === false || $arrival <= $departure || mb_strlen($tripNumber) < 3 || $seatCount === false) {
             Response::error('بيانات الرحلة غير صالحة. تحقق من المواعيد ورقم الرحلة وعدد المقاعد.', 'VALIDATION_ERROR', 422);
         }
-        return $this->database->transaction(function (PDO $pdo) use ($actor, $routeId, $routeSubrouteId, $busId, $departure, $arrival, $tripNumber, $tripType, $seatCount, $busType, $agentCommissionType, $agentCommissionValue): array {
+        return $this->database->transaction(function (PDO $pdo) use ($actor, $routeId, $routeSubrouteId, $busId, $driverId, $departure, $arrival, $tripNumber, $tripType, $seatCount, $busType, $agentCommissionType, $agentCommissionValue): array {
             $route = $this->one($pdo, 'SELECT * FROM routes WHERE id = :id FOR UPDATE', ['id' => $routeId]);
-            $bus = $this->one($pdo, 'SELECT * FROM buses WHERE id = :id FOR UPDATE', ['id' => $busId]);
-            if ($route === null || ($busId !== null && ($bus === null || (int) $route['company_id'] !== (int) $bus['company_id']))) {
-                Response::error('المسار والباص غير متوافقين.', 'VALIDATION_ERROR', 422);
+            if ($route === null) {
+                Response::error('المسار الرئيسي غير موجود.', 'NOT_FOUND', 404);
             }
             $companyId = $this->companyScope($actor, $route['company_id']);
+            $bus = $busId === null ? null : $this->one($pdo, 'SELECT * FROM buses WHERE id = :id FOR UPDATE', ['id' => $busId]);
+            if ($busId !== null && ($bus === null || (int) $route['company_id'] !== (int) $bus['company_id'])) {
+                Response::error('الباص المختار لا يتبع شركة الرحلة.', 'FORBIDDEN', 403);
+            }
+            if ($bus !== null && (int) ($bus['is_virtual'] ?? 0) === 1) {
+                // باص وهمي (وسيط): نتعامل معه كعدم وجود باص حقيقي.
+                $bus = null;
+                $busId = null;
+            }
+            if ($bus !== null) {
+                if ((string) $bus['status'] !== 'active') {
+                    Response::error('الباص المختار غير متاح (معطّل أو تحت الصيانة).', 'VALIDATION_ERROR', 422);
+                }
+                $busType = $this->normalizeTripBusType($bus['bus_type']) ?? $busType;
+                $seatCount = max(1, min(200, (int) $bus['seat_count']));
+            }
+            $driver = null;
+            if ($driverId !== null) {
+                $driver = $this->one($pdo, 'SELECT id, company_id, status FROM drivers WHERE id = :id FOR UPDATE', ['id' => $driverId]);
+                if ($driver === null || (int) $driver['company_id'] !== (int) $route['company_id']) {
+                    Response::error('السائق المختار لا يتبع شركة الرحلة.', 'FORBIDDEN', 403);
+                }
+                if ((string) $driver['status'] !== 'active') {
+                    Response::error('السائق المختار معطّل وغير متاح لرحلات جديدة.', 'VALIDATION_ERROR', 422);
+                }
+            }
             if ($routeSubrouteId !== null && $this->one($pdo, 'SELECT sr.id FROM route_subroute_links link INNER JOIN route_subroutes sr ON sr.id = link.subroute_id WHERE link.route_id = :route_id AND sr.id = :subroute_id AND sr.status = \'active\'', ['route_id' => $routeId, 'subroute_id' => $routeSubrouteId]) === null) {
                 Response::error('المسار الفرعي المختار لا يتبع المسار الرئيسي أو غير نشط.', 'VALIDATION_ERROR', 422);
             }
+            $this->assertTripResourcesAvailable($pdo, $busId, $driverId, $departure->format('Y-m-d H:i:s'), $arrival->format('Y-m-d H:i:s'), null);
             if ($busId === null) {
                 $busId = $this->ensureVirtualSeatProvider($pdo, (int) $companyId, (int) $seatCount);
             }
             $tripNumber = $this->uniqueTripNumber($pdo, (int) $companyId, $tripNumber, $departure->format('Y-m-d H:i:s'));
-            $statement = $pdo->prepare('INSERT INTO trips (company_id, route_id, route_subroute_id, bus_id, trip_number, trip_type, bus_type, agent_commission_type, agent_commission_value, seat_count, departure_at, arrival_at, booking_open_at, booking_close_at, status, created_by) VALUES (:company_id, :route_id, :route_subroute_id, :bus_id, :trip_number, :trip_type, :bus_type, :agent_commission_type, :agent_commission_value, :seat_count, :departure_at, :arrival_at, NOW(), DATE_SUB(:departure_at_close, INTERVAL 30 MINUTE), \'open\', :created_by)');
-            $statement->execute(['company_id' => $companyId, 'route_id' => $routeId, 'route_subroute_id' => $routeSubrouteId, 'bus_id' => $busId, 'trip_number' => $tripNumber, 'trip_type' => $tripType, 'bus_type' => $busType, 'agent_commission_type' => $agentCommissionType, 'agent_commission_value' => $agentCommissionValue, 'seat_count' => $seatCount, 'departure_at' => $departure->format('Y-m-d H:i:s'), 'arrival_at' => $arrival->format('Y-m-d H:i:s'), 'departure_at_close' => $departure->format('Y-m-d H:i:s'), 'created_by' => $actor['id']]);
+            $statement = $pdo->prepare('INSERT INTO trips (company_id, route_id, route_subroute_id, bus_id, driver_id, trip_number, trip_type, bus_type, agent_commission_type, agent_commission_value, seat_count, departure_at, arrival_at, booking_open_at, booking_close_at, status, created_by) VALUES (:company_id, :route_id, :route_subroute_id, :bus_id, :driver_id, :trip_number, :trip_type, :bus_type, :agent_commission_type, :agent_commission_value, :seat_count, :departure_at, :arrival_at, NOW(), DATE_SUB(:departure_at_close, INTERVAL 30 MINUTE), \'open\', :created_by)');
+            $statement->execute(['company_id' => $companyId, 'route_id' => $routeId, 'route_subroute_id' => $routeSubrouteId, 'bus_id' => $busId, 'driver_id' => $driverId, 'trip_number' => $tripNumber, 'trip_type' => $tripType, 'bus_type' => $busType, 'agent_commission_type' => $agentCommissionType, 'agent_commission_value' => $agentCommissionValue, 'seat_count' => $seatCount, 'departure_at' => $departure->format('Y-m-d H:i:s'), 'arrival_at' => $arrival->format('Y-m-d H:i:s'), 'departure_at_close' => $departure->format('Y-m-d H:i:s'), 'created_by' => $actor['id']]);
             $tripId = (int) $pdo->lastInsertId();
             $pdo->prepare('INSERT INTO trip_seat_inventory (trip_id, bus_seat_id, is_available) SELECT :trip_id, id, 1 FROM bus_seats WHERE bus_id = :bus_id AND is_active = 1 LIMIT ' . (int) $seatCount)->execute(['trip_id' => $tripId, 'bus_id' => $busId]);
             $pdo->prepare('INSERT INTO trip_segment_prices (trip_id, route_segment_id, currency_id, company_amount, amount, source_price_id) SELECT :trip_id, sp.route_segment_id, sp.currency_id, COALESCE(subroute.company_amount, 0), sp.amount, sp.id FROM segment_prices sp INNER JOIN route_segments rs ON rs.id = sp.route_segment_id LEFT JOIN route_subroute_links link ON link.route_segment_id = sp.route_segment_id LEFT JOIN route_subroutes subroute ON subroute.id = link.subroute_id WHERE sp.company_id = :company_id AND rs.route_id = :route_id AND sp.status = \'active\'')->execute(['trip_id' => $tripId, 'company_id' => $companyId, 'route_id' => $routeId]);
-            $this->audit->log((int) $actor['id'], $companyId, 'trip_created', 'trip', $tripId, null, ['trip_number' => $tripNumber, 'route_subroute_id' => $routeSubrouteId]);
-            return ['id' => $tripId, 'trip_number' => $tripNumber, 'trip_type' => $tripType, 'seat_count' => $seatCount, 'route_subroute_id' => $routeSubrouteId, 'status' => 'open'];
+            $this->audit->log((int) $actor['id'], $companyId, 'trip_created', 'trip', $tripId, null, ['trip_number' => $tripNumber, 'route_subroute_id' => $routeSubrouteId, 'bus_id' => $busId, 'driver_id' => $driverId]);
+            return ['id' => $tripId, 'trip_number' => $tripNumber, 'trip_type' => $tripType, 'seat_count' => $seatCount, 'bus_type' => $busType, 'route_subroute_id' => $routeSubrouteId, 'status' => 'open'];
         });
+    }
+
+    /** خريطة موحدة لنوع الباص: سياحي => VIP، اقتصادي => normal. */
+    private function normalizeTripBusType(mixed $value): ?string
+    {
+        $raw = strtolower(trim((string) $value));
+        if ($raw === '') {
+            return null;
+        }
+        if (in_array($raw, ['vip', 'tourist', 'tourism', 'سياحي'], true)) {
+            return 'VIP';
+        }
+        if (in_array($raw, ['normal', 'standard', 'regular', 'اقتصادي'], true)) {
+            return 'normal';
+        }
+        return null;
+    }
+
+    /** منع استخدام نفس الباص أو السائق في رحلتين متعارضتين زمنيًا. */
+    private function assertTripResourcesAvailable(PDO $pdo, ?int $busId, ?int $driverId, string $departureAt, string $arrivalAt, ?int $excludeTripId): void
+    {
+        $exclude = $excludeTripId ?? 0;
+        if ($busId !== null) {
+            $conflict = $this->one($pdo, "SELECT id FROM trips WHERE bus_id = :bus_id AND id <> :exclude AND status NOT IN ('cancelled', 'completed', 'expired') AND departure_at < :arrival_at AND arrival_at > :departure_at LIMIT 1 FOR UPDATE", ['bus_id' => $busId, 'exclude' => $exclude, 'arrival_at' => $arrivalAt, 'departure_at' => $departureAt]);
+            if ($conflict !== null) {
+                Response::error('هذا الباص مرتبط برحلة أخرى في الوقت المحدد، يرجى اختيار باص آخر أو تعديل موعد الرحلة', 'TRIP_CONFLICT', 409);
+            }
+        }
+        if ($driverId !== null) {
+            $conflict = $this->one($pdo, "SELECT id FROM trips WHERE driver_id = :driver_id AND id <> :exclude AND status NOT IN ('cancelled', 'completed', 'expired') AND departure_at < :arrival_at AND arrival_at > :departure_at LIMIT 1 FOR UPDATE", ['driver_id' => $driverId, 'exclude' => $exclude, 'arrival_at' => $arrivalAt, 'departure_at' => $departureAt]);
+            if ($conflict !== null) {
+                Response::error('هذا السائق مرتبط برحلة أخرى في الوقت المحدد، يرجى اختيار سائق آخر أو تعديل موعد الرحلة', 'TRIP_CONFLICT', 409);
+            }
+        }
     }
 
     /** @return array<string, mixed> */
@@ -1521,7 +1687,7 @@ final class AdminService
     {
         $this->assertPermission($actor, 'manage_trips');
         $pdo = $this->database->pdo();
-        $trip = $this->one($pdo, 'SELECT id, company_id, bus_id, trip_number, seat_count, bus_type FROM trips WHERE id = :id', ['id' => $tripId]);
+        $trip = $this->one($pdo, 'SELECT id, company_id, route_id, bus_id, driver_id, trip_number, seat_count, bus_type FROM trips WHERE id = :id', ['id' => $tripId]);
         if ($trip === null) {
             Response::error('الرحلة غير موجودة.', 'NOT_FOUND', 404);
         }
@@ -1544,21 +1710,64 @@ final class AdminService
         $number = strtoupper(Security::cleanText($input['trip_number'] ?? null, 64));
         $seatCount = filter_var($input['seat_count'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 200]]);
         $tripType = in_array($input['trip_type'] ?? 'local', ['local', 'international'], true) ? (string) $input['trip_type'] : 'local';
-        $busTypeRaw = strtolower(trim((string) ($input['bus_type'] ?? 'normal')));
-        $busType = in_array($busTypeRaw, ['vip', 'tourist', 'tourism'], true) ? 'VIP' : 'normal';
+        $busType = $this->normalizeTripBusType($input['bus_type'] ?? 'normal') ?? 'normal';
         $departure = \DateTimeImmutable::createFromFormat('Y-m-d H:i:s', (string) ($input['departure_at'] ?? ''));
         $arrival = \DateTimeImmutable::createFromFormat('Y-m-d H:i:s', (string) ($input['arrival_at'] ?? ''));
         if (mb_strlen($number) < 3 || $seatCount === false || $departure === false || $arrival === false || $arrival <= $departure) {
             Response::error('بيانات الرحلة غير صالحة.', 'VALIDATION_ERROR', 422);
         }
-        $bus = $trip['bus_id'] === null ? null : $this->one($pdo, 'SELECT id, is_virtual FROM buses WHERE id = :id', ['id' => $trip['bus_id']]);
-        $busId = $trip['bus_id'] === null || ($bus !== null && (int) ($bus['is_virtual'] ?? 0) === 1) ? null : (int) $trip['bus_id'];
-        $result = $this->database->transaction(function (PDO $transactionPdo) use ($actor, $tripId, $companyId, $number, $tripType, $busType, $agentCommissionType, $agentCommissionValue, $seatCount, $departure, $arrival, $busId): array {
-            $providerId = $busId ?? $this->ensureVirtualSeatProvider($transactionPdo, (int) $companyId, (int) $seatCount);
-            $transactionPdo->prepare('UPDATE trips SET bus_id = :bus_id, trip_number = :trip_number, trip_type = :trip_type, bus_type = :bus_type, agent_commission_type = :agent_commission_type, agent_commission_value = :agent_commission_value, seat_count = :seat_count, departure_at = :departure_at, arrival_at = :arrival_at, booking_close_at = DATE_SUB(:departure_close, INTERVAL 30 MINUTE) WHERE id = :id')->execute(['bus_id' => $providerId, 'trip_number' => $number, 'trip_type' => $tripType, 'bus_type' => $busType, 'agent_commission_type' => $agentCommissionType, 'agent_commission_value' => $agentCommissionValue, 'seat_count' => $seatCount, 'departure_at' => $departure->format('Y-m-d H:i:s'), 'arrival_at' => $arrival->format('Y-m-d H:i:s'), 'departure_close' => $departure->format('Y-m-d H:i:s'), 'id' => $tripId]);
+        $busProvided = array_key_exists('bus_id', $input) && trim((string) ($input['bus_id'] ?? '')) !== '';
+        $driverProvided = array_key_exists('driver_id', $input);
+        $driverRaw = $input['driver_id'] ?? null;
+        $driverId = $driverRaw === null || trim((string) $driverRaw) === '' ? null : filter_var($driverRaw, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($driverId === false) {
+            Response::error('السائق المختار غير صالح.', 'VALIDATION_ERROR', 422);
+        }
+        $result = $this->database->transaction(function (PDO $transactionPdo) use ($actor, $trip, $tripId, $companyId, $number, $tripType, $busType, $agentCommissionType, $agentCommissionValue, $seatCount, $departure, $arrival, $busProvided, $driverProvided, $driverId, $input): array {
+            // تحديد الباص الفعلي للرحلة (مع دعم تبديل الباص من نموذج الشركة).
+            if ($busProvided) {
+                $newBusId = filter_var($input['bus_id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                if ($newBusId === false) {
+                    Response::error('الباص المختار غير صالح.', 'VALIDATION_ERROR', 422);
+                }
+                $bus = $this->one($transactionPdo, 'SELECT * FROM buses WHERE id = :id FOR UPDATE', ['id' => $newBusId]);
+                if ($bus === null || (int) $bus['company_id'] !== (int) $trip['company_id']) {
+                    Response::error('الباص المختار لا يتبع شركة الرحلة.', 'FORBIDDEN', 403);
+                }
+                if ((int) ($bus['is_virtual'] ?? 0) === 1) {
+                    $newBusId = null;
+                } else {
+                    if ((string) $bus['status'] !== 'active') {
+                        Response::error('الباص المختار غير متاح (معطّل أو تحت الصيانة).', 'VALIDATION_ERROR', 422);
+                    }
+                    $busType = $this->normalizeTripBusType($bus['bus_type']) ?? $busType;
+                    $seatCount = max(1, min(200, (int) $bus['seat_count']));
+                }
+            } else {
+                $existingBus = $trip['bus_id'] === null ? null : $this->one($transactionPdo, 'SELECT id, is_virtual FROM buses WHERE id = :id FOR UPDATE', ['id' => $trip['bus_id']]);
+                $newBusId = ($existingBus === null || (int) ($existingBus['is_virtual'] ?? 0) === 1) ? null : (int) $trip['bus_id'];
+            }
+            // تحديد السائق الفعلي للرحلة.
+            if ($driverProvided) {
+                $effectiveDriverId = $driverId;
+                if ($effectiveDriverId !== null) {
+                    $driver = $this->one($transactionPdo, 'SELECT id, company_id, status FROM drivers WHERE id = :id FOR UPDATE', ['id' => $effectiveDriverId]);
+                    if ($driver === null || (int) $driver['company_id'] !== (int) $trip['company_id']) {
+                        Response::error('السائق المختار لا يتبع شركة الرحلة.', 'FORBIDDEN', 403);
+                    }
+                    if ((string) $driver['status'] !== 'active') {
+                        Response::error('السائق المختار معطّل وغير متاح لرحلات جديدة.', 'VALIDATION_ERROR', 422);
+                    }
+                }
+            } else {
+                $effectiveDriverId = $trip['driver_id'] === null ? null : (int) $trip['driver_id'];
+            }
+            $this->assertTripResourcesAvailable($transactionPdo, $newBusId, $effectiveDriverId, $departure->format('Y-m-d H:i:s'), $arrival->format('Y-m-d H:i:s'), $tripId);
+            $providerId = $newBusId ?? $this->ensureVirtualSeatProvider($transactionPdo, (int) $companyId, (int) $seatCount);
+            $transactionPdo->prepare('UPDATE trips SET bus_id = :bus_id, driver_id = :driver_id, trip_number = :trip_number, trip_type = :trip_type, bus_type = :bus_type, agent_commission_type = :agent_commission_type, agent_commission_value = :agent_commission_value, seat_count = :seat_count, departure_at = :departure_at, arrival_at = :arrival_at, booking_close_at = DATE_SUB(:departure_close, INTERVAL 30 MINUTE) WHERE id = :id')->execute(['bus_id' => $providerId, 'driver_id' => $effectiveDriverId, 'trip_number' => $number, 'trip_type' => $tripType, 'bus_type' => $busType, 'agent_commission_type' => $agentCommissionType, 'agent_commission_value' => $agentCommissionValue, 'seat_count' => $seatCount, 'departure_at' => $departure->format('Y-m-d H:i:s'), 'arrival_at' => $arrival->format('Y-m-d H:i:s'), 'departure_close' => $departure->format('Y-m-d H:i:s'), 'id' => $tripId]);
             $transactionPdo->prepare('DELETE FROM trip_seat_inventory WHERE trip_id = :trip_id')->execute(['trip_id' => $tripId]);
             $transactionPdo->prepare('INSERT INTO trip_seat_inventory (trip_id, bus_seat_id, is_available) SELECT :trip_id, id, 1 FROM bus_seats WHERE bus_id = :bus_id AND is_active = 1 ORDER BY id LIMIT ' . (int) $seatCount)->execute(['trip_id' => $tripId, 'bus_id' => $providerId]);
-            return ['id' => $tripId, 'trip_number' => $number, 'trip_type' => $tripType, 'bus_type' => $busType, 'seat_count' => $seatCount];
+            return ['id' => $tripId, 'trip_number' => $number, 'trip_type' => $tripType, 'bus_type' => $busType, 'seat_count' => $seatCount, 'driver_id' => $effectiveDriverId];
         });
         $this->audit->log((int) $actor['id'], (int) $companyId, 'trip_updated', 'trip', $tripId, null, ['trip_number' => $number, 'seat_count' => $seatCount, 'bus_type' => $busType]);
         return $result;
@@ -3390,6 +3599,12 @@ final class AdminService
         $this->database->ensureColumn('trips', 'seat_count', "ALTER TABLE trips ADD COLUMN seat_count SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER bus_type");
         $this->database->ensureColumn('trips', 'agent_commission_type', "ALTER TABLE trips ADD COLUMN agent_commission_type ENUM('percentage','fixed') NULL AFTER bus_type");
         $this->database->ensureColumn('trips', 'agent_commission_value', "ALTER TABLE trips ADD COLUMN agent_commission_value DECIMAL(12,4) NULL AFTER agent_commission_type");
+    }
+
+    private function ensureDriversAndAssignment(): void
+    {
+        $this->database->pdo()->exec("CREATE TABLE IF NOT EXISTS drivers (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,company_id BIGINT UNSIGNED NOT NULL,full_name VARCHAR(180) NOT NULL,phone VARCHAR(40) NULL,license_number VARCHAR(80) NULL,notes VARCHAR(255) NULL,status ENUM('active','inactive') NOT NULL DEFAULT 'active',created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,INDEX idx_drivers_company (company_id,status,id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $this->database->ensureColumn('trips', 'driver_id', 'ALTER TABLE trips ADD COLUMN driver_id BIGINT UNSIGNED NULL AFTER bus_id, ADD INDEX idx_trips_driver (driver_id, departure_at)');
     }
 
     private function ensureLocationColumns(): void

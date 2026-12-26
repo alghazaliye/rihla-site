@@ -11,12 +11,35 @@ final class CmsService
 {
     private const STATUSES = ['published', 'draft', 'disabled'];
     private const MENU_LOCATIONS = ['header', 'footer', 'services', 'contact', 'social', 'quick'];
+    // إصدار مخطط CMS: يُرفع عند إضافة/تعديل أعمدة لتفعيل الترقية مرة واحدة فقط.
+    private const SCHEMA_VERSION = '2026.12.26.1';
 
     public function __construct(private Database $database, bool $ensureSchema = true)
     {
-        if ($ensureSchema) {
+        // تشغيل DDL فقط عند الحاجة الفعلية (فحص خفيف بدل DDL في كل طلب).
+        if ($ensureSchema && !$this->schemaReady()) {
             $this->ensureTables();
         }
+    }
+
+    /** فحص خفيف لجهوزية مخطط CMS قبل تشغيل أي DDL (استعلام واحد رخيص). */
+    private function schemaReady(): bool
+    {
+        static $ready = false;
+        static $checked = false;
+        if ($checked) {
+            return $ready;
+        }
+        $checked = true;
+        try {
+            $version = $this->database->pdo()
+                ->query("SELECT setting_value FROM cms_settings WHERE setting_key = 'schema_version' LIMIT 1")
+                ->fetchColumn();
+            $ready = ($version === self::SCHEMA_VERSION);
+        } catch (\Throwable) {
+            $ready = false;
+        }
+        return $ready;
     }
 
     private function ensureTables(): void
@@ -231,11 +254,21 @@ final class CmsService
             } catch (\Throwable) {
             }
         }
+
+        // ختم إصدار المخطط لمنع إعادة تشغيل DDL في الطلبات اللاحقة.
+        try {
+            $stmt = $pdo->prepare("INSERT INTO cms_settings (setting_key, setting_value) VALUES ('schema_version', :v) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
+            $stmt->execute(['v' => self::SCHEMA_VERSION]);
+        } catch (\Throwable) {
+        }
     }
 
     private function assertCanManage(array $actor): void
     {
-        if (!in_array('super_admin', $actor['roles'] ?? [], true) && !in_array('manage_settings', $actor['permissions'] ?? [], true)) {
+        $permissions = $actor['permissions'] ?? [];
+        if (!in_array('super_admin', $actor['roles'] ?? [], true)
+            && !in_array('manage_settings', $permissions, true)
+            && !in_array('cms.pages.manage', $permissions, true)) {
             Response::error('لا تملك صلاحية إدارة محتوى المنصة.', 'FORBIDDEN', 403);
         }
     }

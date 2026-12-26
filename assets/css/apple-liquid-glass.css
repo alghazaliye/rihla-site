@@ -11,11 +11,11 @@ body {
   --apple-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
 
   /* Apple Semantic Palette - Light */
-  --apple-blue: #007aff;
-  --apple-blue-hover: #0062cc;
-  --apple-blue-deep: #0040dd;
+  --apple-blue: #007BFF;
+  --apple-blue-hover: #0063CC;
+  --apple-blue-deep: #0B2D5D;
   --apple-indigo: #5856d6;
-  --apple-teal: #30b0c7;
+  --apple-teal: #16B8A6;
   --apple-green: #248a3d;
   --apple-green-vivid: #34c759;
   --apple-orange: #c96a00;
@@ -50,7 +50,7 @@ body {
   --apple-shadow-sm: 0 8px 24px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
   --apple-shadow-md: 0 18px 42px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.04);
   --apple-shadow-lg: 0 28px 70px rgba(15, 23, 42, 0.16), 0 4px 16px rgba(15, 23, 42, 0.06);
-  --apple-shadow-blue: 0 10px 26px rgba(0, 122, 255, 0.28);
+  --apple-shadow-blue: 0 10px 26px rgba(0, 123, 255, 0.28);
 
   /* Radii & Blur */
   --apple-blur: blur(26px) saturate(185%);
@@ -59,12 +59,12 @@ body {
   --apple-radius-md: 18px;
   --apple-radius-lg: 24px;
   --apple-radius-xl: 30px;
-  --apple-focus-ring: 0 0 0 4px rgba(0, 122, 255, 0.22);
+  --apple-focus-ring: 0 0 0 4px rgba(0, 123, 255, 0.22);
   --apple-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* Legacy Variable Bridges */
   --primary: var(--apple-blue);
-  --primary-light: #3898ff;
+  --primary-light: #3399FF;
   --primary-dark: var(--apple-blue-deep);
   --bg-main: var(--apple-bg);
   --bg-card: var(--apple-glass-bg);
@@ -82,7 +82,7 @@ body {
   --ds-line: var(--apple-border);
   --ds-primary: var(--apple-blue);
   --ds-primary-hover: var(--apple-blue-hover);
-  --ds-focus: rgba(0, 122, 255, 0.24);
+  --ds-focus: rgba(0, 123, 255, 0.24);
   --ds-shadow: var(--apple-shadow-sm);
   --ds-admin-bg: var(--apple-bg);
   --ds-admin-surface: var(--apple-glass-bg);
@@ -97,8 +97,8 @@ body {
   --dash-muted: var(--apple-text-muted);
   --dash-border: var(--apple-border);
   --dash-primary: var(--apple-blue);
-  --dash-blue: #3898ff;
-  --dash-accent: var(--apple-orange-vivid);
+  --dash-blue: #3399FF;
+  --dash-accent: var(--apple-teal);
   --ui-surface: var(--apple-glass-strong);
   --ui-solid: var(--apple-glass-input);
   --ui-text: var(--apple-text);
@@ -106,9 +106,9 @@ body {
   --ui-line: var(--apple-border);
   --ui-blue: var(--apple-blue);
   --pub-primary: var(--apple-blue);
-  --pub-primary-light: #3898ff;
+  --pub-primary-light: #3399FF;
   --pub-primary-dark: var(--apple-blue-deep);
-  --pub-soft: rgba(0, 122, 255, 0.10);
+  --pub-soft: rgba(0, 123, 255, 0.10);
   --pub-n50: var(--apple-bg);
   --pub-n100: rgba(15, 23, 42, 0.06);
   --pub-n200: var(--apple-border);
@@ -128,11 +128,11 @@ body.login-dark,
 body.rp-dark,
 .dashboard-shell.template-dashboard[data-theme="dark"] {
   color-scheme: dark;
-  --apple-blue: #0a84ff;
-  --apple-blue-hover: #409cff;
-  --apple-blue-deep: #0055d4;
+  --apple-blue: #3399FF;
+  --apple-blue-hover: #5CADFF;
+  --apple-blue-deep: #0B2D5D;
   --apple-indigo: #5e5ce6;
-  --apple-teal: #64d2ff;
+  --apple-teal: #2DD4BF;
   --apple-green: #30d158;
   --apple-green-vivid: #30d158;
   --apple-orange: #ff9f0a;
@@ -163,10 +163,10 @@ body.rp-dark,
   --apple-shadow-sm: 0 12px 30px rgba(0, 0, 0, 0.36), 0 1px 2px rgba(0, 0, 0, 0.24);
   --apple-shadow-md: 0 22px 54px rgba(0, 0, 0, 0.48), 0 2px 10px rgba(0, 0, 0, 0.28);
   --apple-shadow-lg: 0 32px 84px rgba(0, 0, 0, 0.65);
-  --apple-shadow-blue: 0 10px 28px rgba(10, 132, 255, 0.34);
-  --apple-focus-ring: 0 0 0 4px rgba(10, 132, 255, 0.28);
+  --apple-shadow-blue: 0 10px 28px rgba(51, 153, 255, 0.34);
+  --apple-focus-ring: 0 0 0 4px rgba(51, 153, 255, 0.28);
 
-  --pub-soft: rgba(10, 132, 255, 0.16);
+  --pub-soft: rgba(51, 153, 255, 0.16);
   --pub-n100: rgba(255, 255, 255, 0.07);
 }
 
@@ -185,8 +185,8 @@ body {
   color: var(--apple-text);
   background-color: var(--apple-bg) !important;
   background-image:
-    radial-gradient(ellipse 65% 50% at 12% 0%, rgba(0, 122, 255, 0.14), transparent 70%),
-    radial-gradient(ellipse 55% 45% at 88% 8%, rgba(48, 176, 199, 0.13), transparent 68%),
+    radial-gradient(ellipse 65% 50% at 12% 0%, rgba(0, 123, 255, 0.14), transparent 70%),
+    radial-gradient(ellipse 55% 45% at 88% 8%, rgba(22, 184, 166, 0.13), transparent 68%),
     radial-gradient(ellipse 50% 45% at 50% 95%, rgba(88, 86, 214, 0.09), transparent 72%) !important;
   background-attachment: fixed !important;
   transition: background-color 0.35s var(--apple-ease), color 0.25s var(--apple-ease);
@@ -200,7 +200,7 @@ body.login-dark,
 body.rp-dark {
   background-color: #070b12 !important;
   background-image:
-    radial-gradient(ellipse 65% 55% at 14% 2%, rgba(10, 132, 255, 0.18), transparent 68%),
+    radial-gradient(ellipse 65% 55% at 14% 2%, rgba(51, 153, 255, 0.18), transparent 68%),
     radial-gradient(ellipse 50% 45% at 86% 12%, rgba(94, 92, 230, 0.14), transparent 66%),
     radial-gradient(ellipse 55% 50% at 52% 96%, rgba(48, 209, 88, 0.08), transparent 70%) !important;
 }
@@ -338,7 +338,7 @@ h1, h2, h3, h4, strong, b {
 .rihla-public .cms-btn-primary,
 .login-submit,
 .rp-submit {
-  background: linear-gradient(180deg, #1b8bff 0%, var(--apple-blue) 52%, #0066d6 100%) !important;
+  background: linear-gradient(180deg, #3399FF 0%, var(--apple-blue) 52%, #0063CC 100%) !important;
   color: #ffffff !important;
   border: 1px solid rgba(255, 255, 255, 0.22) !important;
   box-shadow:
@@ -356,7 +356,7 @@ h1, h2, h3, h4, strong, b {
   filter: brightness(1.06);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.4),
-    0 14px 30px rgba(0, 122, 255, 0.36) !important;
+    0 14px 30px rgba(0, 123, 255, 0.36) !important;
 }
 
 .btn-accent {
@@ -544,8 +544,8 @@ body.public-dark .rihla-public .site-header {
   width: 42px;
   height: 42px;
   border-radius: 14px !important;
-  background: linear-gradient(145deg, #1b8bff, var(--apple-blue-deep)) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 8px 18px rgba(0, 122, 255, 0.25) !important;
+  background: linear-gradient(145deg, #3399FF, var(--apple-blue-deep)) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 8px 18px rgba(0, 123, 255, 0.25) !important;
   color: #fff;
 }
 
@@ -695,7 +695,7 @@ body.public-dark .rihla-public .site-header {
 }
 
 .rihla-public .public-mobile-drawer-head {
-  background: linear-gradient(135deg, rgba(0, 122, 255, 0.18), rgba(48, 176, 199, 0.12)) !important;
+  background: linear-gradient(135deg, rgba(0, 123, 255, 0.18), rgba(22, 184, 166, 0.12)) !important;
   border-bottom: 1px solid var(--apple-border) !important;
   color: var(--apple-text) !important;
 }
@@ -723,7 +723,7 @@ body.public-dark .rihla-public .site-header {
 
 .rihla-public .public-mobile-link:hover,
 .rihla-public .public-mobile-link.active {
-  background: rgba(0, 122, 255, 0.12) !important;
+  background: rgba(0, 123, 255, 0.12) !important;
   color: var(--apple-blue) !important;
 }
 
@@ -761,7 +761,7 @@ body.public-dark .rihla-public .site-header {
 html[data-theme="dark"] .rihla-public .hero,
 body.public-dark .rihla-public .hero {
   background:
-    radial-gradient(circle at 18% 18%, rgba(10, 132, 255, 0.36), transparent 46%),
+    radial-gradient(circle at 18% 18%, rgba(51, 153, 255, 0.36), transparent 46%),
     radial-gradient(circle at 82% 80%, rgba(94, 92, 230, 0.32), transparent 48%),
     linear-gradient(135deg, #091326 0%, #0d2b5c 54%, #0f4694 100%) !important;
   border-color: rgba(255, 255, 255, 0.14);
@@ -876,8 +876,8 @@ body.public-dark .rihla-public .hero {
 .rihla-public .public-quick-date:hover,
 .rihla-public .public-quick-date.active {
   border-color: var(--apple-blue) !important;
-  background: rgba(0, 122, 255, 0.14) !important;
-  box-shadow: 0 8px 22px rgba(0, 122, 255, 0.16) !important;
+  background: rgba(0, 123, 255, 0.14) !important;
+  box-shadow: 0 8px 22px rgba(0, 123, 255, 0.16) !important;
   outline: none !important;
 }
 
@@ -974,7 +974,7 @@ body.public-dark .rihla-public .hero {
 
 .rihla-public .approved-company-logo {
   border-radius: 16px !important;
-  background: linear-gradient(145deg, #1b8bff, var(--apple-blue-deep)) !important;
+  background: linear-gradient(145deg, #3399FF, var(--apple-blue-deep)) !important;
 }
 
 .rihla-public .approved-company-logo.is-round {
@@ -996,7 +996,7 @@ body.public-dark .rihla-public .hero {
 }
 
 .rihla-public .approved-route-bus {
-  background: linear-gradient(145deg, #1b8bff, var(--apple-blue)) !important;
+  background: linear-gradient(145deg, #3399FF, var(--apple-blue)) !important;
   box-shadow: var(--apple-shadow-blue) !important;
 }
 
@@ -1009,12 +1009,12 @@ body.public-dark .rihla-public .hero {
   text-decoration: none !important;
   padding: 5px 10px;
   border-radius: 999px;
-  background: rgba(0, 122, 255, 0.08);
+  background: rgba(0, 123, 255, 0.08);
   margin-top: 6px;
 }
 
 .rihla-public .approved-view:hover {
-  background: rgba(0, 122, 255, 0.15);
+  background: rgba(0, 123, 255, 0.15);
 }
 
 .rihla-public .approved-progress {
@@ -1095,13 +1095,13 @@ body.public-dark .rihla-public .hero {
 
 .payment-method-card.selected {
   border-color: var(--apple-blue) !important;
-  background: rgba(0, 122, 255, 0.11) !important;
-  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.16) !important;
+  background: rgba(0, 123, 255, 0.11) !important;
+  box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.16) !important;
 }
 
 .payment-method-icon {
   border-radius: 14px !important;
-  background: rgba(0, 122, 255, 0.14) !important;
+  background: rgba(0, 123, 255, 0.14) !important;
   color: var(--apple-blue) !important;
 }
 
@@ -1183,8 +1183,8 @@ html .modal-backdrop,
 
 .drawer-user {
   border-radius: 20px !important;
-  background: rgba(0, 122, 255, 0.10) !important;
-  border: 1px solid rgba(0, 122, 255, 0.22) !important;
+  background: rgba(0, 123, 255, 0.10) !important;
+  border: 1px solid rgba(0, 123, 255, 0.22) !important;
 }
 
 .drawer-actions button {
@@ -1202,7 +1202,7 @@ html .modal-backdrop,
 }
 
 .drawer-actions .drawer-primary {
-  background: linear-gradient(180deg, #1b8bff, var(--apple-blue)) !important;
+  background: linear-gradient(180deg, #3399FF, var(--apple-blue)) !important;
   color: #fff !important;
   border-color: transparent !important;
 }
@@ -1284,7 +1284,7 @@ html .modal,
   display: inline-flex;
   padding: 6px 12px;
   border-radius: 999px;
-  background: rgba(0, 122, 255, 0.12) !important;
+  background: rgba(0, 123, 255, 0.12) !important;
   color: var(--apple-blue) !important;
 }
 
@@ -1293,7 +1293,7 @@ html .modal,
 }
 
 .auth-backdrop .auth-password-toggle {
-  background: rgba(0, 122, 255, 0.10) !important;
+  background: rgba(0, 123, 255, 0.10) !important;
   color: var(--apple-blue) !important;
   border-radius: 999px !important;
 }
@@ -1389,7 +1389,7 @@ body.dashboard-page {
   width: 42px !important;
   height: 42px !important;
   border-radius: 14px !important;
-  background: linear-gradient(145deg, #1b8bff, var(--apple-blue-deep)) !important;
+  background: linear-gradient(145deg, #3399FF, var(--apple-blue-deep)) !important;
   color: #ffffff !important;
   box-shadow: var(--apple-shadow-blue) !important;
 }
@@ -1456,7 +1456,7 @@ body.dashboard-page {
 }
 
 .template-dashboard .sidebar-search-result:hover {
-  background: rgba(0, 122, 255, 0.12);
+  background: rgba(0, 123, 255, 0.12);
   color: var(--apple-blue);
 }
 
@@ -1486,10 +1486,10 @@ body.dashboard-page {
 }
 
 .template-dashboard .template-nav-btn.active {
-  background: linear-gradient(180deg, #1b8bff, var(--apple-blue)) !important;
+  background: linear-gradient(180deg, #3399FF, var(--apple-blue)) !important;
   color: #ffffff !important;
   font-weight: 700 !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 16px rgba(0, 122, 255, 0.28) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 16px rgba(0, 123, 255, 0.28) !important;
 }
 
 .template-dashboard .template-nav-btn.active .template-nav-icon {
@@ -1562,7 +1562,7 @@ body.dashboard-page {
 }
 
 .template-dashboard .template-user-avatar {
-  background: linear-gradient(145deg, #1b8bff, var(--apple-blue-deep)) !important;
+  background: linear-gradient(145deg, #3399FF, var(--apple-blue-deep)) !important;
 }
 
 /* ==========================================================================
@@ -1611,9 +1611,9 @@ body.dashboard-page {
 .template-dashboard .small-box-badge,
 .template-dashboard .template-activity-dot {
   border-radius: 14px !important;
-  background: linear-gradient(145deg, #1b8bff, var(--apple-blue)) !important;
+  background: linear-gradient(145deg, #3399FF, var(--apple-blue)) !important;
   color: #ffffff !important;
-  box-shadow: 0 8px 18px rgba(0, 122, 255, 0.24) !important;
+  box-shadow: 0 8px 18px rgba(0, 123, 255, 0.24) !important;
 }
 
 /* Apple Tables */
@@ -1648,7 +1648,7 @@ body.dashboard-page {
 }
 
 .data-table tbody tr:hover td {
-  background: rgba(0, 122, 255, 0.06) !important;
+  background: rgba(0, 123, 255, 0.06) !important;
 }
 
 .data-table tbody tr:last-child td {
@@ -1694,7 +1694,7 @@ body.dashboard-page {
    Specialized Admin Sub-Modules (Translations, Settings, Routes, Seats, OTP)
    ========================================================================== */
 .settings-section-card.active {
-  background: rgba(0, 122, 255, 0.14) !important;
+  background: rgba(0, 123, 255, 0.14) !important;
   border-color: var(--apple-blue) !important;
 }
 
@@ -1762,7 +1762,7 @@ body.dashboard-page {
 }
 
 .main-route-chip {
-  background: rgba(0, 122, 255, 0.14) !important;
+  background: rgba(0, 123, 255, 0.14) !important;
   color: var(--apple-blue) !important;
   border-radius: 999px !important;
 }
@@ -1939,7 +1939,7 @@ body.reset-page .rp-note {
 
 body.login-page .login-eyebrow,
 body.reset-page .rp-eyebrow {
-  background: rgba(0, 122, 255, 0.12) !important;
+  background: rgba(0, 123, 255, 0.12) !important;
   color: var(--apple-blue) !important;
 }
 
@@ -2047,7 +2047,7 @@ body.login-page .login-submit,
 body.reset-page .rp-submit {
   min-height: 52px;
   border-radius: 999px !important;
-  background: linear-gradient(180deg, #1b8bff, var(--apple-blue) 52%, #0066d6) !important;
+  background: linear-gradient(180deg, #3399FF, var(--apple-blue) 52%, #0063CC) !important;
   box-shadow: var(--apple-shadow-blue) !important;
   font-family: var(--apple-font) !important;
 }
@@ -2245,7 +2245,7 @@ body.reset-page .rp-theme {
 }
 
 .public-dark .rihla-public .public-theme-toggle {
-  color: var(--apple-orange-vivid) !important;
+  color: var(--apple-teal) !important;
 }
 
 /* Dashboard Smart KPI Cards (Light & Dark Liquid Glass with Subtle Apple Tint) */
@@ -2271,7 +2271,7 @@ body.reset-page .rp-theme {
 
 .template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card.bg-info,
 .template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card.bg-info {
-  background: linear-gradient(145deg, rgba(48, 176, 199, 0.16), var(--apple-glass-bg)) !important;
+  background: linear-gradient(145deg, rgba(22, 184, 166, 0.16), var(--apple-glass-bg)) !important;
 }
 
 .template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card.bg-success,
@@ -2281,7 +2281,7 @@ body.reset-page .rp-theme {
 
 .template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card.bg-primary,
 .template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card.bg-primary {
-  background: linear-gradient(145deg, rgba(0, 122, 255, 0.18), var(--apple-glass-bg)) !important;
+  background: linear-gradient(145deg, rgba(0, 123, 255, 0.18), var(--apple-glass-bg)) !important;
 }
 
 .template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card.bg-warning,
@@ -2297,7 +2297,7 @@ body.reset-page .rp-theme {
 
 .template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card.bg-teal,
 .template-dashboard[data-theme="dark"] .small-box.dashboard-smart-card.bg-teal {
-  background: linear-gradient(145deg, rgba(48, 176, 199, 0.20), var(--apple-glass-bg)) !important;
+  background: linear-gradient(145deg, rgba(22, 184, 166, 0.20), var(--apple-glass-bg)) !important;
 }
 
 .template-dashboard:not([data-theme="dark"]) .small-box.dashboard-smart-card.bg-indigo,
@@ -2419,7 +2419,7 @@ body.public-dark .drawer-actions button:hover,
 
 body.public-dark .drawer-actions .drawer-primary,
 .account-drawer-layer.is-dark .drawer-actions .drawer-primary {
-  background: linear-gradient(180deg, #1b8bff, var(--apple-blue)) !important;
+  background: linear-gradient(180deg, #3399FF, var(--apple-blue)) !important;
   border-color: transparent !important;
   color: #ffffff !important;
   box-shadow: var(--apple-shadow-blue) !important;
@@ -2563,14 +2563,14 @@ body.dashboard-page[data-theme="dark"] .toast-body > span {
 .template-dashboard .payment-setting-card.is-selected,
 .template-dashboard[data-theme="dark"] .payment-setting-card:hover,
 .template-dashboard[data-theme="dark"] .payment-setting-card.is-selected {
-  background: rgba(0, 122, 255, 0.14) !important;
+  background: rgba(0, 123, 255, 0.14) !important;
   border-color: var(--apple-blue) !important;
-  box-shadow: 0 8px 20px rgba(0, 122, 255, 0.14) !important;
+  box-shadow: 0 8px 20px rgba(0, 123, 255, 0.14) !important;
 }
 
 .template-dashboard .payment-setting-icon,
 .template-dashboard[data-theme="dark"] .payment-setting-icon {
-  background: rgba(0, 122, 255, 0.14) !important;
+  background: rgba(0, 123, 255, 0.14) !important;
   color: var(--apple-blue) !important;
   border-radius: 12px !important;
 }
@@ -2620,9 +2620,9 @@ body.dashboard-page[data-theme="dark"] .toast-body > span {
 }
 
 .settings-section-card.active {
-  background: rgba(0, 122, 255, 0.14) !important;
+  background: rgba(0, 123, 255, 0.14) !important;
   border-color: var(--apple-blue) !important;
-  box-shadow: 0 10px 24px rgba(0, 122, 255, 0.16) !important;
+  box-shadow: 0 10px 24px rgba(0, 123, 255, 0.16) !important;
 }
 
 .dash-title .country-search {
@@ -2642,7 +2642,7 @@ body.dashboard-page[data-theme="dark"] .toast-body > span {
 
 .rihla-public .public-quick-date.active,
 .rihla-public .public-quick-date:hover {
-  background: rgba(0, 122, 255, 0.14) !important;
+  background: rgba(0, 123, 255, 0.14) !important;
   border-color: var(--apple-blue) !important;
   color: var(--apple-blue) !important;
 }
@@ -2657,8 +2657,8 @@ body.dashboard-page[data-theme="dark"] .toast-body > span {
 
 .public-dark .rihla-public .public-empty > i,
 .rihla-public .public-empty > i {
-  background: rgba(0, 122, 255, 0.14) !important;
-  border-color: rgba(0, 122, 255, 0.25) !important;
+  background: rgba(0, 123, 255, 0.14) !important;
+  border-color: rgba(0, 123, 255, 0.25) !important;
   color: var(--apple-blue) !important;
   border-radius: var(--apple-radius-md) !important;
 }
@@ -2713,10 +2713,10 @@ body.dashboard-page {
   --flat-line-strong: #c6d3e1;
   --flat-text: #1f3550;
   --flat-muted: #6d7e92;
-  --flat-primary: #2563a6;
-  --flat-primary-hover: #1d4f86;
-  --flat-navy: #142d4c;
-  --flat-navy-2: #0d2139;
+  --flat-primary: #0B2D5D;
+  --flat-primary-hover: #007BFF;
+  --flat-navy: #0B2D5D;
+  --flat-navy-2: #081F42;
   --flat-danger: #b3261e;
   --flat-success: #1f7a4d;
   --flat-warning: #b26a00;
@@ -2737,8 +2737,8 @@ body.dashboard-page[data-theme="dark"] {
   --flat-line-strong: #3f5570;
   --flat-text: #e7eef7;
   --flat-muted: #aab8c8;
-  --flat-primary: #3d82c9;
-  --flat-primary-hover: #4b93da;
+  --flat-primary: #3399FF;
+  --flat-primary-hover: #5CADFF;
   --flat-danger: #e0685f;
   --flat-success: #54b487;
   --flat-warning: #d69742;
@@ -2788,7 +2788,7 @@ body.dashboard-page .template-dashboard {
   --apple-shadow-md: var(--flat-shadow) !important;
   --apple-shadow-lg: var(--flat-shadow-lg) !important;
   --apple-shadow-blue: none !important;
-  --apple-focus-ring: 0 0 0 3px rgba(37, 99, 166, 0.22) !important;
+  --apple-focus-ring: 0 0 0 3px rgba(11, 45, 93, 0.22) !important;
   --apple-font: "IBM Plex Sans Arabic", Tajawal, system-ui, sans-serif !important;
   --ui-bg: var(--flat-bg) !important;
   --ui-surface: var(--flat-card) !important;
@@ -2804,7 +2804,7 @@ body.dashboard-page .template-dashboard {
   --ui-shadow: var(--flat-shadow) !important;
   /* جسور المتغيّرات القديمة التي تعتمد عليها ملفات الإدارة الأخرى */
   --primary: var(--flat-primary) !important;
-  --primary-rgb: 37, 99, 166 !important;
+  --primary-rgb: 11, 45, 93 !important;
   --bg-main: var(--flat-bg) !important;
   --bg-card: var(--flat-card) !important;
   --text-main: var(--flat-text) !important;
@@ -3321,7 +3321,7 @@ body.dashboard-page .login-gate .brand-mark {
   width: 42px;
   height: 42px;
   border-radius: 14px;
-  background: linear-gradient(145deg, #1b8bff, var(--apple-blue-deep));
+  background: linear-gradient(145deg, #3399FF, var(--apple-blue-deep));
   color: #ffffff;
 }
 
@@ -3364,7 +3364,7 @@ body.dashboard-page .login-gate .muted {
     font-weight: 900;
   }
   .rihla-public #public-mobile-drawer .public-mobile-section-label i {
-    color: var(--pub-primary, #1e88c9);
+    color: var(--pub-primary, #007BFF);
   }
   .rihla-public #public-mobile-drawer .public-mobile-account {
     display: flex !important;

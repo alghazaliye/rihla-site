@@ -29,7 +29,7 @@ final class MoyasarGateway implements PaymentGatewayInterface
         $body = [
             'amount' => (int) ($payload['amount_minor'] ?? 0),
             'currency' => strtoupper((string) ($payload['currency_code'] ?? '')),
-            'description' => mb_substr((string) ($payload['description'] ?? 'حجز رحلة عبر منصة رحلة'), 0, 255),
+            'description' => mb_substr((string) ($payload['description'] ?? 'حجز رحلة عبر منصة هيّا نسافر'), 0, 255),
             'callback_url' => (string) ($payload['callback_url'] ?? ''),
             'success_url' => (string) ($payload['success_url'] ?? ''),
             'back_url' => (string) ($payload['back_url'] ?? ''),
