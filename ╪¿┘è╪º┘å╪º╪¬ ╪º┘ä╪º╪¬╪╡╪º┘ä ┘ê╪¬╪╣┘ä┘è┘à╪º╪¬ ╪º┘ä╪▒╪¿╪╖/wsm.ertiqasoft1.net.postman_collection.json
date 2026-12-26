@@ -1,0 +1,332 @@
+{
+  "info": {
+    "_postman_id": "bd3da245-0bed-41ca-a149-485f4713bd0d",
+    "name": "wsm.ertiqasoft1.net",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "50171089",
+    "_collection_link": "https://go.postman.co/collection/50171089-bd3da245-0bed-41ca-a149-485f4713bd0d?source=collection_link"
+  },
+  "item": [
+    {
+      "name": "Login",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"UserName\": \"بشار مفلح\",\n  \"Password\": \"5aadb45520dcd8726b2822a7a78bb53d794f557199d5d4abdedd2c55a4bd6ca73607605c558de3db80c8e86c3196484566163ed1327e82e8b6757d1932113pb8\",\n   \"DeviceID\":\"5188ee1e6b42241046de10c28010ca68235a37cbb592396e432d00bf2e933c44\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://wsm.ertiqasoft.net/api/login",
+          "protocol": "https",
+          "host": [
+            "wsm",
+            "ertiqasoft",
+            "net"
+          ],
+          "path": [
+            "api",
+            "login"
+          ]
+        },
+        "description": "طلب تسجيل الدخول للحصول على التوكن (Token). يجب تشفير كلمة المرور بنظام SHA-512 وتحويلها إلى أحرف صغيرة (lowercase hex)."
+      },
+      "response": []
+    },
+    {
+      "name": "Authenticator",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "token",
+            "value": "KpZo6lIdXbJBgtWuzvoBgdt3AGj5OHvbcu1fTFwITEc8lYMHgCCcVB0iL8jcaFFn8HPzpQYeWWxrAZFbptV8RlkqxGag0BI74G/b4FRX24ZRW5KqmD8M+PkY44ViC2wkGGKKVg+dun1cvHcrU7aSr08LmssdsZReI4xXdeQD/qpPi9BEShYRBYbyEoJGWkpSkJEAVfhXIqC2ZFDCuvrfTywpEFhgbGnh5MOvZ+DrTFbJK27fIoCWG4wCn5F0mgfzXEn2/Xga/EXl04za0c/8mMASXfkbdBNibO28Aac=",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"ActivationCode\": 609043\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://wsm.ertiqasoft.net/api/authenticator",
+          "protocol": "https",
+          "host": [
+            "wsm",
+            "ertiqasoft",
+            "net"
+          ],
+          "path": [
+            "api",
+            "authenticator"
+          ]
+        },
+        "description": "طلب تفعيل الحساب باستخدام كود التحقق الثنائي (OTP) المكون من 6 أرقام. يتطلب تمرير التوكن المستلم من تسجيل الدخول في الهيدر (Headers)."
+      },
+      "response": []
+    },
+    {
+      "name": "ResetPassword",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "token",
+            "value": "التوكن الفعّال الخاص بك.",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\r\n  \"newPassword\": \"كلمة_المرور_الجديدة_المشفرة_بـSHA512\",\r\n  \"confirmNewPassword\": \"تأكيد_كلمة_المرور_الجديدة_المشفرة_بـSHA512\"\r\n}\r\n",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://wsm.ertiqasoft.net/api/resetPassword",
+          "protocol": "https",
+          "host": [
+            "wsm",
+            "ertiqasoft",
+            "net"
+          ],
+          "path": [
+            "api",
+            "resetPassword"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "SendMessage",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "token",
+            "value": "KpZo6lIdXbJBgtWuzvoBtO3AGj5OHvbcu1fTFwITEc8lYMHgCCcVB0iL8jcaFFn8HPzpQYeWWxrAZFbptV8b4k8KxuhZ2toPWRvElOs71fEw55wEN11cUO9UufS3ssNfqydTpgvNEDlW38gxHbuOGWjUysAvF1Ut6N3ABrAXdwn4hDPlbPCAc1Q6usS8UaZBwUpBJqX5Q4w3GcJKdz2ZHy0zFw1zk+w0wHuBGdM587zl4BpaV2I9DRCk2gHsWSY6wOtd/vF46YkIeDL1qwqvWFdCY7nnMBcSK5Mch3dbw=",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"Id\": 1717870000000,\n  \"Dest\": [\n    \"967500000000\"\n  ],\n  \"DestType\": 1,\n  \"Text\": \"السلام عليكم، هذه رسالة نصية تجريبية.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://wsm.ertiqasoft.net/api/sendWhatsAppMsg",
+          "protocol": "https",
+          "host": [
+            "wsm",
+            "ertiqasoft",
+            "net"
+          ],
+          "path": [
+            "api",
+            "sendWhatsAppMsg"
+          ]
+        },
+        "description": "طلب إرسال رسالة نصية بسيطة. يتطلب تمرير التوكن الفعّال في الهيدر. حقل Id يمثل معرف الرسالة (رقم فريد)، وحقل DestType يأخذ القيمة 1 للأرقام الفردية و 2 للمجموعات."
+      },
+      "response": []
+    },
+    {
+      "name": "SendImage",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "token",
+            "value": "KpZo6lIdXbJBgtWuzvoBgdtO3AGj5OHvbcu1fTFwITEc8lYMHgCCcVB0iL8jcaFFn8HPzpQYeWWxrAZFbptk8KxuhZ2toPWRvElOs71fEw55wEN11cUO9UufS3ssNfqydTpgvNEDlW38gxHbuOGWjUysAvF1Ut6N3ABrAXdwn4hDPlbPCAc1Q6usS8UaZBwUpBJqX5Q4w3GcJKdz2ZHy0zFw1zk+w0wHuBGdM587zl4BpaV2I9DRCk2gHsWSY6wOtd/vF46YkIeDL1qwqvWFdCY7nnMBcSK5Mch3dbw=",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"Id\": 1717870000001,\n  \"Dest\": [\n    \"967500000000\"\n  ],\n  \"DestType\": 1,\n  \"Text\": \"صورة تجريبية مرفقة تعليقاً\",\n  \"Image\": \"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://wsm.ertiqasoft.net/api/sendWhatsAppMsg",
+          "protocol": "https",
+          "host": [
+            "wsm",
+            "ertiqasoft",
+            "net"
+          ],
+          "path": [
+            "api",
+            "sendWhatsAppMsg"
+          ]
+        },
+        "description": "طلب إرسال صورة مع نص تعليق مرافق. يجب تمرير بيانات الصورة مشفرة بصيغة Base64 في حقل Image. تم توفير كود Base64 لصورة تجريبية صغيرة (1x1 بكسل)."
+      },
+      "response": []
+    },
+    {
+      "name": "SendDocument",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "token",
+            "value": "KpZo6lIdXbJBgtWuzvoBgdtO3AGj5OHvbcu1fTFwITEc8lYMHgCCcVB0iL8jcaFFn8HPzpQYeWWxrAZFbptV8b4k8KxuhZ2toPWRvElOs71fEw55wEN11cUO9UufS3ssNfqydTpgvNEDlW38gxHbuOGWjUysAvF1Ut6N3ABrAXdwn4hDPPCAc1Q6usS8UaZBwUpBJqX5Q4w3GcJKdz2ZHy0zFw1zk+w0wHuBGdM587zl4BpaV2I9DRCk2gHsWSY6wOtd/vF46YkIeDL1qwqvWFdCY7nnMBcSK5Mch3dbw=",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"Id\": 1717870000002,\n  \"Dest\": [\n    \"967500000000\"\n  ],\n  \"DestType\": 1,\n  \"Text\": \"ملف تجريبي.pdf\",\n  \"Document\": \"U2VuZGluZyBhIHRlc3QgZG9jdW1lbnQgdmlhIFdoYXRzQXBwIEJvdCE=\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://wsm.ertiqasoft.net/api/sendWhatsAppMsg",
+          "protocol": "https",
+          "host": [
+            "wsm",
+            "ertiqasoft",
+            "net"
+          ],
+          "path": [
+            "api",
+            "sendWhatsAppMsg"
+          ]
+        },
+        "description": "طلب إرسال مستند/ملف (مثل PDF أو Word أو TXT). يجب تشفير الملف بالكامل بصيغة Base64 ووضعه في حقل Document. تم توفير كود Base64 لملف نصي تجريبي يحتوي على عبارة 'Test Document'."
+      },
+      "response": []
+    },
+    {
+      "name": "DeleteSessiont",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\r\n  \"id\": \"معرف_الجلسة_المراد_حذفها\"\r\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://wsm.ertiqasoft.net/api/deleteSession?token=التوكن الفعّال الخاص بك.",
+          "protocol": "https",
+          "host": [
+            "wsm",
+            "ertiqasoft",
+            "net"
+          ],
+          "path": [
+            "api",
+            "deleteSession"
+          ],
+          "query": [
+            {
+              "key": "token",
+              "value": "التوكن الفعّال الخاص بك.",
+              "type": "text"
+            }
+          ]
+        },
+        "description": "لتسجيل الخروج وإلغاء ارتباط رقم الواتساب وحذف الجلسة الحالية تماماً"
+      },
+      "response": []
+    },
+    {
+      "name": "GetGroups",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "token",
+            "value": "الصق_هنا_التوكن_الخاص_بك",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "https://wsm.ertiqasoft.net/api/getGroups",
+          "protocol": "https",
+          "host": [
+            "wsm",
+            "ertiqasoft",
+            "net"
+          ],
+          "path": [
+            "api",
+            "getGroups"
+          ]
+        },
+        "description": "طلب الحصول على قائمة بمجموعات الواتساب المرتبطة بحسابك. يتطلب تمرير التوكن في الهيدر."
+      },
+      "response": []
+    },
+    {
+      "name": "GetQrCode",
+      "protocolProfileBehavior": {
+        "disableBodyPruning": true
+      },
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "token",
+            "value": "الصق_هنا_التوكن_الخاص_بك",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://wsm.ertiqasoft.net/api/GetQrCode",
+          "protocol": "https",
+          "host": [
+            "wsm",
+            "ertiqasoft",
+            "net"
+          ],
+          "path": [
+            "api",
+            "GetQrCode"
+          ]
+        },
+        "description": "يتطلب تمرير التوكن في الهيدر في المعاملات."
+      },
+      "response": []
+    }
+  ]
+}

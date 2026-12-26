@@ -1,0 +1,117 @@
+{
+  "info": {
+    "_postman_id": "f2e43b35-aea9-459a-8eef-bc68f718c4d4",
+    "name": "wsm.ertiqasoft.net",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "50171089",
+    "_collection_link": "https://go.postman.co/collection/50171089-f2e43b35-aea9-459a-8eef-bc68f718c4d4?source=collection_link"
+  },
+  "item": [
+    {
+      "name": "login",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\r\n    \"UserName\":\"يمن درايف\",\r\n    \"Password\": \"5bd76d41547fbfe2c4c52d594ce7ee943f75eeb23dee6aaf8d13a7682203e8a1599bda00ad20e07819e65abb88d6ca687588547163eafe5b2775b0071a265407\",\r\n    \"DeviceID\":\"de785654663bef53e927ca3daac17f21166f6309e12800bc8271d29a27c8e200\"             \r\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://wsm.ertiqasoft.net/api/login",
+          "protocol": "https",
+          "host": [
+            "wsm",
+            "ertiqasoft",
+            "net"
+          ],
+          "path": [
+            "api",
+            "login"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "authenticator",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "token",
+            "value": "KpZo6lIdXbJBgtWuzvoBgdtO3AGj5OHvbcu1fTFwITFSn2vq9T8DrSMwyiSshR4dY9UMBrio2xSEwKe37g2fpAks8LHmqPxdY3JWe1qQGTTwzlFNWnRflK1VvzOaYYjk7YpOIpkt/z2/NwksvN4vpX2kab0W2YS9OE7Y04Bj5r0vg5Fi6MhQ9/0VtKmaSxT708+rcpVz5W2U0C9R8grilfpFbIWfI6BEeQSoT4jPRDoR7a8wSf53KTjv6LHpk/PO+E532g7zn8A3uuoL9M4oBQ==",
+            "type": "text"
+          },
+          {
+            "key": "",
+            "value": "",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\r\n  \"ActivationCode\": 385377\r\n}\r\n",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://wsm.ertiqasoft.net/api/authenticator",
+          "protocol": "https",
+          "host": [
+            "wsm",
+            "ertiqasoft",
+            "net"
+          ],
+          "path": [
+            "api",
+            "authenticator"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "sendMessage",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "token",
+            "value": "KpZo6lIdXbJBgtWuzvoBgdtO3AGj5OHvbcu1fTFwITEmIGTr3clIPMCOKpWkyDWLro0N9ZWJZceB/YsOnFBTfOE50qrLCtF6RrpaHOdBQxxtwi4F9+GvTmGZkDSfI2xiDtjTfKVGq9QZNlH5gYfrpptZVOZKhIawTW2+XXeQs8Im0REgvMVCbjqbOm0LaAPnuKUYL8ljw7xbe+YsVmEHje+A5gseIxxXdZhOWbIOFZ0egalEMYUuubg6nd7NlSW3qV7OXC0NPQoLULRnDfTnhpWkvPRQPLfr3WJEWoMmF20="
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"Id\": \"45728\",\n  \"Numbers\": [\n    \"967770762177\"\n  ],\n  \"Text\": \"السلام عليكم، هذه رسالة نصية تجريبية.\"\n\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://wsm.ertiqasoft.net/api/sendSMSMsg",
+          "protocol": "https",
+          "host": [
+            "wsm",
+            "ertiqasoft",
+            "net"
+          ],
+          "path": [
+            "api",
+            "sendSMSMsg"
+          ]
+        }
+      },
+      "response": []
+    }
+  ]
+}
