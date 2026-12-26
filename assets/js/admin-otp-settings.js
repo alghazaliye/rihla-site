@@ -122,7 +122,7 @@
         ${field('اسم مستخدم SMTP', 'smtp_username', p.smtp_username || '', 'text', 'dir="ltr" placeholder="name@gmail.com"')}
         ${passwordField('كلمة مرور SMTP / App Password', 'smtp_password', !!p.has_smtp_password, 'App Password من Google')}
         ${field('البريد الإلكتروني للمرسل', 'from_email', p.from_email || '', 'email', 'dir="ltr" placeholder="name@gmail.com"')}
-        ${field('اسم المرسل', 'from_name', p.from_name || 'منصة رحلة')}
+        ${field('اسم المرسل', 'from_name', p.from_name || 'هيّا نسافر')}
         ${selectField('نوع التشفير', 'smtp_encryption', [['tls', 'TLS'], ['ssl', 'SSL'], ['none', 'بدون']], p.smtp_encryption || 'tls')}
       </div>
       <p class="otp-inline-note"><i class="bi bi-info-circle"></i> لـ Gmail فعّل التحقق بخطوتين ثم أنشئ App Password، ولا تستخدم كلمة مرور الحساب العادية.</p>`;
@@ -283,9 +283,9 @@
       <fieldset class="otp-form-section"><legend><i class="bi bi-sliders"></i> التحكم العام بالقالب</legend>
         <div class="otp-form-grid">
           ${checkField('تفعيل القالب المخصّص للبريد', 'email_template_enabled', num(general.email_template_enabled) === 1, 'عند التعطيل يُستخدم القالب الافتراضي المدمج بالهوية.')}
-          ${selectField('نمط القالب', 'email_template_style', [['brand', 'هوية رِحلة'], ['minimal', 'بسيط'], ['classic', 'كلاسيكي']], general.email_template_style || 'brand')}
-          ${field('اسم المرسل الظاهر', 'sender_name', general.sender_name || '', 'text', 'placeholder="فريق رِحلة"')}
-          <div class="field"><label>لون الهوية (اختياري)</label><div class="otp-color-row"><input type="color" name="brand_color_picker" value="${esc(/^#[0-9a-f]{6}$/i.test(general.brand_color || '') ? general.brand_color : '#174a7e')}"><input type="text" name="brand_color" value="${esc(general.brand_color || '')}" dir="ltr" placeholder="#174a7e"></div><small class="otp-field-hint">اتركه فارغًا لاستخدام ألوان الهوية الافتراضية من إعدادات الموقع.</small></div>
+          ${selectField('نمط القالب', 'email_template_style', [['brand', 'هوية هيّا نسافر'], ['minimal', 'بسيط'], ['classic', 'كلاسيكي']], general.email_template_style || 'brand')}
+          ${field('اسم المرسل الظاهر', 'sender_name', general.sender_name || '', 'text', 'placeholder="فريق هيّا نسافر"')}
+          <div class="field"><label>لون الهوية (اختياري)</label><div class="otp-color-row"><input type="color" name="brand_color_picker" value="${esc(/^#[0-9a-f]{6}$/i.test(general.brand_color || '') ? general.brand_color : '#0B2D5D')}"><input type="text" name="brand_color" value="${esc(general.brand_color || '')}" dir="ltr" placeholder="#0B2D5D"></div><small class="otp-field-hint">اتركه فارغًا لاستخدام ألوان الهوية الافتراضية من إعدادات الموقع.</small></div>
         </div>
       </fieldset>
 
@@ -315,7 +315,7 @@
       </fieldset>
       <div class="otp-template-preview">
         <div class="otp-template-preview-head"><span><i class="bi bi-eye"></i> معاينة مباشرة</span><span class="otp-preview-hint">كما ستظهر في واتساب</span></div>
-        <div class="otp-wa-preview"><div class="otp-wa-preview-head"><span class="otp-wa-avatar"><i class="bi bi-whatsapp"></i></span><span class="otp-wa-title">منصة رِحلة</span><span class="otp-wa-time">الآن</span></div><div class="otp-wa-body" data-otp-preview-whatsapp></div></div>
+        <div class="otp-wa-preview"><div class="otp-wa-preview-head"><span class="otp-wa-avatar"><i class="bi bi-whatsapp"></i></span><span class="otp-wa-title">هيّا نسافر</span><span class="otp-wa-time">الآن</span></div><div class="otp-wa-body" data-otp-preview-whatsapp></div></div>
       </div>
     </div>
 

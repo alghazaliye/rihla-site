@@ -65,6 +65,9 @@ use App\Includes\CmsMediaService;
 use App\Includes\CmsMenuService;
 use App\Includes\ContactBranchService;
 use App\Includes\CmsSettingsService;
+use App\Includes\CmsContentService;
+use App\Includes\CmsComponentService;
+use App\Includes\CmsSeoAuditService;
 use App\Includes\CompanyGovernanceService;
 use App\Includes\RegistrationSettingsService;
 use App\Includes\VisaTypeService;
@@ -125,6 +128,9 @@ $cmsMedia = new CmsMediaService($database);
 $cmsMenus = new CmsMenuService($database);
 $contactBranches = new ContactBranchService($database);
 $cmsSettings = new CmsSettingsService($database);
+$cmsContent = new CmsContentService($database);
+$cmsComponents = new CmsComponentService($database);
+$cmsSeoAudit = new CmsSeoAuditService($database, (string) ($appConfig['app_url'] ?? ''));
 $companyGovernance = new CompanyGovernanceService($database);
 // خدمات التطوير الجديدة (المرحلة 3): حقول المسافرين/التأشيرات/الجواز/التسجيل/الوثائق/الأجهزة/التذاكر/Android.
 $registrationSettings = new RegistrationSettingsService($database);
@@ -1109,6 +1115,19 @@ if ($route === 'cms/settings' && $method === 'GET') {
     Response::success('تم جلب إعدادات المحتوى العامة.', ['settings' => $cmsSettings->all()]);
 }
 
+// Content API عام للتطبيق والموقع: لا يعيد إلا المحتوى المنشور وضمن نافذة العرض.
+if (preg_match('#^content/(article|destination|offer|faq|testimonial|ad)$#', $route, $matches) === 1 && $method === 'GET') {
+    $language = (string) ($_GET['language'] ?? $languageService->resolve()['code'] ?? 'ar');
+    $limit = (int) ($_GET['limit'] ?? 30);
+    Response::success('تم جلب المحتوى المنشور.', ['items' => $cmsContent->publicList($matches[1], $language, $limit), 'type' => $matches[1], 'language' => $language]);
+}
+if (preg_match('#^content/(article|destination|offer|faq|testimonial|ad)/([a-z0-9-]+)$#', $route, $matches) === 1 && $method === 'GET') {
+    $language = (string) ($_GET['language'] ?? $languageService->resolve()['code'] ?? 'ar');
+    $item = $cmsContent->publicBySlug($matches[1], $matches[2], $language);
+    if (!$item) Response::error('المحتوى غير موجود أو غير منشور.', 'NOT_FOUND', 404);
+    Response::success('تم جلب المحتوى.', ['item' => $item]);
+}
+
 if (preg_match('#^cms/pages/([a-z0-9-]+)$#', $route, $matches) === 1 && $method === 'GET') {
     $page = $cms->getPageBySlug($matches[1]);
     if (!$page) {
@@ -1121,30 +1140,30 @@ if (preg_match('#^cms/pages/([a-z0-9-]+)$#', $route, $matches) === 1 && $method 
 // --- CMS Routes (Admin) ---
 
 if ($route === 'admin/cms/pages' && $method === 'GET') {
-    $auth->requirePermissions(['manage_settings']);
+    $auth->requireAnyPermissions(['cms.view', 'manage_settings']);
     Response::success('تم جلب قائمة صفحات الإدارة.', ['items' => $cms->getPages(), 'stats' => $cms->stats(), 'languages' => $cms->getLanguages()]);
 }
 
 if ($route === 'admin/cms/languages' && $method === 'GET') {
-    $auth->requirePermissions(['manage_settings']);
+    $auth->requireAnyPermissions(['cms.view', 'manage_settings']);
     Response::success('تم جلب لغات المحتوى النشطة.', ['items' => $cms->getLanguages()]);
 }
 
 if ($route === 'admin/cms/pages' && $method === 'POST') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.pages.manage', 'manage_settings']);
     Response::success('تم إنشاء الصفحة الجديدة.', ['page' => $cms->createPage($actor, Security::jsonInput())], 201);
 }
 
 if ($route === 'admin/cms/pages/reorder' && $method === 'POST') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.pages.manage', 'manage_settings']);
     $cms->reorderPages($actor, (array) (Security::jsonInput()['order'] ?? []));
     Response::success('تم تحديث ترتيب الصفحات.');
 }
 
 if (preg_match('#^admin/cms/pages/(\d+)$#', $route, $matches) === 1 && $method === 'GET') {
-    $auth->requirePermissions(['manage_settings']);
+    $auth->requireAnyPermissions(['cms.view', 'manage_settings']);
     $page = $cms->getPage((int) $matches[1]);
     if (!$page) {
         Response::error('الصفحة غير موجودة.', 'NOT_FOUND', 404);
@@ -1154,51 +1173,51 @@ if (preg_match('#^admin/cms/pages/(\d+)$#', $route, $matches) === 1 && $method =
 
 if (preg_match('#^admin/cms/pages/(\d+)$#', $route, $matches) === 1 && $method === 'PUT') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.pages.manage', 'manage_settings']);
     Response::success('تم تحديث الصفحة.', ['page' => $cms->updatePage($actor, (int) $matches[1], Security::jsonInput())]);
 }
 
 if (preg_match('#^admin/cms/pages/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.pages.manage', 'manage_settings']);
     Response::success('تم حذف الصفحة.', ['success' => $cms->deletePage($actor, (int) $matches[1])]);
 }
 
 if (preg_match('#^admin/cms/pages/(\d+)/status$#', $route, $matches) === 1 && $method === 'PUT') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.pages.manage', 'manage_settings']);
     $input = Security::jsonInput();
     Response::success('تم تحديث حالة الصفحة.', ['page' => $cms->updatePageStatus($actor, (int) $matches[1], (string) ($input['status'] ?? 'draft'))]);
 }
 
 if (preg_match('#^admin/cms/pages/(\d+)/publish$#', $route, $matches) === 1 && $method === 'POST') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.pages.manage', 'manage_settings']);
     Response::success('تم نشر الصفحة.', ['page' => $cms->publishPage($actor, (int) $matches[1])]);
 }
 
 if (preg_match('#^admin/cms/pages/(\d+)/unpublish$#', $route, $matches) === 1 && $method === 'POST') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.pages.manage', 'manage_settings']);
     Response::success('تم إلغاء نشر الصفحة.', ['page' => $cms->unpublishPage($actor, (int) $matches[1])]);
 }
 
 if (preg_match('#^admin/cms/pages/(\d+)/sections/sync$#', $route, $matches) === 1 && $method === 'POST') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.pages.manage', 'manage_settings']);
     $input = Security::jsonInput();
     $cms->syncSections($actor, (int) $matches[1], (array) ($input['sections'] ?? []));
     Response::success('تمت مزامنة أقسام الصفحة بنجاح.', ['page' => $cms->getPage((int) $matches[1])]);
 }
 
 if (preg_match('#^admin/cms/pages/(\d+)/versions$#', $route, $matches) === 1 && $method === 'GET') {
-    $auth->requirePermissions(['manage_settings']);
+    $auth->requireAnyPermissions(['cms.view', 'manage_settings']);
     Response::success('تم جلب إصدارات الصفحة.', ['items' => $cms->getVersions((int) $matches[1])]);
 }
 
 if (preg_match('#^admin/cms/pages/(\d+)/versions$#', $route, $matches) === 1 && $method === 'POST') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.pages.manage', 'manage_settings']);
     $input = Security::jsonInput();
     $versionId = $cms->createVersion((int) $matches[1], (string) ($input['status'] ?? 'draft'), $input['note'] ?? null, (int) ($actor['id'] ?? 0) ?: null);
     Response::success('تم إنشاء نسخة جديدة.', ['version_id' => $versionId], 201);
@@ -1206,140 +1225,212 @@ if (preg_match('#^admin/cms/pages/(\d+)/versions$#', $route, $matches) === 1 && 
 
 if (preg_match('#^admin/cms/versions/(\d+)/restore$#', $route, $matches) === 1 && $method === 'POST') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.pages.manage', 'manage_settings']);
     Response::success('تمت استعادة النسخة.', ['page' => $cms->restoreVersion($actor, (int) $matches[1])]);
 }
 
 if ($route === 'admin/cms/redirects' && $method === 'GET') {
-    $auth->requirePermissions(['manage_settings']);
+    $auth->requireAnyPermissions(['cms.view', 'manage_settings']);
     Response::success('تم جلب قائمة إعادة التوجيه.', ['items' => $cms->getRedirects()]);
 }
 
 if (preg_match('#^admin/cms/redirects/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.seo.manage', 'manage_settings']);
     Response::success('تم حذف قاعدة إعادة التوجيه.', ['success' => $cms->deleteRedirect($actor, (int) $matches[1])]);
 }
 
 // --- مكتبة الوسائط ---
 
 if ($route === 'admin/cms/media/folders' && $method === 'GET') {
-    $auth->requirePermissions(['manage_settings']);
+    $auth->requireAnyPermissions(['cms.view', 'manage_settings']);
     Response::success('تم جلب مجلدات الوسائط.', ['items' => $cmsMedia->folders()]);
 }
 
 if ($route === 'admin/cms/media/folders' && $method === 'POST') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.media.manage', 'manage_settings']);
     Response::success('تم إنشاء المجلد.', ['folder' => $cmsMedia->createFolder($actor, Security::jsonInput())], 201);
 }
 
 if (preg_match('#^admin/cms/media/folders/(\d+)$#', $route, $matches) === 1 && $method === 'PUT') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.media.manage', 'manage_settings']);
     Response::success('تم تحديث المجلد.', ['folder' => $cmsMedia->updateFolder($actor, (int) $matches[1], Security::jsonInput())]);
 }
 
 if (preg_match('#^admin/cms/media/folders/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.media.manage', 'manage_settings']);
     Response::success('تم حذف المجلد.', ['success' => $cmsMedia->deleteFolder($actor, (int) $matches[1])]);
 }
 
 if ($route === 'admin/cms/media' && $method === 'GET') {
-    $auth->requirePermissions(['manage_settings']);
-    Response::success('تم جلب مكتبة الوسائط.', ['items' => $cmsMedia->list($_GET)]);
+    $auth->requireAnyPermissions(['cms.view', 'manage_settings']);
+    Response::success('تم جلب مكتبة الوسائط.', $cmsMedia->listPage($_GET));
 }
 
 if ($route === 'admin/cms/media' && $method === 'POST') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.media.manage', 'manage_settings']);
     if (!isset($_FILES['file']) || !is_array($_FILES['file'])) {
         Response::error('لم يتم إرسال أي ملف للرفع.', 'VALIDATION_ERROR', 422);
     }
     Response::success('تم رفع الملف بنجاح.', ['media' => $cmsMedia->upload($actor, $_FILES['file'], $_POST)], 201);
 }
 
+if (preg_match('#^admin/cms/media/(\d+)/usage$#', $route, $matches) === 1 && $method === 'GET') {
+    $auth->requireAnyPermissions(['cms.view', 'manage_settings']);
+    Response::success('تم جلب مواضع استخدام الملف.', $cmsMedia->usages((int) $matches[1]));
+}
+
 if (preg_match('#^admin/cms/media/(\d+)$#', $route, $matches) === 1 && $method === 'PUT') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.media.manage', 'manage_settings']);
     Response::success('تم تحديث بيانات الملف.', ['media' => $cmsMedia->update($actor, (int) $matches[1], Security::jsonInput())]);
 }
 
 if (preg_match('#^admin/cms/media/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.media.manage', 'manage_settings']);
     Response::success('تم حذف الملف.', ['success' => $cmsMedia->delete($actor, (int) $matches[1])]);
 }
 
 // --- القوائم ---
 
 if ($route === 'admin/cms/menus' && $method === 'GET') {
-    $auth->requirePermissions(['manage_settings']);
+    $auth->requireAnyPermissions(['cms.view', 'manage_settings']);
     Response::success('تم جلب عناصر القوائم.', ['items' => $cmsMenus->listAll(), 'pages' => $cms->getMenuPages()]);
 }
 
 if ($route === 'admin/cms/menus' && $method === 'POST') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.menus.manage', 'manage_settings']);
     Response::success('تم إنشاء عنصر القائمة.', ['menu' => $cmsMenus->create($actor, Security::jsonInput())], 201);
 }
 
 if ($route === 'admin/cms/menus/reorder' && $method === 'POST') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.menus.manage', 'manage_settings']);
     $cmsMenus->reorder($actor, (array) (Security::jsonInput()['order'] ?? []));
     Response::success('تم تحديث ترتيب القوائم.');
 }
 
 if (preg_match('#^admin/cms/menus/(\d+)$#', $route, $matches) === 1 && $method === 'PUT') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.menus.manage', 'manage_settings']);
     Response::success('تم تحديث عنصر القائمة.', ['menu' => $cmsMenus->update($actor, (int) $matches[1], Security::jsonInput())]);
 }
 
 if (preg_match('#^admin/cms/menus/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.menus.manage', 'manage_settings']);
     Response::success('تم حذف عنصر القائمة.', ['success' => $cmsMenus->delete($actor, (int) $matches[1])]);
 }
 
 // --- فروع الاتصال ---
 
 if ($route === 'admin/cms/branches' && $method === 'GET') {
-    $auth->requirePermissions(['manage_settings']);
+    $auth->requireAnyPermissions(['cms.view', 'manage_settings']);
     Response::success('تم جلب فروع الاتصال.', ['items' => $contactBranches->listAll()]);
 }
 
 if ($route === 'admin/cms/branches' && $method === 'POST') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.menus.manage', 'manage_settings']);
     Response::success('تم إنشاء الفرع.', ['branch' => $contactBranches->create($actor, Security::jsonInput())], 201);
 }
 
 if (preg_match('#^admin/cms/branches/(\d+)$#', $route, $matches) === 1 && $method === 'PUT') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.menus.manage', 'manage_settings']);
     Response::success('تم تحديث الفرع.', ['branch' => $contactBranches->update($actor, (int) $matches[1], Security::jsonInput())]);
 }
 
 if (preg_match('#^admin/cms/branches/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.menus.manage', 'manage_settings']);
     Response::success('تم حذف الفرع.', ['success' => $contactBranches->delete($actor, (int) $matches[1])]);
 }
 
 // --- إعدادات المحتوى ---
 
 if ($route === 'admin/cms/settings' && $method === 'GET') {
-    $auth->requirePermissions(['manage_settings']);
+    $auth->requireAnyPermissions(['cms.view', 'manage_settings']);
     Response::success('تم جلب إعدادات المحتوى.', ['settings' => $cmsSettings->all()]);
 }
 
 if ($route === 'admin/cms/settings' && $method === 'PUT') {
     Security::assertCsrf();
-    $actor = $auth->requirePermissions(['manage_settings']);
+    $actor = $auth->requireAnyPermissions(['cms.settings.manage', 'manage_settings']);
     Response::success('تم تحديث إعدادات المحتوى.', ['settings' => $cmsSettings->update($actor, Security::jsonInput())]);
+}
+
+if ($route === 'admin/cms/content' && $method === 'GET') {
+    $actor = $auth->requireAnyPermissions(['cms.view', 'cms.content.manage', 'manage_settings']);
+    $page = max(1, (int) ($_GET['page'] ?? 1));
+    $pageSize = max(1, min(100, (int) ($_GET['page_size'] ?? 50)));
+    $trash = filter_var($_GET['trash'] ?? false, FILTER_VALIDATE_BOOLEAN);
+    Response::success('تم جلب محتوى CMS.', [
+        ...$cmsContent->listAdminPage($actor, $_GET['type'] ?? null, $_GET['status'] ?? null, $_GET['language'] ?? null, (string) ($_GET['search'] ?? ''), $page, $pageSize, $trash),
+        'types' => array_map(static fn(string $type): array => ['value' => $type, 'label' => CmsContentService::typeLabel($type)], CmsContentService::types()),
+        'statuses' => ['draft' => 'مسودة', 'review' => 'قيد المراجعة', 'approved' => 'موافق عليه', 'published' => 'منشور', 'archived' => 'مؤرشف'],
+    ]);
+}
+if ($route === 'admin/cms/content' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireAnyPermissions(['cms.content.create', 'cms.content.manage', 'manage_settings']);
+    Response::success('تم إنشاء عنصر المحتوى.', ['item' => $cmsContent->create($actor, Security::jsonInput())], 201);
+}
+if (preg_match('#^admin/cms/content/(\d+)$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requireAnyPermissions(['cms.content.edit', 'cms.content.manage', 'manage_settings']);
+    Response::success('تم تحديث عنصر المحتوى.', ['item' => $cmsContent->update($actor, (int) $matches[1], Security::jsonInput())]);
+}
+if (preg_match('#^admin/cms/content/(\d+)/status$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requireAnyPermissions(['cms.content.submit', 'cms.content.approve', 'cms.content.publish', 'cms.content.edit', 'cms.content.manage', 'manage_settings']);
+    $input = Security::jsonInput();
+    Response::success('تم تحديث حالة المحتوى.', ['item' => $cmsContent->changeStatus($actor, (int) $matches[1], (string) ($input['status'] ?? 'draft'))]);
+}
+if (preg_match('#^admin/cms/content/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
+    Security::assertCsrf();
+    $actor = $auth->requireAnyPermissions(['cms.content.delete', 'cms.content.manage', 'manage_settings']);
+    Response::success('تم نقل المحتوى إلى سلة المحذوفات.', ['deleted' => $cmsContent->delete($actor, (int) $matches[1])]);
+}
+if (preg_match('#^admin/cms/content/(\d+)/restore$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireAnyPermissions(['cms.content.delete', 'cms.content.manage', 'manage_settings']);
+    Response::success('تمت استعادة المحتوى من سلة المحذوفات.', ['item' => $cmsContent->restore($actor, (int) $matches[1])]);
+}
+if (preg_match('#^admin/cms/content/(\d+)/versions$#', $route, $matches) === 1 && $method === 'GET') {
+    $actor = $auth->requireAnyPermissions(['cms.view', 'cms.content.manage', 'manage_settings']);
+    Response::success('تم جلب إصدارات المحتوى.', ['items' => $cmsContent->versions($actor, (int) $matches[1])]);
+}
+if (preg_match('#^admin/cms/content/versions/(\d+)/restore$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireAnyPermissions(['cms.content.edit', 'cms.content.manage', 'manage_settings']);
+    Response::success('تمت استعادة إصدار المحتوى كمسودة.', ['item' => $cmsContent->restoreVersion($actor, (int) $matches[1])]);
+}
+
+if ($route === 'admin/cms/components' && $method === 'GET') {
+    $actor = $auth->requireAnyPermissions(['cms.view', 'cms.components.manage', 'manage_settings']);
+    Response::success('تم جلب مكونات CMS.', ['items' => $cmsComponents->list($actor)]);
+}
+if ($route === 'admin/cms/components' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireAnyPermissions(['cms.components.manage', 'manage_settings']);
+    Response::success('تم حفظ المكوّن القابل لإعادة الاستخدام.', ['item' => $cmsComponents->create($actor, Security::jsonInput())], 201);
+}
+if (preg_match('#^admin/cms/components/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
+    Security::assertCsrf();
+    $actor = $auth->requireAnyPermissions(['cms.components.manage', 'manage_settings']);
+    Response::success('تمت إزالة المكوّن من المكتبة.', ['deleted' => $cmsComponents->archive($actor, (int) $matches[1])]);
+}
+if ($route === 'admin/cms/seo-audit' && $method === 'GET') {
+    $actor = $auth->requireAnyPermissions(['cms.seo.manage', 'manage_settings']);
+    $items = $cmsSeoAudit->internalLinks($actor);
+    Response::success('تم تنفيذ تدقيق الروابط الداخلية.', ['items' => $items, 'broken' => count(array_filter($items, static fn(array $item): bool => $item['status'] === 0 || $item['status'] >= 400)), 'total' => count($items)]);
 }
 
 if ($route === 'agent/wallet' && $method === 'GET') {
@@ -1579,14 +1670,14 @@ if (preg_match('#^admin/agents/(\d+)/wallet/transactions/(\d+)$#', $route, $matc
     Security::assertCsrf();
     $actor = $auth->requirePermissions(['manage_agents']);
     $wallet = $agents->updateCredit($actor, (int) $matches[1], (int) $matches[2], Security::jsonInput());
-    Response::success('تم تعديل حركة الشحن وتسوية الرصيد.', ['wallet' => $wallet]);
+    Response::success('تم عكس حركة الشحن الأصلية وتسجيل المبلغ المصحَّح كحركة جديدة.', ['wallet' => $wallet]);
 }
 
 if (preg_match('#^admin/agents/(\d+)/wallet/transactions/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
     Security::assertCsrf();
     $actor = $auth->requirePermissions(['manage_agents']);
     $wallet = $agents->deleteCredit($actor, (int) $matches[1], (int) $matches[2]);
-    Response::success('تم حذف حركة الشحن وتسوية الرصيد.', ['wallet' => $wallet]);
+    Response::success('تم عكس حركة الشحن وتحديث رصيد المحفظة.', ['wallet' => $wallet]);
 }
 
 if (preg_match('#^admin/agents/(\d+)/financial-settings$#', $route, $matches) === 1 && $method === 'PUT') {
@@ -2128,6 +2219,39 @@ if (preg_match('#^admin/buses/(\d+)/media$#', $route, $matches) === 1 && $method
     $actor = $auth->requireUser();
     $media = $adminOps->uploadBusMedia($actor, (int) $matches[1], (string) ($_POST['slot'] ?? ''), $_FILES['file'] ?? []);
     Response::success('تم حفظ صورة الباص.', ['media' => $media]);
+}
+
+if ($route === 'admin/drivers' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    Response::success('تم جلب السائقين.', ['drivers' => $adminOps->drivers($actor)]);
+}
+
+if ($route === 'admin/drivers' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $driver = $adminOps->createDriver($actor, Security::jsonInput());
+    Response::success('تم إضافة السائق.', ['driver' => $driver], 201);
+}
+
+if (preg_match('#^admin/drivers/(\d+)$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $driver = $adminOps->updateDriver($actor, (int) $matches[1], Security::jsonInput());
+    Response::success('تم تعديل بيانات السائق.', ['driver' => $driver]);
+}
+
+if (preg_match('#^admin/drivers/(\d+)/status$#', $route, $matches) === 1 && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $driver = $adminOps->updateDriverStatus($actor, (int) $matches[1], Security::jsonInput());
+    Response::success('تم تحديث حالة السائق.', ['driver' => $driver]);
+}
+
+if (preg_match('#^admin/drivers/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $driver = $adminOps->deleteDriver($actor, (int) $matches[1]);
+    Response::success('تم حذف السائق.', ['driver' => $driver]);
 }
 
 if (preg_match('#^admin/routes/(\d+)/stops$#', $route, $matches) === 1 && $method === 'POST') {

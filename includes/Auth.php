@@ -463,6 +463,26 @@ final class Auth
         return $user;
     }
 
+    /**
+     * يسمح بالوصول عند امتلاك أيّ صلاحية من القائمة (منطق OR).
+     * يُستخدم لمسارات CMS للتوافق الخلفي: صلاحية cms.* الجديدة أو manage_settings القديمة.
+     *
+     * @param list<string> $anyPermissions
+     */
+    public function requireAnyPermissions(array $anyPermissions): array
+    {
+        $user = $this->requireUser();
+        if (in_array('super_admin', $user['roles'], true)) {
+            return $user;
+        }
+        foreach ($anyPermissions as $permission) {
+            if (in_array($permission, $user['permissions'], true)) {
+                return $user;
+            }
+        }
+        Response::error('لا تملك الصلاحية المطلوبة لتنفيذ هذه العملية.', 'FORBIDDEN', 403);
+    }
+
     public function assertCompanyAccess(array $user, int $companyId): void
     {
         if (in_array('super_admin', $user['roles'], true)) {

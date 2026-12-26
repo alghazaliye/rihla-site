@@ -18,7 +18,7 @@ if ($current !== null) {
   exit;
 }
 $siteSettings = (new \App\Includes\SiteSettingsService($database))->publicSettings((string) ($languageService->context()['code'] ?? 'ar'));
-$siteName = (string) ($siteSettings['site_name_ar'] ?? 'منصة رحلة');
+$siteName = (string) ($siteSettings['site_name_ar'] ?? 'هيّا نسافر');
 $languageContext = $languageService->context();
 $languageCode = (string) ($languageContext['code'] ?? 'ar');
 $languageDirection = (string) ($languageContext['direction'] ?? 'rtl');
@@ -26,8 +26,8 @@ $bootstrapCss = (string) ($languageContext['bootstrap_css'] ?? 'https://cdn.jsde
 $logoPath = (string) ($siteSettings['logo_path'] ?? '');
 $seoTags = \App\Includes\Seo::tags([
   'site_name' => $siteName,
-  'title' => 'تسجيل الدخول | منصة رِحلة',
-  'description' => 'سجل الدخول إلى حسابك في منصة رِحلة لمتابعة الحجوزات والتذاكر.',
+  'title' => 'تسجيل الدخول | هيّا نسافر',
+  'description' => 'سجل الدخول إلى حسابك في هيّا نسافر لمتابعة الحجوزات والتذاكر.',
   'path' => 'login.php',
   'robots' => 'noindex,nofollow,noarchive',
 ]);
@@ -42,21 +42,22 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
   <meta name="csrf-token" content="<?= Security::escape(Security::csrfToken()) ?>">
   <?php if ($logoHref !== ''): ?>
     <link rel="icon" href="<?= $logoHref ?>"><?php endif; ?>
-  <title>تسجيل الدخول | منصة رِحلة</title>
+  <?= \App\Includes\Seo::brandHeadTags('') ?>
+  <title>تسجيل الدخول | هيّا نسافر</title>
   <?= $seoTags ?>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="<?= Security::escape($bootstrapCss) ?>">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="assets/css/app.css?v=20261215-04">
+  <link rel="stylesheet" href="assets/css/app.css?v=20261222-10">
   <link rel="stylesheet" href="assets/css/apple-liquid-glass.css?v=20261215-02">
   <script src="assets/js/apple-ui.js?v=20261212-01"></script>
   <style>
     :root {
       --login-ink: #102b43;
-      --login-primary: #174a7e;
-      --login-blue: #1e88c9;
+      --login-primary: #0B2D5D;
+      --login-blue: #007BFF;
       --login-gold: #d89b35;
       --login-muted: #668096;
       --login-border: #dce6ef
@@ -111,7 +112,7 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       justify-content: center;
       padding: 44px 38px;
       overflow: hidden;
-      background: linear-gradient(145deg, #102f55 0%, #174a7e 54%, #1e88c9 100%);
+      background: linear-gradient(145deg, #081F42 0%, #0B2D5D 54%, #007BFF 100%);
       color: #fff
     }
 
@@ -214,7 +215,7 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       height: 21px;
       border-radius: 50%;
       background: rgb(216 155 53/.9);
-      color: #102f55;
+      color: #081F42;
       font-weight: 900
     }
 
@@ -236,7 +237,7 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       width: 48px;
       height: 48px;
       border-radius: 15px;
-      background: linear-gradient(145deg, #174a7e, #1e88c9);
+      background: linear-gradient(145deg, #0B2D5D, #007BFF);
       color: #fff;
       box-shadow: 0 9px 18px rgb(23 74 126/.22);
       font-size: 1.35rem
@@ -322,7 +323,7 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       margin-top: 5px;
       border: 0;
       border-radius: 13px;
-      background: linear-gradient(135deg, #174a7e, #1e88c9);
+      background: linear-gradient(135deg, #0B2D5D, #007BFF);
       box-shadow: 0 11px 21px rgb(23 74 126/.22);
       color: #fff;
       font: 900 .95rem Tajawal, sans-serif;
@@ -402,7 +403,7 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
 
     .login-otp-resend:hover:not(.is-waiting) {
       transform: translateY(-1px);
-      border-color: #1e88c9;
+      border-color: #007BFF;
       background: #e1f2fb;
       color: #125b88
     }
@@ -680,7 +681,7 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       <div class="login-hint">ليس لديك حساب؟ <a href="customer.php?auth=register">إنشاء حساب عميل</a> · <a href="customer.php">البحث عن رحلة</a></div>
     </section>
   </main>
-  <script src="assets/js/i18n.js?v=20261212-01" defer></script>
+  <script src="assets/js/i18n.js?v=20261222-10" defer></script>
   <script>
     const loginThemeToggle = document.getElementById('login-theme-toggle');
     if (window.RihlaAppleTheme) {

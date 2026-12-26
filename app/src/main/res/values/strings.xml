@@ -1,13 +1,13 @@
 <resources>
-    <string name="app_name">رِحلة</string>
-    <string name="tagline">رفيقك لحجز رحلات الحافلات بين المدن</string>
+    <string name="app_name">هيّا نسافر</string>
+    <string name="tagline">لا تلف.. قارن واحجز!</string>
 
     <!-- Navigation -->
     <string name="nav_home">الرئيسية</string>
     <string name="nav_bookings">حجوزاتي</string>
     <string name="nav_account">حسابي</string>
     <string name="cd_back">رجوع</string>
-    <string name="cd_rihla_logo">شعار منصة رِحلة</string>
+    <string name="cd_rihla_logo">شعار هيّا نسافر</string>
     <string name="cd_swap_cities">تبديل مدينة الانطلاق والوصول</string>
     <string name="cd_toggle_password">إظهار أو إخفاء كلمة المرور</string>
     <string name="cd_notifications">الإشعارات</string>
@@ -29,7 +29,7 @@
     <string name="server_status_chip_connected">متصل بالخادم</string>
 
     <!-- Auth -->
-    <string name="login_welcome">أهلًا بك في رِحلة</string>
+    <string name="login_welcome">أهلًا بك في هيّا نسافر</string>
     <string name="login_subtitle">سجّل دخولك لمتابعة حجوزاتك وتذاكرك بسهولة</string>
     <string name="field_email_or_username">البريد الإلكتروني أو اسم المستخدم</string>
     <string name="field_password">كلمة المرور</string>
@@ -41,7 +41,7 @@
 
     <!-- Register -->
     <string name="register_title">إنشاء حساب مسافر</string>
-    <string name="register_subtitle">أدخل بياناتك المطابقة لنموذج التسجيل في منصة رِحلة</string>
+    <string name="register_subtitle">أدخل بياناتك لإتمام التسجيل في هيّا نسافر</string>
     <string name="field_full_name">الاسم الكامل</string>
     <string name="field_phone">رقم الهاتف</string>
     <string name="field_country">الدولة</string>

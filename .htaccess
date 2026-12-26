@@ -33,6 +33,7 @@ RewriteRule ^agent/profile/?$ agent.php?page=profile [QSA,L]
 RewriteRule ^agent/settings/?$ agent.php?page=settings [QSA,L]
 
 # مسارات صفحات البحث والحجز العامة، مع توجيه داخلي إلى واجهة العميل.
+RewriteRule ^content/(article|destination|offer|faq|testimonial|ad)/([a-z0-9-]+)/?$ customer.php?content_type=$1&content_slug=$2 [QSA,L,NC]
 RewriteRule ^(search|payment|bookings)$ $1/ [R=301,L,NE]
 RewriteRule ^(choose-seats|passenger-details)/([1-9][0-9]*)/([1-9][0-9]*)$ $1/$2/$3/ [R=301,L,NE]
 RewriteRule ^ticket/([1-9][0-9]*)$ ticket/$1/ [R=301,L,NE]

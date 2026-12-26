@@ -93,15 +93,16 @@ $bootstrapCss = (string) ($languageContext['bootstrap_css'] ?? 'https://cdn.jsde
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="<?= Security::escape(Security::csrfToken()) ?>">
-  <title><?= Security::escape($agentPages[$agentPage]) ?> | لوحة الوكيل</title>
+  <title><?= Security::escape($agentPages[$agentPage]) ?> | هيّا نسافر</title>
+  <?= \App\Includes\Seo::brandHeadTags($agentBasePath) ?>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="<?= Security::escape($bootstrapCss) ?>">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="<?= Security::escape($agentBasePath) ?>/assets/css/app.css?v=20261220-01">
+  <link rel="stylesheet" href="<?= Security::escape($agentBasePath) ?>/assets/css/app.css?v=20261222-10">
   <link rel="stylesheet" href="<?= Security::escape($agentBasePath) ?>/assets/css/design-system.css?v=20261209-01">
-  <link rel="stylesheet" href="<?= Security::escape($agentBasePath) ?>/assets/css/public-template.css?v=20261212-04">
+  <link rel="stylesheet" href="<?= Security::escape($agentBasePath) ?>/assets/css/public-template.css?v=20261222-10">
   <link rel="stylesheet" href="<?= Security::escape($agentBasePath) ?>/assets/css/apple-liquid-glass.css?v=20261220-02">
   <style>
     /* تضمين نموذج البحث وبطاقات الرحلات العامة داخل قسم حجز رحلة جديدة في لوحة الوكيل
@@ -144,9 +145,9 @@ $bootstrapCss = (string) ($languageContext['bootstrap_css'] ?? 'https://cdn.jsde
   <main id="app" data-role="agent" data-admin-page="<?= Security::escape($agentPage) ?>"></main>
   <script src="<?= Security::escape($agentBasePath) ?>/assets/js/qrcode.min.js?v=1" defer></script>
   <script src="<?= Security::escape($agentBasePath) ?>/assets/js/qrcode-compat.js?v=1" defer></script>
-  <script src="<?= Security::escape($agentBasePath) ?>/assets/js/public-template.js?v=20261215-04" defer></script>
-  <script src="<?= Security::escape($agentBasePath) ?>/assets/js/i18n.js?v=20261212-01" defer></script>
-  <script src="<?= Security::escape($agentBasePath) ?>/assets/js/app.js?v=20261220-06" defer></script>
+  <script src="<?= Security::escape($agentBasePath) ?>/assets/js/public-template.js?v=20261222-10" defer></script>
+  <script src="<?= Security::escape($agentBasePath) ?>/assets/js/i18n.js?v=20261222-10" defer></script>
+  <script src="<?= Security::escape($agentBasePath) ?>/assets/js/app.js?v=20261222-10" defer></script>
 </body>
 
 </html>

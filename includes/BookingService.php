@@ -121,6 +121,7 @@ final class BookingService
                 'p_payment_channel' => (string) ($input['payment_channel'] ?? 'agent'),
                 'p_bank_id' => isset($input['bank_id']) && $input['bank_id'] !== '' ? (int) $input['bank_id'] : null,
                 'p_reference_number' => (string) ($input['reference_number'] ?? ''),
+                'p_discount_amount' => (float) (is_numeric($input['discount_amount'] ?? null) ? $input['discount_amount'] : 0),
             ], ['p_booking_id', 'p_error']);
             $this->failFromProcedure($result['p_error'] ?? null);
             $bookingId = (int) ($result['p_booking_id'] ?? 0);
@@ -724,13 +725,63 @@ final class BookingService
     }
 
     /**
+     * عكس حركة مالية مُرحّلة بحركة عكسية جديدة مرتبطة بالأصلية (لا حذف ولا تعديل مباشر).
+     *
+     * - يُعكَس أثر الحركة على الرصيد (_balance_) وعلى المديونية (_used_debt_) معًا،
+     *   لأن جزءًا من الخصومات يقع على الحد الائتماني لا على الرصيد.
+     * - يُمنع العكس المزدوج (idempotency) عبر وجود حركة سابقة بعمود reverse_of الأصلية،
+     *   وعبر _entry_key_ فريد اختياري.
+     *
+     * @return bool true إن أُنشئت حركة عكسية، false إذا لا وجود للأصلية أو سبق عكسها.
+     */
+    public function reverseAgentWalletTransaction(PDO $pdo, int $originalTransactionId, string $reason, ?int $actorId = null): bool
+    {
+        $original = $this->one($pdo, 'SELECT * FROM agent_wallet_transactions WHERE id = :id FOR UPDATE', ['id' => $originalTransactionId]);
+        if ($original === null) {
+            return false;
+        }
+        $alreadyReversed = $this->one($pdo, 'SELECT id FROM agent_wallet_transactions WHERE reversal_of_transaction_id = :id LIMIT 1', ['id' => $originalTransactionId]);
+        if ($alreadyReversed !== null) {
+            return false;
+        }
+        $wallet = $this->one($pdo, 'SELECT id, balance, used_debt FROM agent_wallets WHERE id = :id FOR UPDATE', ['id' => (int) $original['agent_wallet_id']]);
+        if ($wallet === null) {
+            Response::error('محفظة الوكيل غير موجودة لتنفيذ العكس.', 'WALLET_NOT_FOUND', 409);
+        }
+        $debit = (float) $original['debit_amount'];
+        $credit = (float) $original['credit_amount'];
+        $reverseDebt = round((float) $original['debt_after'] - (float) $original['debt_before'], 2);
+        $cash = (float) $wallet['balance'];
+        $debt = (float) $wallet['used_debt'];
+        // صافي أثر العكس على الرصيد = (الدين المُعاد) + (المُعاد للرصيد) بالاتجاه المعاكس.
+        $balanceDelta = round($debit - $credit - $reverseDebt, 2);
+        $newBalance = round($cash + $balanceDelta, 2);
+        $newDebt = round(max(0.0, $debt - $reverseDebt), 2);
+        $pdo->prepare('UPDATE agent_wallets SET balance = :balance, used_debt = :used_debt WHERE id = :id')->execute(['balance' => $newBalance, 'used_debt' => $newDebt, 'id' => (int) $wallet['id']]);
+        $pdo->prepare("INSERT INTO agent_wallet_transactions (agent_wallet_id, booking_id, transaction_type, debit_amount, credit_amount, balance_before, balance_after, debt_before, debt_after, performed_by_user_id, reversal_of_transaction_id, reason) VALUES (:wallet_id, :booking_id, 'reversal', :debit, :credit, :balance_before, :balance_after, :debt_before, :debt_after, :actor, :reversal_of, :reason)")->execute([
+            'wallet_id' => (int) $original['agent_wallet_id'],
+            'booking_id' => $original['booking_id'],
+            'debit' => number_format($credit, 2, '.', ''),
+            'credit' => number_format($debit, 2, '.', ''),
+            'balance_before' => $cash,
+            'balance_after' => $newBalance,
+            'debt_before' => $debt,
+            'debt_after' => $newDebt,
+            'actor' => $actorId,
+            'reversal_of' => $originalTransactionId,
+            'reason' => Security::cleanText($reason, 500),
+        ]);
+        return true;
+    }
+
+    /**
      * تغيير رحلة/مسار حجز قائم بعد اعتماد الطلب (تأجيل أو تغيير مسار):
      * يحدّث الرحلة والمقطع والمقاعد ويعيد احتساب المبالغ والعمولة دون إنشاء حجز جديد.
      *
      * @param list<string> $seatCodes أكواد المقاعد الجديدة؛ إن كانت فارغة يُعاد استخدام المقاعد الحالية عند توفرها في الرحلة البديلة.
      * @return array<string, mixed> المبالغ الجديدة بعد إعادة التسعير.
      */
-    public function relocateBooking(PDO $pdo, int $bookingId, int $newTripId, int $newSegmentId, array $seatCodes, ?int $actorId = null): array
+    public function relocateBooking(PDO $pdo, int $bookingId, int $newTripId, int $newSegmentId, array $seatCodes, ?int $actorId = null, ?string $idempotencyKey = null): array
     {
         $booking = $this->one($pdo, 'SELECT * FROM bookings WHERE id = :id FOR UPDATE', ['id' => $bookingId]);
         if ($booking === null) {
@@ -804,29 +855,46 @@ final class BookingService
         }
 
         $paxCount = count($seatRows);
+        // التحقق من تطابق العملة قبل مقارنة المبالغ (RC-4): لا تُقارَن مبالغ بعملتين مختلفتين ولا تُخصم من محفظة عملة أخرى.
+        if ((int) $trip['currency_id'] !== (int) $booking['currency_id']) {
+            Response::error('لا يمكن نقل الحجز إلى رحلة بعملة مختلفة دون تحويل مالي موثّق.', 'CURRENCY_MISMATCH', 409);
+        }
         $agent = $booking['agent_id'] === null ? null : $this->one($pdo, 'SELECT commission_type, commission_value FROM agents WHERE id = :id', ['id' => (int) $booking['agent_id']]);
         $subtotal = round((float) $trip['segment_amount'] * $paxCount, 2);
         $taxSnapshot = $this->taxSnapshot($pdo, number_format($subtotal, 2, '.', ''));
         $taxAmount = (float) $taxSnapshot['tax_amount'];
-        $grandTotal = round($subtotal + $taxAmount, 2);
         $companyCost = round((float) $trip['segment_company_amount'] * $paxCount, 2);
         $tripCommissionConfigured = $booking['agent_id'] !== null && $trip['agent_commission_type'] !== null && $trip['agent_commission_value'] !== null;
         $commissionType = $booking['agent_id'] === null ? null : ($tripCommissionConfigured ? (string) $trip['agent_commission_type'] : ($agent['commission_type'] === null ? null : (string) $agent['commission_type']));
         $commissionRate = $booking['agent_id'] === null ? 0.0 : ($tripCommissionConfigured ? (float) $trip['agent_commission_value'] : (float) ($agent['commission_value'] ?? 0));
         $grossProfit = max(0.0, $subtotal - $companyCost);
-        $commission = $booking['agent_id'] === null ? 0.0 : min($grossProfit, $commissionType === 'percentage' ? round($grossProfit * ($commissionRate / 100), 2) : max(0.0, $commissionRate));
-        $platformCommission = round($grossProfit - $commission, 2);
+        $commissionOriginal = $booking['agent_id'] === null ? 0.0 : min($grossProfit, $commissionType === 'percentage' ? round($grossProfit * ($commissionRate / 100), 2) : max(0.0, $commissionRate));
+        // يُحتفظ بخصم الحجز الأصلي (إن وُجد) بحدّ أقصى العمولة الأصلية الجديدة (لا يُقارَن بعملة مختلفة).
+        $discount = min((float) $booking['discount_amount'], $commissionOriginal);
+        $commission = max(0.0, round($commissionOriginal - $discount, 2));
+        $platformCommission = round($grossProfit - $commissionOriginal, 2);
+        $grandTotal = round($subtotal + $taxAmount - $discount, 2);
+        $taxSnapshot['total'] = number_format($grandTotal, 2, '.', '');
 
-        $pdo->prepare('UPDATE bookings SET trip_id = :trip_id, company_id = :company_id, currency_id = :currency_id, subtotal_amount = :subtotal, total_amount = :total, tax_amount = :tax, tax_rate = :tax_rate, tax_snapshot_json = :tax_snapshot, commission_amount = :commission, agent_commission_type = :commission_type, agent_commission_rate = :commission_rate, company_cost_amount = :company_cost, company_payable_amount = :company_payable, platform_commission_amount = :platform_commission WHERE id = :id')->execute([
+        // فرق التسوية = صافي تكلفة الرحلة الجديدة - صافي تكلفة الرحلة القديمة (RC-4).
+        $oldTotal = (float) $booking['total_amount'];
+        $oldCommission = (float) $booking['commission_amount'];
+        $netBefore = round($oldTotal - $oldCommission, 2);
+        $netAfter = round($grandTotal - $commission, 2);
+        $netDiff = round($netAfter - $netBefore, 2);
+
+        $pdo->prepare('UPDATE bookings SET trip_id = :trip_id, company_id = :company_id, currency_id = :currency_id, subtotal_amount = :subtotal, discount_amount = :discount, total_amount = :total, tax_amount = :tax, tax_rate = :tax_rate, tax_snapshot_json = :tax_snapshot, commission_amount = :commission, commission_original_amount = :commission_original, agent_commission_type = :commission_type, agent_commission_rate = :commission_rate, company_cost_amount = :company_cost, company_payable_amount = :company_payable, platform_commission_amount = :platform_commission WHERE id = :id')->execute([
             'trip_id' => $newTripId,
             'company_id' => (int) $trip['company_id'],
             'currency_id' => (int) $trip['currency_id'],
             'subtotal' => number_format($subtotal, 2, '.', ''),
+            'discount' => number_format($discount, 2, '.', ''),
             'total' => number_format($grandTotal, 2, '.', ''),
             'tax' => number_format($taxAmount, 2, '.', ''),
             'tax_rate' => $taxSnapshot['tax_rate'],
             'tax_snapshot' => json_encode($taxSnapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             'commission' => $commission,
+            'commission_original' => $commissionOriginal,
             'commission_type' => $commissionType,
             'commission_rate' => $commissionRate,
             'company_cost' => number_format($companyCost, 2, '.', ''),
@@ -834,28 +902,47 @@ final class BookingService
             'platform_commission' => number_format($platformCommission, 2, '.', ''),
             'id' => $bookingId,
         ]);
-        // مزامنة عمولة الوكيل بعد إعادة تسعير الحجز: تحديث السجل المالي وحركة العمولة في المحفظة بنفس الفارق.
+        // مزامنة عمولة الوكيل بعد إعادة تسعير الحجز (upsert بحراسة التكرار RC-7).
         if ($booking['agent_id'] !== null) {
-            $oldCommission = (float) $booking['commission_amount'];
-            $commissionDelta = round($commission - $oldCommission, 2);
-            $pdo->prepare('INSERT INTO agent_commissions (agent_id, booking_id, currency_id, commission_type, rate_value, amount, status) VALUES (:agent_id, :booking_id, :currency_id, :commission_type, :rate_value, :amount, \'payable\') ON DUPLICATE KEY UPDATE commission_type = VALUES(commission_type), rate_value = VALUES(rate_value), amount = VALUES(amount)')->execute(['agent_id' => (int) $booking['agent_id'], 'booking_id' => $bookingId, 'currency_id' => (int) $trip['currency_id'], 'commission_type' => $commissionType ?? 'percentage', 'rate_value' => $commissionRate, 'amount' => number_format($commission, 2, '.', '')]);
-            if (abs($commissionDelta) > 0.001) {
-                $wallet = $this->one($pdo, 'SELECT id, balance, used_debt FROM agent_wallets WHERE agent_id = :agent_id AND currency_id = :currency_id FOR UPDATE', ['agent_id' => (int) $booking['agent_id'], 'currency_id' => (int) $trip['currency_id']]);
-                if ($wallet !== null) {
+            $pdo->prepare('INSERT INTO agent_commissions (agent_id, booking_id, currency_id, commission_type, rate_value, amount, original_amount, discount_amount, status, entry_key) VALUES (:agent_id, :booking_id, :currency_id, :commission_type, :rate_value, :amount, :original_amount, :discount_amount, \'payable\', :entry_key) ON DUPLICATE KEY UPDATE commission_type = VALUES(commission_type), rate_value = VALUES(rate_value), amount = VALUES(amount), original_amount = VALUES(original_amount), discount_amount = VALUES(discount_amount), entry_key = VALUES(entry_key)')->execute(['agent_id' => (int) $booking['agent_id'], 'booking_id' => $bookingId, 'currency_id' => (int) $trip['currency_id'], 'commission_type' => $commissionType ?? 'percentage', 'rate_value' => $commissionRate, 'amount' => number_format($commission, 2, '.', ''), 'original_amount' => number_format($commissionOriginal, 2, '.', ''), 'discount_amount' => number_format($discount, 2, '.', ''), 'entry_key' => 'commission:' . $bookingId]);
+            // تسجيل فرق التسوية كحركة مالية مستقلة واحدة مرتبطة بالحجز (RC-4).
+            if (abs($netDiff) > 0.001) {
+                $settleKey = 'relocate_settle:' . $bookingId . ($idempotencyKey !== null && $idempotencyKey !== '' ? ':' . $idempotencyKey : '');
+                $alreadySettled = $this->one($pdo, 'SELECT id FROM agent_wallet_transactions WHERE entry_key = :key LIMIT 1', ['key' => $settleKey]);
+                if ($alreadySettled === null) {
+                    $wallet = $this->one($pdo, 'SELECT id, balance, used_debt FROM agent_wallets WHERE agent_id = :agent_id AND currency_id = :currency_id FOR UPDATE', ['agent_id' => (int) $booking['agent_id'], 'currency_id' => (int) $trip['currency_id']]);
+                    if ($wallet === null) {
+                        // لا تُسقَط الحركة صامتة: أوقف التسوية برسالة واضحة.
+                        Response::error('لا توجد محفظة للوكيل بعملة هذه الرحلة، تعذّر تسوية فرق تعديل الحجز.', 'WALLET_NOT_FOUND', 409);
+                    }
                     $walletBalanceBefore = (float) $wallet['balance'];
-                    $walletBalanceAfter = round($walletBalanceBefore + $commissionDelta, 2);
-                    $pdo->prepare('UPDATE agent_wallets SET balance = :balance WHERE id = :id')->execute(['balance' => $walletBalanceAfter, 'id' => (int) $wallet['id']]);
-                    $pdo->prepare('INSERT INTO agent_wallet_transactions (agent_wallet_id, booking_id, transaction_type, debit_amount, credit_amount, balance_before, balance_after, debt_before, debt_after, performed_by_user_id, reason) VALUES (:wallet_id, :booking_id, \'commission\', :debit_amount, :credit_amount, :balance_before, :balance_after, :debt_before, :debt_after, :actor, :reason)')->execute([
+                    $walletDebtBefore = (float) $wallet['used_debt'];
+                    if ($netDiff > 0) {
+                        // فرق إضافي مستحق: يُخصم من الرصيد ثم من الحد الائتماني عند الحاجة.
+                        $fromBalance = min(max(0.0, $walletBalanceBefore), $netDiff);
+                        $fromCredit = round($netDiff - $fromBalance, 2);
+                        $walletBalanceAfter = round($walletBalanceBefore - $fromBalance, 2);
+                        $walletDebtAfter = round($walletDebtBefore + $fromCredit, 2);
+                    } else {
+                        // فرق مستردّ للوكيل: يُسدَّد من المديونية أولًا ثم يُضاف للرصيد.
+                        $refund = round(-$netDiff, 2);
+                        $repay = min($walletDebtBefore, $refund);
+                        $walletDebtAfter = round($walletDebtBefore - $repay, 2);
+                        $walletBalanceAfter = round($walletBalanceBefore + ($refund - $repay), 2);
+                    }
+                    $pdo->prepare('UPDATE agent_wallets SET balance = :balance, used_debt = :debt WHERE id = :id')->execute(['balance' => number_format($walletBalanceAfter, 2, '.', ''), 'debt' => number_format($walletDebtAfter, 2, '.', ''), 'id' => (int) $wallet['id']]);
+                    $pdo->prepare('INSERT INTO agent_wallet_transactions (agent_wallet_id, booking_id, transaction_type, debit_amount, credit_amount, balance_before, balance_after, debt_before, debt_after, performed_by_user_id, reason, entry_key) VALUES (:wallet_id, :booking_id, \'settlement\', :debit_amount, :credit_amount, :balance_before, :balance_after, :debt_before, :debt_after, :actor, :reason, :entry_key)')->execute([
                         'wallet_id' => (int) $wallet['id'],
                         'booking_id' => $bookingId,
-                        'debit_amount' => number_format(max(0.0, -$commissionDelta), 2, '.', ''),
-                        'credit_amount' => number_format(max(0.0, $commissionDelta), 2, '.', ''),
-                        'balance_before' => $walletBalanceBefore,
-                        'balance_after' => $walletBalanceAfter,
-                        'debt_before' => (float) $wallet['used_debt'],
-                        'debt_after' => (float) $wallet['used_debt'],
+                        'debit_amount' => number_format(max(0.0, $netDiff), 2, '.', ''),
+                        'credit_amount' => number_format(max(0.0, -$netDiff), 2, '.', ''),
+                        'balance_before' => number_format($walletBalanceBefore, 2, '.', ''),
+                        'balance_after' => number_format($walletBalanceAfter, 2, '.', ''),
+                        'debt_before' => number_format($walletDebtBefore, 2, '.', ''),
+                        'debt_after' => number_format($walletDebtAfter, 2, '.', ''),
                         'actor' => $actorId,
-                        'reason' => 'تعديل عمولة الوكيل بعد تغيير الرحلة',
+                        'reason' => sprintf('تسوية فرق تعديل الرحلة: صافي التكلفة %s ← %s (فرق %s)', number_format($netBefore, 2, '.', ''), number_format($netAfter, 2, '.', ''), number_format($netDiff, 2, '.', '')),
+                        'entry_key' => $settleKey,
                     ]);
                 }
             }
@@ -873,22 +960,38 @@ final class BookingService
         foreach ($seatRows as $index => $row) {
             $pdo->prepare('UPDATE booking_seats SET bus_seat_id = :bus_seat_id WHERE id = :id')->execute(['bus_seat_id' => $resolvedSeatIds[$index], 'id' => (int) $row['booking_seat_id']]);
         }
-        $pdo->prepare('UPDATE tickets SET amount = :amount, currency_id = :currency_id WHERE booking_id = :booking_id')->execute([
-            'amount' => number_format($grandTotal, 2, '.', ''),
-            'currency_id' => (int) $trip['currency_id'],
-            'booking_id' => $bookingId,
-        ]);
+        // إعادة توزيع قيمة الحجز على التذاكر بحيث يكون المجموع = الإجمالي الجديد تمامًا.
+        $ticketRows = $pdo->prepare('SELECT id FROM tickets WHERE booking_id = :booking_id ORDER BY id');
+        $ticketRows->execute(['booking_id' => $bookingId]);
+        $ticketList = $ticketRows->fetchAll();
+        $ticketCount = count($ticketList);
+        $ticketShare = $ticketCount > 0 ? round($grandTotal / $ticketCount, 2) : 0.0;
+        $ticketDistributed = 0.0;
+        $updateTicket = $pdo->prepare('UPDATE tickets SET amount = :amount, currency_id = :currency_id WHERE id = :id');
+        foreach ($ticketList as $ticketIndex => $ticketRow) {
+            $ticketAmount = $ticketIndex === $ticketCount - 1 ? round($grandTotal - $ticketDistributed, 2) : $ticketShare;
+            $ticketDistributed = round($ticketDistributed + $ticketAmount, 2);
+            $updateTicket->execute(['amount' => number_format($ticketAmount, 2, '.', ''), 'currency_id' => (int) $trip['currency_id'], 'id' => (int) $ticketRow['id']]);
+        }
         $this->audit->log($actorId, (int) $booking['company_id'], 'booking_relocated', 'booking', $bookingId, ['trip_id' => (int) $booking['trip_id']], ['trip_id' => $newTripId, 'segment_id' => $newSegmentId, 'total_amount' => $grandTotal]);
         return ['trip_id' => $newTripId, 'segment_id' => $newSegmentId, 'subtotal_amount' => $subtotal, 'tax_amount' => $taxAmount, 'total_amount' => $grandTotal, 'old_total_amount' => (float) $booking['total_amount']];
     }
 
     private function issueTickets(PDO $pdo, array $booking): void
     {
-        $rows = $pdo->prepare('SELECT bp.id AS booking_passenger_id, bs.id AS booking_seat_id FROM booking_passengers bp INNER JOIN booking_seats bs ON bs.booking_passenger_id = bp.id WHERE bp.booking_id = :booking_id');
+        $rows = $pdo->prepare('SELECT bp.id AS booking_passenger_id, bs.id AS booking_seat_id FROM booking_passengers bp INNER JOIN booking_seats bs ON bs.booking_passenger_id = bp.id WHERE bp.booking_id = :booking_id ORDER BY bp.id');
         $rows->execute(['booking_id' => $booking['id']]);
-        foreach ($rows->fetchAll() as $row) {
-            $ticket = $pdo->prepare('INSERT INTO tickets (ticket_number, booking_id, booking_passenger_id, booking_seat_id, currency_id, amount, qr_token) VALUES (:ticket_number, :booking_id, :booking_passenger_id, :booking_seat_id, :currency_id, :amount, :qr_token)');
-            $ticket->execute(['ticket_number' => $this->newReference($pdo, 'TK'), 'booking_id' => $booking['id'], 'booking_passenger_id' => $row['booking_passenger_id'], 'booking_seat_id' => $row['booking_seat_id'], 'currency_id' => $booking['currency_id'], 'amount' => $booking['total_amount'], 'qr_token' => bin2hex(random_bytes(32))]);
+        $passengers = $rows->fetchAll();
+        // توزيع إجمالي الحجز على التذاكر بحيث يكون المجموع = الإجمالي تمامًا (لا تكرار للإجمالي).
+        $total = round((float) $booking['total_amount'], 2);
+        $count = count($passengers);
+        $share = $count > 0 ? round($total / $count, 2) : 0.0;
+        $distributed = 0.0;
+        $ticket = $pdo->prepare('INSERT INTO tickets (ticket_number, booking_id, booking_passenger_id, booking_seat_id, currency_id, amount, qr_token) VALUES (:ticket_number, :booking_id, :booking_passenger_id, :booking_seat_id, :currency_id, :amount, :qr_token)');
+        foreach ($passengers as $index => $row) {
+            $amount = $index === $count - 1 ? round($total - $distributed, 2) : $share;
+            $distributed = round($distributed + $amount, 2);
+            $ticket->execute(['ticket_number' => $this->newReference($pdo, 'TK'), 'booking_id' => $booking['id'], 'booking_passenger_id' => $row['booking_passenger_id'], 'booking_seat_id' => $row['booking_seat_id'], 'currency_id' => $booking['currency_id'], 'amount' => number_format($amount, 2, '.', ''), 'qr_token' => bin2hex(random_bytes(32))]);
         }
         $ownerId = $this->bookingOwnerUserId($pdo, $booking);
         if ($ownerId !== null) {

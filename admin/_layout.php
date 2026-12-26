@@ -23,6 +23,7 @@ function adminPages(): array
         'sub_routes' => ['title' => 'المسارات الفرعية', 'page' => 'route_stops', 'permissions' => ['manage_routes'], 'any' => false],
         'stations' => ['title' => 'محطات التشغيل', 'page' => 'stations', 'permissions' => ['manage_routes'], 'any' => false],
         'buses' => ['title' => 'الباصات', 'page' => 'buses', 'permissions' => ['manage_buses'], 'any' => false],
+        'drivers' => ['title' => 'السائقون', 'page' => 'drivers', 'permissions' => ['manage_trips', 'manage_buses'], 'any' => true],
         'seats' => ['title' => 'إدارة المقاعد', 'page' => 'seat_management', 'permissions' => ['manage_buses'], 'any' => false],
         'trips' => ['title' => 'الرحلات', 'page' => 'trips', 'permissions' => ['manage_trips'], 'any' => false],
         'bookings' => ['title' => 'الحجوزات', 'page' => 'bookings', 'permissions' => ['view_all_bookings', 'view_company_bookings'], 'any' => true],
@@ -48,6 +49,7 @@ function adminPages(): array
         'users' => ['title' => 'المستخدمون', 'page' => 'manage', 'permissions' => ['manage_users'], 'any' => false],
         'permissions' => ['title' => 'الصلاحيات', 'page' => 'permissions', 'permissions' => ['manage_roles_permissions'], 'any' => false],
         'settings' => ['title' => 'الإعدادات', 'page' => 'settings', 'permissions' => ['manage_settings'], 'any' => false],
+        'cms' => ['title' => 'إدارة المحتوى', 'page' => 'cms', 'permissions' => ['cms.view', 'cms.content.manage', 'cms.components.manage', 'cms.pages.manage', 'cms.media.manage', 'cms.menus.manage', 'cms.seo.manage', 'cms.settings.manage', 'manage_settings'], 'any' => true],
         'otp_settings' => ['title' => 'إعدادات OTP', 'page' => 'otp_settings', 'permissions' => ['manage_settings'], 'any' => false],
         'android_app' => ['title' => 'إدارة تطبيق Android', 'page' => 'android_app', 'permissions' => ['manage_android_app'], 'any' => false],
         'languages' => ['title' => 'إدارة اللغات', 'page' => 'languages', 'permissions' => ['languages.view'], 'any' => false],
@@ -142,7 +144,7 @@ function adminForbidden(array $user, string $title): never
                 exit;
             }
             $roles = $user['roles'] ?? [];
-            if (array_intersect($roles, ['super_admin', 'company_admin', 'booking_officer', 'accountant', 'support']) === []) {
+            if (array_intersect($roles, ['super_admin', 'company_admin', 'booking_officer', 'accountant', 'support', 'content_manager']) === []) {
                 adminForbidden($user, $page['title']);
             }
             if (in_array($key, ['users', 'permissions'], true) && !in_array('super_admin', $roles, true) && !in_array('company_admin', $roles, true)) {
@@ -183,13 +185,14 @@ function adminForbidden(array $user, string $title): never
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="csrf-token" content="<?= Security::escape(Security::csrfToken()) ?>">
         <title><?= Security::escape($adminPageTitle) ?> | <?= Security::escape($platformTitle) ?></title><?= $iconHref !== '' ? '<link rel="icon" type="image/png" href="' . $iconHref . '">' : '' ?>
+        <?= \App\Includes\Seo::brandHeadTags('..') ?>
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
         <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
         <link rel="stylesheet" href="<?= Security::escape($bootstrapCss) ?>">
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
         <link rel="stylesheet" href="assets.php?asset=main-routes-css&v=20261220-05">
-        <link rel="stylesheet" href="../assets/css/app.css?v=20261220-02">
+        <link rel="stylesheet" href="../assets/css/app.css?v=20261226-09">
         <link rel="stylesheet" href="../assets/css/admin-seats.css?v=20261213-02">
         <link rel="stylesheet" href="../assets/css/admin-modal-theme.css?v=20261209-01">
         <link rel="stylesheet" href="../assets/css/design-system.css?v=20261209-01"><?= $page['page'] === 'translations' ? '<link rel="stylesheet" href="../assets/css/admin-translations.css?v=20261129-02">' : '' ?>
@@ -207,7 +210,7 @@ function adminForbidden(array $user, string $title): never
                 var safe = String(message || 'خطأ غير معروف').replace(/[&<>'"]/g, function (character) {
                     return ({'&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#39;', '"':'&quot;'}[character]);
                 });
-                app.innerHTML = '<section class="card login-gate rihla-runtime-error" role="alert"><div class="brand"><span class="brand-mark">⚠️</span><span>منصة رِحلة</span></div><h1 style="margin:24px 0 9px">تعذر تشغيل لوحة الإدارة</h1><p class="muted">تم التقاط خطأ في المتصفح بدل عرض صفحة فارغة.</p><pre dir="ltr" style="white-space:pre-wrap;text-align:left;max-width:760px;margin:16px auto;padding:12px;border-radius:12px;background:rgba(127,127,127,.12);font:12px/1.6 ui-monospace,monospace">' + safe + '</pre><button class="btn btn-primary" type="button" onclick="location.reload()">إعادة المحاولة</button></section>';
+                app.innerHTML = '<section class="card login-gate rihla-runtime-error" role="alert"><div class="brand"><span class="brand-mark">⚠️</span><span>هيّا نسافر</span></div><h1 style="margin:24px 0 9px">تعذر تشغيل لوحة الإدارة</h1><p class="muted">تم التقاط خطأ في المتصفح بدل عرض صفحة فارغة.</p><pre dir="ltr" style="white-space:pre-wrap;text-align:left;max-width:760px;margin:16px auto;padding:12px;border-radius:12px;background:rgba(127,127,127,.12);font:12px/1.6 ui-monospace,monospace">' + safe + '</pre><button class="btn btn-primary" type="button" onclick="location.reload()">إعادة المحاولة</button></section>';
                 console.error('[Rihla admin bootstrap]', message);
             }
             window.addEventListener('error', function (event) { showDiagnostic(event.error || event.message); });
@@ -218,7 +221,7 @@ function adminForbidden(array $user, string $title): never
         <script src="../assets/js/qrcode.min.js?v=1" defer></script>
         <script src="../assets/js/qrcode-compat.js?v=1" defer></script>
         <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
-<script src="../assets/js/i18n.js?v=20261212-01" defer></script><?= $page['page'] === 'translations' ? '<script src="../assets/js/admin-translations.js?v=20261129-02" defer></script>' : '' ?><script src="../assets/js/app.js?v=20261220-06" defer></script><?= $page['page'] === 'otp_settings' ? '<script src="../assets/js/admin-otp-settings.js?v=20261217-06" defer></script>' : '' ?><?= $page['page'] === 'settings' ? '<script src="../assets/js/admin-settings-extra.js?v=20261216-01" defer></script>' : '' ?><?= $page['page'] === 'android_app' ? '<script src="../assets/js/admin-android-app.js?v=20261219-09" defer></script>' : '' ?><?= $loadSubroutesModule ? '<script src="assets.php?asset=subroutes-js&v=20261220-01" defer></script>' : '' ?><script src="assets.php?asset=stations-js&v=20261220-02" defer></script>
+<script src="../assets/js/i18n.js?v=20261222-10" defer></script><?= $page['page'] === 'translations' ? '<script src="../assets/js/admin-translations.js?v=20261129-02" defer></script>' : '' ?><script src="../assets/js/app.js?v=20261226-09" defer></script><?= $page['page'] === 'otp_settings' ? '<script src="../assets/js/admin-otp-settings.js?v=20261222-10" defer></script>' : '' ?><?= $page['page'] === 'settings' ? '<script src="../assets/js/admin-settings-extra.js?v=20261222-10" defer></script>' : '' ?><?= $page['page'] === 'android_app' ? '<script src="../assets/js/admin-android-app.js?v=20261222-10" defer></script>' : '' ?><?= $loadSubroutesModule ? '<script src="assets.php?asset=subroutes-js&v=20261220-01" defer></script>' : '' ?><script src="assets.php?asset=stations-js&v=20261220-02" defer></script>
         <script src="assets.php?asset=main-routes-js&v=20261220-02" defer></script>
 
     </body>

@@ -40,9 +40,9 @@ final class AndroidAppSettingsService
             'logo_path' => $row['logo_path'] ?? null,
             'splash_logo_path' => $row['splash_logo_path'] ?? null,
             'splash_image_path' => $row['splash_image_path'] ?? null,
-            'primary_color' => (string) ($row['primary_color'] ?? '#0b6e4f'),
-            'secondary_color' => (string) ($row['secondary_color'] ?? '#111111'),
-            'background_color' => (string) ($row['background_color'] ?? '#ffffff'),
+            'primary_color' => (string) ($row['primary_color'] ?? '#0B2D5D'),
+            'secondary_color' => (string) ($row['secondary_color'] ?? '#007BFF'),
+            'background_color' => (string) ($row['background_color'] ?? '#FFFFFF'),
             'intro_text' => (string) ($row['intro_text'] ?? ''),
             'support_email' => (string) ($row['support_email'] ?? ''),
             'support_phone' => (string) ($row['support_phone'] ?? ''),
@@ -80,13 +80,13 @@ final class AndroidAppSettingsService
         $this->assertManage($actor);
         $existing = $this->row();
         $data = [
-            'app_name' => Security::optionalText($input['app_name'] ?? $existing['app_name'] ?? null, 160) ?: (string) ($existing['app_name'] ?? 'رِحلة'),
+            'app_name' => Security::optionalText($input['app_name'] ?? $existing['app_name'] ?? null, 160) ?: (string) ($existing['app_name'] ?? 'هيّا نسافر'),
             'logo_path' => $this->path($input['logo_path'] ?? $existing['logo_path'] ?? null),
             'splash_logo_path' => $this->path($input['splash_logo_path'] ?? $existing['splash_logo_path'] ?? null),
             'splash_image_path' => $this->path($input['splash_image_path'] ?? $existing['splash_image_path'] ?? null),
-            'primary_color' => $this->color($input['primary_color'] ?? $existing['primary_color'] ?? null, '#0b6e4f'),
-            'secondary_color' => $this->color($input['secondary_color'] ?? $existing['secondary_color'] ?? null, '#111111'),
-            'background_color' => $this->color($input['background_color'] ?? $existing['background_color'] ?? null, '#ffffff'),
+            'primary_color' => $this->color($input['primary_color'] ?? $existing['primary_color'] ?? null, '#0B2D5D'),
+            'secondary_color' => $this->color($input['secondary_color'] ?? $existing['secondary_color'] ?? null, '#007BFF'),
+            'background_color' => $this->color($input['background_color'] ?? $existing['background_color'] ?? null, '#FFFFFF'),
             'intro_text' => Security::optionalText($input['intro_text'] ?? $existing['intro_text'] ?? null, 600),
             'support_email' => $this->email($input['support_email'] ?? $existing['support_email'] ?? null),
             'support_phone' => Security::optionalText($input['support_phone'] ?? $existing['support_phone'] ?? null, 40),
@@ -417,9 +417,9 @@ final class AndroidAppSettingsService
             logo_path VARCHAR(255) NULL,
             splash_logo_path VARCHAR(255) NULL,
             splash_image_path VARCHAR(255) NULL,
-            primary_color VARCHAR(20) NOT NULL DEFAULT '#0b6e4f',
-            secondary_color VARCHAR(20) NOT NULL DEFAULT '#111111',
-            background_color VARCHAR(20) NOT NULL DEFAULT '#ffffff',
+            primary_color VARCHAR(20) NOT NULL DEFAULT '#0B2D5D',
+            secondary_color VARCHAR(20) NOT NULL DEFAULT '#007BFF',
+            background_color VARCHAR(20) NOT NULL DEFAULT '#FFFFFF',
             intro_text VARCHAR(600) NOT NULL DEFAULT '',
             support_email VARCHAR(190) NOT NULL DEFAULT '',
             support_phone VARCHAR(40) NOT NULL DEFAULT '',
@@ -458,8 +458,8 @@ final class AndroidAppSettingsService
             updated_by BIGINT UNSIGNED NULL,
             updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-        $this->database->pdo()->exec("INSERT IGNORE INTO android_app_settings (id, app_name, intro_text, maintenance_message)
-            VALUES (1, 'رِحلة', 'تطبيق رِحلة لحجز تذاكر الحافلات.', 'التطبيق تحت الصيانة حاليًا، يرجى المحاولة لاحقًا.')");
+        $this->database->pdo()->exec("INSERT IGNORE INTO android_app_settings (id, app_name, logo_path, splash_logo_path, intro_text, maintenance_message)
+            VALUES (1, 'هيّا نسافر', 'uploads/site/haya-nusafir-logo.png', 'uploads/site/haya-nusafir-logo.png', 'تطبيق هيّا نسافر لحجز تذاكر الحافلات والنقل البري.', 'التطبيق تحت الصيانة حاليًا، يرجى المحاولة لاحقًا.')");
     }
 
     private function assertManage(array $actor): void

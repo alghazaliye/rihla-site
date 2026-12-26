@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="t d">
+  <title id="t">HAYYA NSAFFER maskable app icon</title>
+  <desc id="d">أيقونة تطبيق هيّا نسافر بنسخة maskable (خلفية كاملة + منطقة آمنة)</desc>
+  <rect width="512" height="512" fill="#0B2D5D"/>
+  <g transform="translate(256 256) scale(0.62) translate(-256 -256)">
+    <rect x="120" y="128" width="72" height="256" rx="36" fill="#FFFFFF"/>
+    <rect x="320" y="128" width="72" height="256" rx="36" fill="#FFFFFF"/>
+    <rect x="188" y="240" width="136" height="64" rx="32" fill="#3399FF"/>
+    <rect x="206" y="266" width="24" height="12" rx="6" fill="#FFFFFF"/>
+    <rect x="244" y="266" width="24" height="12" rx="6" fill="#FFFFFF"/>
+    <rect x="282" y="266" width="24" height="12" rx="6" fill="#FFFFFF"/>
+    <path d="M296 124 L204 174 L246 190 Z" fill="#16B8A6"/>
+    <path d="M296 124 L246 190 L286 220 Z" fill="#0F9E8E"/>
+  </g>
+</svg>

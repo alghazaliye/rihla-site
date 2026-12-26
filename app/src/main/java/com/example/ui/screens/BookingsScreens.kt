@@ -188,9 +188,9 @@ fun BookingsScreen(
                     EmptyStateCard(
                         title = if (isArabic) "سجّل دخولك لعرض حجوزاتك" else "Sign in to view your bookings",
                         subtitle = if (isArabic) {
-                            "ستظهر هنا كافة حجوزاتك القادمة والسابقة وتذاكرك الصادرة من منصة رِحلة فور تسجيل الدخول."
+                            "ستظهر هنا كافة حجوزاتك القادمة والسابقة وتذاكرك الصادرة من منصة هيّا نسافر فور تسجيل الدخول."
                         } else {
-                            "Your upcoming and past Rihla bookings and tickets appear here after signing in."
+                            "Your upcoming and past HAYYA NSAFFER bookings and tickets appear here after signing in."
                         },
                         actionLabel = stringResource(R.string.action_login),
                         onAction = onOpenLogin,

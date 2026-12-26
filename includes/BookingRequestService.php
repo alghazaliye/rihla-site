@@ -859,23 +859,30 @@ final class BookingRequestService
             'id' => $bookingId,
         ]);
         $pdo->prepare("UPDATE tickets SET status = 'void' WHERE booking_id = :booking_id AND status = 'active'")->execute(['booking_id' => $bookingId]);
-        if ($refundAmount > 0) {
-            $agentId = ($request['agent_id'] ?? null) === null ? null : (int) $request['agent_id'];
-            if ($agentId !== null) {
-                // حجز وكيل: يُعاد المبلغ القابل للاسترداد إلى محفظة الوكيل بدل إنشاء استرداد نقدي مكرر.
-                $this->bookingService->settleAgentWallet($pdo, $bookingId, $refundAmount, 'credit', 'استرداد مبلغ إلغاء الطلب ' . $request['request_number'], $actorId);
-            } else {
-                $payment = $this->oneOn($pdo, "SELECT id, currency_id FROM payments WHERE booking_id = :booking_id AND status IN ('completed','pending') ORDER BY id DESC LIMIT 1", ['booking_id' => $bookingId]);
-                if ($payment !== null) {
-                    $pdo->prepare('INSERT INTO refunds (payment_id, currency_id, amount, reason_ar, approved_by_user_id) VALUES (:payment_id, :currency_id, :amount, :reason, :approved_by)')->execute([
-                        'payment_id' => (int) $payment['id'],
-                        'currency_id' => (int) ($request['currency_id'] ?? $payment['currency_id']),
-                        'amount' => number_format($refundAmount, 2, '.', ''),
-                        'reason' => Security::cleanText('استرداد بعد تنفيذ طلب إلغاء ' . $request['request_number'], 500),
-                        'approved_by' => $actorId,
-                    ]);
-                    $pdo->prepare("UPDATE payments SET status = 'refunded' WHERE id = :id")->execute(['id' => (int) $payment['id']]);
-                }
+        $agentId = ($request['agent_id'] ?? null) === null ? null : (int) $request['agent_id'];
+        if ($agentId !== null) {
+            // حجز وكيل: يُعكَس أثر الحجز الأصلي على المحفظة (خصم الحجز + عمولة الوكيل) بحركات عكسية
+            // مرتبطة بالأصلية، بدل إضافة مبلغ استرداد نظري وترك العمولة الأصلية دون عكس.
+            $movements = $pdo->prepare("SELECT id FROM agent_wallet_transactions WHERE booking_id = :booking_id AND reversal_of_transaction_id IS NULL AND transaction_type IN ('booking','credit_usage','deduction','refund','settlement','commission') ORDER BY id");
+            $movements->execute(['booking_id' => $bookingId]);
+            foreach ($movements->fetchAll() as $movement) {
+                $this->bookingService->reverseAgentWalletTransaction($pdo, (int) $movement['id'], 'عكس حركة إلغاء الطلب ' . $request['request_number'], $actorId);
+            }
+            // الغرامة تُعالج مستقلة عن العمولة (تُحتجز من محفظة الوكيل) لتفادي احتسابها مرتين.
+            if ($effectivePenalty > 0) {
+                $this->bookingService->settleAgentWallet($pdo, $bookingId, $effectivePenalty, 'debit', 'غرامة إلغاء الطلب ' . $request['request_number'], $actorId);
+            }
+        } elseif ($refundAmount > 0) {
+            $payment = $this->oneOn($pdo, "SELECT id, currency_id FROM payments WHERE booking_id = :booking_id AND status IN ('completed','pending') ORDER BY id DESC LIMIT 1", ['booking_id' => $bookingId]);
+            if ($payment !== null) {
+                $pdo->prepare('INSERT INTO refunds (payment_id, currency_id, amount, reason_ar, approved_by_user_id) VALUES (:payment_id, :currency_id, :amount, :reason, :approved_by)')->execute([
+                    'payment_id' => (int) $payment['id'],
+                    'currency_id' => (int) ($request['currency_id'] ?? $payment['currency_id']),
+                    'amount' => number_format($refundAmount, 2, '.', ''),
+                    'reason' => Security::cleanText('استرداد بعد تنفيذ طلب إلغاء ' . $request['request_number'], 500),
+                    'approved_by' => $actorId,
+                ]);
+                $pdo->prepare("UPDATE payments SET status = 'refunded' WHERE id = :id")->execute(['id' => (int) $payment['id']]);
             }
         }
     }
@@ -897,7 +904,9 @@ final class BookingRequestService
 
         // تغيير المسار أو تعديل الوقت أو التأجيل: نقل الحجز لرحلة/مقطع بديل عبر خدمة الحجوزات.
         if (in_array($type, ['route_change', 'time_change', 'reschedule'], true) && $newTripId > 0 && $newSegmentId > 0) {
-            $this->bookingService->relocateBooking($pdo, $bookingId, $newTripId, $newSegmentId, $seatCodes, $actorId);
+            // مفتاح idempotency مشتق من معرّف طلب التعديل، فلا تتكرر تسوية الفرق المالي لو أُعيدت معالجة الطلب.
+            $idempotencyKey = 'request:' . (int) ($request['id'] ?? 0);
+            $this->bookingService->relocateBooking($pdo, $bookingId, $newTripId, $newSegmentId, $seatCodes, $actorId, $idempotencyKey);
             return;
         }
 
@@ -1352,10 +1361,11 @@ final class BookingRequestService
 
     private function ticketAmount(PDO $pdo, int $bookingId, float $fallback): float
     {
-        $sum = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM tickets WHERE booking_id = :booking_id AND status != 'void'");
-        $sum->execute(['booking_id' => $bookingId]);
-        $value = (float) $sum->fetchColumn();
-        return $value > 0 ? round($value, 2) : round($fallback, 2);
+        // مبلغ الحجز المعتمد = الإجمالي المدفوع فعليًا على مستوى الحجز (لا مجموع قيم التذاكر)،
+        // لتفادي تضخّم الحجوزات القديمة التي كررت الإجمالي في كل تذكرة.
+        $row = $this->oneOn($pdo, 'SELECT total_amount FROM bookings WHERE id = :booking_id', ['booking_id' => $bookingId]);
+        $value = $row === null ? 0.0 : (float) $row['total_amount'];
+        return round($value > 0 ? $value : $fallback, 2);
     }
 
     /**
