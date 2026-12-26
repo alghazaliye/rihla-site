@@ -27,6 +27,7 @@ debug.keystore
 !/database/migrations/
 !/database/migrations/*.sql
 !/database/rihla.sql
+!/database/.htaccess
 *.sql.gz
 *.dump
 *.bak
