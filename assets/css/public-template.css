@@ -556,3 +556,14 @@ body.mobile-nav-open{overflow:hidden;touch-action:none}
 .seo-ssr-fallback .seo-fallback-section{margin-top:24px;padding-top:18px;border-top:1px solid #e2e8f0}
 .seo-ssr-fallback h2{margin:0 0 8px;color:#1e293b;font-size:1.15rem}
 .seo-ssr-fallback .seo-fallback-section p{margin:0;color:#475569}
+/* CMS dynamic content on the public home page */
+.rihla-public .cms-home-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px}
+.rihla-public .cms-home-card{display:flex;min-width:0;overflow:hidden;flex-direction:column;border:1px solid var(--pub-n100);border-radius:16px;background:#fff;box-shadow:var(--pub-shadow)}
+.rihla-public .cms-home-card>img{width:100%;height:150px;object-fit:cover;background:var(--pub-n100)}
+.rihla-public .cms-home-card-body{display:flex;flex:1;flex-direction:column;align-items:flex-start;gap:8px;padding:16px}
+.rihla-public .cms-home-card-type{color:var(--pub-primary);font-size:.72rem;font-weight:800}
+.rihla-public .cms-home-card h3{margin:0;color:var(--pub-n900);font-size:1rem}
+.rihla-public .cms-home-card p{margin:0;color:var(--pub-n500);font-size:.82rem;line-height:1.7}
+.rihla-public .cms-home-card .public-outline{min-height:auto;margin-top:auto;padding:7px 12px;border:1px solid var(--pub-primary);border-radius:8px;color:var(--pub-primary);font-size:.78rem;text-decoration:none}
+.rihla-public .cms-home-card .public-outline:hover{background:var(--pub-primary);color:#fff}
+.rihla-public .dynamic-content-page{max-width:900px}.rihla-public .dynamic-content-image{margin:0 0 24px;overflow:hidden;border-radius:18px;background:var(--pub-n100)}.rihla-public .dynamic-content-image img{display:block;width:100%;max-height:460px;object-fit:cover}.rihla-public .dynamic-content-body{font-size:1rem;line-height:2}.rihla-public .dynamic-content-cta{margin:24px 0 0;text-align:center}

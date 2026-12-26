@@ -13,6 +13,11 @@ $bookingPage = in_array($bookingPage, ['search', 'seats', 'passengers', 'payment
 $bookingTripId = filter_var($_GET['trip_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
 $bookingSegmentId = filter_var($_GET['segment_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
 $bookingId = filter_var($_GET['booking_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
+$contentType = (string) ($_GET['content_type'] ?? '');
+$contentType = in_array($contentType, ['article', 'destination', 'offer', 'faq', 'testimonial', 'ad'], true) ? $contentType : '';
+$contentSlug = (string) preg_replace('/[^a-z0-9\-]/', '', strtolower(trim((string) ($_GET['content_slug'] ?? ''))));
+$dynamicContent = null;
+$dynamicContentNotFound = false;
 $publicPage = (string) ($_GET['page'] ?? '');
 $publicPage = in_array($publicPage, ['about', 'contact', 'privacy', 'developers', 'bookings', 'cms'], true) ? $publicPage : '';
 $pageTitle = ['about' => 'من نحن | هيّا نسافر', 'contact' => 'اتصل بنا | هيّا نسافر', 'privacy' => 'السياسة والخصوصية | هيّا نسافر', 'developers' => 'مركز المطورين وواجهة API | هيّا نسافر', 'bookings' => 'حجوزاتي | هيّا نسافر'][$publicPage] ?? (['search' => 'نتائج الرحلات | هيّا نسافر', 'seats' => 'اختيار المقاعد | هيّا نسافر', 'passengers' => 'بيانات المسافرين | هيّا نسافر', 'payment' => 'الدفع | هيّا نسافر', 'ticket' => 'تذكرة الحجز | هيّا نسافر'][$bookingPage] ?? 'هيّا نسافر | لا تلف.. قارن واحجز!');
@@ -22,6 +27,20 @@ $languageCode = (string) ($languageContext['code'] ?? 'ar');
 $languageDirection = (string) ($languageContext['direction'] ?? 'rtl');
 $bootstrapCss = (string) ($languageContext['bootstrap_css'] ?? 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.rtl.min.css');
 $iconPath = (string) ($siteSettings['icon_path'] ?? '');
+if ($contentType !== '' && $contentSlug !== '') {
+  try {
+    $dynamicContent = (new \App\Includes\CmsContentService($database))->publicBySlug($contentType, $contentSlug, $languageCode);
+  } catch (\Throwable) {
+    $dynamicContent = null;
+  }
+  if ($dynamicContent === null) {
+    $dynamicContentNotFound = true;
+    http_response_code(404);
+    $pageTitle = 'المحتوى غير متاح | هيّا نسافر';
+  } else {
+    $pageTitle = trim((string) ($dynamicContent['seo_title'] ?: $dynamicContent['title'])) . ' | ' . (string) ($siteSettings['site_name'] ?? 'هيّا نسافر');
+  }
+}
 // --- صفحات المحتوى الديناميكية المُدارة من لوحة التحكم (Full CMS) ---
 $cmsSlug = '';
 $cmsPage = null;
@@ -64,7 +83,7 @@ if ($publicPage === 'cms') {
   $pageTitle = $cmsTitle !== ''
     ? ($brandName !== '' && stripos($cmsTitle, $brandName) !== false ? $cmsTitle : $cmsTitle . ' | ' . $brandName)
     : ($languageCode === 'en' ? 'Page not found | HAYYA NSAFFER' : 'الصفحة غير متاحة | هيّا نسافر');
-} elseif (in_array($publicPage, ['', 'about', 'contact', 'privacy', 'developers', 'terms'], true)) {
+} elseif ($contentType === '' && in_array($publicPage, ['', 'about', 'contact', 'privacy', 'developers', 'terms'], true)) {
   $managedSlug = $publicPage !== '' ? $publicPage : 'home';
   $cmsService = new \App\Includes\CmsService($database, false);
   try {
@@ -97,7 +116,7 @@ $seoPath = match ($bookingPage) {
   'passengers' => "/passenger-details/{$bookingTripId}/{$bookingSegmentId}/",
   'payment' => '/payment/',
   'ticket' => "/ticket/{$bookingId}/",
-  default => $publicPage === '' ? '/' : ($publicPage === 'bookings' ? '/bookings/' : ($publicPage === 'cms' ? ($cmsSlug !== '' ? '/' . \App\Includes\CmsService::publicUrlForSlug($cmsSlug) : '/') : $publicPage . '.php')),
+  default => $contentType !== '' ? "/content/{$contentType}/{$contentSlug}/" : ($publicPage === '' ? '/' : ($publicPage === 'bookings' ? '/bookings/' : ($publicPage === 'cms' ? ($cmsSlug !== '' ? '/' . \App\Includes\CmsService::publicUrlForSlug($cmsSlug) : '/') : $publicPage . '.php'))),
 };
 $seoInput = [
   'site_name' => (string) ($siteSettings['site_name'] ?? 'هيّا نسافر'),
@@ -151,7 +170,9 @@ $seoTags = \App\Includes\Seo::tags($seoInput);
 $iconHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $iconPath) === 1 ? Security::escape($publicBasePath . '/' . $iconPath) . '?v=' . rawurlencode((string) time()) : '';
 $isEnglish = str_starts_with(strtolower($languageCode), 'en');
 $fallbackHeading = $managedPage !== null ? trim((string) ($managedPage['title_ar'] ?? '')) : '';
-if ($publicPage === '' && $bookingPage === '') {
+if ($dynamicContentNotFound) {
+  $fallbackHeading = $isEnglish ? 'Content not found' : 'المحتوى غير متاح';
+} elseif ($publicPage === '' && $bookingPage === '') {
   $fallbackHeading = $isEnglish ? 'Find your next intercity trip' : 'ابحث عن رحلتك القادمة بين المدن';
 } elseif ($cmsNotFound) {
   $fallbackHeading = $isEnglish ? 'Page not found' : 'الصفحة غير متاحة';
@@ -195,7 +216,7 @@ foreach (($managedPage['sections'] ?? []) as $section) {
   <link rel="stylesheet" href="<?= Security::escape($bootstrapCss) ?>">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/app.css?v=20261222-10">
-  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/public-template.css?v=20261222-10">
+  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/public-template.css?v=20261226-01">
   <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/bus-features.css?v=20261203-04">
   <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/design-system.css?v=20261212-01">
   <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/apple-liquid-glass.css?v=20261216-05">
@@ -203,7 +224,7 @@ foreach (($managedPage['sections'] ?? []) as $section) {
 </head>
 
 <body class="customer-page" data-api-base="<?= Security::escape($publicBasePath) ?>/api/v1" data-language-code="<?= Security::escape($languageCode) ?>" data-language-direction="<?= Security::escape($languageDirection) ?>">
-  <main id="app" data-role="customer" data-public-page="<?= Security::escape($publicPage) ?>" data-cms-slug="<?= Security::escape($cmsSlug) ?>" data-cms-not-found="<?= $cmsNotFound ? '1' : '0' ?>" data-booking-page="<?= Security::escape($bookingPage) ?>" data-trip-id="<?= $bookingTripId ?>" data-segment-id="<?= $bookingSegmentId ?>" data-booking-id="<?= $bookingId ?>">
+  <main id="app" data-role="customer" data-public-page="<?= Security::escape($contentType !== '' ? 'content' : $publicPage) ?>" data-content-type="<?= Security::escape($contentType) ?>" data-content-slug="<?= Security::escape($contentSlug) ?>" data-content-not-found="<?= $dynamicContentNotFound ? '1' : '0' ?>" data-cms-slug="<?= Security::escape($cmsSlug) ?>" data-cms-not-found="<?= $cmsNotFound ? '1' : '0' ?>" data-booking-page="<?= Security::escape($bookingPage) ?>" data-trip-id="<?= $bookingTripId ?>" data-segment-id="<?= $bookingSegmentId ?>" data-booking-id="<?= $bookingId ?>">
     <section class="boot-shell seo-ssr-fallback" aria-label="<?= Security::escape((string) ($siteSettings['site_name'] ?? 'HAYYA NSAFFER')) ?>" aria-busy="false">
       <p class="seo-fallback-kicker"><?= Security::escape((string) ($siteSettings['site_name'] ?? 'HAYYA NSAFFER')) ?></p>
       <h1><?= Security::escape($fallbackHeading) ?></h1>
@@ -220,9 +241,9 @@ foreach (($managedPage['sections'] ?? []) as $section) {
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/qrcode.min.js?v=1" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/qrcode-compat.js?v=1" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/trip-sort.js?v=20260824-1" defer></script>
-  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/public-template.js?v=20261222-10" defer></script>
+  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/public-template.js?v=20261226-01" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/i18n.js?v=20261222-10" defer></script>
-  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/app.js?v=20261222-10" defer></script>
+  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/app.js?v=20261226-07" defer></script>
 </body>
 
 </html>

@@ -156,6 +156,12 @@ $style = <<<'HTML'
       transition: none;
     }
   }
+  /* صفحة الإعدادات لا تعرض أي رابط أو زر خاص بتصميم الموقع؛ مكانه الوحيد system_setup.php?section=design. */
+  #app[data-admin-page="settings"] [data-system-setup],
+  #app[data-admin-page="settings"] a[href*="system_setup.php"],
+  #app[data-admin-page="settings"] a[href*="section=design"] {
+    display: none !important;
+  }
 </style>
 HTML;
 echo preg_replace('/<\/head>/i', $style . '</head>', $html, 1) ?? $html;

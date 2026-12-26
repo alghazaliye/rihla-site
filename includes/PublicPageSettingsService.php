@@ -77,7 +77,10 @@ final class PublicPageSettingsService
 
     private function assertCanManage(array $actor): void
     {
-        if (!in_array('super_admin', $actor['roles'] ?? [], true) && !in_array('manage_settings', $actor['permissions'] ?? [], true)) {
+        $permissions = $actor['permissions'] ?? [];
+        if (!in_array('super_admin', $actor['roles'] ?? [], true)
+            && !in_array('manage_settings', $permissions, true)
+            && !in_array('cms.pages.manage', $permissions, true)) {
             Response::error('لا تملك صلاحية تعديل محتوى الصفحات.', 'FORBIDDEN', 403);
         }
     }

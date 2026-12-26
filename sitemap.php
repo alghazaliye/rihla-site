@@ -17,6 +17,15 @@ try {
             $urls[] = ['loc' => $origin . $path . $separator . 'lang=' . $language, 'path' => $path, 'lastmod' => (string) ($page['updated_at'] ?? ''), 'priority' => $slug === 'home' ? '1.0' : '0.6'];
         }
     }
+    $contentItems = $database->pdo()->query("SELECT content_type, slug, updated_at FROM cms_content_items WHERE status='published' AND deleted_at IS NULL AND (starts_at IS NULL OR starts_at <= NOW()) AND (ends_at IS NULL OR ends_at >= NOW()) ORDER BY updated_at DESC, id DESC")->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($contentItems as $item) {
+        $type = (string) $item['content_type'];
+        $slug = (string) $item['slug'];
+        $path = "/content/{$type}/{$slug}/";
+        foreach (['ar', 'en'] as $language) {
+            $urls[] = ['loc' => $origin . $path . '?lang=' . $language, 'path' => $path, 'lastmod' => (string) ($item['updated_at'] ?? ''), 'priority' => '0.5'];
+        }
+    }
 } catch (Throwable) {
     foreach (['/' => '1.0', '/about.php' => '0.7', '/contact.php' => '0.6', '/privacy.php' => '0.3', '/developers.php' => '0.5'] as $path => $priority) {
         foreach (['ar', 'en'] as $language) $urls[] = ['loc' => $origin . $path . '?lang=' . $language, 'path' => $path, 'lastmod' => '', 'priority' => $priority];

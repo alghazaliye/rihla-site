@@ -18,7 +18,10 @@ final class CmsMediaService
 
     private function assertCanManage(array $actor): void
     {
-        if (!in_array('super_admin', $actor['roles'] ?? [], true) && !in_array('manage_settings', $actor['permissions'] ?? [], true)) {
+        $permissions = $actor['permissions'] ?? [];
+        if (!in_array('super_admin', $actor['roles'] ?? [], true)
+            && !in_array('manage_settings', $permissions, true)
+            && !in_array('cms.media.manage', $permissions, true)) {
             Response::error('لا تملك صلاحية إدارة مكتبة الوسائط.', 'FORBIDDEN', 403);
         }
     }
