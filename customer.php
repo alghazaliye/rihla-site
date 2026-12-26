@@ -24,6 +24,16 @@ $pageTitle = ['about' => 'من نحن | هيّا نسافر', 'contact' => 'ات
 $siteSettings = (new \App\Includes\SiteSettingsService($database))->publicSettings((string) ($languageService->context()['code'] ?? 'ar'));
 $languageContext = $languageService->context();
 $languageCode = (string) ($languageContext['code'] ?? 'ar');
+$seoBaseUrl = \App\Includes\Seo::baseUrl((string) ($appConfig['app_url'] ?? ''));
+$activeLanguages = $languageService->availableLanguages();
+$activeLanguageCodes = array_values(array_unique(array_map(static fn(array $item): string => (string) $item['code'], $activeLanguages)));
+$defaultLanguageCode = 'ar';
+foreach ($activeLanguages as $activeLanguage) {
+  if (!empty($activeLanguage['is_default'])) {
+    $defaultLanguageCode = (string) $activeLanguage['code'];
+    break;
+  }
+}
 $languageDirection = (string) ($languageContext['direction'] ?? 'rtl');
 $bootstrapCss = (string) ($languageContext['bootstrap_css'] ?? 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.rtl.min.css');
 $iconPath = (string) ($siteSettings['icon_path'] ?? '');
@@ -120,13 +130,44 @@ $seoPath = match ($bookingPage) {
 };
 $seoInput = [
   'site_name' => (string) ($siteSettings['site_name'] ?? 'هيّا نسافر'),
+  'base_url' => $seoBaseUrl,
   'title' => $pageTitle,
   'description' => $seoDescriptions[$publicPage] ?? $seoDescriptions[''],
   'path' => $seoPath,
   'page_type' => $publicPage === '' ? 'home' : 'public',
   'language' => $languageCode,
+  'available_languages' => $activeLanguageCodes,
+  'default_language' => $defaultLanguageCode,
   'include_alternates' => $bookingPage === '' && ($managedPage === null || !empty($managedPage['allow_search'])),
 ];
+if ($dynamicContent !== null) {
+  $seoDescription = trim((string) ($dynamicContent['seo_description'] ?? ''));
+  if ($seoDescription === '') $seoDescription = trim((string) ($dynamicContent['excerpt'] ?? ''));
+  if ($seoDescription !== '') $seoInput['description'] = $seoDescription;
+  if (!empty($dynamicContent['seo_title'])) $seoInput['title'] = (string) $dynamicContent['seo_title'];
+  if (!empty($dynamicContent['seo_keywords'])) $seoInput['keywords'] = (string) $dynamicContent['seo_keywords'];
+  if (!empty($dynamicContent['canonical_url'])) $seoInput['canonical'] = (string) $dynamicContent['canonical_url'];
+  $seoInput['type'] = $contentType === 'article' ? 'article' : 'website';
+  $seoInput['og_title'] = (string) (($dynamicContent['seo_title'] ?? '') ?: $dynamicContent['title']);
+  $seoInput['og_description'] = $seoDescription;
+  $contentImage = (string) ($dynamicContent['content']['image_url'] ?? $dynamicContent['content']['image'] ?? $dynamicContent['og_image'] ?? '');
+  if ($contentImage !== '') $seoInput['image'] = $contentImage;
+  $alternates = [];
+  foreach ($activeLanguageCodes as $alternateLanguage) {
+    try {
+      $translated = $alternateLanguage === $languageCode
+        ? $dynamicContent
+        : (new \App\Includes\CmsContentService($database))->publicBySlug($contentType, $contentSlug, $alternateLanguage);
+      if ($translated !== null) {
+        $alternates[$alternateLanguage] = rtrim($seoBaseUrl, '/') . $seoPath . '?lang=' . rawurlencode($alternateLanguage);
+      }
+    } catch (\Throwable) {
+    }
+  }
+  $seoInput['alternate_urls'] = $alternates;
+  $seoInput['default_alternate_url'] = $alternates[$defaultLanguageCode] ?? '';
+  $seoInput['include_alternates'] = $alternates !== [];
+}
 if ($managedPage !== null) {
   $cmsSeoTitle = trim((string) (($managedPage['seo_title'] ?? '') ?: ($managedPage['og_title'] ?? '')));
   $cmsSeoDescription = trim((string) (($managedPage['seo_description'] ?? '') ?: ($managedPage['og_description'] ?? '')));
@@ -153,7 +194,7 @@ if ($managedPage !== null) {
   }
   if (!empty($managedPage['og_image'])) {
     $ogImage = (string) $managedPage['og_image'];
-    $seoInput['image'] = preg_match('#^https?://#i', $ogImage) === 1 ? $ogImage : 'https://rihla.kesug.com/' . ltrim($ogImage, '/');
+    $seoInput['image'] = $ogImage;
   }
   if (!empty($managedPage['og_title'])) {
     $seoInput['og_title'] = (string) $managedPage['og_title'];
@@ -165,6 +206,28 @@ if ($managedPage !== null) {
   $seoInput['title'] = 'الصفحة غير متاحة | هيّا نسافر';
   $seoInput['description'] = 'الصفحة المطلوبة غير موجودة أو غير منشورة على هيّا نسافر.';
   $seoInput['robots'] = 'noindex,nofollow';
+}
+if ($managedPage !== null) {
+  $translations = is_array($managedPage['translations'] ?? null) ? $managedPage['translations'] : [];
+  $pageAlternates = [];
+  foreach ($activeLanguageCodes as $alternateLanguage) {
+    $localizedValues = is_array($translations[$alternateLanguage] ?? null) ? $translations[$alternateLanguage] : [];
+    $translatedTitle = trim((string) ($localizedValues['title'] ?? ''));
+    if ($alternateLanguage === 'ar' && $translatedTitle === '') $translatedTitle = trim((string) ($managedPage['title_ar'] ?? ''));
+    if ($alternateLanguage === 'en' && $translatedTitle === '') $translatedTitle = trim((string) ($managedPage['title_en'] ?? ''));
+    if ($translatedTitle !== '') {
+      $pageAlternates[$alternateLanguage] = rtrim($seoBaseUrl, '/') . $seoPath . '?lang=' . rawurlencode($alternateLanguage);
+    }
+  }
+  $seoInput['alternate_urls'] = $pageAlternates;
+  $seoInput['default_alternate_url'] = $pageAlternates[$defaultLanguageCode] ?? '';
+  $seoInput['include_alternates'] = $pageAlternates !== [];
+}
+if ($dynamicContentNotFound) {
+  $seoInput['title'] = 'المحتوى غير متاح | هيّا نسافر';
+  $seoInput['description'] = 'المحتوى المطلوب غير موجود أو غير منشور على هيّا نسافر.';
+  $seoInput['robots'] = 'noindex,nofollow';
+  $seoInput['include_alternates'] = false;
 }
 $seoTags = \App\Includes\Seo::tags($seoInput);
 $iconHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $iconPath) === 1 ? Security::escape($publicBasePath . '/' . $iconPath) . '?v=' . rawurlencode((string) time()) : '';
@@ -192,6 +255,7 @@ foreach (($managedPage['sections'] ?? []) as $section) {
   elseif (strlen($plainText) > 500) $plainText = substr($plainText, 0, 497) . '...';
   $fallbackSections[] = ['title' => trim((string) ($section['title_ar'] ?? '')), 'text' => $plainText];
 }
+$cmsPublicLoading = $managedPage !== null && in_array($publicPage, ['about', 'contact', 'privacy'], true);
 ?>
 <!doctype html>
 <html lang="<?= Security::escape($languageCode) ?>" dir="<?= Security::escape($languageDirection) ?>">
@@ -205,10 +269,20 @@ foreach (($managedPage['sections'] ?? []) as $section) {
   <?php if ($dynamicContent !== null): ?>
     <?php
       $schemaType = $contentType === 'article' ? 'Article' : ($contentType === 'faq' ? 'FAQPage' : 'WebPage');
-      $schema = ['@context' => 'https://schema.org', '@type' => $schemaType, 'headline' => (string) ($dynamicContent['title'] ?? ''), 'description' => (string) ($dynamicContent['seo_description'] ?: ($dynamicContent['excerpt'] ?? '')), 'url' => $seoPath];
+      $schemaUrl = trim((string) ($seoInput['canonical'] ?? ''));
+      if (filter_var($schemaUrl, FILTER_VALIDATE_URL) === false || !in_array(strtolower((string) parse_url($schemaUrl, PHP_URL_SCHEME)), ['http', 'https'], true)) {
+        $schemaUrl = rtrim($seoBaseUrl, '/') . $seoPath . '?lang=' . rawurlencode($languageCode);
+      }
+      $schema = ['@context' => 'https://schema.org', '@type' => $schemaType, 'headline' => (string) ($dynamicContent['title'] ?? ''), 'description' => (string) (($dynamicContent['seo_description'] ?? '') ?: ($dynamicContent['excerpt'] ?? '')), 'url' => $schemaUrl];
       if (!empty($dynamicContent['published_at'])) $schema['datePublished'] = (string) $dynamicContent['published_at'];
       if (!empty($dynamicContent['updated_at'])) $schema['dateModified'] = (string) $dynamicContent['updated_at'];
-      if (!empty($dynamicContent['og_image'])) $schema['image'] = (string) $dynamicContent['og_image'];
+      $schemaImage = trim((string) ($seoInput['image'] ?? ''));
+      if ($schemaImage !== '') {
+        if (filter_var($schemaImage, FILTER_VALIDATE_URL) === false || !in_array(strtolower((string) parse_url($schemaImage, PHP_URL_SCHEME)), ['http', 'https'], true)) {
+          $schemaImage = rtrim($seoBaseUrl, '/') . '/' . ltrim($schemaImage, '/');
+        }
+        $schema['image'] = $schemaImage;
+      }
     ?>
     <script type="application/ld+json"><?= json_encode($schema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
   <?php endif; ?>
@@ -226,7 +300,7 @@ foreach (($managedPage['sections'] ?? []) as $section) {
   <link rel="stylesheet" href="<?= Security::escape($bootstrapCss) ?>">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/app.css?v=20261222-10">
-  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/public-template.css?v=20261226-01">
+  <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/public-template.css?v=20261226-07">
   <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/bus-features.css?v=20261203-04">
   <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/design-system.css?v=20261212-01">
   <link rel="stylesheet" href="<?= Security::escape($publicBasePath) ?>/assets/css/apple-liquid-glass.css?v=20261216-05">
@@ -235,25 +309,58 @@ foreach (($managedPage['sections'] ?? []) as $section) {
 
 <body class="customer-page" data-api-base="<?= Security::escape($publicBasePath) ?>/api/v1" data-language-code="<?= Security::escape($languageCode) ?>" data-language-direction="<?= Security::escape($languageDirection) ?>">
   <main id="app" data-role="customer" data-public-page="<?= Security::escape($contentType !== '' ? 'content' : $publicPage) ?>" data-content-type="<?= Security::escape($contentType) ?>" data-content-slug="<?= Security::escape($contentSlug) ?>" data-content-not-found="<?= $dynamicContentNotFound ? '1' : '0' ?>" data-cms-slug="<?= Security::escape($cmsSlug) ?>" data-cms-not-found="<?= $cmsNotFound ? '1' : '0' ?>" data-booking-page="<?= Security::escape($bookingPage) ?>" data-trip-id="<?= $bookingTripId ?>" data-segment-id="<?= $bookingSegmentId ?>" data-booking-id="<?= $bookingId ?>">
-    <section class="boot-shell seo-ssr-fallback" aria-label="<?= Security::escape((string) ($siteSettings['site_name'] ?? 'HAYYA NSAFFER')) ?>" aria-busy="false">
-      <p class="seo-fallback-kicker"><?= Security::escape((string) ($siteSettings['site_name'] ?? 'HAYYA NSAFFER')) ?></p>
-      <h1><?= Security::escape($fallbackHeading) ?></h1>
-      <?php if ($fallbackIntro !== ''): ?><p class="seo-fallback-intro"><?= Security::escape($fallbackIntro) ?></p><?php endif; ?>
-      <?php foreach ($fallbackSections as $section): ?>
-        <section class="seo-fallback-section">
-          <?php if ($section['title'] !== ''): ?><h2><?= Security::escape($section['title']) ?></h2><?php endif; ?>
-          <p><?= Security::escape($section['text']) ?></p>
-        </section>
-      <?php endforeach; ?>
-      <noscript><p><?= $isEnglish ? 'Enable JavaScript to search trips, select seats, and complete a booking.' : 'فعّل JavaScript للبحث عن الرحلات واختيار المقاعد وإكمال الحجز.' ?></p></noscript>
-    </section>
+    <?php if ($cmsPublicLoading): ?>
+      <section class="boot-shell seo-ssr-fallback" aria-label="<?= Security::escape((string) ($siteSettings['site_name'] ?? 'HAYYA NSAFFER')) ?>" aria-busy="true">
+        <p class="seo-fallback-kicker"><?= Security::escape((string) ($siteSettings['site_name'] ?? 'HAYYA NSAFFER')) ?></p>
+        <?php if ($publicPage === 'contact'): ?>
+          <section class="public-contact-form-wrap">
+            <div class="inner-head contact-form-head"><h1><?= $isEnglish ? 'Contact the Rihla team' : 'تواصل مع فريق رحلة' ?></h1><p><?= $isEnglish ? 'Send your question through the form. Our team will review it and follow up.' : 'اكتب استفسارك بوضوح، وسيراجع فريق المنصة رسالتك ويتابعها.' ?></p></div>
+            <form id="public-contact-form" class="public-contact-form" novalidate>
+              <div class="contact-form-grid">
+                <div class="field"><label for="contact-full-name"><?= $isEnglish ? 'Full name' : 'الاسم الكامل' ?></label><input id="contact-full-name" name="full_name" type="text" minlength="2" maxlength="120" autocomplete="name" required></div>
+                <div class="field"><label for="contact-phone"><?= $isEnglish ? 'Phone number' : 'رقم الهاتف' ?></label><input id="contact-phone" name="phone" type="tel" minlength="5" maxlength="40" inputmode="tel" autocomplete="tel" required></div>
+                <div class="field"><label for="contact-email"><?= $isEnglish ? 'Email address' : 'البريد الإلكتروني' ?></label><input id="contact-email" name="email" type="email" maxlength="190" autocomplete="email" required></div>
+                <div class="field"><label for="contact-subject"><?= $isEnglish ? 'Subject' : 'الموضوع' ?></label><input id="contact-subject" name="subject" type="text" minlength="3" maxlength="180" required></div>
+                <div class="field wide"><label for="contact-message"><?= $isEnglish ? 'Your message' : 'اكتب رسالتك هنا' ?></label><textarea id="contact-message" name="message" minlength="5" maxlength="5000" rows="6" required></textarea></div>
+                <div class="field contact-honeypot" aria-hidden="true"><label for="contact-website"><?= $isEnglish ? 'Website' : 'الموقع' ?></label><input id="contact-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
+              </div>
+              <div class="contact-form-footer"><button class="search-btn" type="submit" id="contact-submit" disabled><?= $isEnglish ? 'Send message' : 'إرسال الرسالة' ?></button><span id="contact-form-status" class="muted" role="status" aria-live="polite"></span></div>
+            </form>
+            <section class="contact-social" aria-label="<?= $isEnglish ? 'Contact options' : 'خيارات التواصل' ?>"><button class="contact-social-toggle" type="button" aria-expanded="false" aria-controls="contact-social-links" disabled><span><?= $isEnglish ? 'Contact options' : 'خيارات التواصل' ?></span></button><div class="contact-social-links" id="contact-social-links" hidden></div></section>
+          </section>
+        <?php else: ?>
+          <h1><?= Security::escape($fallbackHeading) ?></h1>
+          <?php if ($fallbackIntro !== ''): ?><p class="seo-fallback-intro"><?= Security::escape($fallbackIntro) ?></p><?php endif; ?>
+          <?php foreach ($fallbackSections as $section): ?>
+          <section class="seo-fallback-section">
+            <?php if ($section['title'] !== ''): ?><h2><?= Security::escape($section['title']) ?></h2><?php endif; ?>
+            <p><?= Security::escape($section['text']) ?></p>
+          </section>
+          <?php endforeach; ?>
+        <?php endif; ?>
+        <noscript><p><?= $isEnglish ? 'Enable JavaScript to view the interactive page.' : 'فعّل JavaScript لعرض الصفحة التفاعلية.' ?></p></noscript>
+      </section>
+    <?php else: ?>
+      <section class="boot-shell seo-ssr-fallback" aria-label="<?= Security::escape((string) ($siteSettings['site_name'] ?? 'HAYYA NSAFFER')) ?>" aria-busy="false">
+        <p class="seo-fallback-kicker"><?= Security::escape((string) ($siteSettings['site_name'] ?? 'HAYYA NSAFFER')) ?></p>
+        <h1><?= Security::escape($fallbackHeading) ?></h1>
+        <?php if ($fallbackIntro !== ''): ?><p class="seo-fallback-intro"><?= Security::escape($fallbackIntro) ?></p><?php endif; ?>
+        <?php foreach ($fallbackSections as $section): ?>
+          <section class="seo-fallback-section">
+            <?php if ($section['title'] !== ''): ?><h2><?= Security::escape($section['title']) ?></h2><?php endif; ?>
+            <p><?= Security::escape($section['text']) ?></p>
+          </section>
+        <?php endforeach; ?>
+        <noscript><p><?= $isEnglish ? 'Enable JavaScript to search trips, select seats, and complete a booking.' : 'فعّل JavaScript للبحث عن الرحلات واختيار المقاعد وإكمال الحجز.' ?></p></noscript>
+      </section>
+    <?php endif; ?>
   </main>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/qrcode.min.js?v=1" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/qrcode-compat.js?v=1" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/trip-sort.js?v=20260824-1" defer></script>
-  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/public-template.js?v=20261226-01" defer></script>
+  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/public-template.js?v=20261226-12" defer></script>
   <script src="<?= Security::escape($publicBasePath) ?>/assets/js/i18n.js?v=20261222-10" defer></script>
-  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/app.js?v=20261226-07" defer></script>
+  <script src="<?= Security::escape($publicBasePath) ?>/assets/js/app.js?v=20261226-10" defer></script>
 </body>
 
 </html>

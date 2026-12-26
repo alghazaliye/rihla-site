@@ -81,24 +81,42 @@ final class CmsMediaService
     /** @param array<string, mixed> $filters @return array<int, array<string, mixed>> */
     public function list(array $filters = []): array
     {
-        $sql = "SELECT * FROM cms_media WHERE 1 = 1";
+        return $this->listPage($filters)['items'];
+    }
+
+    /** @param array<string, mixed> $filters @return array{items:array<int,array<string,mixed>>,pagination:array{page:int,page_size:int,total:int,pages:int}} */
+    public function listPage(array $filters = []): array
+    {
+        $where = ['1 = 1'];
         $params = [];
         if (!empty($filters['folder_id'])) {
-            $sql .= " AND folder_id = :folder_id";
+            $where[] = 'folder_id = :folder_id';
             $params['folder_id'] = (int) $filters['folder_id'];
         }
         if (!empty($filters['media_type']) && in_array($filters['media_type'], ['image', 'document', 'video', 'other'], true)) {
-            $sql .= " AND media_type = :media_type";
+            $where[] = 'media_type = :media_type';
             $params['media_type'] = $filters['media_type'];
         }
         if (isset($filters['search']) && trim((string) $filters['search']) !== '') {
-            $sql .= " AND (title_ar LIKE :search OR original_name LIKE :search OR alt_text_ar LIKE :search)";
-            $params['search'] = '%' . trim((string) $filters['search']) . '%';
+            $where[] = '(title_ar LIKE :search_title OR original_name LIKE :search_name OR alt_text_ar LIKE :search_alt)';
+            $search = '%' . mb_substr(trim((string) $filters['search']), 0, 100) . '%';
+            $params['search_title'] = $search;
+            $params['search_name'] = $search;
+            $params['search_alt'] = $search;
         }
-        $sql .= " ORDER BY id DESC LIMIT 200";
-        $stmt = $this->database->pdo()->prepare($sql);
-        $stmt->execute($params);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $predicate = implode(' AND ', $where);
+        $count = $this->database->pdo()->prepare('SELECT COUNT(*) FROM cms_media WHERE ' . $predicate);
+        $count->execute($params);
+        $total = (int) $count->fetchColumn();
+        $page = max(1, (int) ($filters['page'] ?? 1));
+        $pageSize = max(1, min(100, (int) ($filters['page_size'] ?? 50)));
+        $offset = ($page - 1) * $pageSize;
+        $stmt = $this->database->pdo()->prepare('SELECT * FROM cms_media WHERE ' . $predicate . ' ORDER BY id DESC LIMIT :limit OFFSET :offset');
+        $stmt->execute([...$params, 'limit' => $pageSize, 'offset' => $offset]);
+        return [
+            'items' => $stmt->fetchAll(PDO::FETCH_ASSOC),
+            'pagination' => ['page' => $page, 'page_size' => $pageSize, 'total' => $total, 'pages' => max(1, (int) ceil($total / $pageSize))],
+        ];
     }
 
     /** @return array<string, mixed>|null */
@@ -107,6 +125,42 @@ final class CmsMediaService
         $stmt = $this->database->pdo()->prepare("SELECT * FROM cms_media WHERE id = :id");
         $stmt->execute(['id' => $id]);
         return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
+    /** @return list<array{source:string,id:int,label:string}> */
+    private function findUsages(string $path): array
+    {
+        $checks = [
+            ['cms_pages', "SELECT id, COALESCE(title_ar, slug) AS label FROM cms_pages WHERE LOCATE(:needle, COALESCE(og_image, '')) > 0 LIMIT 50", 'صفحة CMS'],
+            ['cms_sections', "SELECT id, COALESCE(title_ar, type) AS label FROM cms_sections WHERE LOCATE(:needle, CAST(content_json AS CHAR)) > 0 OR LOCATE(:escaped, CAST(content_json AS CHAR)) > 0 LIMIT 50", 'قسم صفحة'],
+            ['cms_components', "SELECT id, name_ar AS label FROM cms_components WHERE LOCATE(:needle, CAST(content_json AS CHAR)) > 0 OR LOCATE(:escaped, CAST(content_json AS CHAR)) > 0 LIMIT 50", 'مكوّن مشترك'],
+            ['cms_content_items', "SELECT id, title AS label FROM cms_content_items WHERE LOCATE(:needle, CAST(content_json AS CHAR)) > 0 OR LOCATE(:escaped, CAST(content_json AS CHAR)) > 0 OR LOCATE(:needle_alt, COALESCE(og_image, '')) > 0 LIMIT 50", 'محتوى ديناميكي'],
+            ['cms_menus', "SELECT id, title_ar AS label FROM cms_menus WHERE LOCATE(:needle, COALESCE(url, '')) > 0 LIMIT 50", 'رابط قائمة'],
+            ['cms_page_versions', "SELECT id, CONCAT('صفحة رقم ', page_id) AS label FROM cms_page_versions WHERE LOCATE(:needle, snapshot_json) > 0 OR LOCATE(:escaped, snapshot_json) > 0 LIMIT 50", 'إصدار صفحة'],
+            ['cms_content_versions', "SELECT id, CONCAT('محتوى رقم ', content_id) AS label FROM cms_content_versions WHERE LOCATE(:needle, snapshot_json) > 0 OR LOCATE(:escaped, snapshot_json) > 0 LIMIT 50", 'إصدار محتوى'],
+            ['site_settings', "SELECT id, 'إعداد هوية الموقع' AS label FROM site_settings WHERE LOCATE(:needle, COALESCE(logo_path, '')) > 0 OR LOCATE(:needle_alt, COALESCE(icon_path, '')) > 0 LIMIT 10", 'إعداد الموقع'],
+        ];
+        $usages = [];
+        foreach ($checks as [$table, $sql, $source]) {
+            if (!$this->database->hasTable($table)) continue;
+            $statement = $this->database->pdo()->prepare($sql);
+            $parameters = ['needle' => $path];
+            if (str_contains($sql, ':needle_alt')) $parameters['needle_alt'] = $path;
+            if (str_contains($sql, ':escaped')) $parameters['escaped'] = str_replace('/', '\\/', $path);
+            $statement->execute($parameters);
+            foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $usages[] = ['source' => $source, 'id' => (int) $row['id'], 'label' => (string) ($row['label'] ?? '')];
+            }
+        }
+        return $usages;
+    }
+
+    /** @return array{media:array<string,mixed>,usages:list<array{source:string,id:int,label:string}>} */
+    public function usages(int $id): array
+    {
+        $media = $this->get($id);
+        if (!$media) Response::error('الملف غير موجود.', 'NOT_FOUND', 404);
+        return ['media' => $media, 'usages' => $this->findUsages((string) $media['path'])];
     }
 
     /**
@@ -226,11 +280,30 @@ final class CmsMediaService
         if (!$media) {
             Response::error('الملف غير موجود.', 'NOT_FOUND', 404);
         }
-        $absolute = dirname(__DIR__) . '/' . ltrim((string) $media['path'], '/');
-        if (is_file($absolute) && str_starts_with(realpath($absolute) ?: '', realpath(dirname(__DIR__) . '/uploads') ?: '')) {
-            @unlink($absolute);
+        $usages = $this->findUsages((string) $media['path']);
+        if ($usages !== []) {
+            Response::error('لا يمكن حذف هذا الملف لأنه مستخدم في محتوى أو إعدادات CMS.', 'MEDIA_IN_USE', 409, ['usages' => $usages]);
         }
-        $ok = $this->database->pdo()->prepare("DELETE FROM cms_media WHERE id = :id")->execute(['id' => $id]);
+        $relative = str_replace('\\', '/', (string) $media['path']);
+        if ($relative === '' || str_starts_with($relative, '/') || preg_match('#(^|/)\.\.?(/|$)#', $relative) === 1 || str_contains($relative, "\0")) {
+            Response::error('مسار الملف المخزن غير آمن؛ لم يُحذف أي ملف.', 'MEDIA_PATH_INVALID', 409);
+        }
+        $uploadsRoot = realpath(dirname(__DIR__) . '/uploads');
+        $candidate = dirname(__DIR__) . '/' . $relative;
+        $realFile = realpath($candidate);
+        if ($realFile !== false && ($uploadsRoot === false || !is_file($realFile) || !str_starts_with($realFile, $uploadsRoot . DIRECTORY_SEPARATOR))) {
+            Response::error('مسار الملف خارج مجلد الرفع المسموح؛ لم يُحذف أي ملف.', 'MEDIA_PATH_INVALID', 409);
+        }
+        $deleted = $this->database->transaction(static function (PDO $pdo) use ($id): bool {
+            $statement = $pdo->prepare('DELETE FROM cms_media WHERE id = :id');
+            $statement->execute(['id' => $id]);
+            return $statement->rowCount() === 1;
+        });
+        if (!$deleted) return false;
+        if ($realFile !== false && is_file($realFile) && !@unlink($realFile)) {
+            error_log('Rihla CMS media orphan after DB delete: ' . $realFile);
+        }
+        $ok = true;
         $this->audit($actor, 'cms_media_deleted', $id, ['path' => $media['path']], null);
         return $ok;
     }

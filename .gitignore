@@ -22,7 +22,11 @@ debug.keystore
 /config/config.php
 /.env
 /.env.*
-/database/
+!/.env.example
+/database/*
+!/database/migrations/
+!/database/migrations/*.sql
+!/database/rihla.sql
 *.sql.gz
 *.dump
 *.bak

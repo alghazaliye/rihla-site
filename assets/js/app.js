@@ -248,6 +248,8 @@
   async function handlePaymentReturn(){const returnParams=new URLSearchParams(window.location.search);const key=returnParams.get('payment_return');if(returnParams.get('payment_cancelled')){window.history.replaceState({},document.title,window.location.pathname);if(await restoreBookingCheckpoint({page:'payment'})){showToast('تم إلغاء عملية الدفع. يمكنك اختيار طريقة دفع أخرى.','info');}else{showToast('تم إلغاء عملية الدفع.','info');await renderCustomerHome();}return true;}if(!key)return false;clearBookingCheckpoint();try{const response=await api(`payments/return?key=${encodeURIComponent(key)}`);const attempt=response.attempt||{};root.innerHTML=`${customerHeader()}<main class="results-wrap"><section class="panel payment-return-panel"><div class="panel-head"><div><span class="seat-eyebrow"><i class="bi bi-shield-check"></i> حالة الدفع</span><h1>تمت العودة من صفحة الدفع</h1><p class="muted">هذه الحالة قراءة من الخادم، وسيبقى تأكيد الدفع النهائي عبر webhook الموثوق.</p></div><span class="status ${esc(attempt.state||'processing')}">${esc(({paid:'مدفوع',processing:'قيد المعالجة',initiated:'بدأت العملية',failed:'فشلت العملية',expired:'انتهت المهلة',refunded:'مسترد'})[attempt.state]||attempt.state||'قيد التحقق')}</span></div><div class="payment-return-summary"><strong>${esc(attempt.booking_number||'—')}</strong><span>${esc(attempt.amount||'—')} ${esc(attempt.currency_code||'')}</span><span>آخر تحديث: ${esc(dateTime(attempt.created_at||''))}</span></div><div class="modal-actions"><button type="button" class="btn btn-primary" data-return-booking>عرض حجوزاتي</button><button type="button" class="btn btn-outline" data-return-home>العودة للرئيسية</button></div></section></main>`;window.history.replaceState({},document.title,window.location.pathname);$('[data-return-booking]')?.addEventListener('click',showCustomerBookings);$('[data-return-home]')?.addEventListener('click',renderCustomerHome);return true;}catch(error){window.history.replaceState({},document.title,window.location.pathname);showToast(error.message||'تعذر التحقق من حالة الدفع.','error');return false;}}
 
   async function bootstrap() {
+    const staticContentPage = role === 'customer' && ['about', 'contact', 'privacy', 'developers', 'cms'].includes(fixedPublicPage);
+    const staticContentPreload = staticContentPage ? preloadPublic() : null;
     try { const data = await api('auth/me'); state.user = data.user; } catch { state.user = null; }
     if (role !== 'customer' && !state.settings) { try { state.settings = (await api('site-settings')).settings || {}; } catch { state.settings = {}; } }
     if (role === 'customer') { installAccountDrawerEvents(); installPublicTemplateNavigation(); startCustomerNotificationPolling(); }
@@ -265,7 +267,8 @@
       if (await handlePaymentReturn()) return;
       if (new URLSearchParams(window.location.search).get('auth') === 'register' && !state.user) { await renderCustomerHome(); openAuth('register'); return; }
       if (fixedPublicPage && window.RihlaPublicTemplate?.renderPage) {
-        await preloadPublic();
+        if (staticContentPreload) await staticContentPreload;
+        else await preloadPublic();
         await window.RihlaPublicTemplate.renderPage(publicTemplateContext(), fixedPublicPage);
         return;
       }
@@ -333,8 +336,21 @@
   }
 
   async function preloadPublic() {
-    // تستجيب بعض الاستضافات المشتركة بشكل غير ثابت عند فتح عدة طلبات PHP
-    // متزامنة من المتصفح نفسه؛ لذلك تُحمّل البيانات المرجعية بالتتابع وباستئناف آمن عند فشل جزئي.
+    // صفحات CMS لا تحتاج بيانات البحث؛ تُحمّل بياناتها المستقلة بالتوازي لتقليل انتظار الشبكة.
+    const staticContentPage = ['about', 'contact', 'privacy', 'developers', 'cms'].includes(fixedPublicPage);
+    if (staticContentPage) {
+      const cmsSlug = fixedPublicPage === 'cms' ? String(root?.dataset.cmsSlug || '') : fixedPublicPage;
+      const safely = async (load, fallback) => { try { await load(); } catch { fallback(); } };
+      const tasks = [];
+      if (!state.settings) tasks.push(safely(async () => { const data = await api('site-settings'); state.settings = data.settings || null; state.pageSettings = data.pages || {}; }, () => { state.settings = null; state.pageSettings = {}; }));
+      if (!state.cmsMenus) tasks.push(safely(async () => { state.cmsMenus = (await api('cms/menus')).menus || {}; }, () => { state.cmsMenus = {}; }));
+      if (!state.cmsNavPages) tasks.push(safely(async () => { state.cmsNavPages = (await api('cms/pages')).items || []; }, () => { state.cmsNavPages = []; }));
+      if (cmsSlug && (!state.publicCmsPage || state.publicCmsPage.slug !== cmsSlug)) tasks.push(safely(async () => { state.publicCmsPage = { slug: cmsSlug, page: (await api(`cms/pages/${encodeURIComponent(cmsSlug)}`)).page || null }; }, () => { state.publicCmsPage = { slug: cmsSlug, page: null }; }));
+      if (cmsSlug === 'contact' && !state.publicContactChannelsLoaded) tasks.push(safely(async () => { state.contactChannels = (await api('contact-channels')).items || []; state.publicContactChannelsLoaded = true; }, () => { state.contactChannels = []; state.publicContactChannelsLoaded = true; }));
+      await Promise.all(tasks);
+      return;
+    }
+    // تبقى بيانات البحث والرحلات بالتتابع لتوافق الاستضافات التي لا تتحمل طلبات PHP متزامنة.
     if (!state.settings) { try { const siteData = await api('site-settings'); state.settings = siteData.settings || null; state.pageSettings = siteData.pages || {}; } catch { state.settings = null; state.pageSettings = {}; } }
     if (!state.tripDisplay) { try { state.tripDisplay = (await api('trip-display-public')).settings || { show_price_change_badge: 0 }; } catch { state.tripDisplay = { show_price_change_badge: 0 }; } }
     if (!state.countries.length) state.countries = (await api('countries')).items;
@@ -1877,7 +1893,8 @@
     // زر «احجز الآن» في بطاقة الرحلة يفتح شاشة اختيار المقاعد الكاملة داخل لوحة الوكيل
     // (نفس تصميم وتفاصيل شاشة العميل: المخطط + نموذج المسافرين + الدفع) بدل النافذة المنبثقة.
     const ctx={...baseCtx,chooseTrip:(id,segmentId)=>{const trip=(state.search?.trips||[]).find((item)=>Number(item.id)===Number(id));if(!trip)return;const segment=Number(segmentId)||Number(trip.segment_id)||0;loadAgentSeatStep(Number(id),segment);}};
-    host.querySelector('#public-swap')?.addEventListener('click',()=>{const from=host.querySelector('#public-from');const to=host.querySelector('#public-to');if(!from||!to)return;const previous=from.value;from.value=to.value;to.value=previous;});
+    tpl.bindCityPickers?.(ctx, host);
+    host.querySelector('#public-swap')?.addEventListener('click',()=>tpl.swapCityValues?.(host));
     form.addEventListener('submit',async(event)=>{
       event.preventDefault();
       const query=Object.fromEntries(new FormData(form));
@@ -4686,6 +4703,11 @@ catch(error){showToast(error.message,'error');}}
     form.addEventListener('submit', async (event) => { event.preventDefault(); const submit = form.querySelector('button[type="submit"]'); const statusNode = form.querySelector('[data-policy-save-status]'); if (submit) submit.disabled = true; if (statusNode) { statusNode.className = 'settings-save-status is-saving'; statusNode.textContent = 'جارٍ الحفظ…'; } try { await api('admin/password-policy', { method: 'PUT', body: JSON.stringify(Object.fromEntries(new FormData(form))) }); showToast('تم حفظ سياسة كلمة المرور وتطبيقها على الموقع.', 'success'); if (statusNode) { statusNode.className = 'settings-save-status is-success'; statusNode.textContent = 'تم حفظ السياسة بنجاح.'; } } catch (error) { if (statusNode) { statusNode.className = 'settings-save-status is-error'; statusNode.textContent = `فشل الحفظ: ${error.message || 'تحقق من البيانات.'}`; } showToast(error.message || 'تعذر حفظ سياسة كلمة المرور.', 'error'); } finally { if (submit) submit.disabled = false; } });
   }
   const CMS_LOCATIONS = [['header', 'القائمة الرئيسية'], ['footer', 'تذييل الموقع'], ['services', 'قائمة الخدمات'], ['contact', 'قائمة التواصل'], ['social', 'روابط التواصل الاجتماعي'], ['quick', 'روابط سريعة']];
+  const canCmsPermission = (permission) => {
+    const permissions = Array.isArray(state.user?.permissions) ? state.user.permissions : [];
+    const roles = Array.isArray(state.user?.roles) ? state.user.roles : [];
+    return roles.includes('super_admin') || permissions.includes('manage_settings') || permissions.includes('cms.content.manage') || permissions.includes(permission);
+  };
   const cmsMediaTypeLabel = (t) => ({ image: 'صورة', document: 'ملف', video: 'فيديو', other: 'أخرى' }[t] || t || '—');
   const cmsFormatBytes = (bytes) => { const n = Number(bytes || 0); if (!n) return '0 بايت'; const units = ['بايت', 'كيلوبايت', 'ميجابايت', 'جيجابايت']; const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024))); return `${(n / Math.pow(1024, i)).toFixed(i ? 1 : 0)} ${units[i]}`; };
   const cmsSubNav = (active, base = 'cms.php') => {
@@ -4726,10 +4748,21 @@ catch(error){showToast(error.message,'error');}}
       const statusFilter = $('#cms-content-status', host)?.value || '';
       const query = ($('#cms-content-search', host)?.value || '').trim().toLowerCase();
       const filtered = items.filter((item) => (!typeFilter || item.content_type === typeFilter) && (!statusFilter || item.status === statusFilter) && (!query || `${item.title} ${item.slug} ${item.excerpt || ''}`.toLowerCase().includes(query)));
-      const cards = filtered.map((item) => `<article class="panel cms-content-card" data-content-id="${item.id}">
+      const cards = filtered.map((item) => {
+        const transition = { draft: ['review', 'إرسال للمراجعة', 'cms.content.submit'], review: ['approved', 'اعتماد', 'cms.content.approve'], approved: ['published', 'نشر', 'cms.content.publish'], published: ['archived', 'أرشفة', 'cms.content.publish'], archived: ['draft', 'إعادة للمسودات', 'cms.content.edit'] }[item.status];
+        const actions = trash
+          ? (canCmsPermission('cms.content.delete') ? `<button class="btn btn-outline btn-sm" data-content-restore="${item.id}">استعادة</button>` : '')
+          : [
+              canCmsPermission('cms.content.edit') ? `<button class="btn btn-outline btn-sm" data-content-edit="${item.id}"><i class="bi bi-pencil"></i> تحرير</button>` : '',
+              canCmsPermission('cms.view') ? `<button class="btn btn-outline btn-sm" data-content-versions="${item.id}"><i class="bi bi-clock-history"></i> الإصدارات</button>` : '',
+              transition && canCmsPermission(transition[2]) ? `<button class="btn ${transition[0] === 'published' ? 'btn-primary' : 'btn-outline'} btn-sm" data-content-next="${item.id}" data-content-status="${transition[0]}">${transition[1]}</button>` : '',
+              canCmsPermission('cms.content.delete') ? `<button class="btn btn-danger-outline btn-sm" data-content-delete="${item.id}"><i class="bi bi-trash"></i></button>` : '',
+            ].filter(Boolean).join('');
+        return `<article class="panel cms-content-card" data-content-id="${item.id}">
         <div class="panel-head"><div><span class="cms-content-type">${esc(typeLabel(item.content_type))}</span><h3>${esc(item.title)}</h3><small class="muted" dir="ltr">/${esc(item.slug)} · ${esc(item.language_code)}</small></div><span class="status ${item.status === 'published' ? 'active' : ''}">${esc(statusLabel(item.status))}</span></div>
-        <div class="panel-body"><p class="muted">${esc(item.excerpt || item.content?.body || 'لا يوجد وصف مختصر.')}</p><div class="cms-content-actions">${trash ? `<button class="btn btn-outline btn-sm" data-content-restore="${item.id}"><i class="bi bi-arrow-counterclockwise"></i> استعادة</button>` : `<button class="btn btn-outline btn-sm" data-content-edit="${item.id}"><i class="bi bi-pencil"></i> تحرير</button><button class="btn btn-outline btn-sm" data-content-versions="${item.id}"><i class="bi bi-clock-history"></i> الإصدارات</button>${item.status !== 'published' ? `<button class="btn btn-primary btn-sm" data-content-next="${item.id}" data-content-status="${item.status === 'draft' ? 'review' : item.status === 'review' ? 'approved' : 'published'}">${item.status === 'draft' ? 'إرسال للمراجعة' : item.status === 'review' ? 'اعتماد' : 'نشر'}</button>` : `<button class="btn btn-outline btn-sm" data-content-next="${item.id}" data-content-status="archived">أرشفة</button>`}<button class="btn btn-danger-outline btn-sm" data-content-delete="${item.id}"><i class="bi bi-trash"></i></button>`}</div></div>
-      </article>`).join('') || `<section class="panel"><div class="panel-body">${empty('لا توجد عناصر محتوى بهذه الفلاتر.')}</div></section>`;
+        <div class="panel-body"><p class="muted">${esc(item.excerpt || item.content?.body || 'لا يوجد وصف مختصر.')}</p>${actions ? `<div class="cms-content-actions">${actions}</div>` : ''}</div>
+      </article>`;
+      }).join('') || `<section class="panel"><div class="panel-body">${empty('لا توجد عناصر محتوى بهذه الفلاتر.')}</div></section>`;
       const grid = $('#cms-content-grid', host); if (grid) grid.innerHTML = cards;
       $$('[data-content-edit]', host).forEach((button) => button.addEventListener('click', () => openCmsContentEditor(items.find((item) => String(item.id) === button.dataset.contentEdit))));
       $$('[data-content-next]', host).forEach((button) => button.addEventListener('click', async () => { try { await api(`admin/cms/content/${button.dataset.contentNext}/status`, { method: 'PUT', body: JSON.stringify({ status: button.dataset.contentStatus }) }); showToast('تم تحديث سير نشر المحتوى.', 'success'); response = await api(`admin/cms/content?trash=${trash ? '1' : '0'}&page_size=50`); items = response.items || []; render(); } catch (error) { showToast(error.message, 'error'); } }));
@@ -4738,7 +4771,7 @@ catch(error){showToast(error.message,'error');}}
       $$('[data-content-versions]', host).forEach((button) => button.addEventListener('click', async () => { try { const result = await api(`admin/cms/content/${button.dataset.contentVersions}/versions`); const versions = result.items || []; modal(`<h3>إصدارات المحتوى</h3><div class="cms-versions-list">${versions.length ? versions.map((v) => `<div class="cms-version-row"><div><strong>${esc(statusLabel(v.status))}</strong><small>${esc(v.note || 'نسخة محفوظة')} · ${esc(v.created_at || '')}</small></div><button class="btn btn-outline btn-sm" type="button" data-content-version-restore="${v.id}">استعادة كمسودة</button></div>`).join('') : empty('لا توجد إصدارات محفوظة بعد.')}</div>`, 'cms-content-versions-dialog'); $$('[data-content-version-restore]').forEach((restoreButton) => restoreButton.addEventListener('click', async () => { try { await api(`admin/cms/content/versions/${restoreButton.dataset.contentVersionRestore}/restore`, { method: 'POST', body: '{}' }); closeModal(); showToast('تمت استعادة الإصدار كمسودة.', 'success'); response = await api(`admin/cms/content?trash=0&page_size=50`); items = response.items || []; render(); } catch (error) { showToast(error.message, 'error'); } })); } catch (error) { showToast(error.message, 'error'); } }));
     };
     const options = types.map((item) => `<option value="${esc(item.value)}">${esc(item.label)}</option>`).join('');
-    host.innerHTML = `${dashTitle(trash ? 'سلة محذوفات المحتوى' : 'المحتوى الديناميكي', 'أدر المقالات والوجهات والعروض والأسئلة والآراء والإعلانات من سجل موحّد مع سير نشر واضح.')}${cmsSubNav('content')}<section class="panel cms-content-toolbar"><div class="panel-body form-grid"><div class="field"><label>نوع المحتوى</label><select id="cms-content-type"><option value="">كل الأنواع</option>${options}</select></div><div class="field"><label>الحالة</label><select id="cms-content-status" ${trash ? 'disabled' : ''}><option value="">كل الحالات</option>${Object.entries(statuses).map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join('')}</select></div><div class="field"><label>بحث</label><input id="cms-content-search" type="search" placeholder="العنوان أو الرابط المختصر"></div><div class="field cms-toolbar-action">${trash ? '<a class="btn btn-outline" href="cms.php?section=content">المحتوى النشط</a>' : '<a class="btn btn-outline" href="cms.php?section=content&trash=1">سلة المحذوفات</a>'}${!trash ? '<button class="btn btn-primary" id="cms-content-add"><i class="bi bi-plus-lg"></i> إضافة محتوى</button>' : ''}</div></div></section><div class="cms-content-grid" id="cms-content-grid"></div>`;
+    host.innerHTML = `${dashTitle(trash ? 'سلة محذوفات المحتوى' : 'المحتوى الديناميكي', 'أدر المقالات والوجهات والعروض والأسئلة والآراء والإعلانات من سجل موحّد مع سير نشر واضح.')}${cmsSubNav('content')}<section class="panel cms-content-toolbar"><div class="panel-body form-grid"><div class="field"><label>نوع المحتوى</label><select id="cms-content-type"><option value="">كل الأنواع</option>${options}</select></div><div class="field"><label>الحالة</label><select id="cms-content-status" ${trash ? 'disabled' : ''}><option value="">كل الحالات</option>${Object.entries(statuses).map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join('')}</select></div><div class="field"><label>بحث</label><input id="cms-content-search" type="search" placeholder="العنوان أو الرابط المختصر"></div><div class="field cms-toolbar-action">${trash ? '<a class="btn btn-outline" href="cms.php?section=content">المحتوى النشط</a>' : '<a class="btn btn-outline" href="cms.php?section=content&trash=1">سلة المحذوفات</a>'}${!trash && canCmsPermission('cms.content.create') ? '<button class="btn btn-primary" id="cms-content-add"><i class="bi bi-plus-lg"></i> إضافة محتوى</button>' : ''}</div></div></section><div class="cms-content-grid" id="cms-content-grid"></div>`;
     ['#cms-content-type', '#cms-content-status', '#cms-content-search'].forEach((selector) => $(selector, host)?.addEventListener('input', render));
     $('#cms-content-add', host)?.addEventListener('click', () => openCmsContentEditor(null));
     render();
@@ -4751,33 +4784,56 @@ catch(error){showToast(error.message,'error');}}
   }
 
   async function renderCmsMediaSection(host, navigation) {
-    const [{ items: files }, { items: folders }] = await Promise.all([api('admin/cms/media'), api('admin/cms/media/folders')]);
+    const { items: folders } = await api('admin/cms/media/folders');
+    let files = [];
+    let pagination = { page: 1, page_size: 50, total: 0, pages: 1 };
     let search = '';
     let folderFilter = '';
+    let page = 1;
 
     const folderName = (id) => folders.find((f) => String(f.id) === String(id))?.name_ar || '';
     const renderGrid = () => {
-      const q = search.trim().toLocaleLowerCase('ar');
-      const filtered = files.filter((f) => {
-        if (folderFilter && String(f.folder_id || '') !== folderFilter) return false;
-        if (q && ![f.title_ar, f.original_name, f.alt_text_ar].join(' ').toLocaleLowerCase('ar').includes(q)) return false;
-        return true;
-      });
       const grid = $('#cms-media-grid', host);
       if (!grid) return;
-      grid.innerHTML = filtered.length ? filtered.map((f) => {
+      grid.innerHTML = files.length ? files.map((f) => {
         const url = cmsAssetUrl(f.path);
         const isImage = String(f.mime_type || '').startsWith('image/');
         const preview = isImage ? `<img src="${url}" alt="${esc(f.alt_text_ar || f.title_ar || '')}" loading="lazy">` : `<span class="cms-media-fileicon"><i class="bi ${String(f.mime_type || '').includes('pdf') ? 'bi-file-earmark-pdf' : (String(f.mime_type || '').startsWith('video/') ? 'bi-file-earmark-play' : 'bi-file-earmark')}"></i></span>`;
-        return `<figure class="cms-media-card" data-media-id="${f.id}"><div class="cms-media-thumb">${preview}</div><figcaption><b title="${esc(f.title_ar || f.original_name)}">${esc(f.title_ar || f.original_name)}</b><span class="muted">${cmsMediaTypeLabel(f.media_type)} · ${cmsFormatBytes(f.file_size)}${f.width ? ` · ${f.width}×${f.height}` : ''}${f.folder_id ? ` · ${esc(folderName(f.folder_id))}` : ''}</span><div class="cms-media-actions"><button class="btn btn-outline btn-sm" type="button" data-media-copy="${esc(url)}"><i class="bi bi-link-45deg"></i> نسخ الرابط</button><button class="btn btn-outline btn-sm" type="button" data-media-edit="${f.id}"><i class="bi bi-pencil"></i></button><button class="btn btn-danger-outline btn-sm" type="button" data-media-delete="${f.id}"><i class="bi bi-trash"></i></button></div></figcaption></figure>`;
-      }).join('') : empty('لا توجد ملفات مطابقة.');
+        return `<figure class="cms-media-card" data-media-id="${f.id}"><div class="cms-media-thumb">${preview}</div><figcaption><b title="${esc(f.title_ar || f.original_name)}">${esc(f.title_ar || f.original_name)}</b><span class="muted">${cmsMediaTypeLabel(f.media_type)} · ${cmsFormatBytes(f.file_size)}${f.width ? ` · ${f.width}×${f.height}` : ''}${f.folder_id ? ` · ${esc(folderName(f.folder_id))}` : ''}</span><div class="cms-media-actions"><button class="btn btn-outline btn-sm" type="button" data-media-copy="${esc(url)}"><i class="bi bi-link-45deg"></i> نسخ الرابط</button><button class="btn btn-outline btn-sm" type="button" data-media-usage="${f.id}">مواضع الاستخدام</button><button class="btn btn-outline btn-sm" type="button" data-media-edit="${f.id}"><i class="bi bi-pencil"></i></button><button class="btn btn-danger-outline btn-sm" type="button" data-media-delete="${f.id}"><i class="bi bi-trash"></i></button></div></figcaption></figure>`;
+      }).join('') : empty(pagination.total ? 'لا توجد ملفات في هذه الصفحة.' : 'لا توجد ملفات مطابقة.');
+      const pager = $('#cms-media-pagination', host);
+      if (pager) {
+        pager.innerHTML = `<div class="cms-toolbar"><span class="muted">${pagination.total ? `النتائج: ${pagination.total} · الصفحة ${pagination.page} من ${pagination.pages}` : 'لا توجد نتائج'}</span><button class="btn btn-outline btn-sm" type="button" data-media-page="prev" ${pagination.page <= 1 ? 'disabled' : ''}>السابق</button><button class="btn btn-outline btn-sm" type="button" data-media-page="next" ${pagination.page >= pagination.pages ? 'disabled' : ''}>التالي</button></div>`;
+        $$('[data-media-page]', pager).forEach((button) => button.addEventListener('click', async () => {
+          page += button.dataset.mediaPage === 'next' ? 1 : -1;
+          await loadFiles();
+        }));
+      }
       $$('[data-media-copy]', grid).forEach((btn) => btn.addEventListener('click', async () => { try { await navigator.clipboard.writeText(btn.dataset.mediaCopy); showToast('تم نسخ رابط الملف.', 'success'); } catch { showToast('تعذر النسخ، انسخ الرابط يدوياً: ' + btn.dataset.mediaCopy, 'info'); } }));
+      $$('[data-media-usage]', grid).forEach((btn) => btn.addEventListener('click', async () => {
+        try {
+          const result = await api(`admin/cms/media/${btn.dataset.mediaUsage}/usage`);
+          const usages = Array.isArray(result.usages) ? result.usages : [];
+          const list = usages.length ? `<ul class="cms-media-usage-list">${usages.map((usage) => `<li><strong>${esc(usage.source)}</strong><span>${esc(usage.label || `سجل رقم ${usage.id}`)}</span></li>`).join('')}</ul>` : empty('لم يُعثر على استخدام حالي لهذا الملف في سجلات CMS أو إصداراته.');
+          modal(`<h3>مواضع استخدام الملف</h3><p class="muted">${esc(result.media?.title_ar || result.media?.original_name || '')}</p>${list}`, 'cms-section-settings-dialog');
+        } catch (error) { showToast(error.message, 'error'); }
+      }));
       $$('[data-media-edit]', grid).forEach((btn) => btn.addEventListener('click', () => openMediaEdit(files.find((f) => String(f.id) === btn.dataset.mediaEdit))));
       $$('[data-media-delete]', grid).forEach((btn) => btn.addEventListener('click', async () => {
         const file = files.find((f) => String(f.id) === btn.dataset.mediaDelete);
-        if (!file || !await confirmDialog('سيتم حذف الملف نهائياً من المكتبة ومن الخادم. هل أنت متأكد؟')) return;
+        if (!file || !await confirmDialog('سيُحذف الملف نهائياً إذا لم يكن مستخدمًا في محتوى CMS. ستُرفض العملية تلقائيًا عند وجود مراجع. هل تريد المتابعة؟')) return;
         try { await api(`admin/cms/media/${file.id}`, { method: 'DELETE' }); showToast('تم حذف الملف.', 'success'); await renderCmsMediaSection(host, navigation); } catch (e) { showToast(e.message, 'error'); }
       }));
+    };
+
+    const loadFiles = async () => {
+      const params = new URLSearchParams({ page: String(page), page_size: '50' });
+      if (search.trim()) params.set('search', search.trim());
+      if (folderFilter) params.set('folder_id', folderFilter);
+      const result = await api(`admin/cms/media?${params.toString()}`);
+      files = Array.isArray(result.items) ? result.items : [];
+      pagination = result.pagination || { page, page_size: 50, total: files.length, pages: 1 };
+      renderGrid();
     };
 
     const openMediaEdit = (file) => {
@@ -4804,12 +4860,23 @@ catch(error){showToast(error.message,'error');}}
             <select id="cms-media-folder"><option value="">كل المجلدات</option>${folders.map((f) => `<option value="${f.id}">${esc(f.name_ar)} (${esc(f.files_count || 0)})</option>`).join('')}</select>
           </div>
           <div class="cms-media-grid" id="cms-media-grid"></div>
+          <div id="cms-media-pagination" aria-live="polite"></div>
         </div>
       </section>`;
 
-    renderGrid();
-    $('#cms-media-search', host)?.addEventListener('input', (e) => { search = e.target.value; renderGrid(); });
-    $('#cms-media-folder', host)?.addEventListener('change', (e) => { folderFilter = e.target.value; renderGrid(); });
+    await loadFiles();
+    let searchTimer;
+    $('#cms-media-search', host)?.addEventListener('input', (e) => {
+      search = e.target.value;
+      page = 1;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => loadFiles().catch((err) => showToast(err.message, 'error')), 250);
+    });
+    $('#cms-media-folder', host)?.addEventListener('change', (e) => {
+      folderFilter = e.target.value;
+      page = 1;
+      loadFiles().catch((err) => showToast(err.message, 'error'));
+    });
     $('#cms-media-upload', host)?.addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;

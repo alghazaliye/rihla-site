@@ -52,13 +52,17 @@ final class CmsContentService
         }
     }
 
-    private function assertManage(array $actor): void
+    private function assertPermission(array $actor, string $permission, array $legacy = []): void
     {
         $permissions = $actor['permissions'] ?? [];
-        if (!in_array('super_admin', $actor['roles'] ?? [], true)
-            && !array_intersect(['cms.content.manage', 'manage_settings'], $permissions)) {
-            Response::error('لا تملك صلاحية إدارة محتوى CMS.', 'FORBIDDEN', 403);
+        if (in_array('super_admin', $actor['roles'] ?? [], true)
+            || in_array('manage_settings', $permissions, true)
+            || in_array('cms.content.manage', $permissions, true)
+            || in_array($permission, $permissions, true)
+            || array_intersect($legacy, $permissions)) {
+            return;
         }
+        Response::error('لا تملك الصلاحية المطلوبة لإجراء هذه العملية.', 'FORBIDDEN', 403);
     }
 
     public function listAdmin(array $actor, ?string $type = null, ?string $status = null, ?string $language = null, string $search = ''): array
@@ -86,8 +90,11 @@ final class CmsContentService
             $params['language'] = mb_substr(trim($language), 0, 12);
         }
         if (trim($search) !== '') {
-            $where[] = '(title LIKE :search OR slug LIKE :search OR excerpt LIKE :search)';
-            $params['search'] = '%' . mb_substr(trim($search), 0, 100) . '%';
+            $where[] = '(title LIKE :search_title OR slug LIKE :search_slug OR excerpt LIKE :search_excerpt)';
+            $searchValue = '%' . mb_substr(trim($search), 0, 100) . '%';
+            $params['search_title'] = $searchValue;
+            $params['search_slug'] = $searchValue;
+            $params['search_excerpt'] = $searchValue;
         }
         $page = max(1, $page);
         $pageSize = max(1, min(100, $pageSize));
@@ -123,8 +130,11 @@ final class CmsContentService
 
     public function create(array $actor, array $input): array
     {
-        $this->assertManage($actor);
+        $this->assertPermission($actor, 'cms.content.create');
         $data = $this->normalize($input);
+        if ($data['status'] !== 'draft') {
+            Response::error('يجب إنشاء المحتوى كمسودة ثم إرساله للمراجعة.', 'WORKFLOW_REQUIRED', 422);
+        }
         $data['created_by'] = (int) ($actor['id'] ?? 0) ?: null;
         $data['updated_by'] = $data['created_by'];
         return $this->database->transaction(function (PDO $pdo) use ($actor, $data): array {
@@ -139,15 +149,20 @@ final class CmsContentService
 
     public function update(array $actor, int $id, array $input): array
     {
-        $this->assertManage($actor);
+        $this->assertPermission($actor, 'cms.content.edit');
         $old = $this->getById($id);
         if (!$old) Response::error('عنصر المحتوى غير موجود.', 'NOT_FOUND', 404);
+        if (array_key_exists('status', $input) && (string) $input['status'] !== (string) $old['status']) {
+            Response::error('لا يمكن تغيير حالة النشر من مسار التعديل. استخدم مسار سير العمل.', 'WORKFLOW_REQUIRED', 422);
+        }
         $data = $this->normalize($input, $old);
+        $data['status'] = (string) $old['status'];
         $data['id'] = $id;
         $data['updated_by'] = (int) ($actor['id'] ?? 0) ?: null;
         $data['status_publish'] = $data['status'];
+        $data['status_unpublish'] = $data['status'];
         return $this->database->transaction(function (PDO $pdo) use ($actor, $id, $old, $data): array {
-            $stmt = $pdo->prepare("UPDATE cms_content_items SET content_type=:content_type, language_code=:language_code, slug=:slug, title=:title, excerpt=:excerpt, content_json=:content_json, status=:status, seo_title=:seo_title, seo_description=:seo_description, seo_keywords=:seo_keywords, canonical_url=:canonical_url, og_image=:og_image, starts_at=:starts_at, ends_at=:ends_at, sort_order=:sort_order, updated_by=:updated_by, published_at=CASE WHEN :status_publish = 'published' AND published_at IS NULL THEN NOW() WHEN :status_publish <> 'published' THEN NULL ELSE published_at END WHERE id=:id");
+            $stmt = $pdo->prepare("UPDATE cms_content_items SET content_type=:content_type, language_code=:language_code, slug=:slug, title=:title, excerpt=:excerpt, content_json=:content_json, status=:status, seo_title=:seo_title, seo_description=:seo_description, seo_keywords=:seo_keywords, canonical_url=:canonical_url, og_image=:og_image, starts_at=:starts_at, ends_at=:ends_at, sort_order=:sort_order, updated_by=:updated_by, published_at=CASE WHEN :status_publish = 'published' AND published_at IS NULL THEN NOW() WHEN :status_unpublish <> 'published' THEN NULL ELSE published_at END WHERE id=:id");
             $stmt->execute($data);
             $this->saveVersion($id, $data, $data['status'], 'تعديل المحتوى', $data['updated_by']);
             $this->audit($actor, 'cms_content_updated', $id, ['status' => $old['status']], ['status' => $data['status']]);
@@ -157,14 +172,21 @@ final class CmsContentService
 
     public function changeStatus(array $actor, int $id, string $status): array
     {
-        $this->assertManage($actor);
         $this->validateStatus($status);
         $item = $this->getById($id);
         if (!$item) Response::error('عنصر المحتوى غير موجود.', 'NOT_FOUND', 404);
+        if ($item['status'] === $status) return $item;
         $allowed = ['draft' => ['review', 'archived'], 'review' => ['draft', 'approved'], 'approved' => ['draft', 'published'], 'published' => ['archived', 'draft'], 'archived' => ['draft']];
         if ($item['status'] !== $status && !in_array($status, $allowed[$item['status']] ?? [], true)) {
             Response::error('انتقال حالة المحتوى غير مسموح. التسلسل: مسودة ← مراجعة ← موافقة ← منشور.', 'WORKFLOW_INVALID', 422);
         }
+        $transitionPermission = match ($item['status'] . '>' . $status) {
+            'draft>review' => 'cms.content.submit',
+            'review>approved' => 'cms.content.approve',
+            'approved>published', 'published>archived', 'published>draft' => 'cms.content.publish',
+            default => 'cms.content.edit',
+        };
+        $this->assertPermission($actor, $transitionPermission);
         return $this->database->transaction(function (PDO $pdo) use ($actor, $id, $item, $status): array {
             $stmt = $pdo->prepare("UPDATE cms_content_items SET status=:status, published_at=CASE WHEN :published = 'published' THEN COALESCE(published_at, NOW()) ELSE NULL END, updated_by=:updated_by WHERE id=:id");
             $stmt->execute(['status' => $status, 'published' => $status, 'updated_by' => (int) ($actor['id'] ?? 0) ?: null, 'id' => $id]);
@@ -176,7 +198,7 @@ final class CmsContentService
 
     public function delete(array $actor, int $id): bool
     {
-        $this->assertManage($actor);
+        $this->assertPermission($actor, 'cms.content.delete');
         return $this->database->transaction(function (PDO $pdo) use ($actor, $id): bool {
             $stmt = $pdo->prepare('UPDATE cms_content_items SET deleted_at = NOW(), updated_by = :updated_by WHERE id = :id AND deleted_at IS NULL');
             $stmt->execute(['updated_by' => (int) ($actor['id'] ?? 0) ?: null, 'id' => $id]);
@@ -187,7 +209,7 @@ final class CmsContentService
 
     public function restore(array $actor, int $id): array
     {
-        $this->assertManage($actor);
+        $this->assertPermission($actor, 'cms.content.delete');
         return $this->database->transaction(function (PDO $pdo) use ($actor, $id): array {
             $stmt = $pdo->prepare('UPDATE cms_content_items SET deleted_at = NULL, updated_by = :updated_by WHERE id = :id AND deleted_at IS NOT NULL');
             $stmt->execute(['updated_by' => (int) ($actor['id'] ?? 0) ?: null, 'id' => $id]);
@@ -214,32 +236,45 @@ final class CmsContentService
 
     public function restoreVersion(array $actor, int $versionId): array
     {
-        $this->assertManage($actor);
+        $this->assertPermission($actor, 'cms.content.edit');
         $stmt = $this->database->pdo()->prepare('SELECT v.*, i.deleted_at FROM cms_content_versions v JOIN cms_content_items i ON i.id = v.content_id WHERE v.id = :id LIMIT 1');
         $stmt->execute(['id' => $versionId]);
         $version = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$version) Response::error('نسخة المحتوى غير موجودة.', 'NOT_FOUND', 404);
+        if ($version['deleted_at'] !== null) Response::error('استعد المحتوى من سلة المحذوفات قبل استعادة إصداراته.', 'CONTENT_DELETED', 409);
+        $id = (int) $version['content_id'];
+        $old = $this->getById($id);
+        if (!$old) Response::error('عنصر المحتوى غير موجود.', 'NOT_FOUND', 404);
         $snapshot = json_decode((string) $version['snapshot_json'], true) ?: [];
         $content = $snapshot['content'] ?? [];
         if (!$content && isset($snapshot['content_json'])) $content = json_decode((string) $snapshot['content_json'], true) ?: [];
-        $data = [
+        $data = $this->normalize([
             'content_type' => $snapshot['content_type'] ?? 'article',
             'language_code' => $snapshot['language_code'] ?? 'ar',
             'slug' => $snapshot['slug'] ?? '',
             'title' => $snapshot['title'] ?? '',
-            'excerpt' => $snapshot['excerpt'] ?? null,
+            'excerpt' => $snapshot['excerpt'] ?? '',
             'content' => $content,
             'status' => 'draft',
-            'seo_title' => $snapshot['seo_title'] ?? null,
-            'seo_description' => $snapshot['seo_description'] ?? null,
-            'seo_keywords' => $snapshot['seo_keywords'] ?? null,
-            'canonical_url' => $snapshot['canonical_url'] ?? null,
-            'og_image' => $snapshot['og_image'] ?? null,
-            'starts_at' => $snapshot['starts_at'] ?? null,
-            'ends_at' => $snapshot['ends_at'] ?? null,
+            'seo_title' => $snapshot['seo_title'] ?? '',
+            'seo_description' => $snapshot['seo_description'] ?? '',
+            'seo_keywords' => $snapshot['seo_keywords'] ?? '',
+            'canonical_url' => $snapshot['canonical_url'] ?? '',
+            'og_image' => $snapshot['og_image'] ?? '',
+            'starts_at' => $snapshot['starts_at'] ?? '',
+            'ends_at' => $snapshot['ends_at'] ?? '',
             'sort_order' => $snapshot['sort_order'] ?? 0,
-        ];
-        return $this->update($actor, (int) $version['content_id'], $data);
+        ]);
+        $data['updated_by'] = (int) ($actor['id'] ?? 0) ?: null;
+        return $this->database->transaction(function (PDO $pdo) use ($actor, $id, $old, $data, $versionId): array {
+            $update = $pdo->prepare("UPDATE cms_content_items SET content_type=:content_type, language_code=:language_code, slug=:slug, title=:title, excerpt=:excerpt, content_json=:content_json, status='draft', seo_title=:seo_title, seo_description=:seo_description, seo_keywords=:seo_keywords, canonical_url=:canonical_url, og_image=:og_image, starts_at=:starts_at, ends_at=:ends_at, sort_order=:sort_order, published_at=NULL, updated_by=:updated_by WHERE id=:id AND deleted_at IS NULL");
+            $parameters = $data;
+            unset($parameters['status']);
+            $update->execute([...$parameters, 'id' => $id]);
+            $this->saveVersion($id, $data, 'draft', 'استعادة إصدار سابق كمسودة', $data['updated_by']);
+            $this->audit($actor, 'cms_content_version_restored', $id, ['status' => $old['status']], ['status' => 'draft', 'version_id' => $versionId]);
+            return $this->getById($id) ?? [];
+        });
     }
 
     public function getById(int $id): ?array

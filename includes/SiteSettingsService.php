@@ -10,65 +10,23 @@ final class SiteSettingsService
 {
     public function __construct(private Database $database)
     {
-        // تشغيل DDL فقط عند الحاجة الفعلية (فحص خفيف بدل DDL في كل طلب).
         if (!$this->schemaReady()) {
-            $this->ensureTable();
+            throw new \RuntimeException('مخطط إعدادات الموقع غير جاهز. شغّل الترحيل database/migrations/20261226_21_site_settings_schema.sql.');
         }
     }
 
-    /** فحص خفيف: يتأكد من وجود الجدول والعمود والصف الافتراضي قبل تشغيل أي DDL. */
+    /** تحقق للقراءة فقط من الجداول والأعمدة والصف الأساسي. */
     private function schemaReady(): bool
     {
-        static $ready = false;
-        static $checked = false;
-        if ($checked) {
-            return $ready;
-        }
-        $checked = true;
         try {
             $row = $this->database->pdo()
                 ->query("SELECT default_language_code FROM site_settings WHERE id = 1 LIMIT 1")
                 ->fetch();
-            $this->database->pdo()->query("SELECT 1 FROM site_identity_translations LIMIT 1");
-            $ready = is_array($row);
+            $this->database->pdo()->query('SELECT 1 FROM site_identity_translations LIMIT 1');
+            return is_array($row);
         } catch (\Throwable) {
-            $ready = false;
+            return false;
         }
-        return $ready;
-    }
-
-    private function ensureTable(): void
-    {
-        $this->database->pdo()->exec("CREATE TABLE IF NOT EXISTS site_settings (id TINYINT UNSIGNED NOT NULL PRIMARY KEY, site_name_ar VARCHAR(180) NOT NULL, tagline_ar VARCHAR(255) NULL, logo_path VARCHAR(255) NULL, icon_path VARCHAR(255) NULL, footer_text_ar VARCHAR(255) NOT NULL, password_policy ENUM('normal','medium','complex','numeric','optional') NOT NULL DEFAULT 'medium', password_min_length TINYINT UNSIGNED NOT NULL DEFAULT 10, updated_by BIGINT UNSIGNED NULL, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, CONSTRAINT chk_site_password_min_length CHECK (password_min_length BETWEEN 0 AND 64)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-        try {
-            $this->database->pdo()->exec("ALTER TABLE site_settings ADD COLUMN default_language_code VARCHAR(16) NULL");
-        } catch (\Throwable) {
-        }
-        try {
-            $this->database->pdo()->exec("ALTER TABLE site_settings ADD COLUMN password_min_length TINYINT UNSIGNED NOT NULL DEFAULT 10");
-        } catch (\Throwable) {
-        }
-        try {
-            $this->database->pdo()->exec("ALTER TABLE site_settings MODIFY COLUMN password_policy ENUM('normal','medium','complex','numeric','optional') NOT NULL DEFAULT 'medium'");
-        } catch (\Throwable) {
-        }
-        try {
-            $this->database->pdo()->exec("ALTER TABLE site_settings DROP CONSTRAINT chk_site_password_min_length");
-        } catch (\Throwable) {
-        }
-        try {
-            $this->database->pdo()->exec("ALTER TABLE site_settings ADD CONSTRAINT chk_site_password_min_length CHECK (password_min_length BETWEEN 0 AND 64)");
-        } catch (\Throwable) {
-        }
-        try {
-            $this->database->pdo()->exec("CREATE TABLE IF NOT EXISTS site_identity_translations (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, site_id TINYINT UNSIGNED NOT NULL DEFAULT 1, language_id SMALLINT UNSIGNED NOT NULL, site_name VARCHAR(180) NOT NULL, tagline VARCHAR(255) NULL, footer_text VARCHAR(255) NOT NULL, updated_by BIGINT UNSIGNED NULL, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, UNIQUE KEY uq_site_identity_language (site_id, language_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-        } catch (\Throwable) {
-        }
-        try {
-            $this->database->pdo()->exec("UPDATE site_settings SET default_language_code = COALESCE(default_language_code, 'ar') WHERE id = 1");
-        } catch (\Throwable) {
-        }
-        $this->database->pdo()->exec("INSERT IGNORE INTO site_settings (id, site_name_ar, tagline_ar, logo_path, icon_path, footer_text_ar, password_policy, default_language_code) VALUES (1, 'هيّا نسافر', 'لا تلف.. قارن واحجز!', 'uploads/site/haya-nusafir-logo.png', 'uploads/site/icon.png', '© " . date('Y') . " هيّا نسافر', 'medium', 'ar')");
     }
 
     /** @return array<string, mixed> */

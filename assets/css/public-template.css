@@ -110,6 +110,10 @@
 /* Final mobile navigation and Bootstrap action polish */
 .rihla-public .public-header-actions{display:flex;align-items:center;gap:8px;flex-wrap:nowrap}.rihla-public .public-header-actions>*{flex:0 0 auto}.rihla-public .public-theme-toggle,.rihla-public .nav-toggle,.rihla-public .nav-account{display:grid;place-items:center;min-width:40px;min-height:40px}.rihla-public .public-mobile-drawer{position:fixed;top:0;right:0;bottom:0;z-index:100;width:min(86vw,360px);max-width:100%;overflow-y:auto;overscroll-behavior:contain;background:#fff;box-shadow:-18px 0 42px rgb(11 45 93/.22);transform:translateX(105%);visibility:hidden;transition:transform .25s ease,visibility .25s ease}.rihla-public .public-mobile-drawer.open{transform:translateX(0);visibility:visible}.rihla-public .public-mobile-drawer-backdrop{position:fixed;inset:0;z-index:99;background:rgb(8 24 40/.56);opacity:0;visibility:hidden;transition:opacity .25s ease,visibility .25s ease}.rihla-public .public-mobile-drawer-backdrop.open{opacity:1;visibility:visible}.rihla-public .public-mobile-drawer-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:76px;padding:16px 18px;color:#fff}.rihla-public .public-mobile-drawer-head .close{display:grid;place-items:center;width:36px;height:36px;border:1px solid rgb(255 255 255/.25);border-radius:10px;background:rgb(255 255 255/.12);color:#fff;cursor:pointer}.rihla-public .public-mobile-link,.rihla-public .public-mobile-account-button{display:flex;align-items:center;gap:11px;width:calc(100% - 24px);margin:6px 12px;padding:13px 14px;border:1px solid transparent;border-radius:13px;text-decoration:none;font-weight:800}.rihla-public .public-mobile-link i,.rihla-public .public-mobile-account-button i{width:22px;text-align:center}.rihla-public .public-mobile-account-button{justify-content:center;background:#f8fbfd}.rihla-public .btn,.rihla-public .search-btn,.rihla-public .approved-book,.rihla-public .public-outline{border-radius:12px;font-weight:800;transition:transform .18s ease,box-shadow .18s ease,background .18s ease}.rihla-public .btn:focus-visible,.rihla-public .search-btn:focus-visible,.rihla-public .approved-book:focus-visible{outline:3px solid rgb(0 123 255/.28);outline-offset:2px}.rihla-public .search-btn{min-width:118px}.rihla-public .approved-book{min-width:130px}.rihla-public .approved-card-footer{align-items:center}.rihla-public .approved-price{letter-spacing:-.02em}@media(max-width:700px){.rihla-public .nav-links{display:none}.rihla-public .nav-toggle{display:grid}.rihla-public .nav-container{padding:11px 14px}.rihla-public .brand-icon{width:39px;height:39px}.rihla-public .brand{font-size:1.03rem}.rihla-public .public-theme-toggle{width:38px;height:38px;min-width:38px;min-height:38px}.rihla-public .search-grid{grid-template-columns:1fr;grid-template-areas:"from" "swap" "to" "date" "type" "btn";gap:11px}.rihla-public .field-swap{padding:0}.rihla-public .swap-btn{width:38px;height:38px}.rihla-public .field-btn .search-btn{width:100%}.rihla-public .trip-grid{grid-template-columns:1fr;gap:15px}.rihla-public .approved-route{gap:8px}.rihla-public .approved-route-connector{min-width:42px;flex-basis:42px}.rihla-public .approved-card-footer{flex-wrap:wrap}.rihla-public .approved-book{flex:1;min-width:120px}.rihla-public .footer-grid{grid-template-columns:1fr;gap:22px}}
 @media(max-width:380px){.rihla-public .nav-container{gap:7px}.rihla-public .brand{min-width:0}.rihla-public .brand-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rihla-public .public-header-actions{gap:5px}.rihla-public .public-theme-toggle,.rihla-public .nav-toggle{width:35px;height:35px;min-width:35px;min-height:35px}.rihla-public .approved-card-body{padding:14px}.rihla-public .approved-city{font-size:1.04rem}.rihla-public .approved-time-value{font-size:.82rem}}
+
+/* Searchable city pickers: positioned above neighboring fields, with no overflow clipping. */
+.rihla-public .search-grid{position:relative;overflow:visible}.rihla-public .search-field{min-width:0}.rihla-public .city-picker{position:relative;z-index:1;width:100%;direction:inherit}.rihla-public .city-picker.is-open{z-index:60}.rihla-public .city-picker-trigger{display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:start;cursor:pointer}.rihla-public .city-picker-trigger>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rihla-public .city-picker-trigger>i{flex:0 0 auto;color:var(--pub-n500);transition:transform .18s ease}.rihla-public .city-picker.is-open .city-picker-trigger>i{transform:rotate(180deg)}.rihla-public .city-picker-trigger:disabled{cursor:not-allowed;opacity:.65}.rihla-public .city-picker-menu{position:absolute;top:calc(100% + 7px);right:0;left:0;z-index:70;display:flex;max-height:min(390px,60vh);flex-direction:column;overflow:hidden;border:1px solid var(--pub-n200);border-radius:14px;background:#fff;box-shadow:0 18px 38px rgb(11 45 93/.2)}.rihla-public .city-picker-menu[hidden]{display:none}.rihla-public .city-picker-search-wrap{position:relative;display:block;flex:0 0 auto;margin:10px;padding:0}.rihla-public .city-picker-search-wrap>i{position:absolute;top:50%;right:13px;color:var(--pub-n500);transform:translateY(-50%);pointer-events:none}.rihla-public .city-picker-search{width:100%;min-height:42px;padding:9px 38px 9px 12px;border:1px solid var(--pub-n200);border-radius:10px;background:var(--pub-n50);color:var(--pub-n800);outline:none}.rihla-public .city-picker-search:focus{border-color:var(--pub-primary-light);box-shadow:0 0 0 3px rgb(0 123 255/.13)}.rihla-public .city-picker-options{min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 7px 8px}.rihla-public .city-picker-group-title{position:sticky;top:0;z-index:1;padding:8px 10px;background:#f4f8fb;color:var(--pub-n500);font-size:.74rem;font-weight:800}.rihla-public .city-picker-option{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:10px;border:0;border-radius:9px;background:transparent;color:var(--pub-n800);text-align:start;cursor:pointer}.rihla-public .city-picker-option:hover,.rihla-public .city-picker-option:focus-visible{background:var(--pub-soft);color:var(--pub-primary);outline:none}.rihla-public .city-picker-option[aria-selected="true"]{background:var(--pub-soft);color:var(--pub-primary);font-weight:800}.rihla-public .city-picker-option small{flex:0 0 auto;color:var(--pub-n500);font-size:.72rem}.rihla-public .city-picker-empty{margin:0;padding:16px 12px;color:var(--pub-n500);font-size:.85rem;text-align:center}.rihla-public .city-picker-empty[hidden]{display:none}.public-dark .rihla-public .city-picker-menu{border-color:#375064;background:#122536}.public-dark .rihla-public .city-picker-search{border-color:#375064;background:#0d1c2a;color:#e1ebf2}.public-dark .rihla-public .city-picker-group-title{background:#17344b;color:#b5c5d1}.public-dark .rihla-public .city-picker-option{color:#e1ebf2}.public-dark .rihla-public .city-picker-option:hover,.public-dark .rihla-public .city-picker-option:focus-visible,.public-dark .rihla-public .city-picker-option[aria-selected="true"]{background:#17344b;color:#8ed4f5}.public-dark .rihla-public .city-picker-option small{color:#9ab0c1}
+@media(max-width:700px){.rihla-public .city-picker-menu{max-height:min(340px,55vh)}.rihla-public .city-picker-option{min-height:44px}}
 .public-dark .rihla-public .public-mobile-drawer{background:#102130;border-color:#263c4f}.public-dark .rihla-public .public-mobile-drawer-head{border-bottom:1px solid #263c4f}
 
 /* Header and drawer refinement: liquid glass navigation, touch-safe and RTL/LTR aware. */
@@ -567,3 +571,120 @@ body.mobile-nav-open{overflow:hidden;touch-action:none}
 .rihla-public .cms-home-card .public-outline{min-height:auto;margin-top:auto;padding:7px 12px;border:1px solid var(--pub-primary);border-radius:8px;color:var(--pub-primary);font-size:.78rem;text-decoration:none}
 .rihla-public .cms-home-card .public-outline:hover{background:var(--pub-primary);color:#fff}
 .rihla-public .dynamic-content-page{max-width:900px}.rihla-public .dynamic-content-image{margin:0 0 24px;overflow:hidden;border-radius:18px;background:var(--pub-n100)}.rihla-public .dynamic-content-image img{display:block;width:100%;max-height:460px;object-fit:cover}.rihla-public .dynamic-content-body{font-size:1rem;line-height:2}.rihla-public .dynamic-content-cta{margin:24px 0 0;text-align:center}
+
+
+/* تصميم مخصص لصفحات المعلومات العامة الثلاث؛ تبقى بقية صفحات CMS دون تغيير. */
+.rihla-public .inner-page.cms-page-about,
+.rihla-public .inner-page.cms-page-contact,
+.rihla-public .inner-page.cms-page-privacy{width:min(1120px,100%);margin-inline:auto;padding:clamp(30px,5vw,58px) clamp(14px,3vw,28px) 72px;gap:22px}
+.rihla-public .cms-page-about .cms-hero,
+.rihla-public .cms-page-contact .cms-hero,
+.rihla-public .cms-page-privacy .cms-hero{min-height:230px;display:grid;align-items:center;padding:clamp(38px,6vw,66px) clamp(20px,5vw,42px);border:1px solid rgb(255 255 255/.12);border-radius:26px;box-shadow:0 22px 54px rgb(11 45 93/.16)}
+.rihla-public .cms-page-about .cms-hero:after,
+.rihla-public .cms-page-contact .cms-hero:after,
+.rihla-public .cms-page-privacy .cms-hero:after{content:"";position:absolute;right:-64px;bottom:-130px;width:300px;height:300px;border:1px solid rgb(255 255 255/.1);border-radius:50%;box-shadow:0 0 0 28px rgb(255 255 255/.035),0 0 0 58px rgb(255 255 255/.025)}
+.rihla-public .cms-page-about .cms-hero .cms-section-title,
+.rihla-public .cms-page-contact .cms-hero .cms-section-title,
+.rihla-public .cms-page-privacy .cms-hero .cms-section-title{margin:0;color:var(--cms-hero-color,#fff)!important;font-size:clamp(1.8rem,4.7vw,2.7rem);line-height:1.3;letter-spacing:-.035em}
+.rihla-public .cms-page-about .cms-hero-text,
+.rihla-public .cms-page-contact .cms-hero-text,
+.rihla-public .cms-page-privacy .cms-hero-text{max-width:680px;font-size:clamp(.98rem,2vw,1.08rem);line-height:2}
+.rihla-public .cms-page-about .cms-text,
+.rihla-public .cms-page-privacy .cms-text{width:min(900px,100%);margin-inline:auto}
+.rihla-public .cms-page-about .cms-text .public-copy,
+.rihla-public .cms-page-privacy .cms-text .public-copy{padding:clamp(22px,4vw,34px);border:1px solid var(--pub-n100);border-radius:20px;background:linear-gradient(145deg,#fff,#f7fbfd);box-shadow:0 12px 30px rgb(11 45 93/.06);font-size:1rem;line-height:2.05;text-align:start}
+.rihla-public .cms-page-about .cms-services,
+.rihla-public .cms-page-privacy .cms-services{padding:clamp(20px,3vw,30px);border-radius:22px}
+.rihla-public .cms-page-about .cms-services-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:14px}
+.rihla-public .cms-page-about .cms-service-card,
+.rihla-public .cms-page-privacy .cms-service-card{min-height:180px;align-content:start;padding:22px;border-radius:18px;background:linear-gradient(155deg,#fff,#f6fafc);box-shadow:0 8px 20px rgb(11 45 93/.045)}
+.rihla-public .cms-page-about .cms-service-card>i,
+.rihla-public .cms-page-privacy .cms-service-card>i{width:48px;height:48px;border-radius:15px;background:linear-gradient(145deg,#e9f5ff,#e6f8f5);color:var(--pub-primary-light)}
+.rihla-public .cms-page-contact .cms-contact{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:18px;align-items:start;padding:clamp(18px,3vw,30px);border-radius:22px}
+.rihla-public .cms-page-contact .cms-contact>.cms-section-title,
+.rihla-public .cms-page-contact .cms-contact>.public-copy{grid-column:1/-1}
+.rihla-public .cms-page-contact .cms-contact>.cms-section-title{margin-bottom:0}
+.rihla-public .cms-page-contact .cms-contact>.public-copy{margin:0;padding:0;border:0;background:transparent;box-shadow:none;line-height:1.9}
+.rihla-public .cms-page-contact .cms-contact>.public-contact-grid{grid-column:1;grid-template-columns:1fr;gap:12px;margin:0}
+.rihla-public .cms-page-contact .cms-contact>.public-contact-form-wrap{grid-column:2;grid-row:3 / span 2;margin:0;padding:clamp(18px,3vw,26px);border-radius:18px}
+.rihla-public .cms-page-contact .public-contact{min-height:132px;padding:18px;border-radius:16px}
+.rihla-public .cms-page-contact .public-contact-form .field label{text-align:start}
+.rihla-public .cms-page-privacy .cms-services-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.rihla-public .cms-page-privacy .cms-service-card{min-height:150px}
+.rihla-public .cms-page-privacy .cms-faq{padding:clamp(20px,3vw,30px);border-radius:22px}
+.rihla-public .cms-page-privacy .cms-faq-item{border-radius:15px;background:var(--pub-n50)}
+.rihla-public .cms-page-privacy .cms-faq-item>summary{min-height:54px;text-align:start}
+.rihla-public .cms-page-privacy .cms-faq-answer{padding-inline:18px;line-height:1.95;text-align:start}
+.public-dark .rihla-public .cms-page-about .cms-text .public-copy,
+.public-dark .rihla-public .cms-page-privacy .cms-text .public-copy,
+.public-dark .rihla-public .cms-page-about .cms-service-card,
+.public-dark .rihla-public .cms-page-privacy .cms-service-card{background:linear-gradient(145deg,#122536,#102130);border-color:#263c4f;color:#d9e6ee;box-shadow:none}
+.public-dark .rihla-public .cms-page-contact .cms-contact>.public-copy{background:transparent;border:0;color:#b5c5d1}
+.public-dark .rihla-public .cms-page-contact .cms-contact>.public-contact-form-wrap{background:#122536;border-color:#263c4f}
+.public-dark .rihla-public .cms-page-contact .public-contact{background:#122536;border-color:#263c4f}
+.public-dark .rihla-public .cms-page-privacy .cms-faq-item{background:#102130;border-color:#263c4f}
+@media(max-width:760px){
+  .rihla-public .cms-page-contact .cms-contact{grid-template-columns:1fr}
+  .rihla-public .cms-page-contact .cms-contact>.public-contact-grid,
+  .rihla-public .cms-page-contact .cms-contact>.public-contact-form-wrap{grid-column:1;grid-row:auto}
+  .rihla-public .cms-page-contact .cms-contact>.public-contact-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:575px){
+  .rihla-public .inner-page.cms-page-about,
+  .rihla-public .inner-page.cms-page-contact,
+  .rihla-public .inner-page.cms-page-privacy{padding:26px 13px 48px;gap:16px}
+  .rihla-public .cms-page-about .cms-hero,
+  .rihla-public .cms-page-contact .cms-hero,
+  .rihla-public .cms-page-privacy .cms-hero{min-height:205px;padding:36px 18px;border-radius:21px}
+  .rihla-public .cms-page-about .cms-text .public-copy,
+  .rihla-public .cms-page-privacy .cms-text .public-copy{padding:20px 17px;border-radius:16px;font-size:.95rem}
+  .rihla-public .cms-page-about .cms-services,
+  .rihla-public .cms-page-privacy .cms-services,
+  .rihla-public .cms-page-privacy .cms-faq{padding:18px 15px;border-radius:17px}
+  .rihla-public .cms-page-privacy .cms-services-grid{grid-template-columns:1fr}
+  .rihla-public .cms-page-contact .cms-contact{gap:14px;padding:18px 15px}
+  .rihla-public .cms-page-contact .cms-contact>.public-contact-grid{grid-template-columns:1fr}
+}
+
+/* Loading state shown while a public CMS page is changing; prevents stale fallback copy from flashing. */
+.cms-route-loading{min-height:52vh;display:grid;place-content:center;justify-items:center;gap:12px;padding:32px 20px;background:var(--pub-n50,#f8fafc);color:var(--pub-n700,#334155);text-align:center}
+.cms-route-loading p{margin:0;font-size:.95rem;font-weight:800}
+.cms-route-spinner{width:38px;height:38px;border:3px solid var(--pub-n200,#dbe5ee);border-top-color:var(--pub-primary-light,#007BFF);border-radius:50%;animation:cms-route-spin .72s linear infinite}
+.public-dark .cms-route-loading{background:#0b1724;color:#e1ebf2}
+.public-dark .cms-route-spinner{border-color:#263c4f;border-top-color:#4FD1C5}
+@keyframes cms-route-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.cms-route-spinner{animation:none;border-top-color:var(--pub-primary-light,#007BFF)}}
+
+
+/* Keep the mobile navigation drawer above its backdrop so menu links receive taps. */
+.rihla-public .public-mobile-drawer{z-index:101}
+.rihla-public .public-mobile-drawer-backdrop{z-index:100}
+
+/* Contact page: keep the form primary and disclose approved social links on demand. */
+.rihla-public .cms-page-contact .cms-contact{display:flex;flex-direction:column;align-items:center;gap:18px}
+.rihla-public .cms-page-contact .cms-contact>.public-contact-form-wrap{width:min(860px,100%);margin:0;padding:clamp(20px,4vw,34px);border:1px solid var(--pub-n100,#e5edf3);border-radius:22px;background:linear-gradient(150deg,#fff,#f7fbfd);box-shadow:0 16px 38px rgb(11 45 93/.075)}
+.rihla-public .cms-page-contact .contact-form-head{margin-bottom:22px;text-align:start}
+.rihla-public .cms-page-contact .contact-form-head h1{margin:0 0 8px;color:var(--pub-n900,#102a43);font-size:clamp(1.35rem,3vw,1.8rem);font-weight:800}
+.rihla-public .cms-page-contact .contact-form-head p{margin:0;color:var(--pub-n600,#52667a);line-height:1.8}
+.rihla-public .cms-page-contact .public-contact-form .field label{text-align:start}
+.rihla-public .cms-page-contact .contact-social{width:min(860px,100%);display:grid;gap:12px}
+.rihla-public .cms-page-contact .contact-social-toggle{width:max-content;min-width:210px;min-height:48px;justify-self:start;display:flex;align-items:center;justify-content:center;gap:10px;padding:11px 18px;border:1px solid var(--pub-n200,#d8e3eb);border-radius:14px;background:#fff;color:var(--pub-n800,#193b57);font:inherit;font-weight:750;cursor:pointer;transition:background .18s ease,border-color .18s ease,transform .18s ease}
+.rihla-public .cms-page-contact .contact-social-toggle:hover{border-color:var(--pub-primary-light,#1688d4);background:#f3faff;transform:translateY(-1px)}
+.rihla-public .cms-page-contact .contact-social-toggle[aria-expanded="true"] .contact-social-chevron{transform:rotate(180deg)}
+.rihla-public .cms-page-contact .contact-social-chevron{transition:transform .18s ease}
+.rihla-public .cms-page-contact .contact-social-links{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;padding:16px;border:1px solid var(--pub-n100,#e5edf3);border-radius:16px;background:#fff}
+.rihla-public .cms-page-contact .contact-social-links[hidden]{display:none}
+.rihla-public .cms-page-contact .contact-social-link{display:inline-flex;align-items:center;gap:9px;padding:11px 16px;border:1px solid var(--pub-n100,#e5edf3);border-radius:12px;color:var(--pub-primary-dark,#0869a8);font-weight:700;text-decoration:none}
+.rihla-public .cms-page-contact .contact-social-link:hover{background:#f1f8fd}
+.rihla-public .cms-page-contact .contact-social-empty{width:100%;margin:0;color:var(--pub-n600,#52667a);text-align:center;line-height:1.8}
+.public-dark .rihla-public .cms-page-contact .cms-contact>.public-contact-form-wrap,
+.public-dark .rihla-public .cms-page-contact .contact-social-toggle,
+.public-dark .rihla-public .cms-page-contact .contact-social-links{border-color:#263c4f;background:#122536;color:#d9e6ee;box-shadow:none}
+.public-dark .rihla-public .cms-page-contact .contact-form-head h1{color:#e7f0f6}
+.public-dark .rihla-public .cms-page-contact .contact-form-head p,
+.public-dark .rihla-public .cms-page-contact .contact-social-empty{color:#b5c5d1}
+@media(max-width:575px){
+  .rihla-public .cms-page-contact .cms-contact{gap:14px;padding:18px 15px}
+  .rihla-public .cms-page-contact .cms-contact>.public-contact-form-wrap{padding:20px 16px;border-radius:17px}
+  .rihla-public .cms-page-contact .contact-social-toggle{width:max-content;max-width:100%}
+}
