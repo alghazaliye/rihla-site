@@ -66,6 +66,8 @@ use App\Includes\CmsMenuService;
 use App\Includes\ContactBranchService;
 use App\Includes\CmsSettingsService;
 use App\Includes\CmsContentService;
+use App\Includes\CmsComponentService;
+use App\Includes\CmsSeoAuditService;
 use App\Includes\CompanyGovernanceService;
 use App\Includes\RegistrationSettingsService;
 use App\Includes\VisaTypeService;
@@ -127,6 +129,8 @@ $cmsMenus = new CmsMenuService($database);
 $contactBranches = new ContactBranchService($database);
 $cmsSettings = new CmsSettingsService($database);
 $cmsContent = new CmsContentService($database);
+$cmsComponents = new CmsComponentService($database);
+$cmsSeoAudit = new CmsSeoAuditService($database, (string) ($appConfig['app_url'] ?? ''));
 $companyGovernance = new CompanyGovernanceService($database);
 // خدمات التطوير الجديدة (المرحلة 3): حقول المسافرين/التأشيرات/الجواز/التسجيل/الوثائق/الأجهزة/التذاكر/Android.
 $registrationSettings = new RegistrationSettingsService($database);
@@ -1402,6 +1406,26 @@ if (preg_match('#^admin/cms/content/versions/(\d+)/restore$#', $route, $matches)
     Security::assertCsrf();
     $actor = $auth->requireAnyPermissions(['cms.content.manage', 'manage_settings']);
     Response::success('تمت استعادة إصدار المحتوى كمسودة.', ['item' => $cmsContent->restoreVersion($actor, (int) $matches[1])]);
+}
+
+if ($route === 'admin/cms/components' && $method === 'GET') {
+    $actor = $auth->requireAnyPermissions(['cms.view', 'cms.components.manage', 'manage_settings']);
+    Response::success('تم جلب مكونات CMS.', ['items' => $cmsComponents->list($actor)]);
+}
+if ($route === 'admin/cms/components' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireAnyPermissions(['cms.components.manage', 'cms.pages.manage', 'manage_settings']);
+    Response::success('تم حفظ المكوّن القابل لإعادة الاستخدام.', ['item' => $cmsComponents->create($actor, Security::jsonInput())], 201);
+}
+if (preg_match('#^admin/cms/components/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
+    Security::assertCsrf();
+    $actor = $auth->requireAnyPermissions(['cms.components.manage', 'cms.pages.manage', 'manage_settings']);
+    Response::success('تمت إزالة المكوّن من المكتبة.', ['deleted' => $cmsComponents->archive($actor, (int) $matches[1])]);
+}
+if ($route === 'admin/cms/seo-audit' && $method === 'GET') {
+    $actor = $auth->requireAnyPermissions(['cms.seo.manage', 'manage_settings']);
+    $items = $cmsSeoAudit->internalLinks($actor);
+    Response::success('تم تنفيذ تدقيق الروابط الداخلية.', ['items' => $items, 'broken' => count(array_filter($items, static fn(array $item): bool => $item['status'] === 0 || $item['status'] >= 400)), 'total' => count($items)]);
 }
 
 if ($route === 'agent/wallet' && $method === 'GET') {

@@ -1230,7 +1230,7 @@
     const canManageUsers = state.user?.roles?.includes('super_admin') || state.user?.permissions?.includes('manage_users');
     // تهيئة النظام هي الحاوية الرئيسية، وتعديل التصميم تبويب مستقل داخلها.
     const canManageDesign = state.user?.roles?.includes('super_admin')
-      || ['cms.view', 'cms.pages.manage', 'cms.media.manage', 'cms.menus.manage', 'cms.seo.manage', 'cms.settings.manage', 'manage_settings']
+|| ['cms.view', 'cms.pages.manage', 'cms.components.manage', 'cms.media.manage', 'cms.menus.manage', 'cms.seo.manage', 'cms.settings.manage', 'manage_settings']
         .some((permission) => state.user?.permissions?.includes(permission));
     const section = ['design', 'sessions', 'users', 'overview'].includes(requestedSection) ? requestedSection : 'overview';
     const descriptions = {
@@ -2168,6 +2168,7 @@ async function operationContext(force = false){
       'cms.view':{group:'إدارة المحتوى',label:'عرض محتوى الموقع',description:'عرض صفحات الموقع والوسائط والقوائم وإعدادات المحتوى.',api:'admin/cms/pages · admin/cms/media · admin/cms/menus',actions:'عرض الصفحات والأقسام والوسائط والقوائم دون تعديل'},
       'cms.content.manage':{group:'إدارة المحتوى',label:'إدارة المحتوى الديناميكي',description:'إدارة المقالات والوجهات والعروض والأسئلة والآراء والإعلانات وسير نشرها.',api:'admin/cms/content · content/{type}',actions:'إنشاء، مراجعة، اعتماد، نشر، أرشفة، واستعادة محتوى CMS'},
       'cms.pages.manage':{group:'إدارة المحتوى',label:'إدارة صفحات الموقع',description:'إنشاء وتحرير صفحات الموقع وأقسامها وSEO الخاص بها.',api:'admin/cms/pages · admin/cms/pages/{id}/publish',actions:'إنشاء، تعديل، إعادة ترتيب، نشر، واستعادة إصدارات الصفحات'},
+      'cms.components.manage':{group:'إدارة المحتوى',label:'إدارة المكونات القابلة لإعادة الاستخدام',description:'حفظ أقسام Page Builder وإدراجها في صفحات متعددة.',api:'admin/cms/components',actions:'حفظ وإدراج وأرشفة مكونات CMS'},
       'cms.media.manage':{group:'إدارة المحتوى',label:'إدارة مكتبة الوسائط',description:'رفع الصور والملفات وتنظيمها في مجلدات وإدارة بدائلها.',api:'admin/cms/media · admin/cms/media/folders',actions:'رفع، تصنيف، إعادة تسمية، وحذف الوسائط'},
       'cms.menus.manage':{group:'إدارة المحتوى',label:'إدارة القوائم والروابط',description:'إدارة روابط القائمة الرئيسية والتذييل وقوائم الخدمات والاتصال.',api:'admin/cms/menus · admin/contacts',actions:'عرض، إضافة، تعديل، ترتيب، وإخفاء روابط التنقل'},
       'cms.seo.manage':{group:'إدارة المحتوى',label:'إدارة SEO وإعادة التوجيه',description:'إدارة بيانات SEO الافتراضية وقواعد إعادة التوجيه.',api:'admin/cms/settings · admin/cms/redirects',actions:'تعديل إعدادات SEO وإدارة التحويلات'},
@@ -4138,6 +4139,7 @@ catch(error){showToast(error.message,'error');}}
           <div class="cms-editor-header-actions">
             <button class="btn btn-outline" id="cms-editor-back"><i class="bi bi-arrow-right"></i> عودة للقائمة</button>
             <button class="btn btn-outline" id="cms-editor-versions"><i class="bi bi-clock-history"></i> الإصدارات</button>
+            <button class="btn btn-outline" id="cms-components-library"><i class="bi bi-boxes"></i> المكونات المحفوظة</button>
             <a class="btn btn-outline" href="${previewHref}" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right"></i> معاينة</a>
             <div class="cms-device-preview-tools" role="group" aria-label="معاينة الأجهزة"><span>المعاينة:</span><button class="btn btn-outline btn-sm is-active" type="button" data-cms-device="desktop">سطح مكتب</button><button class="btn btn-outline btn-sm" type="button" data-cms-device="tablet">لوحي</button><button class="btn btn-outline btn-sm" type="button" data-cms-device="mobile">جوال</button></div>
             ${localDraft ? '<button class="btn btn-outline" id="cms-editor-restore-draft"><i class="bi bi-arrow-counterclockwise"></i> استعادة المسودة المحلية</button>' : ''}
@@ -4176,6 +4178,7 @@ catch(error){showToast(error.message,'error');}}
             <button class="btn btn-sm btn-outline" data-section-move="down" data-section-index="${idx}" title="تحريك لأسفل" ${idx === sections.length - 1 ? 'disabled' : ''}><i class="bi bi-arrow-down"></i> أسفل</button>
             <button class="btn btn-sm btn-outline" data-section-toggle="${idx}" title="${isActive ? 'إخفاء القسم عن الزوار' : 'إظهار القسم للزوار'}"><i class="bi ${isActive ? 'bi-eye-slash' : 'bi-eye'}"></i> ${isActive ? 'إخفاء' : 'إظهار'}</button>
             <button class="btn btn-sm btn-outline" data-section-duplicate="${idx}" title="تكرار القسم"><i class="bi bi-copy"></i> تكرار</button>
+            <button class="btn btn-sm btn-outline" data-section-save-component="${idx}" title="حفظ القسم كمكوّن"><i class="bi bi-box-arrow-down"></i> حفظ كمكوّن</button>
             <button class="btn btn-sm btn-outline" data-section-edit="${idx}"><i class="bi bi-gear"></i> الإعدادات</button>
             <button class="btn btn-sm btn-danger-outline" data-section-delete="${idx}"><i class="bi bi-trash"></i> حذف</button>
           </div>
@@ -4230,6 +4233,14 @@ catch(error){showToast(error.message,'error');}}
       });
 
       $('#cms-editor-versions', host)?.addEventListener('click', () => openVersionsModal());
+      $('#cms-components-library', host)?.addEventListener('click', () => openComponentsLibrary());
+      $$('[data-section-save-component]', host).forEach(btn => btn.addEventListener('click', async () => {
+        const section = sections[Number(btn.dataset.sectionSaveComponent)];
+        if (!section) return;
+        const name = window.prompt('اسم المكوّن المحفوظ:', section.title_ar || getSectionLabel(section.type));
+        if (!name) return;
+        try { await api('admin/cms/components', { method: 'POST', body: JSON.stringify({ name_ar: name, component_type: section.type, content: { title_ar: section.title_ar || '', title_en: section.title_en || '', content: section.content || {}, translations: section.translations || {}, is_active: section.is_active ?? 1 } }) }); showToast('تم حفظ القسم كمكوّن قابل لإعادة الاستخدام.', 'success'); } catch (error) { showToast(error.message, 'error'); }
+      }));
 
       $('#cms-editor-publish', host)?.addEventListener('click', async (event) => {
         const btn = event.currentTarget;
@@ -4349,6 +4360,15 @@ catch(error){showToast(error.message,'error');}}
         renderEditor();
         openSectionSettingsModal(sections[sections.length - 1], sections.length - 1);
       }));
+    };
+
+    const openComponentsLibrary = async () => {
+      try {
+        const result = await api('admin/cms/components');
+        const components = result.items || [];
+        const layer = modal(`<h3><i class="bi bi-boxes"></i> المكونات المحفوظة</h3><p class="muted">اختر مكوّناً لإدراجه في نهاية الصفحة.</p><div class="cms-components-library">${components.length ? components.map(component => `<div class="cms-component-row"><div><strong>${esc(component.name_ar)}</strong><small>${esc(component.component_type)}</small></div><button type="button" class="btn btn-primary btn-sm" data-component-insert="${component.id}">إدراج</button></div>`).join('') : empty('لا توجد مكونات محفوظة بعد. استخدم «حفظ كمكوّن» من أي قسم.')}</div>`, 'cms-components-dialog');
+        $$('[data-component-insert]', layer).forEach(button => button.addEventListener('click', () => { const component = components.find(item => String(item.id) === button.dataset.componentInsert); if (!component) return; const content = component.content || {}; sections.push({ type: component.component_type, title_ar: content.title_ar || '', title_en: content.title_en || '', content: JSON.parse(JSON.stringify(content.content || {})), translations: JSON.parse(JSON.stringify(content.translations || {})), is_active: Number(content.is_active ?? 1) }); closeModal(); renderEditor(); showToast('تم إدراج المكوّن. لا تنسَ حفظ الصفحة.', 'success'); }));
+      } catch (error) { showToast(error.message, 'error'); }
     };
 
     const cmsRepeaterDefs = {
@@ -4925,7 +4945,7 @@ catch(error){showToast(error.message,'error');}}
   async function renderCmsContentSettingsSection(host, navigation) {
     const { settings } = await api('admin/cms/settings');
     const s = settings || {};
-    host.innerHTML = `${dashTitle('إعدادات المحتوى', 'إعدادات عامة للعرض و SEO الافتراضي وسلوك الصفحات المعطلة.')}${navigation}${cmsSubNav('cms-settings')}
+    host.innerHTML = `${dashTitle('إعدادات المحتوى', 'إعدادات عامة للعرض و SEO الافتراضي وسلوك الصفحات المعطلة.', '<button class="btn btn-outline" id="cms-seo-audit"><i class="bi bi-link-45deg"></i> فحص الروابط الداخلية</button>')}${navigation}${cmsSubNav('cms-settings')}
       <section class="panel"><div class="panel-head"><div><h3>إعدادات المحتوى</h3><span class="muted">تنبيه: لا تُخزَّن هنا أي مفاتيح API أو أسرار — تُدار حصراً من ملف الإعدادات على الخادم.</span></div></div>
         <div class="panel-body"><form id="cms-settings-form" class="form-grid">
           <div class="field"><label>عنوان SEO الافتراضي</label><input name="seo_default_title" value="${esc(s.seo_default_title || '')}" maxlength="255"></div>
@@ -4941,6 +4961,10 @@ catch(error){showToast(error.message,'error');}}
     $('#cms-settings-form', host)?.addEventListener('submit', async (e) => {
       e.preventDefault();
       try { await api('admin/cms/settings', { method: 'PUT', body: JSON.stringify(Object.fromEntries(new FormData(e.currentTarget))) }); showToast('تم حفظ إعدادات المحتوى.', 'success'); } catch (err) { showToast(err.message, 'error'); }
+    });
+    $('#cms-seo-audit', host)?.addEventListener('click', async (event) => {
+      const button = event.currentTarget; button.disabled = true; button.innerHTML = '<i class="bi bi-hourglass-split"></i> جارٍ الفحص…';
+      try { const result = await api('admin/cms/seo-audit'); const items = result.items || []; const broken = items.filter(item => !item.status || item.status >= 400); modal(`<h3><i class="bi bi-link-45deg"></i> نتيجة فحص الروابط</h3><p class="muted">تم فحص ${items.length} رابطاً داخلياً، وعدد الروابط المتعثرة: ${broken.length}.</p><div class="table-scroll"><table class="data-table"><thead><tr><th>المصدر</th><th>الرابط</th><th>الحالة</th></tr></thead><tbody>${items.length ? items.map(item => `<tr><td dir="ltr">${esc(item.source)}</td><td dir="ltr">${esc(item.url)}</td><td><span class="status ${item.status >= 200 && item.status < 400 ? 'active' : 'inactive'}">${esc(item.status || 'تعذر الاتصال')}</span></td></tr>`).join('') : `<tr><td colspan="3">${empty('لم توجد روابط داخلية قابلة للفحص.')}</td></tr>`}</tbody></table></div>`, 'cms-seo-audit-dialog'); } catch (error) { showToast(error.message, 'error'); } finally { button.disabled = false; button.innerHTML = '<i class="bi bi-link-45deg"></i> فحص الروابط الداخلية'; }
     });
   }
 

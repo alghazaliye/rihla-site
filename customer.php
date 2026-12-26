@@ -202,6 +202,16 @@ foreach (($managedPage['sections'] ?? []) as $section) {
   <meta name="csrf-token" content="<?= Security::escape(Security::csrfToken()) ?>">
   <title><?= Security::escape($pageTitle) ?></title>
   <?= $seoTags ?>
+  <?php if ($dynamicContent !== null): ?>
+    <?php
+      $schemaType = $contentType === 'article' ? 'Article' : ($contentType === 'faq' ? 'FAQPage' : 'WebPage');
+      $schema = ['@context' => 'https://schema.org', '@type' => $schemaType, 'headline' => (string) ($dynamicContent['title'] ?? ''), 'description' => (string) ($dynamicContent['seo_description'] ?: ($dynamicContent['excerpt'] ?? '')), 'url' => $seoPath];
+      if (!empty($dynamicContent['published_at'])) $schema['datePublished'] = (string) $dynamicContent['published_at'];
+      if (!empty($dynamicContent['updated_at'])) $schema['dateModified'] = (string) $dynamicContent['updated_at'];
+      if (!empty($dynamicContent['og_image'])) $schema['image'] = (string) $dynamicContent['og_image'];
+    ?>
+    <script type="application/ld+json"><?= json_encode($schema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+  <?php endif; ?>
   <?php if ($bookingPage !== ''): ?>
     <meta name="robots" content="noindex,nofollow"><?php endif; ?>
   <?php if ($iconHref !== ''): ?>
