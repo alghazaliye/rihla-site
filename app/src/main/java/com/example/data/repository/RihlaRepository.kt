@@ -7,6 +7,7 @@ import com.example.core.network.ApiResult
 import com.example.core.network.QueuedErrorReport
 import com.example.core.network.RetrofitProvider
 import com.example.core.network.RihlaCookieJar
+import com.example.core.network.RihlaNetLog
 import com.example.core.security.SessionStorage
 import com.example.core.validation.Validators
 import com.example.data.remote.RihlaApiService
@@ -429,9 +430,11 @@ class RihlaRepositoryImpl(
     }
 
     override suspend fun checkHealth(): ApiResult<Boolean> = safeApiCall {
+        RihlaNetLog.d("Checking server health at ${NetworkConfig.normalizedBaseUrlForRetrofit()}")
         val response = api.getHealth()
         val data = unwrapResponse(response)
         sessionStorage.saveCsrfToken(data.csrfToken)
+        RihlaNetLog.d("Health check succeeded (http=${response.code()}, csrfPresent=${!data.csrfToken.isNullOrBlank()})")
         true
     }
 
@@ -1392,6 +1395,15 @@ class RihlaRepositoryImpl(
             throw ApiHttpException(ApiErrorMapper.fromHttp(response.code(), rawError))
         }
         val body = response.body()
+        if (body?.success == false) {
+            val errCode = body.errorCode.orEmpty().uppercase()
+            val errMsg = body.message ?: "تعذر إتمام الطلب على الخادم."
+            RihlaNetLog.w("Envelope success=false (http=${response.code()}, code=$errCode): $errMsg")
+            throw ApiHttpException(
+                if (errCode == "AUTH_REQUIRED") ApiError.SessionExpired(errMsg)
+                else ApiError.ServerError(httpCode = response.code(), userMessage = errMsg),
+            )
+        }
         val data = body?.data
         if (data != null) return body to data
         if (response.code() == 202 || body?.otpRequired == true || body?.requiresOtp == true) {
@@ -1415,6 +1427,15 @@ class RihlaRepositoryImpl(
             throw ApiHttpException(ApiErrorMapper.fromHttp(response.code(), rawError))
         }
         val body = response.body()
+        if (body?.success == false) {
+            val errCode = body.errorCode.orEmpty().uppercase()
+            val errMsg = body.message ?: "تعذر إتمام الطلب على الخادم."
+            RihlaNetLog.w("Envelope success=false (http=${response.code()}, code=$errCode): $errMsg")
+            throw ApiHttpException(
+                if (errCode == "AUTH_REQUIRED") ApiError.SessionExpired(errMsg)
+                else ApiError.ServerError(httpCode = response.code(), userMessage = errMsg),
+            )
+        }
         if (body?.data != null) return body.data
         throw ApiHttpException(
             ApiError.ServerError(

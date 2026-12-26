@@ -1214,6 +1214,7 @@ data class ApiEnvelope<T>(
     val success: Boolean? = null,
     val data: T? = null,
     val message: String? = null,
+    @Json(name = "error_code") val errorCode: String? = null,
     @Json(name = "otp_required") val otpRequired: Boolean? = null,
     @Json(name = "requires_otp") val requiresOtp: Boolean? = null,
 )
@@ -1222,6 +1223,7 @@ data class ApiEnvelope<T>(
 data class EmptyEnvelopeDto(
     val success: Boolean? = null,
     val message: String? = null,
+    @Json(name = "error_code") val errorCode: String? = null,
 )
 
 private fun computeOffsetTime(baseTimestamp: String?, offsetMinutes: Int?): String? {

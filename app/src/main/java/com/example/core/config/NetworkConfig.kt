@@ -4,7 +4,8 @@ import com.example.BuildConfig
 import com.example.domain.model.BackendConfigStatus
 
 object NetworkConfig {
-    const val CONNECT_TIMEOUT_SECONDS = 20L
+    const val DEFAULT_PRODUCTION_BASE_URL = "https://hayyansaffer.mihosting.site/api/v1/"
+    const val CONNECT_TIMEOUT_SECONDS = 30L
     const val READ_TIMEOUT_SECONDS = 30L
     const val WRITE_TIMEOUT_SECONDS = 30L
 
@@ -15,41 +16,42 @@ object NetworkConfig {
     var responseTimeoutSeconds: Long = READ_TIMEOUT_SECONDS
 
     fun applyServerTimeouts(connectSec: Int?, responseSec: Int?) {
-        connectSec?.takeIf { it in 5..120 }?.let { connectTimeoutSeconds = it.toLong() }
-        responseSec?.takeIf { it in 5..300 }?.let { responseTimeoutSeconds = it.toLong() }
+        connectSec?.takeIf { it in 5..120 }?.let { connectTimeoutSeconds = it.coerceAtLeast(30).toLong() }
+        responseSec?.takeIf { it in 5..300 }?.let { responseTimeoutSeconds = it.coerceAtLeast(30).toLong() }
+    }
+
+    private val legacyOrBlockedHosts = listOf(
+        "YOUR_DOMAIN",
+        "rihla.kesug.com",
+        "100.88.166.4",
+        "10.0.2.2",
+        "localhost",
+        "127.0.0.1",
+        ":8081",
+    )
+
+    private val isInvalidPlaceholder: (String) -> Boolean = { url ->
+        url.isBlank() || legacyOrBlockedHosts.any { url.contains(it, ignoreCase = true) }
+    }
+
+    fun sanitizeBaseUrl(candidate: String?): String {
+        val trimmed = candidate?.trim().orEmpty()
+        if (isInvalidPlaceholder(trimmed) || !trimmed.startsWith("https://", ignoreCase = true)) {
+            return DEFAULT_PRODUCTION_BASE_URL
+        }
+        return if (trimmed.endsWith("/")) trimmed else "$trimmed/"
     }
 
     val rawBaseUrl: String
-        get() = BuildConfig.API_BASE_URL.trim()
-
-    private val permittedCleartextDevHosts = setOf(
-        "100.88.166.4",
-        "10.0.2.2",
-        "127.0.0.1",
-        "localhost",
-    )
-
-    private fun extractHost(url: String): String {
-        val afterScheme = url.substringAfter("://", "")
-        val authority = afterScheme.substringBefore('/')
-        return authority.substringBefore(':').lowercase()
-    }
-
-    fun isExplicitlyPermittedDevHttp(url: String): Boolean {
-        if (!url.startsWith("http://", ignoreCase = true)) return false
-        return extractHost(url) in permittedCleartextDevHosts
-    }
+        get() = sanitizeBaseUrl(BuildConfig.API_BASE_URL)
 
     val status: BackendConfigStatus
         get() {
             val url = rawBaseUrl
-            if (url.isBlank() || url.contains("YOUR_DOMAIN", ignoreCase = true)) {
+            if (isInvalidPlaceholder(url)) {
                 return BackendConfigStatus.PLACEHOLDER_UNCONFIGURED
             }
-            if (!BuildConfig.DEBUG &&
-                !url.startsWith("https://", ignoreCase = true) &&
-                !isExplicitlyPermittedDevHttp(url)
-            ) {
+            if (!BuildConfig.DEBUG && !url.startsWith("https://", ignoreCase = true)) {
                 return BackendConfigStatus.INVALID_HTTPS_IN_RELEASE
             }
             return BackendConfigStatus.CONFIGURED
@@ -59,8 +61,7 @@ object NetworkConfig {
         get() = status == BackendConfigStatus.CONFIGURED
 
     val usesQueryRouteFallback: Boolean
-        get() = rawBaseUrl.contains("index.php", ignoreCase = true) ||
-            !rawBaseUrl.contains("YOUR_DOMAIN", ignoreCase = true)
+        get() = true
 
     /**
      * Retrofit requires a syntactically valid base URL ending with '/'.
@@ -70,20 +71,20 @@ object NetworkConfig {
         val raw = rawBaseUrl
         val candidate = when {
             raw.contains("index.php", ignoreCase = true) -> {
-                raw.substringBefore("index.php").ifBlank { "https://YOUR_DOMAIN/api/v1/" }
+                raw.substringBefore("index.php").ifBlank { DEFAULT_PRODUCTION_BASE_URL }
             }
             raw.startsWith("http://", true) || raw.startsWith("https://", true) -> raw
-            else -> "https://YOUR_DOMAIN/api/v1/"
+            else -> DEFAULT_PRODUCTION_BASE_URL
         }
         return if (candidate.endsWith("/")) candidate else "$candidate/"
     }
 
     fun isHttpsValidForRelease(url: String, isDebugBuild: Boolean): Boolean {
-        if (url.isBlank() || url.contains("YOUR_DOMAIN", ignoreCase = true)) return false
+        if (isInvalidPlaceholder(url)) return false
         return if (isDebugBuild) {
             url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
         } else {
-            url.startsWith("https://", ignoreCase = true) || isExplicitlyPermittedDevHttp(url)
+            url.startsWith("https://", ignoreCase = true)
         }
     }
 

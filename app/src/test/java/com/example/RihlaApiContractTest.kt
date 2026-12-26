@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.core.config.NetworkConfig
 import com.example.core.network.ApiResult
 import com.example.core.network.RetrofitProvider
 import com.example.core.network.RihlaAuthCsrfInterceptor
@@ -103,8 +104,8 @@ class RihlaApiContractTest {
             .addInterceptor(
                 RihlaAuthCsrfInterceptor(
                     sessionStorage = storage,
-                    baseUrlProvider = { "http://100.88.166.4:8081/rihla-site/api/v1/index.php" },
-                    normalizedBaseProvider = { "http://100.88.166.4:8081/rihla-site/api/v1/" },
+                    baseUrlProvider = { "https://hayyansaffer.mihosting.site/api/v1/" },
+                    normalizedBaseProvider = { "https://hayyansaffer.mihosting.site/api/v1/" },
                 ),
             )
             .addInterceptor(mockServerInterceptor)
@@ -112,7 +113,7 @@ class RihlaApiContractTest {
 
         val moshi = RetrofitProvider.createMoshi()
         val api = Retrofit.Builder()
-            .baseUrl("http://100.88.166.4:8081/rihla-site/api/v1/")
+            .baseUrl("https://hayyansaffer.mihosting.site/api/v1/")
             .client(client)
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
@@ -464,13 +465,13 @@ class RihlaApiContractTest {
         assertTrue(firstRes is ApiResult.Success)
         val firstTrip = (firstRes as ApiResult.Success).data.single()
         assertEquals(
-            "http://100.88.166.4:8081/rihla-site/uploads/companies/logo5.png",
+            "https://hayyansaffer.mihosting.site/uploads/companies/logo5.png",
             firstTrip.carrierLogoUrl,
         )
         assertEquals(
             listOf(
-                "http://100.88.166.4:8081/rihla-site/uploads/companies/bus5.jpg",
-                "http://100.88.166.4:8081/rihla-site/uploads/companies/cover5.jpg",
+                "https://hayyansaffer.mihosting.site/uploads/companies/bus5.jpg",
+                "https://hayyansaffer.mihosting.site/uploads/companies/cover5.jpg",
             ),
             firstTrip.galleryImages,
         )
@@ -658,6 +659,39 @@ class RihlaApiContractTest {
         val cities = (res as ApiResult.Success).data
         assertEquals(listOf("صنعاء", "عدن", "جدة"), cities.map { it.name })
         assertTrue(calls.none { it.route == "cities" && it.countryIdQuery.isNullOrBlank() })
+    }
+
+    @Test
+    fun `production sequence health countries cities trips upcoming uses consistent routes, no GET Content-Type, 30s timeouts, and handles success false`() = runTest {
+        assertTrue(NetworkConfig.CONNECT_TIMEOUT_SECONDS >= 30L)
+        assertTrue(NetworkConfig.READ_TIMEOUT_SECONDS >= 30L)
+        assertEquals("https://hayyansaffer.mihosting.site/api/v1/", NetworkConfig.normalizedBaseUrlForRetrofit())
+
+        val (repo, calls) = buildWireRepo { call ->
+            when {
+                call.route == "health" ->
+                    200 to """{"success":true,"message":"ok","data":{"status":"ok","csrf_token":"csrf-prod-1"}}"""
+                call.route == "countries" ->
+                    200 to """{"success":true,"data":{"items":[{"id":"1","name_ar":"اليمن","phone_code":"+967"},{"id":"2","name_ar":"السعودية","phone_code":"+966"}]}}"""
+                call.route == "cities" && call.countryIdQuery == "1" ->
+                    200 to """{"success":true,"data":{"items":[{"id":"10","country_id":"1","name_ar":"صنعاء"},{"id":"11","country_id":"1","name_ar":"عدن"}]}}"""
+                call.route == "trips/upcoming" ->
+                    200 to """{"success":false,"error_code":"SERVICE_NOTICE","message":"لا توجد رحلات متاحة"}"""
+                else -> 404 to """{"success":false,"error_code":"NOT_FOUND","message":"Not found"}"""
+            }
+        }
+
+        assertTrue(repo.checkHealth() is ApiResult.Success)
+        val countries = (repo.getCountries() as ApiResult.Success).data
+        assertEquals(listOf("اليمن", "السعودية"), countries.map { it.name })
+        val cities = (repo.getCities("1") as ApiResult.Success).data
+        assertEquals(listOf("صنعاء", "عدن"), cities.map { it.name })
+        val tripsRes = repo.getUpcomingTrips(20)
+        assertTrue(tripsRes is ApiResult.Error)
+        assertEquals("لا توجد رحلات متاحة", (tripsRes as ApiResult.Error).error.userMessage)
+
+        assertEquals(listOf("health", "countries", "cities", "trips/upcoming"), calls.map { it.route })
+        assertTrue(calls.all { it.method == "GET" && it.contentType == null })
     }
 }
 

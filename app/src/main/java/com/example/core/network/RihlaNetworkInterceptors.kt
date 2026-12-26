@@ -83,14 +83,8 @@ class RihlaAuthCsrfInterceptor(
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
-        val rawBase = baseUrlProvider()
-        val requestUrl = if (rawBase.contains("index.php", ignoreCase = true) ||
-            !rawBase.contains("YOUR_DOMAIN", ignoreCase = true)
-        ) {
-            rewriteToIndexRoute(original.url, normalizedBaseProvider())
-        } else {
-            original.url
-        }
+        val normalizedBase = normalizedBaseProvider()
+        val requestUrl = rewriteToIndexRoute(original.url, normalizedBase)
 
         val bearerToken = runBlocking { sessionStorage.getBearerToken() }
         val csrf = runBlocking { sessionStorage.getCsrfToken() }
@@ -103,15 +97,28 @@ class RihlaAuthCsrfInterceptor(
             csrfToken = csrf,
             deviceIdentifier = deviceIdentifier,
         )
+        val connectSec = NetworkConfig.connectTimeoutSeconds.coerceAtLeast(NetworkConfig.CONNECT_TIMEOUT_SECONDS).toInt()
+        val readSec = NetworkConfig.responseTimeoutSeconds.coerceAtLeast(NetworkConfig.READ_TIMEOUT_SECONDS).toInt()
         val configuredChain = chain
-            .withConnectTimeout(NetworkConfig.connectTimeoutSeconds.toInt(), TimeUnit.SECONDS)
-            .withReadTimeout(NetworkConfig.responseTimeoutSeconds.toInt(), TimeUnit.SECONDS)
-            .withWriteTimeout(NetworkConfig.responseTimeoutSeconds.toInt(), TimeUnit.SECONDS)
-
-        val response = configuredChain.proceed(built)
-        captureCsrfFromResponse(response)
+            .withConnectTimeout(connectSec, TimeUnit.SECONDS)
+            .withReadTimeout(readSec, TimeUnit.SECONDS)
+            .withWriteTimeout(readSec, TimeUnit.SECONDS)
 
         val route = requestUrl.queryParameter("route").orEmpty()
+        val response = try {
+            configuredChain.proceed(built)
+        } catch (t: Throwable) {
+            RihlaNetLog.e("${built.method} $requestUrl failed: ${t::class.java.simpleName}: ${t.message}", t)
+            throw t
+        }
+        captureCsrfFromResponse(response)
+
+        if (!response.isSuccessful || route.equals("health", ignoreCase = true)) {
+            val snippet = runCatching { response.peekBody(1024).string() }.getOrDefault("")
+            val safeSnippet = snippet.replace(CSRF_BODY_REGEX, "\"csrf_token\":\"[REDACTED]\"")
+            RihlaNetLog.d("${built.method} $requestUrl -> HTTP ${response.code} body=${safeSnippet.take(500)}")
+        }
+
         if (response.code == 403 && route != "health") {
             val bodySnippet = runCatching { response.peekBody(4096).string() }.getOrDefault("")
             if (bodySnippet.contains("CSRF_VALIDATION_FAILED", ignoreCase = true)) {
@@ -146,8 +153,9 @@ class RihlaAuthCsrfInterceptor(
             .url(requestUrl)
             .header("Accept", "application/json")
 
+        val hasBody = original.body != null
         val isMultipart = original.body is okhttp3.MultipartBody
-        if (!isMultipart && original.header("Content-Type").isNullOrBlank()) {
+        if (hasBody && !isMultipart && original.header("Content-Type").isNullOrBlank()) {
             builder.header("Content-Type", "application/json")
         }
 
@@ -156,7 +164,7 @@ class RihlaAuthCsrfInterceptor(
         }
 
         if (deviceIdentifier.isNotBlank()) {
-            builder.header("X-Device-ID", deviceIdentifier)
+            builder.header("X-Device-Id", deviceIdentifier)
         }
 
         if (original.method.uppercase() in mutatingMethods && !csrfToken.isNullOrBlank()) {
@@ -199,7 +207,7 @@ class RihlaAuthCsrfInterceptor(
             reqBuilder.header("Authorization", "Bearer $bearerToken")
         }
         if (deviceIdentifier.isNotBlank()) {
-            reqBuilder.header("X-Device-ID", deviceIdentifier)
+            reqBuilder.header("X-Device-Id", deviceIdentifier)
         }
         return runCatching {
             val healthResp = chain.proceed(reqBuilder.build())
@@ -230,10 +238,24 @@ class RihlaAuthCsrfInterceptor(
         }
 
         fun rewriteToIndexRoute(originalUrl: HttpUrl, normalizedBaseUrl: String): HttpUrl {
+            if (originalUrl.encodedPath.endsWith("/index.php", ignoreCase = true) &&
+                !originalUrl.queryParameter("route").isNullOrBlank()
+            ) {
+                return originalUrl
+            }
+            val ensuredBase = if (normalizedBaseUrl.endsWith("/")) normalizedBaseUrl else "$normalizedBaseUrl/"
             val full = originalUrl.toString()
-            val relativeAndQuery = full.removePrefix(normalizedBaseUrl)
-            val routePath = relativeAndQuery.substringBefore("?").trimStart('/')
-            val baseBuilder = normalizedBaseUrl.toHttpUrlOrNull()?.newBuilder()
+            val relativeAndQuery = if (full.startsWith(ensuredBase, ignoreCase = true)) {
+                full.substring(ensuredBase.length)
+            } else {
+                originalUrl.encodedPath.trimStart('/')
+            }
+            val routePath = relativeAndQuery
+                .substringBefore("?")
+                .trimStart('/')
+                .removePrefix("api/v1/")
+                .removePrefix("API/V1/")
+            val baseBuilder = ensuredBase.toHttpUrlOrNull()?.newBuilder()
                 ?: originalUrl.newBuilder().query(null)
 
             val rewritten = baseBuilder
@@ -334,13 +356,13 @@ private class PhpLenientPrimitivesFactory : JsonAdapter.Factory {
         return when (type) {
             String::class.java -> LenientStringAdapter()
             Boolean::class.javaPrimitiveType -> LenientBooleanAdapter(nullable = false)
-            java.lang.Boolean::class.java -> LenientBooleanAdapter(nullable = true)
+            Boolean::class.javaObjectType -> LenientBooleanAdapter(nullable = true)
             Int::class.javaPrimitiveType -> LenientIntAdapter(nullable = false)
-            java.lang.Integer::class.java -> LenientIntAdapter(nullable = true)
+            Int::class.javaObjectType -> LenientIntAdapter(nullable = true)
             Long::class.javaPrimitiveType -> LenientLongAdapter(nullable = false)
-            java.lang.Long::class.java -> LenientLongAdapter(nullable = true)
+            Long::class.javaObjectType -> LenientLongAdapter(nullable = true)
             Double::class.javaPrimitiveType -> LenientDoubleAdapter(nullable = false)
-            java.lang.Double::class.java -> LenientDoubleAdapter(nullable = true)
+            Double::class.javaObjectType -> LenientDoubleAdapter(nullable = true)
             else -> null
         }
     }

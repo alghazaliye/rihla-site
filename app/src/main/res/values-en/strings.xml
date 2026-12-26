@@ -24,7 +24,7 @@
     <string name="error_no_internet">No internet connection. Please check your network and retry.</string>
     <string name="error_session_expired">Session expired. Please sign in to continue.</string>
     <string name="error_server_unconfigured_title">Awaiting Backend Connection</string>
-    <string name="error_server_unconfigured_body">API_BASE_URL is currently set to the placeholder (YOUR_DOMAIN). Pass RIHLA_API_BASE_URL_DEBUG (e.g. http://100.88.166.4:8081/rihla-site/api/v1/index.php or http://10.0.2.2:8081/rihla-site/api/v1/index.php for emulator) to connect.</string>
+    <string name="error_server_unconfigured_body">API_BASE_URL is not configured correctly. Set RIHLA_API_BASE_URL to https://hayyansaffer.mihosting.site/api/v1/</string>
     <string name="server_status_chip_pending">Ready to Connect (No Live Server)</string>
     <string name="server_status_chip_connected">Server Connected</string>
 

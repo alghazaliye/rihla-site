@@ -291,12 +291,36 @@ class RihlaDomainAndMappingTest {
     fun `release https validator rejects placeholder and cleartext http in release`() {
         assertFalse(NetworkConfig.isHttpsValidForRelease("https://YOUR_DOMAIN/api/v1/", isDebugBuild = false))
         assertFalse(NetworkConfig.isHttpsValidForRelease("http://api.example.com/api/v1/", isDebugBuild = false))
-        assertTrue(NetworkConfig.isHttpsValidForRelease("https://api.example.com/api/v1/", isDebugBuild = false))
-        assertTrue(NetworkConfig.isHttpsValidForRelease("http://100.88.166.4:8081/rihla-site/api/v1/", isDebugBuild = false))
-        assertTrue(NetworkConfig.isHttpsValidForRelease("http://10.0.2.2/api/v1/", isDebugBuild = true))
+        assertFalse(NetworkConfig.isHttpsValidForRelease("http://hayyansaffer.mihosting.site/api/v1/", isDebugBuild = false))
+        assertTrue(NetworkConfig.isHttpsValidForRelease("https://hayyansaffer.mihosting.site/api/v1/", isDebugBuild = false))
+        assertTrue(NetworkConfig.isHttpsValidForRelease("http://hayyansaffer.mihosting.site/api/v1/", isDebugBuild = true))
         assertEquals(
-            "http://100.88.166.4:8081/rihla-site/api/v1/",
+            "https://hayyansaffer.mihosting.site/api/v1/",
             NetworkConfig.normalizedBaseUrlForRetrofit(),
+        )
+        assertEquals(
+            "https://hayyansaffer.mihosting.site/api/v1/",
+            NetworkConfig.sanitizeBaseUrl("http://100.88.166.4:8081/rihla-site/api/v1"),
+        )
+        assertEquals(
+            "https://hayyansaffer.mihosting.site/api/v1/",
+            NetworkConfig.sanitizeBaseUrl("http://10.0.2.2:8081/rihla-site/api/v1/"),
+        )
+        assertEquals(
+            "https://hayyansaffer.mihosting.site/api/v1/",
+            NetworkConfig.sanitizeBaseUrl("https://rihla.kesug.com/api/v1/"),
+        )
+        assertEquals(
+            "https://hayyansaffer.mihosting.site/api/v1/",
+            NetworkConfig.sanitizeBaseUrl("http://hayyansaffer.mihosting.site/api/v1/"),
+        )
+        assertEquals(
+            "https://hayyansaffer.mihosting.site/api/v1/",
+            NetworkConfig.sanitizeBaseUrl("https://hayyansaffer.mihosting.site/api/v1"),
+        )
+        assertEquals(
+            "https://custom.example.com/api/v1/",
+            NetworkConfig.sanitizeBaseUrl("https://custom.example.com/api/v1"),
         )
     }
 
@@ -312,23 +336,29 @@ class RihlaDomainAndMappingTest {
 
     @Test
     fun `index php route rewriter preserves route path and existing query params`() {
-        val normalizedBase = "http://100.88.166.4:8081/rihla-site/api/v1/"
+        val normalizedBase = "https://hayyansaffer.mihosting.site/api/v1/"
         val rewrittenHealth = RihlaAuthCsrfInterceptor.rewriteToIndexRoute(
-            originalUrl = "http://100.88.166.4:8081/rihla-site/api/v1/health".toHttpUrl(),
+            originalUrl = "https://hayyansaffer.mihosting.site/api/v1/health".toHttpUrl(),
             normalizedBaseUrl = normalizedBase,
         )
-        assertEquals("/rihla-site/api/v1/index.php", rewrittenHealth.encodedPath)
+        assertEquals("/api/v1/index.php", rewrittenHealth.encodedPath)
         assertEquals("health", rewrittenHealth.queryParameter("route"))
 
         val rewrittenSearch = RihlaAuthCsrfInterceptor.rewriteToIndexRoute(
-            originalUrl = "http://100.88.166.4:8081/rihla-site/api/v1/trips/search?origin_city_id=1&destination_city_id=2&date=2026-12-20".toHttpUrl(),
+            originalUrl = "https://hayyansaffer.mihosting.site/api/v1/trips/search?origin_city_id=1&destination_city_id=2&date=2026-12-20".toHttpUrl(),
             normalizedBaseUrl = normalizedBase,
         )
-        assertEquals("/rihla-site/api/v1/index.php", rewrittenSearch.encodedPath)
+        assertEquals("/api/v1/index.php", rewrittenSearch.encodedPath)
         assertEquals("trips/search", rewrittenSearch.queryParameter("route"))
         assertEquals("1", rewrittenSearch.queryParameter("origin_city_id"))
         assertEquals("2", rewrittenSearch.queryParameter("destination_city_id"))
         assertEquals("2026-12-20", rewrittenSearch.queryParameter("date"))
+
+        // Idempotent guard: never double-rewrite an already rewritten URL
+        assertEquals(
+            rewrittenHealth,
+            RihlaAuthCsrfInterceptor.rewriteToIndexRoute(rewrittenHealth, normalizedBase),
+        )
     }
 
     @Test
@@ -418,37 +448,33 @@ class RihlaDomainAndMappingTest {
 
     @Test
     fun `trip showcase media url resolution, dto fields, and card formatters match specification`() {
-        val base = "http://100.88.166.4:8081/rihla-site/api/v1/index.php"
+        val base = "https://hayyansaffer.mihosting.site/api/v1/"
         assertEquals(
-            "http://100.88.166.4:8081/rihla-site/uploads/buses/int.jpg",
+            "https://hayyansaffer.mihosting.site/uploads/buses/int.jpg",
             NetworkConfig.resolveMediaUrl("uploads/buses/int.jpg", base),
         )
         assertEquals(
-            "http://100.88.166.4:8081/rihla-site/uploads/logo.png",
+            "https://hayyansaffer.mihosting.site/uploads/logo.png",
             NetworkConfig.resolveMediaUrl("/uploads/logo.png", base),
-        )
-        assertEquals(
-            "http://100.88.166.4:8081/rihla-site/uploads/logo.png",
-            NetworkConfig.resolveMediaUrl("/rihla-site/uploads/logo.png", base),
         )
         assertEquals(
             "https://cdn.rihla.app/bus.jpg",
             NetworkConfig.resolveMediaUrl("https://cdn.rihla.app/bus.jpg", base),
         )
         assertEquals(
-            "http://100.88.166.4:8081/rihla-site/uploads/buses/1.jpg",
-            NetworkConfig.resolveMediaUrl("http://localhost:8081/rihla-site/uploads/buses/1.jpg", base),
+            "https://hayyansaffer.mihosting.site/uploads/buses/1.jpg",
+            NetworkConfig.resolveMediaUrl("http://localhost:8081/uploads/buses/1.jpg", base),
         )
         assertEquals(
-            "http://100.88.166.4:8081/rihla-site/uploads/buses/2.jpg",
+            "https://hayyansaffer.mihosting.site/uploads/buses/2.jpg",
             NetworkConfig.resolveMediaUrl("http://127.0.0.1/uploads/buses/2.jpg", base),
         )
         assertEquals(
-            "http://100.88.166.4:8081/rihla-site/uploads/buses/my%20bus.jpg",
+            "https://hayyansaffer.mihosting.site/uploads/buses/my%20bus.jpg",
             NetworkConfig.resolveMediaUrl("uploads\\buses\\my bus.jpg", base),
         )
         assertEquals(
-            "http://cdn.rihla.app/logo.png",
+            "https://cdn.rihla.app/logo.png",
             NetworkConfig.resolveMediaUrl("//cdn.rihla.app/logo.png", base),
         )
 
@@ -477,7 +503,7 @@ class RihlaDomainAndMappingTest {
         assertEquals("سياحي", trip.busClassLabel)
         assertEquals(40, trip.totalSeats)
         assertEquals(2, trip.galleryImages.size)
-        assertEquals("http://100.88.166.4:8081/rihla-site/uploads/logo.png", trip.carrierLogoUrl)
+        assertEquals("https://hayyansaffer.mihosting.site/uploads/logo.png", trip.carrierLogoUrl)
 
         assertEquals("09:44 مساءً", TripCardFormatters.formatTime12h(trip.attendanceTime, isArabic = true))
         assertEquals("10:14 مساءً", TripCardFormatters.formatTime12h(trip.departureTime, isArabic = true))
@@ -658,7 +684,7 @@ class RihlaDomainAndMappingTest {
                     "interior_image_path": "uploads\\buses\\int.jpg",
                     "gallery_images": {
                       "0": {"image_path": "uploads/buses/ext.jpg"},
-                      "1": {"url": "http://localhost/rihla-site/uploads/buses/vip.jpg"}
+                      "1": {"url": "http://localhost/uploads/buses/vip.jpg"}
                     },
                     "origin_name": "صنعاء",
                     "destination_name": "جدة",
@@ -690,12 +716,12 @@ class RihlaDomainAndMappingTest {
 
         val trip91 = trips[0]
         assertEquals("12", trip91.companyId)
-        assertEquals("http://100.88.166.4:8081/rihla-site/uploads/logo.png", trip91.carrierLogoUrl)
+        assertEquals("https://hayyansaffer.mihosting.site/uploads/logo.png", trip91.carrierLogoUrl)
         assertEquals(
             listOf(
-                "http://100.88.166.4:8081/rihla-site/uploads/buses/ext.jpg",
-                "http://100.88.166.4:8081/rihla-site/uploads/buses/vip.jpg",
-                "http://100.88.166.4:8081/rihla-site/uploads/buses/int.jpg",
+                "https://hayyansaffer.mihosting.site/uploads/buses/ext.jpg",
+                "https://hayyansaffer.mihosting.site/uploads/buses/vip.jpg",
+                "https://hayyansaffer.mihosting.site/uploads/buses/int.jpg",
             ),
             trip91.galleryImages,
         )
@@ -703,8 +729,8 @@ class RihlaDomainAndMappingTest {
         val trip92 = trips[1]
         assertEquals(
             listOf(
-                "http://100.88.166.4:8081/rihla-site/uploads/buses/a.jpg",
-                "http://100.88.166.4:8081/rihla-site/uploads/buses/b.jpg",
+                "https://hayyansaffer.mihosting.site/uploads/buses/a.jpg",
+                "https://hayyansaffer.mihosting.site/uploads/buses/b.jpg",
             ),
             trip92.galleryImages,
         )

@@ -211,7 +211,7 @@ class LocalRihlaDataSource {
             deviceType = "mobile",
             platform = "android",
             operatingSystem = "Android",
-            lastIpAddress = "100.88.166.4",
+            lastIpAddress = "",
             isTrusted = true,
             trustedAt = "${dateOffset(0)} 08:00:00",
             lastSeenAt = "${dateOffset(0)} 09:00:00",

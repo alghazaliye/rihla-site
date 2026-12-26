@@ -294,20 +294,75 @@ fun HomeSearchScreen(
                 }
             }
 
-            // Hero travel banner with crisp high-contrast scrim & greeting
+            // Hero travel banner controlled by server (`settings/android-app/home` banner -> `splash_image_path` -> local fallback)
+            val visibleElements = remember(homeElements) {
+                homeElements.filter { it.isVisible }.sortedBy { it.sortOrder }
+            }
+            val heroBannerElement = remember(visibleElements) {
+                visibleElements.firstOrNull {
+                    it.elementType == HomeElementType.BANNER && !it.imageUrl.isNullOrBlank()
+                }
+            }
+            val heroImageUrl = heroBannerElement?.imageUrl?.takeIf { it.isNotBlank() }
+                ?: appSettings.splashImageUrl?.takeIf { it.isNotBlank() }
+            val heroBannerClickable = heroBannerElement != null &&
+                (!heroBannerElement.linkTarget.isNullOrBlank() || !heroBannerElement.linkUrl.isNullOrBlank())
+            val heroTitle = heroBannerElement?.localizedTitle(isArabic)?.takeIf { it.isNotBlank() }
+                ?: appSettings.introText.ifBlank { stringResource(R.string.home_greeting) }
+            val heroSubtitle = heroBannerElement?.localizedBody(isArabic)?.takeIf { it.isNotBlank() }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = RihlaSpacing.lg)
                     .height(176.dp)
-                    .clip(MaterialTheme.shapes.large),
+                    .clip(MaterialTheme.shapes.large)
+                    .then(
+                        if (heroBannerClickable) {
+                            Modifier.clickable {
+                                val el = heroBannerElement ?: return@clickable
+                                when {
+                                    !el.linkTarget.isNullOrBlank() -> onOpenSection(el.linkTarget)
+                                    !el.linkUrl.isNullOrBlank() -> onOpenExternalUrl(el.linkUrl)
+                                }
+                            }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .testTag("home_hero_banner"),
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_home_hero),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
+                if (!heroImageUrl.isNullOrBlank()) {
+                    SubcomposeAsyncImage(
+                        model = heroImageUrl,
+                        contentDescription = heroTitle,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                        loading = {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_home_hero),
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                            )
+                        },
+                        error = {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_home_hero),
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                            )
+                        },
+                    )
+                } else {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_home_hero),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -324,7 +379,7 @@ fun HomeSearchScreen(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = 18.dp, end = 18.dp, bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (sessionState is SessionState.Authenticated) {
                         Text(
@@ -334,13 +389,22 @@ fun HomeSearchScreen(
                         )
                     }
                     Text(
-                        text = appSettings.introText.ifBlank { stringResource(R.string.home_greeting) },
+                        text = heroTitle,
                         style = MaterialTheme.typography.headlineSmall,
                         color = semantic.heroText,
                         fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (!heroSubtitle.isNullOrBlank()) {
+                        Text(
+                            text = heroSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = semantic.heroText.copy(alpha = 0.90f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = semantic.heroText.copy(alpha = 0.20f),
@@ -605,17 +669,18 @@ fun HomeSearchScreen(
             }
 
             // Dynamic CMS Banners, Notices & Quick Links (Section 12)
-            val visibleElements = remember(homeElements) {
-                homeElements.filter { it.isVisible }.sortedBy { it.sortOrder }
+            val remainingElements = remember(visibleElements, heroBannerElement) {
+                if (heroBannerElement == null) visibleElements
+                else visibleElements.filterNot { it.id == heroBannerElement.id }
             }
-            if (visibleElements.isNotEmpty()) {
+            if (remainingElements.isNotEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = RihlaSpacing.lg),
                     verticalArrangement = Arrangement.spacedBy(RihlaSpacing.sm),
                 ) {
-                    visibleElements.forEach { el ->
+                    remainingElements.forEach { el ->
                         DynamicHomeElementCard(
                             element = el,
                             isArabic = isArabic,

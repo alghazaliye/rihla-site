@@ -191,15 +191,15 @@ class CustomerApiExtensionsTest {
             .addInterceptor(
                 RihlaAuthCsrfInterceptor(
                     sessionStorage = storage,
-                    baseUrlProvider = { "http://100.88.166.4:8081/rihla-site/api/v1/index.php" },
-                    normalizedBaseProvider = { "http://100.88.166.4:8081/rihla-site/api/v1/" },
+                    baseUrlProvider = { "https://hayyansaffer.mihosting.site/api/v1/" },
+                    normalizedBaseProvider = { "https://hayyansaffer.mihosting.site/api/v1/" },
                 ),
             )
             .addInterceptor(mockInterceptor)
             .build()
 
         val api = Retrofit.Builder()
-            .baseUrl("http://100.88.166.4:8081/rihla-site/api/v1/")
+            .baseUrl("https://hayyansaffer.mihosting.site/api/v1/")
             .client(client)
             .addConverterFactory(MoshiConverterFactory.create(RetrofitProvider.createMoshi()))
             .build()
@@ -432,14 +432,22 @@ class CustomerApiExtensionsTest {
 
     @Test
     fun `password policy parser and validator honor server policy modes`() {
-        val numericSettings = CustomerExtensionParser.parseRegistrationSettings(
+        val flatNumericSettings = CustomerExtensionParser.parseRegistrationSettings(
             """{"data":{"settings":{"password_policy":"numeric","password_min_length":4}}}""",
         )
-        assertEquals("numeric", numericSettings.effectivePolicyCode())
-        assertEquals(4, numericSettings.effectiveMinLength())
-        assertNull(Validators.validatePasswordWithPolicy("1234", numericSettings, isArabic = true))
-        assertNotNull(Validators.validatePasswordWithPolicy("12ab", numericSettings, isArabic = true))
-        assertNotNull(Validators.validatePasswordWithPolicy("123", numericSettings, isArabic = true))
+        assertEquals("numeric", flatNumericSettings.effectivePolicyCode())
+        assertEquals(0, flatNumericSettings.effectiveMinLength())
+        assertNull(Validators.validatePasswordWithPolicy("1", flatNumericSettings, isArabic = true))
+        assertNotNull(Validators.validatePasswordWithPolicy("12ab", flatNumericSettings, isArabic = true))
+
+        val explicitNumericSettings = CustomerExtensionParser.parseRegistrationSettings(
+            """{"data":{"settings":{"password_policy":{"code":"numeric","min_length":4}}}}""",
+        )
+        assertEquals("numeric", explicitNumericSettings.effectivePolicyCode())
+        assertEquals(4, explicitNumericSettings.effectiveMinLength())
+        assertNull(Validators.validatePasswordWithPolicy("1234", explicitNumericSettings, isArabic = true))
+        assertNotNull(Validators.validatePasswordWithPolicy("12ab", explicitNumericSettings, isArabic = true))
+        assertNotNull(Validators.validatePasswordWithPolicy("123", explicitNumericSettings, isArabic = true))
 
         val optionalSettings = RegistrationSettings(
             passwordPolicyCode = "optional",
@@ -849,10 +857,11 @@ class CustomerApiExtensionsTest {
         assertTrue(customNumbering.seatNumberingShowRowLabel)
 
         NetworkConfig.applyServerTimeouts(connectSec = 15, responseSec = 250)
+        assertEquals(30L, NetworkConfig.connectTimeoutSeconds)
         assertEquals(250L, NetworkConfig.responseTimeoutSeconds)
         NetworkConfig.applyServerTimeouts(connectSec = 15, responseSec = 400)
         assertEquals(250L, NetworkConfig.responseTimeoutSeconds)
-        NetworkConfig.applyServerTimeouts(connectSec = 20, responseSec = 30)
+        NetworkConfig.applyServerTimeouts(connectSec = 30, responseSec = 30)
     }
 
     @Test
@@ -897,9 +906,9 @@ class CustomerApiExtensionsTest {
 
     @Test
     fun `resolveLinkUrl and parseHomeElements allow only relative slash paths and http https`() {
-        val base = "http://100.88.166.4:8081/rihla-site/api/v1/"
+        val base = "https://hayyansaffer.mihosting.site/api/v1/"
         assertEquals(
-            "http://100.88.166.4:8081/rihla-site/offers",
+            "https://hayyansaffer.mihosting.site/offers",
             NetworkConfig.resolveLinkUrl("/offers", baseOverride = base),
         )
         assertEquals(

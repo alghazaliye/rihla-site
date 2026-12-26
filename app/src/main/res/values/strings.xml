@@ -24,7 +24,7 @@
     <string name="error_no_internet">لا يوجد اتصال بالإنترنت. تحقق من الشبكة وحاول مجددًا.</string>
     <string name="error_session_expired">انتهت صلاحية الجلسة. يرجى تسجيل الدخول للمتابعة.</string>
     <string name="error_server_unconfigured_title">بانتظار ربط الخادم الفعلي</string>
-    <string name="error_server_unconfigured_body">عنوان الخادم مضبوط حاليًا على القيمة التوضيحية (YOUR_DOMAIN). للربط مع خادم Apache/PHP المحلي مرّر RIHLA_API_BASE_URL_DEBUG مثل http://100.88.166.4:8081/rihla-site/api/v1/index.php أو http://10.0.2.2:8081/rihla-site/api/v1/index.php للمحاكي.</string>
+    <string name="error_server_unconfigured_body">عنوان الخادم غير مضبوط بشكل صحيح. يجب ضبط RIHLA_API_BASE_URL على https://hayyansaffer.mihosting.site/api/v1/</string>
     <string name="server_status_chip_pending">وضع جاهز للربط (بدون خادم متصل)</string>
     <string name="server_status_chip_connected">متصل بالخادم</string>
 

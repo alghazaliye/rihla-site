@@ -1,15 +1,37 @@
 package com.example.core.network
 
+import android.util.Log
+import com.example.BuildConfig
 import com.squareup.moshi.JsonAdapter
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import java.io.IOException
+import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import javax.net.ssl.SSLException
+
+internal object RihlaNetLog {
+    private const val TAG = "RihlaNetwork"
+
+    fun d(message: String) {
+        runCatching { Log.d(TAG, message) }
+    }
+
+    fun w(message: String) {
+        runCatching { Log.w(TAG, message) }
+    }
+
+    fun e(message: String, throwable: Throwable? = null) {
+        runCatching {
+            if (throwable != null) Log.e(TAG, message, throwable) else Log.e(TAG, message)
+        }
+    }
+}
 
 sealed class ApiError(open val userMessage: String) {
     data class UnconfiguredBackend(
-        override val userMessage: String = "الخادم غير مهيأ بعد (API_BASE_URL ما زال على YOUR_DOMAIN).",
+        override val userMessage: String = "الخادم غير مهيأ بشكل صحيح (تحقق من API_BASE_URL).",
     ) : ApiError(userMessage)
 
     data class UnsupportedEndpoint(
@@ -78,15 +100,35 @@ object ApiErrorMapper {
     private val mapAdapter: JsonAdapter<Map<String, Any>> = moshi.adapter(mapType)
 
     fun fromException(throwable: Throwable): ApiError {
+        val typeName = throwable::class.java.simpleName.ifBlank { "Throwable" }
+        val detail = throwable.message?.trim()?.take(180).orEmpty()
+        RihlaNetLog.e("Network failure [$typeName]: $detail", throwable)
+        val debugSuffix = if (BuildConfig.DEBUG && detail.isNotBlank()) " ($typeName: $detail)" else if (BuildConfig.DEBUG) " ($typeName)" else ""
         return when (throwable) {
-            is SocketTimeoutException -> ApiError.Timeout()
-            is UnknownHostException -> ApiError.NetworkUnavailable()
-            is IOException -> ApiError.NetworkUnavailable()
-            else -> ApiError.Unknown(throwable.localizedMessage ?: "حدث خطأ غير متوقع.")
+            is SocketTimeoutException -> ApiError.Timeout(
+                "انتهت مهلة الاتصال بالخادم. يرجى التحقق قبل إعادة الإرسال.$debugSuffix",
+            )
+            is UnknownHostException -> ApiError.NetworkUnavailable(
+                "تعذر العثور على عنوان الخادم (DNS). تحقق من الإنترنت وحاول مجددًا.$debugSuffix",
+            )
+            is SSLException -> ApiError.NetworkUnavailable(
+                "تعذر إنشاء اتصال آمن (SSL/TLS) مع الخادم.$debugSuffix",
+            )
+            is ConnectException -> ApiError.NetworkUnavailable(
+                "تعذر الاتصال بالخادم حاليًا.$debugSuffix",
+            )
+            is IOException -> ApiError.NetworkUnavailable(
+                "تعذر الاتصال بالخادم أو انقطع الاتصال بالشبكة.$debugSuffix",
+            )
+            else -> ApiError.Unknown(
+                throwable.localizedMessage?.takeIf { it.isNotBlank() } ?: "حدث خطأ غير متوقع.$debugSuffix",
+            )
         }
     }
 
     fun fromHttp(httpCode: Int, rawErrorBody: String?): ApiError {
+        val snippet = rawErrorBody?.trim()?.take(500).orEmpty()
+        RihlaNetLog.w("HTTP $httpCode error response: ${if (snippet.isBlank()) "<empty>" else snippet}")
         val parsed = parseSafeMap(rawErrorBody)
         val serverCode = (parsed["code"] as? String)
             ?: (parsed["error_code"] as? String)

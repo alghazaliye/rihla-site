@@ -41,26 +41,49 @@ android {
   }
 
   buildTypes {
+    val defaultProductionBaseUrl = "https://hayyansaffer.mihosting.site/api/v1/"
+    fun resolveApiBaseUrl(vararg candidates: String?): String {
+      val legacyTokens = listOf(
+        "YOUR_DOMAIN",
+        "rihla.kesug.com",
+        "100.88.166.4",
+        "10.0.2.2",
+        "localhost",
+        "127.0.0.1",
+        ":8081",
+      )
+      val chosen = candidates
+        .asSequence()
+        .mapNotNull { it?.trim() }
+        .firstOrNull { url ->
+          url.isNotBlank() &&
+            url.startsWith("https://", ignoreCase = true) &&
+            legacyTokens.none { token -> url.contains(token, ignoreCase = true) }
+        }
+        ?: defaultProductionBaseUrl
+      return if (chosen.endsWith("/")) chosen else "$chosen/"
+    }
+
     release {
       isCrunchPngs = false
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      val releaseBaseUrl =
-        (project.findProperty("RIHLA_API_BASE_URL_RELEASE") as String?)
-          ?: System.getenv("RIHLA_API_BASE_URL_RELEASE")
-          ?: "http://100.88.166.4:8081/rihla-site/api/v1/"
+      val releaseBaseUrl = resolveApiBaseUrl(
+        project.findProperty("RIHLA_API_BASE_URL_RELEASE") as String?,
+        System.getenv("RIHLA_API_BASE_URL_RELEASE"),
+      )
       buildConfigField("String", "API_BASE_URL", "\"$releaseBaseUrl\"")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
-      val debugBaseUrl =
-        (project.findProperty("RIHLA_API_BASE_URL_DEBUG") as String?)
-          ?: (project.findProperty("RIHLA_API_BASE_URL") as String?)
-          ?: System.getenv("RIHLA_API_BASE_URL_DEBUG")
-          ?: System.getenv("RIHLA_API_BASE_URL")
-          ?: "http://100.88.166.4:8081/rihla-site/api/v1/"
+      val debugBaseUrl = resolveApiBaseUrl(
+        project.findProperty("RIHLA_API_BASE_URL_DEBUG") as String?,
+        project.findProperty("RIHLA_API_BASE_URL") as String?,
+        System.getenv("RIHLA_API_BASE_URL_DEBUG"),
+        System.getenv("RIHLA_API_BASE_URL"),
+      )
       buildConfigField("String", "API_BASE_URL", "\"$debugBaseUrl\"")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -88,6 +111,9 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("RIHLA_API_BASE_URL")
+  ignoreList.add("RIHLA_API_BASE_URL_DEBUG")
+  ignoreList.add("RIHLA_API_BASE_URL_RELEASE")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
