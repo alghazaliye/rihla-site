@@ -24,6 +24,14 @@ abstract class SessionStorage {
   Future<void> setTimezone(String tz);
   Future<bool> isOnboardingSeen();
   Future<void> setOnboardingSeen(bool seen);
+
+  /// آخر نسخة تصميم صالحة (layouts) للاحتفاظ بها عند انقطاع الاتصال.
+  Future<String?> getLayoutCacheJson();
+  Future<void> saveLayoutCacheJson(String? json);
+
+  /// رقم نسخة الإعدادات المخزّن محليًا لدعم since_revision.
+  Future<int> getConfigRevision();
+  Future<void> setConfigRevision(int revision);
 }
 
 class SecureSessionStore implements SessionStorage {
@@ -50,6 +58,8 @@ class SecureSessionStore implements SessionStorage {
   static const _kTheme = 'theme_mode';
   static const _kTimezone = 'user_timezone';
   static const _kOnboarding = 'onboarding_seen';
+  static const _kLayoutCache = 'enc_layout_cache';
+  static const _kConfigRevision = 'config_revision';
 
   Future<void> _writeOrDelete(String key, String? value) async {
     final trimmed = value?.trim();
@@ -160,5 +170,24 @@ class SecureSessionStore implements SessionStorage {
   Future<void> setOnboardingSeen(bool seen) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kOnboarding, seen);
+  }
+
+  @override
+  Future<String?> getLayoutCacheJson() => _secure.read(key: _kLayoutCache);
+
+  @override
+  Future<void> saveLayoutCacheJson(String? json) =>
+      _writeOrDelete(_kLayoutCache, json);
+
+  @override
+  Future<int> getConfigRevision() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(_kConfigRevision) ?? 0;
+  }
+
+  @override
+  Future<void> setConfigRevision(int revision) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kConfigRevision, revision < 0 ? 0 : revision);
   }
 }

@@ -4,11 +4,13 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config/network_config.dart';
 import '../../core/theme/app_colors.dart';
+import '../../domain/models/visual_layout_models.dart';
 import '../state/app_controller.dart';
 import '../state/booking_flow_controller.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/common_states.dart';
 import '../widgets/trip_card.dart';
+import '../widgets/visual_layout_section.dart';
 
 class HomeSearchScreen extends StatefulWidget {
   const HomeSearchScreen({
@@ -89,6 +91,46 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
     if (picked != null) widget.flow.setTravelDate(picked);
   }
 
+  /// يُنفّذ الإجراء الآمن المربوط بعنصر من المصمم المرئي.
+  /// لا ينفّذ أي منطق مالي؛ فقط تنقّل داخلي أو فتح رابط https خارجي.
+  void _handleVisualAction(String action, String? actionUrl) {
+    switch (action) {
+      case VisualActions.trips:
+      case VisualActions.search:
+      case VisualActions.home:
+        context.go('/home');
+      case VisualActions.bookings:
+        context.go('/bookings');
+      case VisualActions.tickets:
+        context.push('/tickets');
+      case VisualActions.savedPassengers:
+        context.push('/saved-passengers');
+      case VisualActions.profile:
+        context.go('/account');
+      case VisualActions.settings:
+        context.push('/settings');
+      case VisualActions.notifications:
+        context.push('/notifications');
+      case VisualActions.security:
+        context.push('/security');
+      case VisualActions.support:
+      case VisualActions.about:
+      case VisualActions.faq:
+      case VisualActions.privacy:
+      case VisualActions.terms:
+        context.push('/support');
+      case VisualActions.externalUrl:
+        openSafeExternalUrl(actionUrl);
+      default:
+        break;
+    }
+  }
+
+  Future<void> _refreshAll() async {
+    await widget.flow.loadInitialHomeData();
+    await widget.app.refreshLayouts();
+  }
+
   @override
   Widget build(BuildContext context) {
     final isAr = widget.app.isArabic;
@@ -111,7 +153,7 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: flow.loadInitialHomeData,
+        onRefresh: _refreshAll,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
           children: [
@@ -143,6 +185,27 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
               ),
             ),
             const SizedBox(height: 16),
+            if (widget.app.layoutFor('home') != null) ...[
+              VisualLayoutSection(
+                layout: widget.app.layoutFor('home'),
+                isArabic: isAr,
+                onAction: _handleVisualAction,
+                liveTrips: flow.upcomingTrips,
+                isLoadingTrips: flow.upcomingLoading,
+                tripsError: flow.upcomingError,
+                liveDestinations: flow.cities,
+                isLoadingDestinations: flow.citiesLoading,
+                destinationsError: flow.citiesError,
+                onSelectTrip: (t) {
+                  flow.loadTripDetail(t.id);
+                  context.push('/trips/${t.id}');
+                },
+                onSelectDestination: (c) {
+                  flow.setDestination(c);
+                },
+              ),
+              const SizedBox(height: 16),
+            ],
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),

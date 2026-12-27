@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- مضيف: 127.0.0.1:3307
--- وقت الجيل: 26 ديسمبر 2026 الساعة 02:42
+-- وقت الجيل: 27 ديسمبر 2026 الساعة 23:02
 -- إصدار الخادم: 10.4.28-MariaDB
 -- نسخة PHP: 8.2.4
 
@@ -2463,6 +2463,28 @@ INSERT INTO `android_app_home_elements` (`id`, `element_type`, `title_ar`, `titl
 -- --------------------------------------------------------
 
 --
+-- بنية الجدول `android_app_layouts`
+--
+
+CREATE TABLE `android_app_layouts` (
+  `id` bigint(20) UNSIGNED NOT NULL,
+  `screen_key` varchar(64) NOT NULL,
+  `version_number` int(10) UNSIGNED NOT NULL DEFAULT 1,
+  `status` enum('draft','published','archived') NOT NULL DEFAULT 'draft',
+  `layout_json` longtext NOT NULL,
+  `min_app_version` varchar(32) NOT NULL DEFAULT '1.0',
+  `schema_version` smallint(5) UNSIGNED NOT NULL DEFAULT 1,
+  `change_note` varchar(300) NOT NULL DEFAULT '',
+  `created_by` bigint(20) UNSIGNED DEFAULT NULL,
+  `published_by` bigint(20) UNSIGNED DEFAULT NULL,
+  `published_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
 -- بنية الجدول `android_app_sections`
 --
 
@@ -3495,7 +3517,33 @@ INSERT INTO `audit_logs` (`id`, `user_id`, `company_id`, `action`, `entity_type`
 (962, 1, NULL, 'cms_page_updated', 'cms_page', 1, '{\"slug\":\"home\",\"title_ar\":\"الرئيسية\",\"status\":\"published\"}', '{\"slug\":\"home\",\"title_ar\":\"الرئيسية\",\"status\":\"published\"}', '::1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', '2026-12-26 03:28:45', NULL, NULL),
 (963, 54, 2, 'user_logged_in', 'user', 54, NULL, NULL, '::1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', '2026-12-26 04:01:05', NULL, NULL),
 (964, 1, NULL, 'cms_page_status_changed', 'cms_page', 7, NULL, '{\"status\":\"disabled\"}', '::1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', '2026-12-26 04:09:36', NULL, NULL),
-(965, 1, NULL, 'cms_page_status_changed', 'cms_page', 6, NULL, '{\"status\":\"disabled\"}', '::1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', '2026-12-26 04:09:53', NULL, NULL);
+(965, 1, NULL, 'cms_page_status_changed', 'cms_page', 6, NULL, '{\"status\":\"disabled\"}', '::1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', '2026-12-26 04:09:53', NULL, NULL),
+(966, 1, NULL, 'user_logged_in', 'user', 1, NULL, NULL, '::1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', '2026-12-27 22:24:11', NULL, NULL),
+(967, 1, NULL, 'design_draft_saved', 'design_theme', 6, '[]', '{\"color_primary\":\"#112233\",\"radius_card\":\"8px\"}', '', '', '2026-12-27 22:46:42', NULL, NULL),
+(968, 1, NULL, 'design_published', 'design_theme', 6, '[]', '[]', '', '', '2026-12-27 22:46:42', NULL, NULL),
+(969, 1, NULL, 'design_draft_saved', 'design_theme', 7, '{\"color_primary\":\"#112233\",\"radius_card\":\"8px\"}', '[]', '', '', '2026-12-27 22:46:42', NULL, NULL),
+(970, 1, NULL, 'design_version_restored', 'design_theme', 1, NULL, NULL, '', '', '2026-12-27 22:46:42', NULL, NULL),
+(971, 1, NULL, 'design_draft_saved', 'design_theme', 8, '{\"color_primary\":\"#112233\",\"radius_card\":\"8px\"}', '[]', '', '', '2026-12-27 22:46:42', NULL, NULL),
+(972, 1, NULL, 'design_published', 'design_theme', 8, '{\"color_primary\":\"#112233\",\"radius_card\":\"8px\"}', '[]', '', '', '2026-12-27 22:46:42', NULL, NULL),
+(973, 1, NULL, 'design_draft_saved', 'design_theme', 9, '[]', '{\"color_primary\":\"#112233\",\"radius_card\":\"8px\"}', '', '', '2026-12-27 22:47:24', NULL, NULL),
+(974, 1, NULL, 'design_published', 'design_theme', 9, '[]', '{\"color_primary\":\"#112233\",\"radius_card\":\"8px\"}', '', '', '2026-12-27 22:47:24', NULL, NULL),
+(975, 1, NULL, 'design_draft_saved', 'design_theme', 10, '{\"color_primary\":\"#112233\",\"radius_card\":\"8px\"}', '[]', '', '', '2026-12-27 22:47:24', NULL, NULL),
+(976, 1, NULL, 'design_version_restored', 'design_theme', 1, NULL, NULL, '', '', '2026-12-27 22:47:24', NULL, NULL),
+(977, 1, NULL, 'design_draft_saved', 'design_theme', 11, '{\"color_primary\":\"#112233\",\"radius_card\":\"8px\"}', '[]', '', '', '2026-12-27 22:47:24', NULL, NULL),
+(978, 1, NULL, 'design_published', 'design_theme', 11, '{\"color_primary\":\"#112233\",\"radius_card\":\"8px\"}', '[]', '', '', '2026-12-27 22:47:24', NULL, NULL),
+(979, 54, 2, 'user_logged_in', 'user', 54, NULL, NULL, '::1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', '2026-12-27 22:50:40', NULL, NULL),
+(980, 1, NULL, 'user_logged_in', 'user', 1, NULL, NULL, '::1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', '2026-12-27 23:15:42', NULL, NULL),
+(981, 29, NULL, 'design_draft_saved', 'design_theme', 12, '[]', '{\"color_primary\":\"#c81e1e\",\"color_primary_hover\":\"#ff8800\"}', '::1', 'curl/8.23.0', '2026-12-27 23:22:21', NULL, NULL),
+(982, 29, NULL, 'design_published', 'design_theme', 12, '[]', '{\"color_primary\":\"#c81e1e\",\"color_primary_hover\":\"#ff8800\"}', '::1', 'curl/8.23.0', '2026-12-27 23:22:29', NULL, NULL),
+(983, 29, NULL, 'design_draft_saved', 'design_theme', 13, '{\"color_primary\":\"#c81e1e\",\"color_primary_hover\":\"#ff8800\"}', '[]', '::1', 'curl/8.23.0', '2026-12-27 23:22:41', NULL, NULL),
+(984, 29, NULL, 'design_version_restored', 'design_theme', 11, NULL, NULL, '::1', 'curl/8.23.0', '2026-12-27 23:22:41', NULL, NULL),
+(985, 29, NULL, 'design_published', 'design_theme', 11, '{\"color_primary\":\"#c81e1e\",\"color_primary_hover\":\"#ff8800\"}', '[]', '::1', 'curl/8.23.0', '2026-12-27 23:23:19', NULL, NULL),
+(986, 54, 2, 'user_logged_out', 'user', 54, NULL, NULL, '::1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', '2026-12-27 23:34:46', NULL, NULL),
+(987, 1, NULL, 'user_logged_in', 'user', 1, NULL, NULL, '::1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', '2026-12-27 23:35:02', NULL, NULL),
+(988, 1, NULL, 'otp_ertiqasoft_settings_saved', 'otp_provider', NULL, NULL, '{\"username\":\"الغزالي\",\"base_url\":\"https:\\/\\/wsm.ertiqasoft.net\\/api\\/\"}', '::1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', '2026-12-27 23:38:11', NULL, NULL),
+(989, 1, NULL, 'otp_ertiqasoft_login', 'otp_provider', 8, NULL, '{\"type\":2,\"authenticated\":true}', '::1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', '2026-12-27 23:38:28', NULL, NULL),
+(990, 1, NULL, 'user_logged_in', 'user', 1, NULL, NULL, '::1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', '2026-12-27 23:44:07', NULL, NULL),
+(991, 54, 2, 'user_logged_in', 'user', 54, NULL, NULL, '::1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', '2026-12-27 23:48:56', NULL, NULL);
 
 -- --------------------------------------------------------
 
@@ -4237,6 +4285,24 @@ INSERT INTO `cities` (`id`, `country_id`, `name_ar`, `translations_json`, `is_ac
 -- --------------------------------------------------------
 
 --
+-- بنية الجدول `cms_components`
+--
+
+CREATE TABLE `cms_components` (
+  `id` bigint(20) UNSIGNED NOT NULL,
+  `name_ar` varchar(180) NOT NULL,
+  `component_type` varchar(40) NOT NULL,
+  `content_json` longtext NOT NULL,
+  `is_active` tinyint(1) NOT NULL DEFAULT 1,
+  `created_by` bigint(20) UNSIGNED DEFAULT NULL,
+  `updated_by` bigint(20) UNSIGNED DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
 -- بنية الجدول `cms_content_items`
 --
 
@@ -4508,7 +4574,7 @@ CREATE TABLE `cms_settings` (
 INSERT INTO `cms_settings` (`setting_key`, `setting_value`, `updated_by`, `updated_at`) VALUES
 ('content_schema_version', '2026.12.26.2', NULL, '2026-12-26 04:01:14'),
 ('disabled_page_behavior', '404', 1, '2026-12-04 22:50:25'),
-('schema_version', '2026.12.26.1', NULL, '2026-12-26 02:21:30');
+('schema_version', '2026.12.26.2', NULL, '2026-12-27 22:22:42');
 
 -- --------------------------------------------------------
 
@@ -4941,6 +5007,45 @@ INSERT INTO `customers` (`id`, `user_id`, `country_id`, `city_id`, `created_at`)
 (20, 33, 1, 1, '2026-12-14 23:09:03'),
 (31, 52, 1, 1, '2026-12-17 01:36:48'),
 (32, 53, 2, 9, '2026-12-18 23:21:21');
+
+-- --------------------------------------------------------
+
+--
+-- بنية الجدول `design_themes`
+--
+
+CREATE TABLE `design_themes` (
+  `id` bigint(20) UNSIGNED NOT NULL,
+  `surface` varchar(32) NOT NULL COMMENT 'public|admin|agent|company|customer',
+  `name` varchar(160) NOT NULL,
+  `status` enum('draft','published','archived') NOT NULL DEFAULT 'draft',
+  `tokens` longtext NOT NULL,
+  `note` varchar(255) DEFAULT NULL,
+  `based_on` bigint(20) UNSIGNED DEFAULT NULL,
+  `created_by` bigint(20) UNSIGNED DEFAULT NULL,
+  `updated_by` bigint(20) UNSIGNED DEFAULT NULL,
+  `published_by` bigint(20) UNSIGNED DEFAULT NULL,
+  `published_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- إرجاع أو استيراد بيانات الجدول `design_themes`
+--
+
+INSERT INTO `design_themes` (`id`, `surface`, `name`, `status`, `tokens`, `note`, `based_on`, `created_by`, `updated_by`, `published_by`, `published_at`, `created_at`, `updated_at`) VALUES
+(1, 'public', 'الافتراضي — الموقع العام', 'archived', '{}', 'النسخة الأساسية عند التنصيب', NULL, NULL, NULL, NULL, '2026-12-27 22:45:32', '2026-12-27 22:45:32', '2026-12-27 22:46:42'),
+(2, 'admin', 'الافتراضي — لوحة الإدارة', 'published', '{}', 'النسخة الأساسية عند التنصيب', NULL, NULL, NULL, NULL, '2026-12-27 22:45:32', '2026-12-27 22:45:32', '2026-12-27 22:45:32'),
+(3, 'agent', 'الافتراضي — لوحة الوكيل', 'published', '{}', 'النسخة الأساسية عند التنصيب', NULL, NULL, NULL, NULL, '2026-12-27 22:45:32', '2026-12-27 22:45:32', '2026-12-27 22:45:32'),
+(4, 'company', 'الافتراضي — لوحة شركة النقل', 'published', '{}', 'النسخة الأساسية عند التنصيب', NULL, NULL, NULL, NULL, '2026-12-27 22:45:32', '2026-12-27 22:45:32', '2026-12-27 22:45:32'),
+(5, 'customer', 'الافتراضي — واجهة العميل', 'published', '{}', 'النسخة الأساسية عند التنصيب', NULL, NULL, NULL, NULL, '2026-12-27 22:45:32', '2026-12-27 22:45:32', '2026-12-27 22:45:32'),
+(6, 'public', 'الموقع العام — مسودة', 'archived', '{\"color_primary\":\"#112233\",\"radius_card\":\"8px\"}', 'اختبار ذاتي', 1, 1, 1, 1, '2026-12-27 22:46:42', '2026-12-27 22:46:42', '2026-12-27 22:46:42'),
+(7, 'public', 'الموقع العام — مسودة', 'draft', '[]', 'استعادة من إصدار #1', 6, 1, 1, NULL, NULL, '2026-12-27 22:46:42', '2026-12-27 22:46:42'),
+(8, 'public', 'الموقع العام — مسودة', 'archived', '[]', 'إرجاع إلى الافتراضي بعد الاختبار', 6, 1, 1, 1, '2026-12-27 22:46:42', '2026-12-27 22:46:42', '2026-12-27 22:47:24'),
+(9, 'public', 'الموقع العام — مسودة', 'archived', '{\"color_primary\":\"#112233\",\"radius_card\":\"8px\"}', 'اختبار ذاتي', 8, 1, 1, 1, '2026-12-27 22:47:24', '2026-12-27 22:47:24', '2026-12-27 22:47:24'),
+(10, 'public', 'الموقع العام — مسودة', 'draft', '[]', 'استعادة من إصدار #1', 9, 1, 1, NULL, NULL, '2026-12-27 22:47:24', '2026-12-27 22:47:24'),
+(11, 'public', 'الموقع العام — مسودة', 'published', '[]', 'إرجاع إلى الافتراضي بعد الاختبار', 9, 1, 29, 29, '2026-12-27 23:23:19', '2026-12-27 22:47:24', '2026-12-27 23:23:19');
 
 -- --------------------------------------------------------
 
@@ -5382,7 +5487,13 @@ INSERT INTO `login_attempts` (`id`, `email`, `ip_address`, `was_successful`, `at
 (252, 'qa_agent_01', '::1', 1, '2026-12-26 02:58:21'),
 (253, 'سراج', '::1', 1, '2026-12-26 03:03:45'),
 (254, 'سراج', '::1', 1, '2026-12-26 03:08:14'),
-(255, 'شامخ', '::1', 1, '2026-12-26 04:01:05');
+(255, 'شامخ', '::1', 1, '2026-12-26 04:01:05'),
+(256, 'محمد', '::1', 1, '2026-12-27 22:24:11'),
+(257, 'شامخ', '::1', 1, '2026-12-27 22:50:40'),
+(258, 'محمد', '::1', 1, '2026-12-27 23:15:42'),
+(259, 'محمد', '::1', 1, '2026-12-27 23:35:02'),
+(260, 'محمد', '::1', 1, '2026-12-27 23:44:07'),
+(261, 'شامخ', '::1', 1, '2026-12-27 23:48:56');
 
 -- --------------------------------------------------------
 
@@ -5723,8 +5834,8 @@ CREATE TABLE `otp_providers` (
 
 INSERT INTO `otp_providers` (`id`, `provider_type`, `name`, `is_enabled`, `is_default`, `sort_order`, `connection_timeout`, `http_method`, `auth_type`, `api_scheme`, `api_url`, `smtp_host`, `smtp_port`, `smtp_username`, `smtp_password`, `from_email`, `from_name`, `smtp_encryption`, `sms_provider`, `sender_id`, `api_key`, `api_secret`, `whatsapp_phone_number_id`, `whatsapp_business_account_id`, `access_token`, `app_secret`, `template_name`, `language_code`, `countries_json`, `updated_by_user_id`, `created_at`, `updated_at`, `ertiqasoft_username`, `ertiqasoft_password`, `ertiqasoft_token`, `ertiqasoft_auth_state`, `ertiqasoft_whatsapp_linked`, `ertiqasoft_sms_balance`, `ertiqasoft_subscription`, `ertiqasoft_send_id`, `ertiqasoft_dest_type`, `ertiqasoft_instance_id`, `ertiqasoft_last_check_at`, `ertiqasoft_last_test_at`, `ertiqasoft_device_id`) VALUES
 (7, 'email', 'الغزالي Gmail SMTP', 1, 1, 0, 15, 'POST', NULL, NULL, NULL, 'smtp.gmail.com', 587, 'alghazaliye@gmail.com', 'v1:VohlIG04Bmf/zO7DJd51MPqbRzJu2BcEjFwebS4FKFNd6C0JhvOcjPI6K9M=', 'alghazaliye@gmail.com', 'الغزالي للسفريات والسياحة', 'tls', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '[]', 1, '2026-12-08 04:20:41', '2026-12-08 04:20:41', NULL, NULL, NULL, '', 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
-(8, 'whatsapp', 'Ertiqa Soft — واتساب', 1, 1, 0, 20, 'POST', 'token', 'ertiqasoft', 'https://wsm.ertiqasoft.net/api/', NULL, 587, NULL, NULL, NULL, NULL, 'tls', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '2026-12-17 00:02:34', '2026-12-18 23:20:45', 'يمن درايف', 'v1:uI/rOv+X8Rm2SOgcjqTu2y8rciNZo8zleM5HajBYdkF39IL3x4NMv4xUSmitvDK0IQBcWkMKBwoZAodyfQcAZwUYAB9qtPLSINrDzLFfwp2x+7R3efOaJe8Ch6Mz6qy8x2Oq70Zh14pYGEApPWnDqoIGeQL4YerIa7hlDF0fAsrfmm+rw4j5LdOK8I5UemWIWFOiuGFRbrUHQkX+', 'v1:uhIzwiq+qZhAp5m8ouyHxiU4kDonl7JQNQXt5xXPd+7Fkx4NPfQFDYgZPu5Feu1aa/XzrChs+SGAz4CVD7zUsMsGS6ScXWqyNuNBvla8++dQ9dYD2PGcMc2OtKkPL/d4yMSPwd82ZbRQGMfyvbRsKCYQRq3UOYXq5s1cW9BullCH5NCxZQiG/eamwhqC+hvjGk283qYEvawGlFWaYQQa7W4MoR5cFW6FfBsxr8wIXbx/gXrq7dc1u6vDPCNn9o5mHaYEwG5iCQ1cy7xPLMoyKJDZrUB21qzSSzgtr0nmGquiC5BO6/xli7ONfpjnZ6+ca7U5FW9bi90X7aeNASp1/vZ/c2+ozybA0lOUE862N6vs36hR2tZq+pqWgoWg63+4htxbdK/JjRzygtU/8mVbl/0vy72pYyTH46QniPgqi81Ug/jVlvKRfQ==', 'authenticated', 1, NULL, 'غير مُفعّل — لم يتم العثور على باقة نشطة', NULL, NULL, NULL, '2026-12-18 04:43:25', '2026-12-18 04:42:08', 'de785654663bef53e927ca3daac17f21166f6309e12800bc8271d29a27c8e200'),
-(9, 'sms', 'Ertiqa Soft — SMS', 1, 1, 0, 20, 'POST', 'token', 'ertiqasoft', 'https://wsm.ertiqasoft.net/api/', NULL, 587, NULL, NULL, NULL, NULL, 'tls', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 1, '2026-12-17 00:02:34', '2026-12-18 04:42:08', 'يمن درايف', 'v1:uI/rOv+X8Rm2SOgcjqTu2y8rciNZo8zleM5HajBYdkF39IL3x4NMv4xUSmitvDK0IQBcWkMKBwoZAodyfQcAZwUYAB9qtPLSINrDzLFfwp2x+7R3efOaJe8Ch6Mz6qy8x2Oq70Zh14pYGEApPWnDqoIGeQL4YerIa7hlDF0fAsrfmm+rw4j5LdOK8I5UemWIWFOiuGFRbrUHQkX+', 'v1:uhIzwiq+qZhAp5m8ouyHxiU4kDonl7JQNQXt5xXPd+7Fkx4NPfQFDYgZPu5Feu1aa/XzrChs+SGAz4CVD7zUsMsGS6ScXWqyNuNBvla8++dQ9dYD2PGcMc2OtKkPL/d4yMSPwd82ZbRQGMfyvbRsKCYQRq3UOYXq5s1cW9BullCH5NCxZQiG/eamwhqC+hvjGk283qYEvawGlFWaYQQa7W4MoR5cFW6FfBsxr8wIXbx/gXrq7dc1u6vDPCNn9o5mHaYEwG5iCQ1cy7xPLMoyKJDZrUB21qzSSzgtr0nmGquiC5BO6/xli7ONfpjnZ6+ca7U5FW9bi90X7aeNASp1/vZ/c2+ozybA0lOUE862N6vs36hR2tZq+pqWgoWg63+4htxbdK/JjRzygtU/8mVbl/0vy72pYyTH46QniPgqi81Ug/jVlvKRfQ==', 'authenticated', 1, NULL, NULL, NULL, NULL, NULL, '2026-12-17 03:44:47', '2026-12-18 04:42:08', 'de785654663bef53e927ca3daac17f21166f6309e12800bc8271d29a27c8e200');
+(8, 'whatsapp', 'Ertiqa Soft — واتساب', 1, 1, 0, 20, 'POST', 'token', 'ertiqasoft', 'https://wsm.ertiqasoft.net/api/', NULL, 587, NULL, NULL, NULL, NULL, 'tls', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 1, '2026-12-17 00:02:34', '2026-12-27 23:38:28', 'الغزالي', 'v1:vAiGt1WCIWq/pB7kDmLBpIL17HtU+JE7ssys9ro3Uds0GA69s0qy3Xz56wkI20oSzsihMNyf35nk2hEwssrk27nrWnhxugEG7RxcqUCKaffiLGDcE0Bw9OXGUznbWW8bBakaLUX4tXuyAB8ji4AIXgRJmfmYB4a4pNo/Z9kuapkRw8w97GJ7Fmm6P90PbO0clTGOwpbPX+La9o3i', 'v1:Y/Dy5NekHQze7YRrSEltSa7JHsGELZbz7sUggvMoiCChGw9pzWzfTAH6Id12so3c7DQrRK9HemQEMxRCO237Y2p12Kl1E+sI3hFMxkVIhOFZmT4WllZPn9pjGxl1jRRHua3bVxXbWvmPF2hKODDciYkkPGv9eXTeK8PS/lZLIFwBWfEjoklvVqjMTufZsfWvmEpEn5CGSi8j0eZD0/r8yly2fyc+E6l/1sySoO0rX5hldcRX463mzMPyVpAfDQ6eLxqy/TwegkHIdEZf8v98Tkrzd9B35L/x6v8mEfL6j3UJOCWuNYxBfqUOVGRdnZXM6rg82RucMgAtvyBlMm2qoCUp1XfL69dN7Kp9CE4hPxrqy24oqqTylKGFbAss4skxBmtUIb8mQauXsScE4ls8RhvjKWZA932C9WtscFnMbsBgCmr936diUQ==', 'authenticated', 1, NULL, 'غير مُفعّل — لم يتم العثور على باقة نشطة', NULL, NULL, NULL, '2026-12-18 04:43:25', '2026-12-27 23:38:28', 'de785654663bef53e927ca3daac17f21166f6309e12800bc8271d29a27c8e200'),
+(9, 'sms', 'Ertiqa Soft — SMS', 1, 1, 0, 20, 'POST', 'token', 'ertiqasoft', 'https://wsm.ertiqasoft.net/api/', NULL, 587, NULL, NULL, NULL, NULL, 'tls', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 1, '2026-12-17 00:02:34', '2026-12-27 23:38:28', 'الغزالي', 'v1:ICtzH3bvvrWTciQ4+4dJ8WhbwjVqC1kQIpf0VIRhZrsKqXonMp+IfpsKxHx6x4wtmSS6SCZoc7SyCQdqVT/PldztEQ/NNSHOxl54PsMx7a9C5UVRT6XF350dT0kp1o1CCDDakYLOI4Sh7vZ5o+0KYDHPmwOdQCgErG/hV2Qf8l/PKjHlDC39uLpA/kNSams8mCptdPgS7B/l77uB', 'v1:Y/Dy5NekHQze7YRrSEltSa7JHsGELZbz7sUggvMoiCChGw9pzWzfTAH6Id12so3c7DQrRK9HemQEMxRCO237Y2p12Kl1E+sI3hFMxkVIhOFZmT4WllZPn9pjGxl1jRRHua3bVxXbWvmPF2hKODDciYkkPGv9eXTeK8PS/lZLIFwBWfEjoklvVqjMTufZsfWvmEpEn5CGSi8j0eZD0/r8yly2fyc+E6l/1sySoO0rX5hldcRX463mzMPyVpAfDQ6eLxqy/TwegkHIdEZf8v98Tkrzd9B35L/x6v8mEfL6j3UJOCWuNYxBfqUOVGRdnZXM6rg82RucMgAtvyBlMm2qoCUp1XfL69dN7Kp9CE4hPxrqy24oqqTylKGFbAss4skxBmtUIb8mQauXsScE4ls8RhvjKWZA932C9WtscFnMbsBgCmr936diUQ==', 'authenticated', 1, NULL, NULL, NULL, NULL, NULL, '2026-12-17 03:44:47', '2026-12-27 23:38:28', 'de785654663bef53e927ca3daac17f21166f6309e12800bc8271d29a27c8e200');
 
 -- --------------------------------------------------------
 
@@ -5805,7 +5916,8 @@ INSERT INTO `otp_provider_logs` (`id`, `provider_id`, `provider_name`, `channel`
 (52, 8, 'Ertiqa Soft — واتساب', 'whatsapp', 'login', NULL, 'success', 200, 'Type=2', 1, '2026-12-18 04:42:08'),
 (53, 8, 'Ertiqa Soft — واتساب', 'whatsapp', 'send_whatsapp', '+967773656316', 'failed', 400, 'لم يتم العثور على باقة نشطة', 1, '2026-12-18 04:42:24'),
 (54, 8, 'Ertiqa Soft — واتساب', 'whatsapp', 'get_qr', NULL, 'success', 200, 'الجلسة مرتبطة', 1, '2026-12-18 04:43:25'),
-(55, 8, 'Ertiqa Soft — واتساب', 'whatsapp', 'send_whatsapp', '96755146468468', 'failed', 400, 'لم يتم العثور على باقة نشطة', NULL, '2026-12-18 23:20:45');
+(55, 8, 'Ertiqa Soft — واتساب', 'whatsapp', 'send_whatsapp', '96755146468468', 'failed', 400, 'لم يتم العثور على باقة نشطة', NULL, '2026-12-18 23:20:45'),
+(56, 8, 'Ertiqa Soft — واتساب', 'whatsapp', 'login', NULL, 'success', 200, 'Type=2', 1, '2026-12-27 23:38:28');
 
 -- --------------------------------------------------------
 
@@ -6396,7 +6508,15 @@ INSERT INTO `permissions` (`id`, `code`, `name_ar`, `module_code`, `created_at`)
 (1258394, 'cms.seo.manage', 'إدارة SEO وإعادة التوجيه', 'cms', '2026-12-26 02:35:04'),
 (1258395, 'cms.settings.manage', 'إدارة إعدادات المحتوى', 'cms', '2026-12-26 02:35:04'),
 (1293226, 'cms.content.manage', 'إدارة المحتوى الديناميكي', 'cms', '2026-12-26 04:03:19'),
-(1306299, 'cms.components.manage', 'إدارة مكونات CMS القابلة لإعادة الاستخدام', 'cms', '2026-12-26 04:35:16');
+(1306299, 'cms.components.manage', 'إدارة مكونات CMS القابلة لإعادة الاستخدام', 'cms', '2026-12-26 04:35:16'),
+(1309354, 'cms.content.create', 'إنشاء المحتوى', 'cms', '2026-12-27 22:22:42'),
+(1309355, 'cms.content.edit', 'تعديل المحتوى', 'cms', '2026-12-27 22:22:42'),
+(1309356, 'cms.content.delete', 'حذف واستعادة المحتوى', 'cms', '2026-12-27 22:22:42'),
+(1309357, 'cms.content.submit', 'إرسال المحتوى للمراجعة', 'cms', '2026-12-27 22:22:42'),
+(1309358, 'cms.content.approve', 'اعتماد المحتوى', 'cms', '2026-12-27 22:22:42'),
+(1309359, 'cms.content.publish', 'نشر المحتوى', 'cms', '2026-12-27 22:22:42'),
+(1326302, 'cms.design.manage', 'تحرير تصميم الموقع بالكامل', 'cms', '2026-12-27 22:45:32'),
+(1326303, 'cms.design.publish', 'نشر تصميم الموقع', 'cms', '2026-12-27 22:45:32');
 
 -- --------------------------------------------------------
 
@@ -6584,7 +6704,10 @@ INSERT INTO `roles` (`id`, `code`, `name_ar`, `is_system`, `created_at`) VALUES
 (7, 'support', 'موظف دعم', 1, '2026-08-27 00:12:19'),
 (22944, 'user', 'مستخدم', 0, '2026-12-03 20:56:51'),
 (22945, 'driver', 'سائق', 0, '2026-12-03 20:56:51'),
-(125432, 'content_manager', 'مدير المحتوى', 0, '2026-12-26 02:35:04');
+(125432, 'content_manager', 'مدير المحتوى', 0, '2026-12-26 02:35:04'),
+(132543, 'content_writer', 'كاتب محتوى', 0, '2026-12-27 22:22:42'),
+(132544, 'content_reviewer', 'مراجع محتوى', 0, '2026-12-27 22:22:42'),
+(132545, 'content_publisher', 'ناشر محتوى', 0, '2026-12-27 22:22:42');
 
 -- --------------------------------------------------------
 
@@ -6627,6 +6750,8 @@ INSERT INTO `role_permissions` (`role_id`, `permission_id`) VALUES
 (3, 539026),
 (3, 539027),
 (3, 539028),
+(3, 1326302),
+(3, 1326303),
 (4, 1),
 (4, 2),
 (4, 3),
@@ -6703,7 +6828,23 @@ INSERT INTO `role_permissions` (`role_id`, `permission_id`) VALUES
 (125432, 1258394),
 (125432, 1258395),
 (125432, 1293226),
-(125432, 1306299);
+(125432, 1306299),
+(125432, 1309354),
+(125432, 1309355),
+(125432, 1309356),
+(125432, 1309357),
+(125432, 1309358),
+(125432, 1309359),
+(125432, 1326302),
+(125432, 1326303),
+(132543, 1258390),
+(132543, 1309354),
+(132543, 1309355),
+(132543, 1309357),
+(132544, 1258390),
+(132544, 1309358),
+(132545, 1258390),
+(132545, 1309359);
 
 -- --------------------------------------------------------
 
@@ -6959,7 +7100,7 @@ CREATE TABLE `site_settings` (
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `default_language_code` varchar(16) DEFAULT NULL,
   `password_min_length` tinyint(3) UNSIGNED NOT NULL DEFAULT 10
-) ;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
 -- إرجاع أو استيراد بيانات الجدول `site_settings`
@@ -9626,7 +9767,7 @@ CREATE TABLE `users` (
 --
 
 INSERT INTO `users` (`id`, `full_name`, `username`, `email`, `phone`, `timezone`, `profile_image_path`, `password_hash`, `status`, `last_login_at`, `created_at`, `updated_at`, `admin_notes`, `email_verified_at`, `phone_verified_at`) VALUES
-(1, 'محمد', 'محمد', 'mahumad7733@gmail.com', NULL, NULL, NULL, '$2y$10$8cG5DpwtX7jfX1IJphp9AOvELBcOvsL82HiXSUstLJnYgqEYKz6J.', 'active', '2026-12-26 01:31:47', '2026-08-26 19:52:00', '2026-12-26 01:31:47', NULL, NULL, NULL),
+(1, 'محمد', 'محمد', 'mahumad7733@gmail.com', NULL, NULL, NULL, '$2y$10$8cG5DpwtX7jfX1IJphp9AOvELBcOvsL82HiXSUstLJnYgqEYKz6J.', 'active', '2026-12-27 23:44:07', '2026-08-26 19:52:00', '2026-12-27 23:44:07', NULL, NULL, NULL),
 (5, 'عميل اختبار دورة كاملة محدث', NULL, 'e2e.customer.2018192@example.com', '7782018192', NULL, NULL, '$2y$10$Hop48F3Q9N8Qw5q.Rxb5guXdN3VB5Y.RiT4HaYSXiO.x1Tyfn6aGy', 'active', '2026-08-26 22:30:34', '2026-08-26 22:25:28', '2026-08-26 22:31:49', NULL, NULL, NULL),
 (9, 'اصيله', NULL, 'huh02326@gmail.com', '737987541', NULL, NULL, '$2y$10$4VRi4FYBRbEmWmJhzwySBu4TzEoQ55X2X1y6QZDipy7wRdvD7hGQS', 'active', NULL, '2026-08-26 22:15:48', '2026-08-26 22:15:48', NULL, NULL, NULL),
 (11, 'محمد محمد حسين الغزالي', NULL, 'mahumad776633@gmail.com', '770105286457', NULL, 'uploads/profiles/user_11_cb0974350f.jpg', '$2y$10$uk0/lOkqKn3HvNeeA1b4P./pVeQSqDPCUUgPkJ3SK9y2ltv2oIqBG', 'active', NULL, '2026-08-26 23:10:33', '2026-08-26 23:25:38', NULL, NULL, NULL),
@@ -9641,7 +9782,7 @@ INSERT INTO `users` (`id`, `full_name`, `username`, `email`, `phone`, `timezone`
 (33, 'كفايه', NULL, 'mahumagshzh@gmail.com', '738155864', NULL, NULL, '$2y$10$bdFz8LXdIkvIXvE/Fo5PwuZ85HbqkCxejOFWvdpNgzBUZKPHzuRq2', 'active', NULL, '2026-12-14 23:09:03', '2026-12-14 23:09:03', NULL, NULL, NULL),
 (52, 'صلاح', NULL, 'ww770105ww@gmail.com', '590135892', NULL, 'uploads/profiles/user_52_f8770b9d5a.jpg', '$2y$10$.tRIwr.i/6H7nHPn4V0lUuzHQVejKA2VQaZKCYFqNPrxL2b4d6I.y', 'active', NULL, '2026-12-17 01:36:48', '2026-12-19 02:20:51', NULL, '2026-12-17 01:36:49', NULL),
 (53, 'كفايه احمد', NULL, 'kfayhahmd408@gmail.com', '+96755146468468', NULL, NULL, '$2y$10$fU.OpdZsjg0su/deStuxOu3H4BV6smOxOfYZ41603R6zYssSZ/dKu', 'active', NULL, '2026-12-18 23:21:21', '2026-12-18 23:21:21', NULL, NULL, NULL),
-(54, 'شامخ', 'شامخ', 'mahumad77335555@gmail.com', '07701052845', NULL, NULL, '$2y$10$DiszKKZF71pgfmxtqZFEdOAB6jqlh3jtEyMC1cgr2f3455yy7dhsu', 'active', '2026-12-26 04:01:05', '2026-12-20 01:42:46', '2026-12-26 04:01:05', NULL, NULL, NULL),
+(54, 'شامخ', 'شامخ', 'mahumad77335555@gmail.com', '07701052845', NULL, NULL, '$2y$10$DiszKKZF71pgfmxtqZFEdOAB6jqlh3jtEyMC1cgr2f3455yy7dhsu', 'active', '2026-12-27 23:48:56', '2026-12-20 01:42:46', '2026-12-27 23:48:56', NULL, NULL, NULL),
 (56, 'سراج', 'سراج', 'zz738555155zz@gmail.com', NULL, NULL, NULL, '$2y$10$aZqnN1H1iovvsvY53iqkIuvIcMioc/fUt8jdVmzVLDCmpW/gVZo3e', 'active', '2026-12-26 03:08:14', '2026-12-26 03:00:37', '2026-12-26 03:08:14', NULL, NULL, NULL);
 
 -- --------------------------------------------------------
@@ -9679,11 +9820,11 @@ CREATE TABLE `user_devices` (
 
 INSERT INTO `user_devices` (`id`, `user_id`, `device_identifier`, `device_name`, `device_type`, `platform`, `operating_system`, `browser`, `last_user_agent`, `last_ip_address`, `last_seen_at`, `created_at`, `blocked`, `revoked_at`, `is_trusted`, `trust_token_hash`, `trust_expires_at`, `unlimited_trust`, `last_otp_verified_at`, `trusted_at`) VALUES
 (1, 1, '99bdf6dfc8ae39c46e30111ddd8609c1dbe97f0f35802d352e9b9431a43f5db4', NULL, 'كمبيوتر', NULL, 'Linux', 'Chrome 158.0.0.0', NULL, '100.101.139.47', '2026-12-08 20:59:17', '2026-12-08 20:59:17', 0, NULL, 0, NULL, NULL, 0, NULL, NULL),
-(2, 1, 'c1429815aa436ad1c0d02efad221a3f1792161ead5e785a73f274d20f924e406', NULL, 'كمبيوتر', NULL, 'Windows 10.0', 'Chrome 159.0.0.0', NULL, '::1', '2026-12-26 01:31:47', '2026-12-08 21:13:34', 0, NULL, 1, NULL, NULL, 0, NULL, '2026-12-15 02:25:46'),
+(2, 1, 'c1429815aa436ad1c0d02efad221a3f1792161ead5e785a73f274d20f924e406', NULL, 'كمبيوتر', NULL, 'Windows 10.0', 'Chrome 159.0.0.0', NULL, '::1', '2026-12-27 22:24:11', '2026-12-08 21:13:34', 0, NULL, 1, NULL, NULL, 0, NULL, '2026-12-15 02:25:46'),
 (3, 1, '177b20a70acdd4bf5a5c9382ff2d24874b6e20e87aabec2242537009bdd8a5ad', NULL, 'كمبيوتر', NULL, 'Windows 10.0', 'Chrome 158.0.0.0', NULL, '::1', '2026-12-08 21:28:51', '2026-12-08 21:28:51', 0, NULL, 0, NULL, NULL, 0, NULL, NULL),
 (4, 1, 'f79a9b530f556fcd4c1bee8f3258bd1711e7ccc09e736c1812837d03b7941695', NULL, 'كمبيوتر', NULL, 'Windows 10.0', 'Chrome 159.0.0.0', NULL, '::1', '2026-12-17 02:55:31', '2026-12-08 21:29:27', 0, NULL, 1, NULL, NULL, 0, NULL, '2026-12-17 02:55:31'),
 (5, 1, '2f8df1450b8cac1ca2b673dddbf2c48222dce45d36be5f70da6b49e79b2f392d', NULL, 'كمبيوتر', NULL, 'Windows 10.0', 'Chrome 159.0.0.0', NULL, '::1', '2026-12-19 01:28:40', '2026-12-08 21:44:47', 0, NULL, 1, NULL, NULL, 0, NULL, '2026-12-17 02:06:08'),
-(11, 1, '2bb7c56573c95f28ce1f261a5f4ee1569c49baff29a78a71fb28c2c985db85cb', NULL, 'كمبيوتر', NULL, 'Windows 10.0', 'Chrome 159.0.0.0', NULL, '::1', '2026-12-20 03:55:45', '2026-12-10 19:19:52', 0, NULL, 1, NULL, NULL, 0, NULL, '2026-12-16 00:08:54'),
+(11, 1, '2bb7c56573c95f28ce1f261a5f4ee1569c49baff29a78a71fb28c2c985db85cb', NULL, 'كمبيوتر', NULL, 'Windows 10.0', 'Chrome 159.0.0.0', NULL, '::1', '2026-12-27 23:15:42', '2026-12-10 19:19:52', 0, NULL, 1, NULL, NULL, 0, NULL, '2026-12-16 00:08:54'),
 (13, 1, '8687e4cd39742333313b403f0eb9e19c9d84bad4d118a4b318a25ff9a70733ca', NULL, 'هاتف', NULL, 'Android 10', 'Chrome 159.0.0.0', NULL, '100.101.139.47', '2026-12-22 00:30:03', '2026-12-10 21:36:57', 0, NULL, 1, NULL, NULL, 0, NULL, '2026-12-17 02:30:41'),
 (16, 26, '2bb7c56573c95f28ce1f261a5f4ee1569c49baff29a78a71fb28c2c985db85cb', NULL, 'كمبيوتر', NULL, 'Windows 10.0', 'Chrome 158.0.0.0', NULL, '::1', '2026-12-14 01:55:31', '2026-12-10 22:20:19', 0, NULL, 0, NULL, NULL, 0, NULL, NULL),
 (18, 27, '1a33e0ee052b1958fc82fa909858a18b734b6ebebe14b4e4dcc2913f3098e70c', NULL, 'كمبيوتر', NULL, 'Windows 10.0', 'Chrome 158.0.0.0', NULL, '::1', '2026-12-10 23:04:10', '2026-12-10 23:04:10', 0, NULL, 0, NULL, NULL, 0, NULL, NULL),
@@ -9701,9 +9842,12 @@ INSERT INTO `user_devices` (`id`, `user_id`, `device_identifier`, `device_name`,
 (125, 52, '81de276c-4896-4058-9965-0d48482f465e', 'INFINIX Infinix X6857', 'mobile', 'android', 'Android 16', 'Rihla-Android', 'okhttp/4.12.0', '100.101.139.47', '2026-12-17 01:36:51', '2026-12-17 01:36:51', 0, NULL, 1, '3eab4b644d6be5b06788a56acf59c96372e0420080b04e6937675566932e45c6', '2027-01-16 01:36:51', 0, '2026-12-17 01:36:51', '2026-12-17 01:36:51'),
 (138, 53, '5e141bd247f40bce10aee0c40dc489810fd2715e3eb26ab9b2089ac74e217aeb', NULL, 'كمبيوتر', NULL, 'Windows 10.0', 'Chrome 159.0.0.0', NULL, '::1', '2026-12-18 23:21:21', '2026-12-18 23:21:21', 0, NULL, 0, NULL, NULL, 0, NULL, NULL),
 (139, 1, '5e141bd247f40bce10aee0c40dc489810fd2715e3eb26ab9b2089ac74e217aeb', NULL, 'كمبيوتر', NULL, 'Windows 10.0', 'Chrome 159.0.0.0', NULL, '::1', '2026-12-18 23:57:38', '2026-12-18 23:57:38', 0, NULL, 0, NULL, NULL, 0, NULL, NULL),
-(143, 54, '1a33e0ee052b1958fc82fa909858a18b734b6ebebe14b4e4dcc2913f3098e70c', NULL, 'كمبيوتر', NULL, 'Windows 10.0', 'Chrome 159.0.0.0', NULL, '::1', '2026-12-26 04:01:05', '2026-12-20 01:42:50', 0, NULL, 0, NULL, NULL, 0, NULL, NULL),
+(143, 54, '1a33e0ee052b1958fc82fa909858a18b734b6ebebe14b4e4dcc2913f3098e70c', NULL, 'كمبيوتر', NULL, 'Windows 10.0', 'Chrome 159.0.0.0', NULL, '::1', '2026-12-27 22:50:40', '2026-12-20 01:42:50', 0, NULL, 0, NULL, NULL, 0, NULL, NULL),
 (155, 26, 'ed89a91059aa9358e347694db83e454f711119e06d8c19bb1df34c0c3b168e88', NULL, 'كمبيوتر', NULL, 'Windows 10.0', 'Chrome 159.0.0.0', NULL, '::1', '2026-12-26 02:58:21', '2026-12-26 02:58:21', 0, NULL, 0, NULL, NULL, 0, NULL, NULL),
-(156, 56, '4a1f6b28c927a563240840e66f975f5976830b80e238a6cc14a22d308d270451', NULL, 'كمبيوتر', NULL, 'Windows 10.0', 'Chrome 159.0.0.0', NULL, '::1', '2026-12-26 03:08:14', '2026-12-26 03:03:45', 0, NULL, 0, NULL, NULL, 0, NULL, NULL);
+(156, 56, '4a1f6b28c927a563240840e66f975f5976830b80e238a6cc14a22d308d270451', NULL, 'كمبيوتر', NULL, 'Windows 10.0', 'Chrome 159.0.0.0', NULL, '::1', '2026-12-26 03:08:14', '2026-12-26 03:03:45', 0, NULL, 0, NULL, NULL, 0, NULL, NULL),
+(162, 1, '1a33e0ee052b1958fc82fa909858a18b734b6ebebe14b4e4dcc2913f3098e70c', NULL, 'كمبيوتر', NULL, 'Windows 10.0', 'Chrome 159.0.0.0', NULL, '::1', '2026-12-27 23:35:02', '2026-12-27 23:35:02', 0, NULL, 0, NULL, NULL, 0, NULL, NULL),
+(163, 1, '07e22c0ba5b4c8f8bbf52eb62ec2e2b987308ddf91aed32d7e4779796f980935', NULL, 'كمبيوتر', NULL, 'Windows 10.0', 'Chrome 159.0.0.0', NULL, '::1', '2026-12-27 23:44:07', '2026-12-27 23:44:07', 0, NULL, 0, NULL, NULL, 0, NULL, NULL),
+(164, 54, '2bb7c56573c95f28ce1f261a5f4ee1569c49baff29a78a71fb28c2c985db85cb', NULL, 'كمبيوتر', NULL, 'Windows 10.0', 'Chrome 159.0.0.0', NULL, '::1', '2026-12-27 23:48:56', '2026-12-27 23:48:56', 0, NULL, 0, NULL, NULL, 0, NULL, NULL);
 
 -- --------------------------------------------------------
 
@@ -9890,23 +10034,29 @@ INSERT INTO `user_sessions` (`id`, `user_id`, `session_hash`, `device_identifier
 (133, 54, '3d6d413f7974087474b5c8a35813f43dd275554665ffb021b0061bffad0b387e', '1a33e0ee052b1958fc82fa909858a18b734b6ebebe14b4e4dcc2913f3098e70c', 'revoked', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-20 01:45:35', '2027-01-19 01:42:50', '2026-12-26 02:53:25', '2026-12-20 01:42:50'),
 (134, 26, 'f48185a0035e3f7008651bfe72747a03b1614f1229e48491823a4f42b3b1ea07', 'df364f474ed75c958aadfd1fc6be4511197cba7a3e89986cd7f4db6e1d49c2ac', 'active', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-20 03:57:18', '2027-01-19 01:43:58', NULL, '2026-12-20 01:43:58'),
 (135, 54, '555e6fc6f7a3cd69ca97fb2cc4f37beb07a24bf3ec18c69d0a7902c762e7cf4d', '1a33e0ee052b1958fc82fa909858a18b734b6ebebe14b4e4dcc2913f3098e70c', 'revoked', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-20 03:51:07', '2027-01-19 03:11:04', '2026-12-26 04:01:05', '2026-12-20 03:11:04'),
-(136, 1, '6452e94c0f386edc8075db142e15c6f7d9ecf7b1b47afc88c53b4419371e0eed', '2bb7c56573c95f28ce1f261a5f4ee1569c49baff29a78a71fb28c2c985db85cb', 'active', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-20 05:08:42', '2027-01-19 03:55:45', NULL, '2026-12-20 03:55:45'),
+(136, 1, '6452e94c0f386edc8075db142e15c6f7d9ecf7b1b47afc88c53b4419371e0eed', '2bb7c56573c95f28ce1f261a5f4ee1569c49baff29a78a71fb28c2c985db85cb', 'revoked', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-20 05:08:42', '2027-01-19 03:55:45', '2026-12-27 22:24:11', '2026-12-20 03:55:45'),
 (138, 1, 'ffcbfcc36fecbb391df96e3ea6b2bb72ab4a6cb0b71f8c8765ba74675e5809df', 'dev_5c64f4bda8ef224a', 'revoked', 'كمبيوتر', 'Windows 10', 'Chrome', '::1', NULL, '2026-12-20 04:04:34', '2027-01-19 04:04:33', '2026-12-21 22:09:08', '2026-12-20 04:04:33'),
 (140, 1, '7444ff334007f29b89de11fda118a647bdf0ef83397ffa1b9d6b3f360196fc7b', 'dev_e7cdc87efed18371', 'revoked', 'كمبيوتر', 'Windows 10', 'Chrome', '127.0.0.1', NULL, '2026-12-20 04:10:57', '2027-01-19 04:10:57', '2026-12-21 22:09:08', '2026-12-20 04:10:57'),
 (141, 1, '0117197fbd5e25864a699fb9f98a4178234ae24a79ad725543ca3bc7d793d94a', 'dev_17786737af1dba6f', 'revoked', 'كمبيوتر', 'Windows 10', 'Chrome', '::1', NULL, '2026-12-20 04:11:08', '2027-01-19 04:11:06', '2026-12-22 00:30:03', '2026-12-20 04:11:06'),
 (142, 1, '09198778de4142e3365f9ae8b2e9e484d62b16d3c751984b5e30e81449d12e03', 'dev_a000ab8b954cf89d', 'revoked', 'كمبيوتر', 'Windows 10', 'Chrome', '::1', NULL, '2026-12-20 04:14:50', '2027-01-19 04:14:46', '2026-12-25 00:23:59', '2026-12-20 04:14:46'),
-(143, 1, 'ac84f2498c830ea7168f4ee127fda8e6623cf17a973723fdd0f38a598b543835', 'c1429815aa436ad1c0d02efad221a3f1792161ead5e785a73f274d20f924e406', 'active', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-22 00:41:50', '2027-01-20 22:09:09', NULL, '2026-12-21 22:09:09'),
-(144, 54, '74e6c2f36bf4a7fff5707809c1ee9c1399f639b05aa51c63491dd99d4d6c8e0e', '1a33e0ee052b1958fc82fa909858a18b734b6ebebe14b4e4dcc2913f3098e70c', 'active', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-21 22:19:14', '2027-01-20 22:18:39', NULL, '2026-12-21 22:18:39'),
+(143, 1, 'ac84f2498c830ea7168f4ee127fda8e6623cf17a973723fdd0f38a598b543835', 'c1429815aa436ad1c0d02efad221a3f1792161ead5e785a73f274d20f924e406', 'revoked', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-22 00:41:50', '2027-01-20 22:09:09', '2026-12-27 23:15:42', '2026-12-21 22:09:09'),
+(144, 54, '74e6c2f36bf4a7fff5707809c1ee9c1399f639b05aa51c63491dd99d4d6c8e0e', '1a33e0ee052b1958fc82fa909858a18b734b6ebebe14b4e4dcc2913f3098e70c', 'revoked', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-21 22:19:14', '2027-01-20 22:18:39', '2026-12-27 22:50:40', '2026-12-21 22:18:39'),
 (145, 54, '41310d679b5e6160335731016286495b94306e34027cc3f79734b94499499b1f', '1a33e0ee052b1958fc82fa909858a18b734b6ebebe14b4e4dcc2913f3098e70c', 'active', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-21 23:02:30', '2027-01-20 22:38:46', NULL, '2026-12-21 22:38:46'),
-(146, 1, 'd358f0d65fe7f60460b0d2df7ca1a7bc55f073c55834f46b21f4453dc10168ae', '8687e4cd39742333313b403f0eb9e19c9d84bad4d118a4b318a25ff9a70733ca', 'active', 'هاتف', 'Android 10', 'Chrome 159.0.0.0', '100.101.139.47', NULL, '2026-12-22 00:46:41', '2027-01-21 00:30:03', NULL, '2026-12-22 00:30:03'),
-(147, 1, 'c1af04f905c5066311df4704946b27542d76943a745affcc68fd6b1562b6e2f5', 'c1429815aa436ad1c0d02efad221a3f1792161ead5e785a73f274d20f924e406', 'active', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-25 00:55:16', '2027-01-24 00:23:59', NULL, '2026-12-25 00:23:59'),
+(146, 1, 'd358f0d65fe7f60460b0d2df7ca1a7bc55f073c55834f46b21f4453dc10168ae', '8687e4cd39742333313b403f0eb9e19c9d84bad4d118a4b318a25ff9a70733ca', 'revoked', 'هاتف', 'Android 10', 'Chrome 159.0.0.0', '100.101.139.47', NULL, '2026-12-22 00:46:41', '2027-01-21 00:30:03', '2026-12-27 23:35:02', '2026-12-22 00:30:03'),
+(147, 1, 'c1af04f905c5066311df4704946b27542d76943a745affcc68fd6b1562b6e2f5', 'c1429815aa436ad1c0d02efad221a3f1792161ead5e785a73f274d20f924e406', 'revoked', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-25 00:55:16', '2027-01-24 00:23:59', '2026-12-27 23:44:07', '2026-12-25 00:23:59'),
 (148, 1, 'a52a5eeb3a22b34375ee7b3fdd058f0416f469eb8fd3e87671c08bf5e5971636', 'c1429815aa436ad1c0d02efad221a3f1792161ead5e785a73f274d20f924e406', 'active', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-26 04:41:31', '2027-01-25 01:31:47', NULL, '2026-12-26 01:31:47'),
 (149, 54, 'b3cf627b0d57aefa6df1ef6ce840c4f7d745aff9f5d0cfb01b55538193854677', '1a33e0ee052b1958fc82fa909858a18b734b6ebebe14b4e4dcc2913f3098e70c', 'active', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-26 01:44:06', '2027-01-25 01:43:42', NULL, '2026-12-26 01:43:42'),
 (150, 54, '07cd84caa1f63d13bceb851c9f98963cbfc74bdfa88cce6bb46d6c26c81d85c0', '1a33e0ee052b1958fc82fa909858a18b734b6ebebe14b4e4dcc2913f3098e70c', 'active', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-26 03:08:08', '2027-01-25 02:53:25', NULL, '2026-12-26 02:53:25'),
 (151, 26, 'adacd3c0fcac83146172f28cec5bfe966efd798c344939e0e27c7b018655afb2', 'ed89a91059aa9358e347694db83e454f711119e06d8c19bb1df34c0c3b168e88', 'active', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-26 03:03:19', '2027-01-25 02:58:21', NULL, '2026-12-26 02:58:21'),
 (152, 56, '65b8698ad8234698d77391d009019ead4f1265251e14f7170ff1261471e73ca4', '4a1f6b28c927a563240840e66f975f5976830b80e238a6cc14a22d308d270451', 'logged_out', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-26 03:08:10', '2027-01-25 03:03:45', '2026-12-26 03:08:10', '2026-12-26 03:03:45'),
 (153, 56, '1be071ecf619c81f21f3e7b6d84b7ba429234195384442b759ee0c55f1bf9089', '4a1f6b28c927a563240840e66f975f5976830b80e238a6cc14a22d308d270451', 'active', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-26 04:01:45', '2027-01-25 03:08:14', NULL, '2026-12-26 03:08:14'),
-(154, 54, '5e9c06e67b35c3a43e76c980550207baabbb67f9e171a0dd6b6623f685e12cb2', '1a33e0ee052b1958fc82fa909858a18b734b6ebebe14b4e4dcc2913f3098e70c', 'active', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-26 04:01:27', '2027-01-25 04:01:05', NULL, '2026-12-26 04:01:05');
+(154, 54, '5e9c06e67b35c3a43e76c980550207baabbb67f9e171a0dd6b6623f685e12cb2', '1a33e0ee052b1958fc82fa909858a18b734b6ebebe14b4e4dcc2913f3098e70c', 'active', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-26 04:01:27', '2027-01-25 04:01:05', NULL, '2026-12-26 04:01:05'),
+(155, 1, '2dcf6686ab87e8b7d7a62f18c802647d2cec95f57332b052fe09d0a01f995957', 'c1429815aa436ad1c0d02efad221a3f1792161ead5e785a73f274d20f924e406', 'active', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-28 00:02:57', '2027-01-26 22:24:11', NULL, '2026-12-27 22:24:11'),
+(156, 54, '2be442b02c583f4b33c9e132916e211abb1f4366586a2858d387e6254cea1309', '1a33e0ee052b1958fc82fa909858a18b734b6ebebe14b4e4dcc2913f3098e70c', 'logged_out', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-27 23:34:46', '2027-01-26 22:50:40', '2026-12-27 23:34:46', '2026-12-27 22:50:40'),
+(157, 1, '07dcef332f967d2a80572261d65998d8fce54c5ee9dfcebc6762a6d9920c4da9', '2bb7c56573c95f28ce1f261a5f4ee1569c49baff29a78a71fb28c2c985db85cb', 'active', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-27 23:44:14', '2027-01-26 23:15:42', NULL, '2026-12-27 23:15:42'),
+(160, 1, '4de72de274eaa85ce60355aa9861342846c4d32847eb99cb3dfea42b4f4e68aa', '1a33e0ee052b1958fc82fa909858a18b734b6ebebe14b4e4dcc2913f3098e70c', 'active', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-27 23:45:34', '2027-01-26 23:35:02', NULL, '2026-12-27 23:35:02'),
+(161, 1, 'ae202662a1515ced8b2eddc41501068108eaf28aa7f4e5446faee179d52dc59c', '07e22c0ba5b4c8f8bbf52eb62ec2e2b987308ddf91aed32d7e4779796f980935', 'active', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-28 01:02:22', '2027-01-26 23:44:07', NULL, '2026-12-27 23:44:07'),
+(162, 54, 'd905c761053ec8edb265bf5b945aa8e018cc0b4ee197a93f20ca3b54343eb0fe', '2bb7c56573c95f28ce1f261a5f4ee1569c49baff29a78a71fb28c2c985db85cb', 'active', 'كمبيوتر', 'Windows 10.0', 'Chrome 159.0.0.0', '::1', NULL, '2026-12-28 01:02:40', '2027-01-26 23:48:56', NULL, '2026-12-27 23:48:56');
 
 -- --------------------------------------------------------
 
@@ -10433,6 +10583,15 @@ ALTER TABLE `android_app_home_elements`
   ADD KEY `idx_ahe_visible_order` (`is_visible`,`sort_order`);
 
 --
+-- فهارس للجدول `android_app_layouts`
+--
+ALTER TABLE `android_app_layouts`
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_android_layouts_screen_status` (`screen_key`,`status`),
+  ADD KEY `idx_android_layouts_screen_version` (`screen_key`,`version_number`),
+  ADD KEY `idx_android_layouts_published_at` (`published_at`);
+
+--
 -- فهارس للجدول `android_app_sections`
 --
 ALTER TABLE `android_app_sections`
@@ -10568,6 +10727,14 @@ ALTER TABLE `bus_seats`
 ALTER TABLE `cities`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uq_cities_country_name` (`country_id`,`name_ar`);
+
+--
+-- فهارس للجدول `cms_components`
+--
+ALTER TABLE `cms_components`
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_cms_components_active` (`is_active`,`component_type`),
+  ADD KEY `idx_cms_components_updated` (`updated_at`);
 
 --
 -- فهارس للجدول `cms_content_items`
@@ -10771,6 +10938,14 @@ ALTER TABLE `customers`
   ADD UNIQUE KEY `user_id` (`user_id`),
   ADD KEY `fk_customers_country` (`country_id`),
   ADD KEY `fk_customers_city` (`city_id`);
+
+--
+-- فهارس للجدول `design_themes`
+--
+ALTER TABLE `design_themes`
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_design_surface_status` (`surface`,`status`),
+  ADD KEY `idx_design_surface_created` (`surface`,`created_at`);
 
 --
 -- فهارس للجدول `drivers`
@@ -11327,6 +11502,12 @@ ALTER TABLE `android_app_home_elements`
   MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
 
 --
+-- AUTO_INCREMENT for table `android_app_layouts`
+--
+ALTER TABLE `android_app_layouts`
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
 -- AUTO_INCREMENT for table `android_app_sections`
 --
 ALTER TABLE `android_app_sections`
@@ -11342,7 +11523,7 @@ ALTER TABLE `api_tokens`
 -- AUTO_INCREMENT for table `audit_logs`
 --
 ALTER TABLE `audit_logs`
-  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=966;
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=992;
 
 --
 -- AUTO_INCREMENT for table `banks`
@@ -11409,6 +11590,12 @@ ALTER TABLE `bus_seats`
 --
 ALTER TABLE `cities`
   MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=16;
+
+--
+-- AUTO_INCREMENT for table `cms_components`
+--
+ALTER TABLE `cms_components`
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `cms_content_items`
@@ -11543,6 +11730,12 @@ ALTER TABLE `customers`
   MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=33;
 
 --
+-- AUTO_INCREMENT for table `design_themes`
+--
+ALTER TABLE `design_themes`
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=14;
+
+--
 -- AUTO_INCREMENT for table `drivers`
 --
 ALTER TABLE `drivers`
@@ -11588,7 +11781,7 @@ ALTER TABLE `languages`
 -- AUTO_INCREMENT for table `login_attempts`
 --
 ALTER TABLE `login_attempts`
-  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=256;
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=262;
 
 --
 -- AUTO_INCREMENT for table `notifications`
@@ -11612,7 +11805,7 @@ ALTER TABLE `otp_providers`
 -- AUTO_INCREMENT for table `otp_provider_logs`
 --
 ALTER TABLE `otp_provider_logs`
-  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=56;
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=57;
 
 --
 -- AUTO_INCREMENT for table `passengers`
@@ -11666,7 +11859,7 @@ ALTER TABLE `payment_webhook_events`
 -- AUTO_INCREMENT for table `permissions`
 --
 ALTER TABLE `permissions`
-  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1308063;
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1418023;
 
 --
 -- AUTO_INCREMENT for table `public_page_settings`
@@ -11684,7 +11877,7 @@ ALTER TABLE `refunds`
 -- AUTO_INCREMENT for table `roles`
 --
 ALTER TABLE `roles`
-  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=132363;
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=147708;
 
 --
 -- AUTO_INCREMENT for table `routes`
@@ -11798,7 +11991,7 @@ ALTER TABLE `users`
 -- AUTO_INCREMENT for table `user_devices`
 --
 ALTER TABLE `user_devices`
-  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=159;
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=165;
 
 --
 -- AUTO_INCREMENT for table `user_roles`
@@ -11810,13 +12003,13 @@ ALTER TABLE `user_roles`
 -- AUTO_INCREMENT for table `user_sessions`
 --
 ALTER TABLE `user_sessions`
-  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=155;
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=163;
 
 --
 -- AUTO_INCREMENT for table `visa_types`
 --
 ALTER TABLE `visa_types`
-  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=46217;
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=56329;
 
 --
 -- AUTO_INCREMENT for table `vouchers`
@@ -12525,7 +12718,7 @@ DELIMITER $$
 --
 -- أحداث
 --
-CREATE DEFINER=`root`@`localhost` EVENT `ev_expire_pending_bookings` ON SCHEDULE EVERY 1 MINUTE STARTS '2026-12-18 22:38:19' ON COMPLETION PRESERVE ENABLE DO CALL sp_run_expire_pending_bookings()$$
+CREATE DEFINER=`root`@`localhost` EVENT `ev_otp_cleanup_payloads` ON SCHEDULE EVERY 1 HOUR STARTS '2026-12-18 22:43:38' ON COMPLETION PRESERVE ENABLE DO CALL sp_otp_cleanup_payloads()$$
 
 CREATE DEFINER=`root`@`localhost` EVENT `ev_trips_close_booking_window` ON SCHEDULE EVERY 5 MINUTE STARTS '2026-12-18 22:38:19' ON COMPLETION PRESERVE ENABLE DO BEGIN
     UPDATE trips
@@ -12536,7 +12729,7 @@ CREATE DEFINER=`root`@`localhost` EVENT `ev_trips_close_booking_window` ON SCHED
        AND departure_at > NOW();
 END$$
 
-CREATE DEFINER=`root`@`localhost` EVENT `ev_otp_cleanup_payloads` ON SCHEDULE EVERY 1 HOUR STARTS '2026-12-18 22:43:38' ON COMPLETION PRESERVE ENABLE DO CALL sp_otp_cleanup_payloads()$$
+CREATE DEFINER=`root`@`localhost` EVENT `ev_expire_pending_bookings` ON SCHEDULE EVERY 1 MINUTE STARTS '2026-12-18 22:38:19' ON COMPLETION PRESERVE ENABLE DO CALL sp_run_expire_pending_bookings()$$
 
 DELIMITER ;
 COMMIT;

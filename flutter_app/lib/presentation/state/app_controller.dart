@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
@@ -8,6 +9,7 @@ import '../../core/security/secure_session_store.dart';
 import '../../data/repositories/hayya_repository.dart';
 import '../../domain/models/config_models.dart';
 import '../../domain/models/core_models.dart';
+import '../../domain/models/visual_layout_models.dart';
 
 enum SessionPhase { checking, guest, authenticated }
 
@@ -42,11 +44,20 @@ class AppController extends ChangeNotifier {
   bool optionalUpdateDismissed = false;
   String? pendingReturnRoute;
 
+  // --- مصمم التطبيق المرئي: التصاميم المنشورة من لوحة التحكم ---
+  Map<String, VisualLayoutScreen> layouts = const {};
+  int configRevision = 0;
+  bool layoutsLoading = false;
+  String? layoutsError;
+
   String? bootstrapError;
 
   bool get isArabic => language == AppLanguage.arabic;
   bool get isAuthenticated => sessionPhase == SessionPhase.authenticated;
   int get unreadNotifications => notifications.where((n) => !n.isRead).length;
+
+  /// التصميم المنشور لشاشة محددة (أو null عند عدم وجود تصميم منشور).
+  VisualLayoutScreen? layoutFor(String screenKey) => layouts[screenKey];
 
   Future<void> bootstrap() async {
     bootstrapError = null;
@@ -77,6 +88,9 @@ class AppController extends ChangeNotifier {
     if (sectionsRes.isSuccess) appSections = sectionsRes.data!;
     final bannersRes = await repository.getHomeBanners();
     if (bannersRes.isSuccess) homeBanners = bannersRes.data!;
+
+    // Wave 2.5: published Visual Builder layouts (via existing sync bundle + since_revision)
+    await loadLayouts();
 
     // Wave 3: session restoration + flush queued error reports
     final existingToken = await storage.getBearerToken();
@@ -184,6 +198,86 @@ class AppController extends ChangeNotifier {
     final r = pendingReturnRoute;
     pendingReturnRoute = null;
     return r;
+  }
+
+  /// تحميل تصاميم المصمم المرئي المنشورة.
+  ///
+  /// - يستعيد آخر نسخة صالحة مخزّنة فورًا (للعمل دون اتصال).
+  /// - يستخدم آلية المزامنة الموحّدة `settings/android-app/sync` مع `since_revision`.
+  /// - عند `up_to_date = true` يُحتفظ بالنسخة المخزّنة.
+  /// - عند فشل المزامنة يرجع إلى نقطة النهاية المخصّصة للتصاميم، ثم الكاش.
+  /// - `force = true` يجلب الحزمة الكاملة (للتحديث اليدوي رغم عدم رفع config_revision).
+  Future<void> loadLayouts({bool force = false}) async {
+    await _restoreLayoutCache();
+    layoutsLoading = true;
+    layoutsError = null;
+    notifyListeners();
+
+    final storedRevision = await storage.getConfigRevision();
+    final res = await repository.syncAppConfig(
+      sinceRevision: storedRevision,
+      force: force,
+    );
+
+    if (res.isFailure) {
+      // مسار احتياطي: نقطة نهاية التصاميم المخصّصة (منشورة فقط).
+      final alt = await repository.getPublishedLayouts();
+      layoutsLoading = false;
+      if (alt.isSuccess && alt.data!.isNotEmpty) {
+        _applyLayouts(alt.data!);
+        await _persistLayoutCache();
+      } else {
+        layoutsError = res.error?.message;
+      }
+      notifyListeners();
+      return;
+    }
+
+    final bundle = res.data!;
+    configRevision = bundle.configRevision;
+    await storage.setConfigRevision(bundle.configRevision);
+    layoutsLoading = false;
+
+    if (!bundle.upToDate && bundle.layouts.isNotEmpty) {
+      layouts = bundle.layouts;
+      await _persistLayoutCache();
+    }
+    notifyListeners();
+  }
+
+  /// تحديث يدوي إجباري (للتحديث بعد النشر مباشرة من لوحة التحكم).
+  Future<void> refreshLayouts() => loadLayouts(force: true);
+
+  void _applyLayouts(List<VisualLayoutScreen> screens) {
+    layouts = {for (final s in screens) s.screenKey: s};
+  }
+
+  Future<void> _restoreLayoutCache() async {
+    final raw = await storage.getLayoutCacheJson();
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        final cached = AppLayoutBundle.fromJson(decoded);
+        if (cached.layouts.isNotEmpty) layouts = cached.layouts;
+      }
+    } catch (_) {
+      // تجاهل الكاش التالف دون تعطيل التطبيق.
+    }
+  }
+
+  Future<void> _persistLayoutCache() async {
+    if (layouts.isEmpty) return;
+    final payload = <String, dynamic>{
+      'config_revision': configRevision,
+      'up_to_date': false,
+      'layouts': layouts.values.map((s) => s.toJson()).toList(),
+    };
+    try {
+      await storage.saveLayoutCacheJson(jsonEncode(payload));
+    } catch (_) {
+      // فشل التخزين المؤقت غير حرج.
+    }
   }
 
   Future<void> loadNotifications() async {
