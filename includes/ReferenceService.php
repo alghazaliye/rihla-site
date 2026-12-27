@@ -112,7 +112,7 @@ final class ReferenceService
     }
 
     /** @return list<array<string, mixed>> */
-    public function searchTrips(int $originCityId, int $destinationCityId, string $date, string $busType = '', ?int $companyId = null): array
+    public function searchTrips(int $originCityId, int $destinationCityId, string $date, string $busType = '', ?int $companyId = null, bool $allowInternalFields = false): array
     {
         $this->bookingService->expirePendingBookings();
         $companyFilter = $companyId === null ? '' : ' AND t.company_id = :company_scope';
@@ -169,11 +169,11 @@ final class ReferenceService
             }
         }
         unset($item);
-        return $items;
+        return array_map(fn (array $row): array => $this->sanitizeTripForActor($row, $allowInternalFields), $items);
     }
 
     /** @return list<array<string, mixed>> */
-    public function upcomingTrips(int $limit = 20, ?int $companyId = null): array
+    public function upcomingTrips(int $limit = 20, ?int $companyId = null, bool $allowInternalFields = false): array
     {
         $this->bookingService->expirePendingBookings();
         $limit = max(1, min(50, $limit));
@@ -226,16 +226,16 @@ final class ReferenceService
             }
         }
         unset($item);
-        return $items;
+        return array_map(fn (array $row): array => $this->sanitizeTripForActor($row, $allowInternalFields), $items);
     }
 
     /** @return array<string, mixed> */
-    public function trip(int $tripId, ?int $companyId = null): array
+    public function trip(int $tripId, ?int $companyId = null, bool $allowInternalFields = false): array
     {
         $this->bookingService->expirePendingBookings();
         $companyFilter = $companyId === null ? '' : ' AND t.company_id = :company_scope';
         $statement = $this->database->pdo()->prepare(
-            'SELECT t.*, co.trade_name AS company_name, co.phone AS company_phone, co.latitude AS company_latitude, co.longitude AS company_longitude, co.logo_path, co.cover_image_path, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.name_ar END AS bus_name, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.bus_number END AS bus_number, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.plate_number END AS plate_number, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.interior_image_path END AS interior_image_path, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.exterior_image_path END AS exterior_image_path, COALESCE(b.is_virtual, 0) AS is_virtual, r.name_ar AS route_name
+            'SELECT t.id, t.company_id, t.route_id, t.route_subroute_id, t.bus_id, t.driver_id, t.trip_number, t.trip_type, t.bus_type, t.seat_count, t.departure_at, t.arrival_at, t.status, t.created_at, t.updated_at, co.trade_name AS company_name, co.phone AS company_phone, co.latitude AS company_latitude, co.longitude AS company_longitude, co.logo_path, co.cover_image_path, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.name_ar END AS bus_name, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.bus_number END AS bus_number, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.plate_number END AS plate_number, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.interior_image_path END AS interior_image_path, CASE WHEN COALESCE(b.is_virtual, 0) = 1 THEN NULL ELSE b.exterior_image_path END AS exterior_image_path, COALESCE(b.is_virtual, 0) AS is_virtual, r.name_ar AS route_name
              FROM trips t INNER JOIN companies co ON co.id = t.company_id LEFT JOIN buses b ON b.id = t.bus_id INNER JOIN routes r ON r.id = t.route_id
              WHERE t.id = :id AND t.status = \'open\' AND t.departure_at > CURRENT_TIMESTAMP' . $companyFilter . ' LIMIT 1'
         );
@@ -263,7 +263,7 @@ final class ReferenceService
              WHERE seg.route_id = :route_id ORDER BY seg.origin_order, seg.destination_order',
             ['trip_id' => $tripId, 'route_id' => $trip['route_id']]
         );
-        return $trip;
+        return $this->sanitizeTripForActor($trip, $allowInternalFields);
     }
 
     /** @return list<array<string, mixed>> */
@@ -352,6 +352,39 @@ final class ReferenceService
             $item['has_power_outlet'] = (int) ($features['has_power_outlet'] ?? 0);
             $item['has_seat_belts'] = (int) ($features['has_seat_belts'] ?? 0);
         }
+    }
+
+    /**
+     * Strip commission, cost, and internal operational columns from trip responses
+     * whenever the caller is unauthenticated or a standard customer.
+     *
+     * @param array<string, mixed> $trip
+     * @return array<string, mixed>
+     */
+    public static function sanitizeTripForActor(array $trip, bool $allowInternalFields = false): array
+    {
+        if ($allowInternalFields) {
+            return $trip;
+        }
+        $sensitiveKeys = [
+            'agent_commission_type',
+            'agent_commission_value',
+            'agent_commission_rate',
+            'commission_amount',
+            'commission_original_amount',
+            'platform_commission_amount',
+            'company_cost_amount',
+            'company_cost',
+            'company_payable_amount',
+            'cost_amount',
+            'created_by',
+            'updated_by',
+            'driver_id',
+        ];
+        foreach ($sensitiveKeys as $key) {
+            unset($trip[$key]);
+        }
+        return $trip;
     }
 
     private function all(string $sql, array $params = []): array

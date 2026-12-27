@@ -1,0 +1,367 @@
+enum AppLanguage {
+  arabic('ar'),
+  english('en');
+
+  const AppLanguage(this.code);
+  final String code;
+
+  static AppLanguage fromCode(String? code) =>
+      code == 'en' ? AppLanguage.english : AppLanguage.arabic;
+}
+
+enum AppThemeSetting {
+  system('system'),
+  light('light'),
+  dark('dark');
+
+  const AppThemeSetting(this.code);
+  final String code;
+
+  static AppThemeSetting fromCode(String? code) {
+    switch (code) {
+      case 'light':
+        return AppThemeSetting.light;
+      case 'system':
+        return AppThemeSetting.system;
+      default:
+        return AppThemeSetting.dark;
+    }
+  }
+}
+
+class UserProfile {
+  const UserProfile({
+    required this.id,
+    required this.fullName,
+    required this.email,
+    this.username,
+    this.phoneCountryCode = '+967',
+    this.phone = '',
+    this.countryId,
+    this.countryName,
+    this.cityId,
+    this.cityName,
+    this.profileImageUrl,
+    this.emailVerified = false,
+    this.phoneVerified = false,
+  });
+
+  final String id;
+  final String fullName;
+  final String? username;
+  final String email;
+  final String phoneCountryCode;
+  final String phone;
+  final String? countryId;
+  final String? countryName;
+  final String? cityId;
+  final String? cityName;
+  final String? profileImageUrl;
+  final bool emailVerified;
+  final bool phoneVerified;
+
+  factory UserProfile.fromJson(Map<String, dynamic> json) => UserProfile(
+        id: (json['id'] ?? '').toString(),
+        fullName: (json['full_name'] ?? json['name'] ?? '').toString(),
+        username: json['username']?.toString(),
+        email: (json['email'] ?? '').toString(),
+        phoneCountryCode: (json['phone_country_code'] ?? '+967').toString(),
+        phone: (json['phone'] ?? '').toString(),
+        countryId: json['country_id']?.toString(),
+        countryName: (json['country_name_ar'] ?? json['country_name'])?.toString(),
+        cityId: json['city_id']?.toString(),
+        cityName: (json['city_name_ar'] ?? json['city_name'])?.toString(),
+        profileImageUrl: (json['profile_image_url'] ?? json['profile_image'])?.toString(),
+        emailVerified: _asBool(json['email_verified']),
+        phoneVerified: _asBool(json['phone_verified']),
+      );
+}
+
+class CountryOption {
+  const CountryOption({
+    required this.id,
+    required this.name,
+    this.nameEn = '',
+    this.phoneCode = '',
+  });
+
+  final String id;
+  final String name;
+  final String nameEn;
+  final String phoneCode;
+
+  String localizedName(bool isArabic) =>
+      isArabic ? (name.isNotEmpty ? name : nameEn) : (nameEn.isNotEmpty ? nameEn : name);
+
+  factory CountryOption.fromJson(Map<String, dynamic> json) => CountryOption(
+        id: (json['id'] ?? '').toString(),
+        name: (json['name_ar'] ?? json['name'] ?? '').toString(),
+        nameEn: (json['name_en'] ?? json['name'] ?? '').toString(),
+        phoneCode: (json['phone_code'] ?? '').toString(),
+      );
+}
+
+class CityOption {
+  const CityOption({
+    required this.id,
+    required this.name,
+    this.nameEn = '',
+    this.countryId,
+  });
+
+  final String id;
+  final String name;
+  final String nameEn;
+  final String? countryId;
+
+  String localizedName(bool isArabic) =>
+      isArabic ? (name.isNotEmpty ? name : nameEn) : (nameEn.isNotEmpty ? nameEn : name);
+
+  factory CityOption.fromJson(Map<String, dynamic> json) => CityOption(
+        id: (json['id'] ?? '').toString(),
+        name: (json['name_ar'] ?? json['name'] ?? '').toString(),
+        nameEn: (json['name_en'] ?? json['name'] ?? '').toString(),
+        countryId: json['country_id']?.toString(),
+      );
+}
+
+class TripSummary {
+  const TripSummary({
+    required this.id,
+    required this.carrierName,
+    required this.originCityName,
+    required this.destinationCityName,
+    required this.departureTime,
+    required this.arrivalTime,
+    required this.priceAmount,
+    required this.currencyCode,
+    required this.availableSeats,
+    this.carrierLogoUrl,
+    this.originStationName = '',
+    this.destinationStationName = '',
+    this.durationText = '',
+    this.busClassLabel,
+    this.defaultSegmentId,
+    this.tripNumber,
+    this.totalSeats = 0,
+    this.rating,
+    this.ratingCount = 0,
+    this.galleryImages = const [],
+    this.currencySymbol,
+  });
+
+  final String id;
+  final String carrierName;
+  final String? carrierLogoUrl;
+  final String originCityName;
+  final String originStationName;
+  final String destinationCityName;
+  final String destinationStationName;
+  final String departureTime;
+  final String arrivalTime;
+  final String durationText;
+  final double priceAmount;
+  final String currencyCode;
+  final String? currencySymbol;
+  final int availableSeats;
+  final int totalSeats;
+  final String? busClassLabel;
+  final String? defaultSegmentId;
+  final String? tripNumber;
+  final double? rating;
+  final int ratingCount;
+  final List<String> galleryImages;
+
+  factory TripSummary.fromJson(Map<String, dynamic> json) {
+    final galleryRaw = json['gallery_images'];
+    final gallery = <String>[];
+    if (galleryRaw is List) {
+      for (final item in galleryRaw) {
+        if (item is String && item.trim().isNotEmpty) {
+          gallery.add(item.trim());
+        } else if (item is Map && item['image_path'] != null) {
+          gallery.add(item['image_path'].toString());
+        } else if (item is Map && item['url'] != null) {
+          gallery.add(item['url'].toString());
+        }
+      }
+    }
+    return TripSummary(
+      id: (json['id'] ?? json['trip_id'] ?? '').toString(),
+      carrierName: (json['company_name'] ?? json['carrier_name'] ?? '').toString(),
+      carrierLogoUrl: (json['logo_path'] ?? json['company_logo'])?.toString(),
+      originCityName: (json['origin_city_name'] ?? json['origin_city'] ?? '').toString(),
+      originStationName: (json['origin_station'] ?? '').toString(),
+      destinationCityName:
+          (json['destination_city_name'] ?? json['destination_city'] ?? '').toString(),
+      destinationStationName: (json['destination_station'] ?? '').toString(),
+      departureTime: (json['departure_at'] ?? json['departure_time'] ?? '').toString(),
+      arrivalTime: (json['arrival_at'] ?? json['arrival_time'] ?? '').toString(),
+      durationText: (json['duration_text'] ?? '').toString(),
+      priceAmount: _asDouble(json['min_price'] ?? json['price_amount'] ?? json['amount']),
+      currencyCode: (json['currency_code'] ?? 'SAR').toString(),
+      currencySymbol: json['currency_symbol']?.toString(),
+      availableSeats: _asInt(json['available_seats']),
+      totalSeats: _asInt(json['seat_count'] ?? json['total_seats']),
+      busClassLabel: (json['bus_type'] ?? json['bus_name'])?.toString(),
+      defaultSegmentId: (json['default_segment_id'] ?? json['segment_id'])?.toString(),
+      tripNumber: json['trip_number']?.toString(),
+      rating: json['company_rating'] != null ? _asDouble(json['company_rating']) : null,
+      ratingCount: _asInt(json['company_rating_count']),
+      galleryImages: gallery,
+    );
+  }
+}
+
+class TripStop {
+  const TripStop({
+    required this.id,
+    required this.cityName,
+    required this.stationName,
+    required this.orderIndex,
+    this.address,
+  });
+
+  final String id;
+  final String cityName;
+  final String stationName;
+  final int orderIndex;
+  final String? address;
+
+  factory TripStop.fromJson(Map<String, dynamic> json) => TripStop(
+        id: (json['id'] ?? '').toString(),
+        cityName: (json['city_name'] ?? '').toString(),
+        stationName: (json['station_name'] ?? '').toString(),
+        orderIndex: _asInt(json['stop_order']),
+        address: json['station_address']?.toString(),
+      );
+}
+
+class TripSegment {
+  const TripSegment({
+    required this.id,
+    required this.fromStation,
+    required this.toStation,
+    required this.priceAmount,
+    required this.currencyCode,
+    this.availableSeats = 0,
+  });
+
+  final String id;
+  final String fromStation;
+  final String toStation;
+  final double priceAmount;
+  final String currencyCode;
+  final int availableSeats;
+
+  factory TripSegment.fromJson(Map<String, dynamic> json) => TripSegment(
+        id: (json['id'] ?? '').toString(),
+        fromStation: (json['origin_station'] ?? '').toString(),
+        toStation: (json['destination_station'] ?? '').toString(),
+        priceAmount: _asDouble(json['amount'] ?? json['price']),
+        currencyCode: (json['currency_code'] ?? 'SAR').toString(),
+        availableSeats: _asInt(json['available_seats']),
+      );
+}
+
+class TripDetail {
+  const TripDetail({
+    required this.summary,
+    this.stops = const [],
+    this.segments = const [],
+    this.amenities = const [],
+    this.policies = const [],
+  });
+
+  final TripSummary summary;
+  final List<TripStop> stops;
+  final List<TripSegment> segments;
+  final List<String> amenities;
+  final List<String> policies;
+}
+
+class AppNotification {
+  const AppNotification({
+    required this.id,
+    required this.title,
+    required this.body,
+    required this.createdAt,
+    required this.isRead,
+    this.referenceType,
+    this.referenceId,
+  });
+
+  final String id;
+  final String title;
+  final String body;
+  final String createdAt;
+  final bool isRead;
+  final String? referenceType;
+  final String? referenceId;
+
+  factory AppNotification.fromJson(Map<String, dynamic> json) => AppNotification(
+        id: (json['id'] ?? '').toString(),
+        title: (json['title'] ?? '').toString(),
+        body: (json['body'] ?? json['message'] ?? '').toString(),
+        createdAt: (json['created_at'] ?? '').toString(),
+        isRead: json['read_at'] != null && json['read_at'].toString().isNotEmpty ||
+            _asBool(json['is_read']),
+        referenceType: json['reference_type']?.toString(),
+        referenceId: json['reference_id']?.toString(),
+      );
+}
+
+class OtpChallenge {
+  const OtpChallenge({
+    required this.challengeId,
+    required this.purpose,
+    required this.maskedDestination,
+    required this.channel,
+    this.resendAfterSeconds = 60,
+    this.availableChannels = const [],
+  });
+
+  final String challengeId;
+  final String purpose;
+  final String maskedDestination;
+  final String channel;
+  final int resendAfterSeconds;
+  final List<String> availableChannels;
+
+  factory OtpChallenge.fromJson(Map<String, dynamic> json, String purpose) {
+    final channels = <String>[];
+    final raw = json['available_channels'];
+    if (raw is List) {
+      for (final c in raw) {
+        channels.add(c is Map ? (c['id'] ?? c['channel'] ?? '').toString() : c.toString());
+      }
+    }
+    return OtpChallenge(
+      challengeId: (json['challenge_id'] ?? '').toString(),
+      purpose: purpose,
+      maskedDestination: (json['masked_destination'] ?? json['destination'] ?? '').toString(),
+      channel: (json['channel'] ?? 'email').toString(),
+      resendAfterSeconds: _asInt(json['resend_after_seconds'], fallback: 60),
+      availableChannels: channels.where((c) => c.isNotEmpty).toList(),
+    );
+  }
+}
+
+bool _asBool(Object? v) {
+  if (v is bool) return v;
+  if (v is num) return v != 0;
+  final s = (v ?? '').toString().toLowerCase().trim();
+  return s == '1' || s == 'true' || s == 'yes';
+}
+
+int _asInt(Object? v, {int fallback = 0}) {
+  if (v is int) return v;
+  if (v is num) return v.toInt();
+  return int.tryParse((v ?? '').toString().trim()) ?? fallback;
+}
+
+double _asDouble(Object? v) {
+  if (v is double) return v;
+  if (v is num) return v.toDouble();
+  return double.tryParse((v ?? '').toString().trim()) ?? 0.0;
+}

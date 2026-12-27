@@ -693,5 +693,82 @@ class RihlaApiContractTest {
         assertEquals(listOf("health", "countries", "cities", "trips/upcoming"), calls.map { it.route })
         assertTrue(calls.all { it.method == "GET" && it.contentType == null })
     }
-}
 
+    @Test
+    fun `html security check challenge maps cleanly to rate limited error`() = runTest {
+        val storage = FakeSessionStorage()
+        val cookieJar = RihlaCookieJar(storage)
+        val htmlInterceptor = Interceptor { chain ->
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body(
+                    "<!doctype html><html><head><title>Security Check Required</title></head><body>nginx</body></html>"
+                        .toResponseBody("text/html; charset=utf-8".toMediaType()),
+                )
+                .build()
+        }
+        val client = OkHttpClient.Builder()
+            .cookieJar(cookieJar)
+            .addInterceptor(RihlaAuthCsrfInterceptor(storage))
+            .addInterceptor(htmlInterceptor)
+            .build()
+        val retrofit = Retrofit.Builder()
+            .baseUrl("https://hayyansaffer.mihosting.site/api/v1/")
+            .client(client)
+            .addConverterFactory(MoshiConverterFactory.create(RetrofitProvider.createMoshi()))
+            .build()
+        val repo = RihlaRepositoryImpl(
+            api = retrofit.create(RihlaApiService::class.java),
+            sessionStorage = storage,
+            cookieJar = cookieJar,
+            isConfiguredProvider = { true },
+        )
+
+        val result = repo.checkHealth()
+        assertTrue(result is ApiResult.Error)
+        val err = (result as ApiResult.Error).error
+        assertTrue(err is com.example.core.network.ApiError.RateLimited)
+        assertTrue(err.userMessage.contains("للتحقق الأمني"))
+    }
+
+    @Test
+    fun `getSeatMap resolves missing segmentId from trip detail before calling seats endpoint`() = runTest {
+        val (repo, calls) = buildWireRepo { call ->
+            when (call.route) {
+                "trips/77" -> 200 to """
+                    {
+                      "success": true,
+                      "data": {
+                        "item": {
+                          "id": 77,
+                          "route_subroute_id": 2,
+                          "trip_number": "TR-000038",
+                          "company_name": "شركة المتصدار",
+                          "segments": [{"id": 2, "origin_station": "صنعاء", "destination_station": "جدة", "amount": 50000}]
+                        }
+                      }
+                    }
+                """.trimIndent()
+                "trips/77/seats" -> 200 to """
+                    {
+                      "success": true,
+                      "data": {
+                        "items": [
+                          {"id": 32, "seat_code": "V001", "seat_row": 1, "column_code": "A", "seat_is_available": 1, "is_booked": 0}
+                        ]
+                      }
+                    }
+                """.trimIndent()
+                else -> 404 to """{"success":false,"error_code":"NOT_FOUND"}"""
+            }
+        }
+
+        val res = repo.getSeatMap(tripId = "77", segmentId = null)
+        assertTrue(res is ApiResult.Success)
+        assertEquals(1, (res as ApiResult.Success).data.seats.size)
+        assertEquals(listOf("trips/77", "trips/77/seats"), calls.map { it.route })
+    }
+}

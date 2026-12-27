@@ -17,6 +17,7 @@ import com.example.domain.model.AppLanguage
 import com.example.domain.model.ThemeMode
 import com.example.ui.navigation.RihlaRootNav
 import com.example.ui.theme.RihlaTheme
+import com.example.ui.theme.resolveEffectiveDarkTheme
 import com.example.ui.viewmodel.RihlaAppViewModel
 import java.util.Locale
 
@@ -51,11 +52,7 @@ class MainActivity : ComponentActivity() {
             val themeMode by appViewModel.themeMode.collectAsStateWithLifecycle()
             val appSettings by appViewModel.appSettings.collectAsStateWithLifecycle()
             val isSystemDark = isSystemInDarkTheme()
-            val effectiveDark = when (themeMode) {
-                ThemeMode.LIGHT -> false
-                ThemeMode.DARK -> true
-                ThemeMode.SYSTEM -> isSystemDark
-            }
+            val effectiveDark = resolveEffectiveDarkTheme(themeMode, isSystemDark, appSettings)
 
             LaunchedEffect(effectiveDark) {
                 enableEdgeToEdge(

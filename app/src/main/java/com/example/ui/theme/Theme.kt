@@ -209,6 +209,34 @@ fun rihlaSemanticColorsForTheme(
     }
 }
 
+fun resolveEffectiveDarkTheme(
+    themeMode: ThemeMode,
+    systemIsDark: Boolean,
+    serverSettings: AndroidAppSettings? = null,
+): Boolean {
+    return when (serverSettings?.darkModePolicy?.trim()?.lowercase()) {
+        "force_dark" -> true
+        "force_light" -> false
+        "system" -> systemIsDark
+        else -> when (themeMode) {
+            ThemeMode.LIGHT -> false
+            ThemeMode.DARK -> true
+            ThemeMode.SYSTEM -> systemIsDark
+        }
+    }
+}
+
+fun resolveEffectiveLayoutDirection(
+    language: AppLanguage,
+    serverSettings: AndroidAppSettings? = null,
+): LayoutDirection {
+    return when (serverSettings?.forceDirection?.trim()?.lowercase()) {
+        "rtl" -> LayoutDirection.Rtl
+        "ltr" -> LayoutDirection.Ltr
+        else -> if (language == AppLanguage.ARABIC) LayoutDirection.Rtl else LayoutDirection.Ltr
+    }
+}
+
 @Composable
 fun RihlaTheme(
     language: AppLanguage = AppLanguage.ARABIC,
@@ -216,18 +244,10 @@ fun RihlaTheme(
     serverSettings: AndroidAppSettings? = null,
     content: @Composable () -> Unit,
 ) {
-    val darkTheme = when (themeMode) {
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-    }
+    val darkTheme = resolveEffectiveDarkTheme(themeMode, isSystemInDarkTheme(), serverSettings)
     val baseScheme = if (darkTheme) RihlaDarkColorScheme else RihlaLightColorScheme
     val colorScheme = applyServerBranding(baseScheme, darkTheme, serverSettings)
-    val layoutDirection = if (language == AppLanguage.ARABIC) {
-        LayoutDirection.Rtl
-    } else {
-        LayoutDirection.Ltr
-    }
+    val layoutDirection = resolveEffectiveLayoutDirection(language, serverSettings)
 
     val semanticColors = rihlaSemanticColorsForTheme(darkTheme, serverSettings)
 

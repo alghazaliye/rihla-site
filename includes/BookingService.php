@@ -121,7 +121,9 @@ final class BookingService
                 'p_payment_channel' => (string) ($input['payment_channel'] ?? 'agent'),
                 'p_bank_id' => isset($input['bank_id']) && $input['bank_id'] !== '' ? (int) $input['bank_id'] : null,
                 'p_reference_number' => (string) ($input['reference_number'] ?? ''),
-                'p_discount_amount' => (float) (is_numeric($input['discount_amount'] ?? null) ? $input['discount_amount'] : 0),
+                'p_discount_amount' => (($actor['agent_id'] ?? null) !== null || in_array('super_admin', $actor['roles'] ?? [], true)) && is_numeric($input['discount_amount'] ?? null)
+                    ? max(0.0, (float) $input['discount_amount'])
+                    : 0.0,
             ], ['p_booking_id', 'p_error']);
             $this->failFromProcedure($result['p_error'] ?? null);
             $bookingId = (int) ($result['p_booking_id'] ?? 0);
@@ -1151,7 +1153,7 @@ final class BookingService
         if ($this->canViewInternalFinancials($actor)) {
             return $booking;
         }
-        unset($booking['company_cost_amount'], $booking['company_payable_amount'], $booking['platform_commission_amount'], $booking['commission_amount'], $booking['agent_commission_type'], $booking['agent_commission_rate']);
+        unset($booking['company_cost_amount'], $booking['company_payable_amount'], $booking['platform_commission_amount'], $booking['commission_amount'], $booking['commission_original_amount'], $booking['agent_commission_type'], $booking['agent_commission_rate']);
         foreach ($booking['segments'] as &$segment) {
             unset($segment['company_unit_amount']);
         }

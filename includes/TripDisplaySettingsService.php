@@ -38,10 +38,25 @@ final class TripDisplaySettingsService
         ];
     }
 
+    /** @return array<string, int> Public non-sensitive display & payment flags (excludes company cost & agent commission). */
+    public function publicDisplaySettings(): array
+    {
+        $row = $this->row();
+        return [
+            'show_available_seats' => (int) ($row['show_available_seats'] ?? 1),
+            'show_bookings_button' => (int) ($row['show_bookings_button'] ?? 1),
+            'show_price_change_badge' => (int) ($row['show_price_change_badge'] ?? 0),
+            'allow_agent_payment' => (int) ($row['allow_agent_payment'] ?? 1),
+            'allow_company_payment' => (int) ($row['allow_company_payment'] ?? 1),
+            'allow_bank_transfer' => (int) ($row['allow_bank_transfer'] ?? 1),
+        ];
+    }
+
     /** @return array<string, int> */
     public function update(array $actor, array $input): array
     {
         $this->assertManageSettings($actor);
+        $before = $this->row();
         $values = [
             'show_company_cost' => $this->booleanValue($input['show_company_cost'] ?? null, 0),
             'show_available_seats' => $this->booleanValue($input['show_available_seats'] ?? null, 1),
@@ -56,7 +71,17 @@ final class TripDisplaySettingsService
             'UPDATE trip_display_settings SET show_company_cost = :show_company_cost, show_available_seats = :show_available_seats, show_bookings_button = :show_bookings_button, show_agent_commission = :show_agent_commission, show_price_change_badge = :show_price_change_badge, allow_agent_payment = :allow_agent_payment, allow_company_payment = :allow_company_payment, allow_bank_transfer = :allow_bank_transfer, updated_by = :updated_by WHERE id = 1'
         );
         $statement->execute($values + ['updated_by' => $actor['id']]);
-        return $this->row();
+        $after = $this->row();
+        (new AuditLogger($this->database))->log(
+            isset($actor['id']) ? (int) $actor['id'] : null,
+            isset($actor['company_id']) && $actor['company_id'] !== null ? (int) $actor['company_id'] : null,
+            'trip_display_settings_updated',
+            'trip_display_settings',
+            1,
+            $before,
+            $after + ['result' => 'success', 'changed_keys' => array_keys(array_diff_assoc($after, $before))]
+        );
+        return $after;
     }
 
     private function ensureTable(): void

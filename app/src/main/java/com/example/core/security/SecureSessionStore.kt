@@ -62,6 +62,22 @@ interface SessionStorage {
     /** Stable per-installation identifier used by the server for trusted-device state. */
     suspend fun getDeviceIdentifier(): String
 
+    // Persistent remote config cache & two-tier dynamic connection state
+    suspend fun saveCachedRemoteConfigJson(json: String?) {}
+    suspend fun getCachedRemoteConfigJson(): String? = null
+    suspend fun saveCachedConfigRevision(revision: Long) {}
+    suspend fun getCachedConfigRevision(): Long = 0L
+    suspend fun saveLastSyncAtMs(timestampMs: Long) {}
+    suspend fun getLastSyncAtMs(): Long = 0L
+    suspend fun saveActiveApiBaseUrl(url: String?) {}
+    suspend fun getActiveApiBaseUrl(): String? = null
+    suspend fun saveLastKnownGoodApiBaseUrl(url: String?) {}
+    suspend fun getLastKnownGoodApiBaseUrl(): String? = null
+    suspend fun saveFallbackApiBaseUrl(url: String?) {}
+    suspend fun getFallbackApiBaseUrl(): String? = null
+    suspend fun saveTrustedApiHosts(hostsCsv: String?) {}
+    suspend fun getTrustedApiHosts(): String? = null
+
     suspend fun clearSession()
 }
 
@@ -78,6 +94,13 @@ class EncryptedSessionStore(private val context: Context) : SessionStorage {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val TIMEZONE = stringPreferencesKey("user_timezone")
         val ONBOARDING_SEEN = booleanPreferencesKey("onboarding_seen")
+        val CACHED_REMOTE_CONFIG = stringPreferencesKey("cached_remote_config_json")
+        val CACHED_CONFIG_REVISION = stringPreferencesKey("cached_config_revision")
+        val LAST_SYNC_AT_MS = stringPreferencesKey("last_sync_at_ms")
+        val ACTIVE_API_BASE_URL = stringPreferencesKey("active_api_base_url")
+        val LAST_GOOD_API_BASE_URL = stringPreferencesKey("last_good_api_base_url")
+        val FALLBACK_API_BASE_URL = stringPreferencesKey("fallback_api_base_url")
+        val TRUSTED_API_HOSTS = stringPreferencesKey("trusted_api_hosts_csv")
     }
 
     override val languageFlow: Flow<AppLanguage> = context.rihlaDataStore.data.map { prefs ->
@@ -190,6 +213,30 @@ class EncryptedSessionStore(private val context: Context) : SessionStorage {
         saveEncryptedValue(Keys.DEVICE_IDENTIFIER, generated)
         return generated
     }
+
+    private suspend fun savePlain(key: Preferences.Key<String>, value: String?) {
+        context.rihlaDataStore.edit { prefs ->
+            if (value.isNullOrBlank()) prefs.remove(key) else prefs[key] = value.trim()
+        }
+    }
+
+    private suspend fun readPlain(key: Preferences.Key<String>): String? =
+        context.rihlaDataStore.data.first()[key]?.takeIf { it.isNotBlank() }
+
+    override suspend fun saveCachedRemoteConfigJson(json: String?) = savePlain(Keys.CACHED_REMOTE_CONFIG, json)
+    override suspend fun getCachedRemoteConfigJson(): String? = readPlain(Keys.CACHED_REMOTE_CONFIG)
+    override suspend fun saveCachedConfigRevision(revision: Long) = savePlain(Keys.CACHED_CONFIG_REVISION, revision.toString())
+    override suspend fun getCachedConfigRevision(): Long = readPlain(Keys.CACHED_CONFIG_REVISION)?.toLongOrNull() ?: 0L
+    override suspend fun saveLastSyncAtMs(timestampMs: Long) = savePlain(Keys.LAST_SYNC_AT_MS, timestampMs.toString())
+    override suspend fun getLastSyncAtMs(): Long = readPlain(Keys.LAST_SYNC_AT_MS)?.toLongOrNull() ?: 0L
+    override suspend fun saveActiveApiBaseUrl(url: String?) = savePlain(Keys.ACTIVE_API_BASE_URL, url)
+    override suspend fun getActiveApiBaseUrl(): String? = readPlain(Keys.ACTIVE_API_BASE_URL)
+    override suspend fun saveLastKnownGoodApiBaseUrl(url: String?) = savePlain(Keys.LAST_GOOD_API_BASE_URL, url)
+    override suspend fun getLastKnownGoodApiBaseUrl(): String? = readPlain(Keys.LAST_GOOD_API_BASE_URL)
+    override suspend fun saveFallbackApiBaseUrl(url: String?) = savePlain(Keys.FALLBACK_API_BASE_URL, url)
+    override suspend fun getFallbackApiBaseUrl(): String? = readPlain(Keys.FALLBACK_API_BASE_URL)
+    override suspend fun saveTrustedApiHosts(hostsCsv: String?) = savePlain(Keys.TRUSTED_API_HOSTS, hostsCsv)
+    override suspend fun getTrustedApiHosts(): String? = readPlain(Keys.TRUSTED_API_HOSTS)
 
     override suspend fun clearSession() {
         context.rihlaDataStore.edit { prefs ->

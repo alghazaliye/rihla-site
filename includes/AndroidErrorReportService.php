@@ -74,6 +74,16 @@ final class AndroidErrorReportService
         if (in_array($status, self::STATUSES, true)) { $where[] = 'r.status = :status'; $params['status'] = $status; }
         if (!empty($filters['app_version'])) { $where[] = 'r.app_version = :app_version'; $params['app_version'] = (string) $filters['app_version']; }
         if (!empty($filters['user_id'])) { $where[] = 'r.user_id = :user_id'; $params['user_id'] = (int) $filters['user_id']; }
+        $search = trim((string) ($filters['search'] ?? ''));
+        if ($search !== '') {
+            $like = '%' . mb_substr($search, 0, 120) . '%';
+            $where[] = '(r.message LIKE :q1 OR r.screen LIKE :q2 OR r.operation LIKE :q3 OR r.error_code LIKE :q4 OR r.device_model LIKE :q5)';
+            $params['q1'] = $like;
+            $params['q2'] = $like;
+            $params['q3'] = $like;
+            $params['q4'] = $like;
+            $params['q5'] = $like;
+        }
         $sql = 'SELECT r.*, u.full_name AS user_name, u.email AS user_email FROM android_app_error_reports r LEFT JOIN users u ON u.id = r.user_id';
         if ($where !== []) $sql .= ' WHERE ' . implode(' AND ', $where);
         $perPage = max(1, min(100, (int) ($filters['per_page'] ?? 25)));

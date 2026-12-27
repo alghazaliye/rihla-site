@@ -82,6 +82,7 @@ use App\Includes\AndroidAppSettingsService;
 use App\Includes\AndroidAppVersionService;
 use App\Includes\AndroidAppSectionService;
 use App\Includes\AndroidErrorReportService;
+use App\Includes\AndroidVisualBuilderService;
 use App\Includes\TimezoneService;
 
 header('X-Content-Type-Options: nosniff');
@@ -146,6 +147,7 @@ $androidSettings = new AndroidAppSettingsService($database);
 $androidVersions = new AndroidAppVersionService($database);
 $androidSections = new AndroidAppSectionService($database);
 $androidErrors = new AndroidErrorReportService($database);
+$visualBuilder = new AndroidVisualBuilderService($database);
 $timezones = new TimezoneService($database);
 
 if ($method === 'OPTIONS') {
@@ -161,7 +163,7 @@ if ($route === 'language/context' && $method === 'GET') {
 }
 
 if ($route === 'language/set' && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $input = Security::jsonInput();
     $actor = $auth->currentUser();
     try {
@@ -461,7 +463,7 @@ if ($route === 'admin/otp-provider-logs' && $method === 'GET') {
 }
 
 if ($route === 'auth/logout' && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $auth->logout();
     Response::success('تم تسجيل الخروج بنجاح.');
 }
@@ -472,14 +474,14 @@ if ($route === 'auth/me' && $method === 'GET') {
 }
 
 if ($route === 'auth/me' && $method === 'PUT') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     $user = $auth->updateCurrentUser($actor, Security::jsonInput());
     Response::success('تم تحديث بيانات الحساب.', ['user' => $user, 'csrf_token' => Security::csrfToken()]);
 }
 
 if ($route === 'auth/me/verification/request' && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     Response::success('تم إرسال رمز التحقق.', $otp->startProfileVerification(Security::jsonInput(), $actor), 202);
 }
@@ -490,14 +492,14 @@ if ($route === 'auth/me/sessions' && $method === 'GET') {
 }
 
 if (preg_match('#^auth/me/sessions/(\d+)/revoke$#', $route, $matches) === 1 && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     $auth->revokeSession($actor, (int) $matches[1]);
     Response::success('تم إنهاء الجلسة المحددة.');
 }
 
 if ($route === 'auth/me/sessions/revoke-others' && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     Response::success('تم إنهاء جلسات الأجهزة الأخرى.', ['count' => $auth->revokeOtherSessions($actor)]);
 }
@@ -605,13 +607,13 @@ if ($route === 'auth/me/customer-profile' && $method === 'GET') {
 }
 
 if ($route === 'auth/me/customer-profile' && $method === 'PUT') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     Response::success('تم حفظ بيانات المسافر لاستخدامها لاحقًا.', ['profile' => $auth->updateCustomerProfile($actor, Security::jsonInput())]);
 }
 
 if ($route === 'auth/me/profile-image' && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     $media = $auth->uploadProfileImage($actor, $_FILES['file'] ?? []);
     Response::success('تم حفظ صورة المستخدم.', ['media' => $media, 'user' => $auth->currentUser(), 'csrf_token' => Security::csrfToken()]);
@@ -626,6 +628,7 @@ if ($route === 'auth/token' && $method === 'POST') {
 }
 
 if ($route === 'auth/refresh' && $method === 'POST') {
+    Security::assertCsrfOrBearer();
     $user = $auth->requireUser();
     Response::success('تم تجديد جلسة الوصول.', ['user' => $user, 'csrf_token' => Security::csrfToken()]);
 }
@@ -777,7 +780,7 @@ if (preg_match('#^admin/payment-settings/(\d+)/test$#', $route, $matches) === 1 
 }
 
 if (preg_match('#^bookings/(\\d+)/payments/hosted$#', $route, $matches) === 1 && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     Response::success('تم تجهيز صفحة الدفع الآمنة.', ['attempt' => $payments->createHostedCheckout($actor, (int) $matches[1])], 201);
 }
@@ -895,7 +898,13 @@ if ($route === 'trips/upcoming' && $method === 'GET') {
     $limit = filter_var($_GET['limit'] ?? 20, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 50]]);
     $tripActor = $auth->currentUser();
     $tripScope = $tripActor === null ? null : TenantScope::companyIdFor($tripActor);
-    Response::success('تم جلب الرحلات القادمة.', ['items' => $references->upcomingTrips($limit === false ? 20 : $limit, $tripScope)]);
+    $allowInternal = $tripActor !== null && (
+        in_array('super_admin', $tripActor['roles'] ?? [], true)
+        || in_array('manage_trips', $tripActor['permissions'] ?? [], true)
+        || in_array('view_company_bookings', $tripActor['permissions'] ?? [], true)
+        || ($tripActor['agent_id'] ?? null) !== null
+    );
+    Response::success('تم جلب الرحلات القادمة.', ['items' => $references->upcomingTrips($limit === false ? 20 : $limit, $tripScope, $allowInternal)]);
 }
 
 if ($route === 'trips/search' && $method === 'GET') {
@@ -910,7 +919,13 @@ if ($route === 'trips/search' && $method === 'GET') {
     // عزل النطاق: وكيل الشركة يرى رحلات شركته فقط، ووكيل النظام/مدير النظام يرى الكل.
     $tripActor = $auth->currentUser();
     $tripScope = $tripActor === null ? null : TenantScope::companyIdFor($tripActor);
-    Response::success('تم جلب الرحلات المتاحة.', ['items' => $references->searchTrips($originCityId, $destinationCityId, $date, $busType, $tripScope)]);
+    $allowInternal = $tripActor !== null && (
+        in_array('super_admin', $tripActor['roles'] ?? [], true)
+        || in_array('manage_trips', $tripActor['permissions'] ?? [], true)
+        || in_array('view_company_bookings', $tripActor['permissions'] ?? [], true)
+        || ($tripActor['agent_id'] ?? null) !== null
+    );
+    Response::success('تم جلب الرحلات المتاحة.', ['items' => $references->searchTrips($originCityId, $destinationCityId, $date, $busType, $tripScope, $allowInternal)]);
 }
 
 if (preg_match('#^trips/(\d+)/seats$#', $route, $matches) === 1 && $method === 'GET') {
@@ -926,11 +941,17 @@ if (preg_match('#^trips/(\d+)/seats$#', $route, $matches) === 1 && $method === '
 if (preg_match('#^trips/(\d+)$#', $route, $matches) === 1 && $method === 'GET') {
     $tripActor = $auth->currentUser();
     $tripScope = $tripActor === null ? null : TenantScope::companyIdFor($tripActor);
-    Response::success('تم جلب تفاصيل الرحلة.', ['item' => $references->trip((int) $matches[1], $tripScope)]);
+    $allowInternal = $tripActor !== null && (
+        in_array('super_admin', $tripActor['roles'] ?? [], true)
+        || in_array('manage_trips', $tripActor['permissions'] ?? [], true)
+        || in_array('view_company_bookings', $tripActor['permissions'] ?? [], true)
+        || ($tripActor['agent_id'] ?? null) !== null
+    );
+    Response::success('تم جلب تفاصيل الرحلة.', ['item' => $references->trip((int) $matches[1], $tripScope, $allowInternal)]);
 }
 
 if ($route === 'bookings' && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     $booking = $bookingService->create($actor, Security::jsonInput());
     Response::success('تم إنشاء طلب الحجز وهو بانتظار تأكيد الإدارة.', ['booking' => $booking], 201);
@@ -964,14 +985,14 @@ if (preg_match('#^bookings/(\d+)/reject$#', $route, $matches) === 1 && $method =
 }
 
 if (preg_match('#^bookings/(\d+)/receipt$#', $route, $matches) === 1 && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     $media = $bookingService->uploadPaymentReceipt($actor, (int) $matches[1], $_FILES['file'] ?? []);
     Response::success('تم حفظ صورة إشعار التحويل.', ['media' => $media]);
 }
 
 if (preg_match('#^bookings/(\d+)/cancel$#', $route, $matches) === 1 && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     $input = Security::jsonInput();
     $booking = $bookingService->cancel($actor, (int) $matches[1], (string) ($input['reason'] ?? 'تم إلغاء الحجز بناءً على طلب المستخدم.'));
@@ -998,7 +1019,7 @@ if (preg_match('#^bookings/(\d+)/passengers$#', $route, $matches) === 1 && $meth
 }
 
 if (preg_match('#^bookings/(\d+)/review$#', $route, $matches) === 1 && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     $review = $bookingService->createReview($actor, (int) $matches[1], Security::jsonInput());
     Response::success('تم حفظ تقييمك للرحلة.', ['review' => $review], 201);
@@ -1595,7 +1616,7 @@ if (preg_match('#^booking-requests/(\d+)/adjust-penalty$#', $route, $matches) ==
 }
 
 if ($route === 'booking-requests' && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     Response::success('تم تقديم الطلب وهو بانتظار المراجعة.', ['request' => $bookingRequests->create($actor, Security::jsonInput())], 201);
 }
@@ -2483,7 +2504,7 @@ if ($route === 'notifications' && $method === 'GET') {
 }
 
 if (preg_match('#^notifications/(\d+)/read$#', $route, $matches) === 1 && $method === 'PUT') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     $statement = $database->pdo()->prepare('UPDATE notifications SET read_at = NOW() WHERE id = :id AND user_id = :user_id');
     $statement->execute(['id' => $matches[1], 'user_id' => $actor['id']]);
@@ -2533,10 +2554,36 @@ if ($route === 'settings/android-app/home' && $method === 'GET') {
     Response::success('تم جلب محتوى الصفحة الرئيسية.', ['items' => $androidSections->publicElements()]);
 }
 
-// حالة التطبيق: وضع الصيانة + سياسة الأجهزة الموثوقة + الوقت الحالي للتحقق من اتصال الشبكة.
+// حزمة المزامنة الموحّدة لتطبيق Android مع دعم since_revision لتقليل البيانات المنقولة.
+if ($route === 'settings/android-app/sync' && $method === 'GET') {
+    $sinceRevision = max(0, (int) ($_GET['since_revision'] ?? 0));
+    $currentVersion = preg_replace('/[^0-9.]/', '', (string) ($_GET['current'] ?? $_GET['current_version'] ?? '0.0.0')) ?: '0.0.0';
+    $currentBuild = max(0, (int) ($_GET['build'] ?? $_GET['build_number'] ?? 0));
+    $bundle = $androidSettings->syncBundle($sinceRevision, [
+        'version' => $androidVersions->evaluate($currentVersion, $currentBuild),
+        'sections' => $androidSections->publicSections(),
+        'home_elements' => $androidSections->publicElements(),
+        'registration' => $registrationSettings->publicSettings(),
+        'trip_display' => $tripDisplaySettings->publicDisplaySettings(),
+        'trusted_device_policy' => $trustedDevices->publicPolicy(),
+        'layouts' => $visualBuilder->publishedLayouts(),
+    ]);
+    Response::success('تمت مزامنة إعدادات التطبيق.', $bundle);
+}
+
+// تصاميم مصمم التطبيق المرئي المنشورة فقط (لا يُعرض أي مسودة للعملاء).
+if ($route === 'settings/android-app/layouts' && $method === 'GET') {
+    $screen = isset($_GET['screen']) ? trim((string) $_GET['screen']) : null;
+    Response::success('تم جلب تصاميم التطبيق المنشورة.', [
+        'items' => $visualBuilder->publishedLayouts($screen !== '' ? $screen : null),
+    ]);
+}
+
+// حالة التطبيق: وضع الصيانة + رقم النسخة + سياسة الأجهزة الموثوقة + الوقت الحالي للتحقق من اتصال الشبكة.
 if ($route === 'app/status' && $method === 'GET') {
     $settings = $androidSettings->publicSettings();
     Response::success('تم جلب حالة التطبيق.', [
+        'config_revision' => $settings['config_revision'],
         'maintenance_mode' => $settings['maintenance_mode'],
         'maintenance_message' => $settings['maintenance_message'],
         'app_name' => $settings['app_name'],
@@ -2545,10 +2592,11 @@ if ($route === 'app/status' && $method === 'GET') {
     ]);
 }
 
-// فحص إصدار التطبيق: يقارن نسخة التطبيق الحالية مع أحدث إصدار وأقل إصدار مدعوم.
+// فحص إصدار التطبيق: يقارن نسخة التطبيق الحالية ورقم البناء مع أحدث إصدار وأقل إصدار مدعوم.
 if ($route === 'app/version' && $method === 'GET') {
     $current = preg_replace('/[^0-9.]/', '', (string) ($_GET['current'] ?? $_GET['current_version'] ?? '0.0.0')) ?: '0.0.0';
-    Response::success('تم تقييم حالة الإصدار.', ['version' => $androidVersions->evaluate($current)]);
+    $currentBuild = max(0, (int) ($_GET['build'] ?? $_GET['build_number'] ?? 0));
+    Response::success('تم تقييم حالة الإصدار.', ['version' => $androidVersions->evaluate($current, $currentBuild)]);
 }
 
 // استقبال تقارير أخطاء تطبيق Android (مصادقة اختيارية: يربط التقرير بالمستخدم إن كان مسجّلًا).
@@ -2840,6 +2888,62 @@ if ($route === 'admin/android-app/test-connection' && $method === 'POST') {
     Response::success('تم تنفيذ اختبار الاتصال.', ['result' => $androidSettings->testConnection($actor, Security::jsonInput())]);
 }
 
+if ($route === 'admin/android-app/overview' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تم جلب ملخص تطبيق Android.', ['overview' => $androidSettings->getOverview($actor, $androidVersions, $androidErrors)]);
+}
+if ($route === 'admin/android-app/builder' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    $screenKey = trim((string) ($_GET['screen'] ?? 'home')) ?: 'home';
+    Response::success('تم جلب بيانات مصمم التطبيق المرئي.', $visualBuilder->getWorkspace($actor, $screenKey));
+}
+if ($route === 'admin/android-app/builder/draft' && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تم حفظ مسودة التصميم.', ['draft' => $visualBuilder->saveDraft($actor, Security::jsonInput())]);
+}
+if ($route === 'admin/android-app/builder/publish' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تم نشر التصميم وتحديث مراجعة التطبيق.', ['published' => $visualBuilder->publish($actor, Security::jsonInput())]);
+}
+if ($route === 'admin/android-app/builder/rollback' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    $input = Security::jsonInput();
+    $layoutId = (int) ($input['layout_id'] ?? $input['id'] ?? 0);
+    $reason = (string) ($input['reason'] ?? '');
+    Response::success('تمت استعادة الإصدار السابق من التصميم.', ['published' => $visualBuilder->rollback($actor, $layoutId, $reason)]);
+}
+
+if ($route === 'admin/android-app/registry' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تم جلب سجل الإعدادات والتصنيف.', ['items' => $androidSettings->getRegistry($actor)]);
+}
+
+if ($route === 'admin/android-app/history' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    $limit = max(1, min(100, (int) ($_GET['limit'] ?? 40)));
+    Response::success('تم جلب سجل التغييرات.', ['items' => $androidSettings->getHistory($actor, $limit)]);
+}
+
+if ($route === 'admin/android-app/rollback' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    $input = Security::jsonInput();
+    $logId = (int) ($input['audit_log_id'] ?? $input['log_id'] ?? 0);
+    $reason = (string) ($input['reason'] ?? '');
+    Response::success('تم التراجع إلى النسخة السابقة.', ['settings' => $androidSettings->rollback($actor, $logId, $reason)]);
+}
+
+if ($route === 'admin/android-app/reset-defaults' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    $input = Security::jsonInput();
+    $reason = (string) ($input['reason'] ?? '');
+    Response::success('تمت إعادة ضبط الإعدادات الافتراضية الآمنة.', ['settings' => $androidSettings->resetDefaults($actor, $reason)]);
+}
+
 if ($route === 'admin/android-app/versions' && $method === 'GET') {
     $actor = $auth->requirePermissions(['manage_app_versions']);
     Response::success('تم جلب إصدارات التطبيق.', ['version' => $androidVersions->get($actor)]);
@@ -2849,6 +2953,23 @@ if ($route === 'admin/android-app/versions' && $method === 'PUT') {
     Security::assertCsrf();
     $actor = $auth->requirePermissions(['manage_app_versions']);
     Response::success('تم حفظ إصدارات التطبيق.', ['version' => $androidVersions->update($actor, Security::jsonInput())]);
+}
+
+if ($route === 'admin/android-app/releases' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_app_versions']);
+    Response::success('تم جلب سجل الإصدارات.', $androidVersions->listReleases($actor));
+}
+
+if ($route === 'admin/android-app/releases' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_app_versions']);
+    Response::success('تم تسجيل الإصدار الجديد.', $androidVersions->createRelease($actor, Security::jsonInput()), 201);
+}
+
+if (preg_match('#^admin/android-app/releases/(\d+)/toggle$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_app_versions']);
+    Response::success('تم تحديث حالة الإصدار.', $androidVersions->toggleRelease($actor, (int) $matches[1]));
 }
 
 // ===================== الإدارة: أقسام التطبيق =====================

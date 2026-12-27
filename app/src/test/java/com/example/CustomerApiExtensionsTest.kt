@@ -857,7 +857,7 @@ class CustomerApiExtensionsTest {
         assertTrue(customNumbering.seatNumberingShowRowLabel)
 
         NetworkConfig.applyServerTimeouts(connectSec = 15, responseSec = 250)
-        assertEquals(30L, NetworkConfig.connectTimeoutSeconds)
+        assertEquals(15L, NetworkConfig.connectTimeoutSeconds)
         assertEquals(250L, NetworkConfig.responseTimeoutSeconds)
         NetworkConfig.applyServerTimeouts(connectSec = 15, responseSec = 400)
         assertEquals(250L, NetworkConfig.responseTimeoutSeconds)

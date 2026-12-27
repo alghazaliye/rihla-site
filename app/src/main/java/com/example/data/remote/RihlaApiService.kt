@@ -318,10 +318,20 @@ interface RihlaApiService {
     suspend fun getAppStatus(): Response<ResponseBody>
 
     @GET("app/version")
-    suspend fun getAppVersion(@Query("current") currentVersion: String): Response<ResponseBody>
+    suspend fun getAppVersion(
+        @Query("current") currentVersion: String,
+        @Query("build") buildNumber: Int? = null,
+    ): Response<ResponseBody>
 
     @POST("app/error-reports")
     suspend fun submitErrorReport(@Body body: ErrorReportRequestDto): Response<ResponseBody>
+
+    @GET("settings/android-app/sync")
+    suspend fun getAndroidAppSync(
+        @Query("since_revision") sinceRevision: Long = 0L,
+        @Query("current") currentVersion: String? = null,
+        @Query("build") buildNumber: Int? = null,
+    ): Response<ResponseBody>
 
     @GET("settings/android-app")
     suspend fun getAndroidAppSettings(): Response<ResponseBody>

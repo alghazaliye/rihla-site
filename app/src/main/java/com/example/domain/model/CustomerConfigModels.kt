@@ -9,6 +9,7 @@ data class TrustedDevicePolicy(
 )
 
 data class AppStatusInfo(
+    val configRevision: Long = 0L,
     val maintenanceMode: Boolean = false,
     val maintenanceMessage: String = "",
     val appName: String = "",
@@ -33,23 +34,36 @@ enum class AppUpdateType(val apiValue: String) {
 data class AppVersionInfo(
     val updateType: AppUpdateType = AppUpdateType.NONE,
     val latestVersion: String = "",
+    val latestBuildNumber: Int = 0,
     val minSupportedVersion: String = "",
+    val minBuildNumber: Int = 0,
     val updateMessage: String = "",
     val updateUrl: String? = null,
+    val apkSha256: String = "",
+    val apkSignerSha256: String = "",
+    val releaseNotes: String = "",
+    val publishedAt: String? = null,
+    val isDisabled: Boolean = false,
     val forceUpdate: Boolean = false,
 ) {
-    val isForced: Boolean get() = forceUpdate || updateType == AppUpdateType.FORCED
-    val isOptional: Boolean get() = !isForced && updateType == AppUpdateType.OPTIONAL
+    val isForced: Boolean get() = !isDisabled && (forceUpdate || updateType == AppUpdateType.FORCED)
+    val isOptional: Boolean get() = !isDisabled && !isForced && updateType == AppUpdateType.OPTIONAL
 }
 
 data class AndroidAppSettings(
+    val configRevision: Long = 0L,
+    val lastConfigUpdatedAt: String = "",
     val appName: String = "",
+    val appDescription: String = "",
     val logoUrl: String? = null,
     val splashLogoUrl: String? = null,
     val splashImageUrl: String? = null,
     val primaryColorHex: String? = null,
     val secondaryColorHex: String? = null,
     val backgroundColorHex: String? = null,
+    val darkModePolicy: String = "user_choice",
+    val fontFamily: String = "default",
+    val forceDirection: String = "auto",
     val introText: String = "",
     val supportEmail: String = "",
     val supportPhone: String = "",
@@ -60,6 +74,9 @@ data class AndroidAppSettings(
     val allowGuestBrowsing: Boolean = true,
     val pushNotificationsEnabled: Boolean = true,
     val showSupportContact: Boolean = true,
+    val priceShowFees: Boolean = true,
+    val priceShowDiscounts: Boolean = true,
+    val priceShowTaxes: Boolean = false,
     val seatMapStyle: String = "compact",
     val seatMapTemplate: String = "mobile_compact",
     val seatMapOrientation: String = "portrait",
@@ -74,12 +91,100 @@ data class AndroidAppSettings(
     val seatNumberingStart: Int = 1,
     val seatNumberingOrder: String = "row_major",
     val seatNumberingShowRowLabel: Boolean = false,
+    val activeEnv: String = "production",
+    val apiUrlProduction: String? = null,
+    val apiUrlStaging: String? = null,
+    val apiUrlFallback: String? = null,
+    val trustedApiHosts: List<String> = emptyList(),
     val apiVersion: String = "",
     val connectTimeoutSeconds: Int = 20,
     val responseTimeoutSeconds: Int = 30,
+    val retryMaxAttempts: Int = 1,
+    val syncIntervalMinutes: Int = 15,
     val maintenanceMode: Boolean = false,
     val maintenanceMessage: String = "",
 )
+
+enum class RemoteSyncStatus {
+    IDLE,
+    SYNCING,
+    SYNCED,
+    CACHED_OFFLINE,
+    ERROR,
+}
+
+data class RemoteSyncBundle(
+    val configRevision: Long = 0L,
+    val upToDate: Boolean = false,
+    val syncIntervalMinutes: Int = 15,
+    val serverTimeUtc: String = "",
+    val lastConfigUpdatedAt: String = "",
+    val maintenanceMode: Boolean = false,
+    val maintenanceMessage: String = "",
+    val settings: AndroidAppSettings? = null,
+    val version: AppVersionInfo? = null,
+    val sections: List<AppSectionItem>? = null,
+    val homeElements: List<HomeBannerElement>? = null,
+    val registration: RegistrationSettings? = null,
+    val tripDisplay: TripDisplaySettings? = null,
+    val trustedDevicePolicy: TrustedDevicePolicy? = null,
+    val publishedLayouts: List<VisualLayoutScreen> = emptyList(),
+    val hasLayoutsField: Boolean = false,
+    val rawJson: String = "",
+)
+
+data class VisualLayoutProps(
+    val titleAr: String = "",
+    val titleEn: String = "",
+    val bodyAr: String = "",
+    val bodyEn: String = "",
+    val fontSize: Int = 15,
+    val fontWeight: String = "medium",
+    val align: String = "start",
+    val textColorHex: String = "#0F172A",
+    val bgColorHex: String = "#FFFFFF",
+    val borderColorHex: String = "#E2E8F0",
+    val borderWidthDp: Int = 0,
+    val cornerRadiusDp: Int = 16,
+    val paddingDp: Int = 14,
+    val marginBottomDp: Int = 10,
+    val widthPercent: Int = 100,
+    val heightDp: Int = 0,
+    val imageUrl: String? = null,
+    val imageFit: String = "cover",
+    val altText: String = "",
+    val icon: String = "info",
+    val buttonShape: String = "rounded",
+    val action: String = "none",
+    val actionUrl: String? = null,
+    val dataSource: String = "static",
+) {
+    fun localizedTitle(isArabic: Boolean): String =
+        if (isArabic) titleAr.ifBlank { titleEn } else titleEn.ifBlank { titleAr }
+
+    fun localizedBody(isArabic: Boolean): String =
+        if (isArabic) bodyAr.ifBlank { bodyEn } else bodyEn.ifBlank { bodyAr }
+}
+
+data class VisualLayoutElement(
+    val id: String,
+    val type: String,
+    val sortOrder: Int = 0,
+    val isVisible: Boolean = true,
+    val props: VisualLayoutProps = VisualLayoutProps(),
+)
+
+data class VisualLayoutScreen(
+    val id: String = "",
+    val screenKey: String,
+    val versionNumber: Int = 1,
+    val minAppVersion: String = "1.0",
+    val schemaVersion: Int = 1,
+    val elements: List<VisualLayoutElement> = emptyList(),
+) {
+    fun visibleElements(): List<VisualLayoutElement> =
+        elements.filter { it.isVisible }.sortedBy { it.sortOrder }
+}
 
 data class AppSectionItem(
     val id: String,
