@@ -78,7 +78,7 @@ final class CmsMediaService
 
     // ---------- الملفات ----------
 
-    /** @param array<string, mixed> $filters @return array<int, array<string, mixed>> */
+    /** @param array<string, mixed> $filters @return array<string, mixed> */
     public function list(array $filters = []): array
     {
         return $this->listPage($filters)['items'];

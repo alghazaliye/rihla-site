@@ -32,6 +32,19 @@ final class CmsSeoAuditService
         return array_values($found);
     }
 
+    public function duplicateMeta(array $actor): array
+    {
+        if (!in_array('super_admin', $actor['roles'] ?? [], true) && !array_intersect(['cms.seo.manage', 'manage_settings'], $actor['permissions'] ?? [])) Response::error('لا تملك صلاحية تدقيق SEO.', 'FORBIDDEN', 403);
+        $rows = [];
+        $pages = $this->database->pdo()->query("SELECT CONCAT('page:', slug) AS source, slug, seo_title, seo_description FROM cms_pages WHERE status <> 'disabled'")->fetchAll();
+        foreach ($pages as $row) $rows[] = ['source' => $row['source'], 'title' => trim((string) $row['seo_title']), 'description' => trim((string) $row['seo_description'])];
+        $content = $this->database->pdo()->query("SELECT CONCAT('content:', content_type, '/', slug) AS source, slug, seo_title, seo_description FROM cms_content_items WHERE deleted_at IS NULL")->fetchAll();
+        foreach ($content as $row) $rows[] = ['source' => $row['source'], 'title' => trim((string) $row['seo_title']), 'description' => trim((string) $row['seo_description'])];
+        $groups = ['titles' => [], 'descriptions' => []];
+        foreach ($rows as $row) foreach (['title' => 'titles', 'description' => 'descriptions'] as $field => $group) if ($row[$field] !== '') $groups[$group][$row[$field]][] = $row['source'];
+        return ['titles' => array_values(array_map(static fn(string $value, array $sources): array => ['value' => $value, 'sources' => $sources], array_keys(array_filter($groups['titles'], static fn(array $sources): bool => count($sources) > 1)), array_values(array_filter($groups['titles'], static fn(array $sources): bool => count($sources) > 1)))), 'descriptions' => array_values(array_map(static fn(string $value, array $sources): array => ['value' => $value, 'sources' => $sources], array_keys(array_filter($groups['descriptions'], static fn(array $sources): bool => count($sources) > 1)), array_values(array_filter($groups['descriptions'], static fn(array $sources): bool => count($sources) > 1))))];
+    }
+
     private function status(string $url): int
     {
         $handle = curl_init($url);

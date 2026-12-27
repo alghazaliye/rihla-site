@@ -1155,6 +1155,12 @@ if ($route === 'admin/cms/pages' && $method === 'POST') {
     Response::success('تم إنشاء الصفحة الجديدة.', ['page' => $cms->createPage($actor, Security::jsonInput())], 201);
 }
 
+if (preg_match('#^admin/cms/pages/(\d+)/duplicate$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireAnyPermissions(['cms.pages.manage', 'manage_settings']);
+    Response::success('تم نسخ الصفحة كمسودة.', ['page' => $cms->duplicatePage($actor, (int) $matches[1], Security::jsonInput())], 201);
+}
+
 if ($route === 'admin/cms/pages/reorder' && $method === 'POST') {
     Security::assertCsrf();
     $actor = $auth->requireAnyPermissions(['cms.pages.manage', 'manage_settings']);
@@ -1430,7 +1436,7 @@ if (preg_match('#^admin/cms/components/(\d+)$#', $route, $matches) === 1 && $met
 if ($route === 'admin/cms/seo-audit' && $method === 'GET') {
     $actor = $auth->requireAnyPermissions(['cms.seo.manage', 'manage_settings']);
     $items = $cmsSeoAudit->internalLinks($actor);
-    Response::success('تم تنفيذ تدقيق الروابط الداخلية.', ['items' => $items, 'broken' => count(array_filter($items, static fn(array $item): bool => $item['status'] === 0 || $item['status'] >= 400)), 'total' => count($items)]);
+    Response::success('تم تنفيذ تدقيق الروابط الداخلية.', ['items' => $items, 'broken' => count(array_filter($items, static fn(array $item): bool => $item['status'] === 0 || $item['status'] >= 400)), 'total' => count($items), 'duplicates' => $cmsSeoAudit->duplicateMeta($actor)]);
 }
 
 if ($route === 'agent/wallet' && $method === 'GET') {

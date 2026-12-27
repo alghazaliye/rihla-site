@@ -286,6 +286,77 @@ final class CmsService
         return $this->getPage($id) ?? [];
     }
 
+    /**
+     * إنشاء نسخة مسودة كاملة من صفحة قائمة، بما في ذلك جميع الأقسام والترجمات.
+     * لا تُنسخ هوية الصفحة الرئيسية ولا حالة النشر حتى لا تتغير الصفحة العامة بالخطأ.
+     * @param array<string, mixed> $actor
+     * @param array<string, mixed> $overrides
+     * @return array<string, mixed>
+     */
+    public function duplicatePage(array $actor, int $id, array $overrides = []): array
+    {
+        $this->assertCanManage($actor);
+        $source = $this->getPage($id);
+        if (!$source) {
+            Response::error('الصفحة الأصلية غير موجودة.', 'NOT_FOUND', 404);
+        }
+
+        $baseSlug = $this->normalizeSlug($overrides['slug'] ?? ((string) $source['slug'] . '-copy'));
+        $slug = $baseSlug;
+        $suffix = 2;
+        $exists = $this->database->pdo()->prepare('SELECT COUNT(*) FROM cms_pages WHERE slug = :slug');
+        while (true) {
+            $exists->execute(['slug' => $slug]);
+            if ((int) $exists->fetchColumn() === 0) {
+                break;
+            }
+            $slug = $this->normalizeSlug($baseSlug . '-' . $suffix++);
+        }
+
+        $translations = is_array($source['translations'] ?? null) ? $source['translations'] : [];
+        $translations['ar'] = is_array($translations['ar'] ?? null) ? $translations['ar'] : [];
+        $translations['ar']['title'] = (string) ($overrides['title_ar'] ?? (($translations['ar']['title'] ?? $source['title_ar']) . ' (نسخة)'));
+        if (isset($translations['en']) && is_array($translations['en']) && !empty($translations['en']['title'])) {
+            $translations['en']['title'] = (string) ($translations['en']['title'] . ' (Copy)');
+        }
+
+        $newPage = $this->createPage($actor, [
+            'slug' => $slug,
+            'translations' => $translations,
+            'title_ar' => $translations['ar']['title'],
+            'title_en' => $translations['en']['title'] ?? ($source['title_en'] ?? null),
+            'status' => 'draft',
+            'show_in_header' => $source['show_in_header'] ?? 0,
+            'show_in_footer' => $source['show_in_footer'] ?? 0,
+            'allow_search' => $source['allow_search'] ?? 1,
+            'og_image' => $source['og_image'] ?? null,
+            'canonical_url' => null,
+            'robots' => $source['robots'] ?? 'index,follow',
+            'is_home' => 0,
+            'sort_order' => ((int) ($source['sort_order'] ?? 0)) + 1,
+        ]);
+
+        $sections = [];
+        foreach ((array) ($source['sections'] ?? []) as $section) {
+            if (!is_array($section)) {
+                continue;
+            }
+            $sections[] = [
+                'type' => $section['type'] ?? 'text',
+                'title_ar' => $section['title_ar'] ?? '',
+                'translations' => is_array($section['translations'] ?? null) ? $section['translations'] : [],
+                'content' => is_array($section['content'] ?? null) ? $section['content'] : [],
+                'is_active' => $section['is_active'] ?? 1,
+            ];
+        }
+        if ($sections) {
+            $this->syncSections($actor, (int) $newPage['id'], $sections);
+            $newPage = $this->getPage((int) $newPage['id']) ?? $newPage;
+        }
+        $this->audit($actor, 'cms_page_duplicated', (int) $newPage['id'], ['source_id' => $id], ['slug' => $slug]);
+        return $newPage;
+    }
+
     /** @param array<string, mixed> $actor @param array<string, mixed> $data @return array<string, mixed> */
     public function updatePage(array $actor, int $id, array $data): array
     {

@@ -3942,6 +3942,7 @@ catch(error){showToast(error.message,'error');}}
             <button class="btn btn-outline btn-sm" data-cms-move="down" data-page-id="${page.id}" title="تحريك لأسفل" ${idx === pages.length - 1 ? 'disabled' : ''}><i class="bi bi-arrow-down"></i> أسفل</button>
             <button class="btn btn-primary btn-sm" data-cms-edit="${page.id}"><i class="bi bi-pencil-square"></i> تحرير المحتوى <small>${Number(page.section_count || 0)} قسم</small></button>
             <button class="btn btn-outline btn-sm" data-cms-settings="${page.id}"><i class="bi bi-gear"></i> الإعدادات و SEO</button>
+            <button class="btn btn-outline btn-sm" data-cms-duplicate="${page.id}"><i class="bi bi-copy"></i> نسخ الصفحة</button>
             <button class="btn btn-outline btn-sm" data-cms-status="${page.id}" data-current-status="${page.status}">
               ${page.status === 'published' ? '<i class="bi bi-eye-slash"></i> إيقاف' : '<i class="bi bi-eye"></i> تفعيل'}
             </button>
@@ -3994,6 +3995,19 @@ catch(error){showToast(error.message,'error');}}
     $$('[data-cms-edit]', host).forEach(btn => btn.addEventListener('click', () => {
       const page = pages.find(p => String(p.id) === btn.dataset.cmsEdit);
       openPageEditor(page, host, navigation);
+    }));
+    $$('[data-cms-duplicate]', host).forEach(btn => btn.addEventListener('click', async () => {
+      const source = pages.find((page) => String(page.id) === btn.dataset.cmsDuplicate);
+      if (!source || !await confirmDialog(`سيتم إنشاء نسخة مسودة من «${source.title_ar}» مع أقسامها. متابعة؟`)) return;
+      btn.disabled = true;
+      try {
+        await api(`admin/cms/pages/${source.id}/duplicate`, { method: 'POST', body: '{}' });
+        showToast('تم نسخ الصفحة كمسودة.', 'success');
+        renderPublicPageSettings(host, navigation);
+      } catch (error) {
+        btn.disabled = false;
+        showToast(error.message || 'تعذر نسخ الصفحة.', 'error');
+      }
     }));
     $$('[data-cms-move]', host).forEach(btn => btn.addEventListener('click', async () => {
       const id = Number(btn.dataset.pageId);
@@ -5031,7 +5045,7 @@ catch(error){showToast(error.message,'error');}}
     });
     $('#cms-seo-audit', host)?.addEventListener('click', async (event) => {
       const button = event.currentTarget; button.disabled = true; button.innerHTML = '<i class="bi bi-hourglass-split"></i> جارٍ الفحص…';
-      try { const result = await api('admin/cms/seo-audit'); const items = result.items || []; const broken = items.filter(item => !item.status || item.status >= 400); modal(`<h3><i class="bi bi-link-45deg"></i> نتيجة فحص الروابط</h3><p class="muted">تم فحص ${items.length} رابطاً داخلياً، وعدد الروابط المتعثرة: ${broken.length}.</p><div class="table-scroll"><table class="data-table"><thead><tr><th>المصدر</th><th>الرابط</th><th>الحالة</th></tr></thead><tbody>${items.length ? items.map(item => `<tr><td dir="ltr">${esc(item.source)}</td><td dir="ltr">${esc(item.url)}</td><td><span class="status ${item.status >= 200 && item.status < 400 ? 'active' : 'inactive'}">${esc(item.status || 'تعذر الاتصال')}</span></td></tr>`).join('') : `<tr><td colspan="3">${empty('لم توجد روابط داخلية قابلة للفحص.')}</td></tr>`}</tbody></table></div>`, 'cms-seo-audit-dialog'); } catch (error) { showToast(error.message, 'error'); } finally { button.disabled = false; button.innerHTML = '<i class="bi bi-link-45deg"></i> فحص الروابط الداخلية'; }
+      try { const result = await api('admin/cms/seo-audit'); const items = result.items || []; const broken = items.filter(item => !item.status || item.status >= 400); const duplicates = result.duplicates || {}; const duplicateBlock = (label, values) => `<section class="cms-seo-duplicates"><h4>${label} (${values.length})</h4>${values.length ? values.map(item => `<div class="cms-seo-duplicate-row"><strong>${esc(item.value)}</strong><small>${item.sources.map(source => esc(source)).join(' · ')}</small></div>`).join('') : `<p class="muted">لا توجد تكرارات.</p>`}</section>`; modal(`<h3><i class="bi bi-link-45deg"></i> نتيجة فحص SEO</h3><p class="muted">تم فحص ${items.length} رابطاً داخلياً، وعدد الروابط المتعثرة: ${broken.length}.</p><div class="table-scroll"><table class="data-table"><thead><tr><th>المصدر</th><th>الرابط</th><th>الحالة</th></tr></thead><tbody>${items.length ? items.map(item => `<tr><td dir="ltr">${esc(item.source)}</td><td dir="ltr">${esc(item.url)}</td><td><span class="status ${item.status >= 200 && item.status < 400 ? 'active' : 'inactive'}">${esc(item.status || 'تعذر الاتصال')}</span></td></tr>`).join('') : `<tr><td colspan="3">${empty('لم توجد روابط داخلية قابلة للفحص.')}</td></tr>`}</tbody></table></div>${duplicateBlock('عناوين SEO المكررة', duplicates.titles || [])}${duplicateBlock('أوصاف SEO المكررة', duplicates.descriptions || [])}`, 'cms-seo-audit-dialog'); } catch (error) { showToast(error.message, 'error'); } finally { button.disabled = false; button.innerHTML = '<i class="bi bi-link-45deg"></i> فحص الروابط الداخلية'; }
     });
   }
 
