@@ -4,6 +4,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/share_utils.dart';
 import '../../domain/models/booking_models.dart';
 import '../state/app_controller.dart';
 import '../widgets/app_drawer.dart';
@@ -374,7 +375,30 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
     final isAr = widget.app.isArabic;
     final b = _booking;
     return Scaffold(
-      appBar: AppBar(title: Text(isAr ? 'تفاصيل الحجز' : 'Booking Details')),
+      appBar: AppBar(
+        title: Text(isAr ? 'تفاصيل الحجز' : 'Booking Details'),
+        actions: [
+          if (b != null)
+            IconButton(
+              tooltip: isAr ? 'مشاركة' : 'Share',
+              icon: const Icon(Icons.share_outlined),
+              onPressed: () => showShareTextSheet(
+                context,
+                isArabic: isAr,
+                title: isAr ? 'مشاركة الحجز' : 'Share Booking',
+                text: buildBookingShareText(
+                  isArabic: isAr,
+                  bookingNumber: b.bookingNumber,
+                  statusLabel: BookingFormatters.bookingStatusLabel(b.status, isAr),
+                  routeSummary: b.routeSummary,
+                  carrierName: b.carrierName,
+                  departure:
+                      '${BookingFormatters.formatShortDate(b.departureTime)} ${BookingFormatters.formatShortTime(b.departureTime)}',
+                ),
+              ),
+            ),
+        ],
+      ),
       body: _loading && b == null
           ? const Center(child: CircularProgressIndicator())
           : b == null
@@ -683,7 +707,30 @@ class TicketDetailScreen extends StatelessWidget {
     final qr = ticket.qrPayload;
 
     return Scaffold(
-      appBar: AppBar(title: Text(isAr ? 'التذكرة الإلكترونية' : 'E-Ticket')),
+      appBar: AppBar(
+        title: Text(isAr ? 'التذكرة الإلكترونية' : 'E-Ticket'),
+        actions: [
+          IconButton(
+            tooltip: isAr ? 'مشاركة' : 'Share',
+            icon: const Icon(Icons.share_outlined),
+            onPressed: () => showShareTextSheet(
+              context,
+              isArabic: isAr,
+              title: isAr ? 'مشاركة التذكرة' : 'Share Ticket',
+              text: buildTicketShareText(
+                isArabic: isAr,
+                ticketNumber: ticket.ticketNumber,
+                passengerName: ticket.passengerName,
+                seatNumber: ticket.seatNumber,
+                routeSummary: ticket.routeSummary,
+                companyName: ticket.companyName,
+                departure:
+                    '${BookingFormatters.formatShortDate(ticket.departureTime)} ${BookingFormatters.formatShortTime(ticket.departureTime)}',
+              ),
+            ),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
