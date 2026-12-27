@@ -181,6 +181,8 @@ final class AndroidVisualBuilderService
                 'change_note' => '',
                 'elements' => $published ? $this->decodeElements($published['layout_json']) : $defaultElements,
             ],
+            'has_unsaved_draft' => $draft !== null,
+            'base_published_version' => $published ? (int) $published['version_number'] : 0,
             'published' => $published ? $this->formatRow($published) : null,
             'history' => $history,
         ];
@@ -194,10 +196,7 @@ final class AndroidVisualBuilderService
         $elements = $this->sanitizeElements($input['elements'] ?? []);
         $minAppVersion = $this->sanitizeVersion((string) ($input['min_app_version'] ?? '1.0'));
         $changeNote = Security::optionalText((string) ($input['change_note'] ?? ''), 280);
-        $json = json_encode($elements, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-        if (strlen($json) > self::MAX_LAYOUT_BYTES) {
-            Response::error('حجم بيانات التصميم يتجاوز الحد الأقصى المسموح (256 كيلوبايت).', 'PAYLOAD_TOO_LARGE', 422);
-        }
+        $json = $this->encodeAndAssertLayoutSize($elements);
 
         $pdo = $this->database->pdo();
         $existing = $this->latestRow($screenKey, 'draft');
@@ -273,16 +272,24 @@ final class AndroidVisualBuilderService
             Response::error('لا يمكن نشر تصميم فارغ بدون عناصر.', 'VALIDATION_ERROR', 422);
         }
 
-        $json = json_encode($elements, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $json = $this->encodeAndAssertLayoutSize($elements);
         $pdo = $this->database->pdo();
         $prevPublished = $this->latestRow($screenKey, 'published');
+        $prevDraft = $this->latestRow($screenKey, 'draft');
         $nextVersion = $this->nextVersionNumber($screenKey);
         $actorId = (int) ($actor['id'] ?? 0) ?: null;
+        $revisionBumped = false;
 
         $pdo->beginTransaction();
         try {
             if ($prevPublished) {
                 $pdo->prepare("UPDATE android_app_layouts SET status = 'archived' WHERE screen_key = :screen_key AND status = 'published'")
+                    ->execute(['screen_key' => $screenKey]);
+            }
+            // Archive any stale draft rows so reloading the editor shows the newly published version
+            // instead of an outdated draft (history is preserved; nothing is deleted).
+            if ($prevDraft) {
+                $pdo->prepare("UPDATE android_app_layouts SET status = 'archived' WHERE screen_key = :screen_key AND status = 'draft'")
                     ->execute(['screen_key' => $screenKey]);
             }
             $stmt = $pdo->prepare(
@@ -301,7 +308,7 @@ final class AndroidVisualBuilderService
                 'published_by' => $actorId,
             ]);
             $newId = (int) $pdo->lastInsertId();
-            $this->bumpAppConfigRevision($pdo);
+            $revisionBumped = $this->bumpAppConfigRevision($pdo);
             $pdo->commit();
         } catch (\Throwable $ex) {
             if ($pdo->inTransaction()) {
@@ -317,10 +324,21 @@ final class AndroidVisualBuilderService
             'android_app_layouts',
             $newId,
             $prevPublished ? ['version_number' => (int) $prevPublished['version_number'], 'screen_key' => $screenKey] : null,
-            ['version_number' => $nextVersion, 'screen_key' => $screenKey, 'element_count' => count($elements), 'min_app_version' => $minAppVersion, 'change_note' => $changeNote, 'result' => 'success']
+            [
+                'version_number' => $nextVersion,
+                'screen_key' => $screenKey,
+                'element_count' => count($elements),
+                'min_app_version' => $minAppVersion,
+                'change_note' => $changeNote,
+                'config_revision_bumped' => $revisionBumped,
+                'archived_draft_count' => $prevDraft ? 1 : 0,
+                'result' => 'success',
+            ]
         );
 
-        return $this->formatRow($this->rowById($newId));
+        $formatted = $this->formatRow($this->rowById($newId));
+        $formatted['config_revision_bumped'] = $revisionBumped;
+        return $formatted;
     }
 
     /** @return array<string, mixed> */
@@ -336,6 +354,7 @@ final class AndroidVisualBuilderService
         }
         $screenKey = (string) $target['screen_key'];
         $elements = $this->decodeElements((string) $target['layout_json']);
+        $this->encodeAndAssertLayoutSize($elements);
         $cleanReason = Security::optionalText($reason, 280) ?: ('استعادة النسخة #' . (int) $target['version_number']);
 
         $published = $this->publish($actor, [
@@ -594,12 +613,28 @@ final class AndroidVisualBuilderService
         return ((int) $stmt->fetchColumn()) + 1;
     }
 
-    private function bumpAppConfigRevision(PDO $pdo): void
+    /**
+     * Unified UTF-8 byte-size validation enforced identically across draft save, publish, and rollback.
+     *
+     * @param list<array<string, mixed>> $elements
+     */
+    private function encodeAndAssertLayoutSize(array $elements): string
+    {
+        $json = json_encode($elements, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        if (strlen($json) > self::MAX_LAYOUT_BYTES) {
+            Response::error('حجم بيانات التصميم يتجاوز الحد الأقصى المسموح (256 كيلوبايت).', 'PAYLOAD_TOO_LARGE', 422);
+        }
+        return $json;
+    }
+
+    private function bumpAppConfigRevision(PDO $pdo): bool
     {
         $stmt = $pdo->query("SHOW COLUMNS FROM android_app_settings LIKE 'config_revision'");
         if ($stmt && $stmt->fetch()) {
             $pdo->exec('UPDATE android_app_settings SET config_revision = config_revision + 1, last_config_updated_at = NOW() WHERE id = 1');
+            return true;
         }
+        return false;
     }
 
     /** @return list<array<string, mixed>> */
@@ -677,7 +712,7 @@ final class AndroidVisualBuilderService
     {
         $roles = $actor['roles'] ?? [];
         $perms = $actor['permissions'] ?? [];
-        if (in_array('super_admin', $roles, true) || in_array('manage_android_app', $perms, true) || in_array('manage_settings', $perms, true)) {
+        if (in_array('super_admin', $roles, true) || in_array('manage_android_app', $perms, true)) {
             return;
         }
         Response::error('لا تملك صلاحية إدارة مصمم التطبيق المرئي.', 'FORBIDDEN', 403);

@@ -1043,7 +1043,6 @@
 
   const TABS = [
     { key: 'overview', label: 'ملخص التطبيق', icon: 'bi-speedometer2', load: loadOverview },
-    { key: 'builder', label: 'مصمم التطبيق المرئي', icon: 'bi-phone', load: loadVisualBuilder },
     { key: 'identity', label: 'الهوية والمظهر', icon: 'bi-palette', load: loadIdentity },
     { key: 'policies', label: 'السياسات والأسعار', icon: 'bi-sliders', load: loadPolicies },
     { key: 'sections', label: 'الأقسام', icon: 'bi-grid-3x3-gap', load: loadSections },
@@ -1054,9 +1053,21 @@
     { key: 'registry', label: 'سجل الإعدادات', icon: 'bi-list-check', load: loadRegistry },
     { key: 'history', label: 'التغييرات والتراجع', icon: 'bi-clock-history', load: loadHistory },
     { key: 'errors', label: 'سجل الأخطاء', icon: 'bi-bug', load: loadErrors },
+    { key: 'builder', label: 'مصمم التطبيق المرئي', icon: 'bi-phone', load: loadVisualBuilder },
   ];
 
-  let activeTab = 'overview';
+  const resolveInitialTab = () => {
+    try {
+      const params = new URLSearchParams(window.location.search || '');
+      const fromQuery = params.get('tab');
+      if (fromQuery && TABS.some((t) => t.key === fromQuery)) return fromQuery;
+      const fromHash = String(window.location.hash || '').replace(/^#/, '');
+      if (fromHash && TABS.some((t) => t.key === fromHash)) return fromHash;
+    } catch { /* ignore */ }
+    return 'overview';
+  };
+
+  let activeTab = resolveInitialTab();
 
   const activate = async (host, key) => {
     activeTab = key;

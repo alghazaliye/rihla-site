@@ -618,6 +618,14 @@ fun HomeSearchScreen(
             DynamicVisualLayoutSection(
                 layout = visualLayout,
                 isArabic = isArabic,
+                liveTrips = bookingState.upcomingTrips,
+                isLoadingTrips = bookingState.isLoadingUpcomingTrips,
+                tripsError = bookingState.upcomingTripsError,
+                liveDestinations = bookingState.cities,
+                isLoadingDestinations = bookingState.isLoadingCities,
+                destinationsError = bookingState.citiesError,
+                onSelectTrip = onSelectUpcomingTrip,
+                onSelectDestination = onSelectDestination,
                 onAction = { action, actionUrl ->
                     when (action) {
                         "external_url" -> actionUrl?.takeIf { it.startsWith("https://") }?.let(onOpenExternalUrl)

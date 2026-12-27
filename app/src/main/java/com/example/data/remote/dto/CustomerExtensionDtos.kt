@@ -266,6 +266,7 @@ object CustomerExtensionParser {
                 ?.filterIsInstance<Map<*, *>>()
                 ?.let(::parsePublishedLayoutsFromList)
                 .orEmpty(),
+            hasLayoutsField = data.containsKey("layouts") && data["layouts"] is List<*>,
             rawJson = rawJson,
         )
     }

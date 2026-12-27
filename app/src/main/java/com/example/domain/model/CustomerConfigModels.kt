@@ -129,6 +129,7 @@ data class RemoteSyncBundle(
     val tripDisplay: TripDisplaySettings? = null,
     val trustedDevicePolicy: TrustedDevicePolicy? = null,
     val publishedLayouts: List<VisualLayoutScreen> = emptyList(),
+    val hasLayoutsField: Boolean = false,
     val rawJson: String = "",
 )
 

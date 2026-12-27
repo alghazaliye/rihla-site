@@ -9,6 +9,13 @@
   const esc = (v) => String(v ?? '').replace(/[&<>'"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#039;', '"': '&quot;' }[c]));
   const deepClone = (obj) => JSON.parse(JSON.stringify(obj));
   const safeHex = (v, fb = '#0F172A') => (/^#[0-9a-fA-F]{6}$/.test(String(v || '').trim()) ? String(v).trim().toUpperCase() : fb);
+  const MAX_LAYOUT_BYTES = 262144; // 256 KB (matches AndroidVisualBuilderService::MAX_LAYOUT_BYTES)
+  const ALLOWED_IMAGE_FIT = ['cover', 'contain', 'fill'];
+  const utf8ByteLength = (str) => {
+    const s = String(str ?? '');
+    if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(s).length;
+    try { return unescape(encodeURIComponent(s)).length; } catch { return s.length * 3; }
+  };
   const safeImgUrl = (raw) => {
     const val = String(raw || '').trim();
     if (!val) return '';
@@ -84,7 +91,8 @@
       Number(p.height_dp || 0) > 0 ? `min-height:${Number(p.height_dp)}px` : '',
     ].filter(Boolean).join(';');
     const imgSrc = safeImgUrl(p.image_url);
-    const imgHtml = imgSrc ? `<img src="${esc(imgSrc)}" alt="${esc(p.alt_text || p.title_ar)}" style="width:100%;max-height:130px;object-fit:${esc(p.image_fit || 'cover')};border-radius:10px;margin-bottom:6px;display:block">` : '';
+    const imgFit = ALLOWED_IMAGE_FIT.includes(String(p.image_fit || '').toLowerCase()) ? String(p.image_fit).toLowerCase() : 'cover';
+    const imgHtml = imgSrc ? `<img src="${esc(imgSrc)}" alt="${esc(p.alt_text || p.title_ar)}" style="width:100%;max-height:130px;object-fit:${imgFit};border-radius:10px;margin-bottom:6px;display:block">` : '';
     if (el.type === 'divider') {
       return `<div style="height:1px;background:${safeHex(p.bg_color, '#CBD5E1')};margin:${Number(p.margin_bottom_dp ?? 8)}px 0"></div>`;
     }
@@ -145,10 +153,14 @@
       catalog: [],
       safeActions: [],
       published: null,
+      hasUnsavedDraft: false,
+      basePublishedVersion: 0,
       history: [],
       dirty: false,
       undoStack: [],
       redoStack: [],
+      editUndoKey: null,
+      editUndoTimer: null,
       changeNote: '',
       minAppVersion: '1.0',
       dragFromLibrary: null,
@@ -156,20 +168,68 @@
       showHistory: false,
     };
 
+    const flushPendingEditUndo = () => {
+      if (state.editUndoTimer) { clearTimeout(state.editUndoTimer); state.editUndoTimer = null; }
+      state.editUndoKey = null;
+    };
+
     const pushUndo = () => {
+      flushPendingEditUndo();
       state.undoStack.push(deepClone(state.elements));
       if (state.undoStack.length > 30) state.undoStack.shift();
       state.redoStack = [];
       state.dirty = true;
     };
 
+    const beginCoalescedEditUndo = (burstKey) => {
+      if (state.editUndoKey !== burstKey) {
+        flushPendingEditUndo();
+        state.undoStack.push(deepClone(state.elements));
+        if (state.undoStack.length > 30) state.undoStack.shift();
+        state.redoStack = [];
+        state.editUndoKey = burstKey;
+      }
+      if (state.editUndoTimer) clearTimeout(state.editUndoTimer);
+      state.editUndoTimer = setTimeout(() => { state.editUndoKey = null; state.editUndoTimer = null; }, 650);
+      state.dirty = true;
+    };
+
+    const syncToolbarIndicators = () => {
+      const undoBtn = panel.querySelector('[data-vb-undo]');
+      const redoBtn = panel.querySelector('[data-vb-redo]');
+      const saveBtn = panel.querySelector('[data-vb-save-draft]');
+      if (undoBtn) undoBtn.disabled = state.undoStack.length === 0;
+      if (redoBtn) redoBtn.disabled = state.redoStack.length === 0;
+      if (saveBtn) saveBtn.innerHTML = `<i class="bi bi-save" aria-hidden="true"></i> حفظ مسودة${state.dirty ? ' *' : ''}`;
+    };
+
+    const refreshLivePreview = (el) => {
+      const wrap = panel.querySelector(`[data-vb-el="${el.id}"]`);
+      if (wrap) {
+        const previewHost = wrap.querySelector('[data-vb-el-preview]');
+        if (previewHost) previewHost.innerHTML = renderElementPreview(el);
+      }
+      syncToolbarIndicators();
+    };
+
+    const assertPayloadSize = () => {
+      const bytes = utf8ByteLength(JSON.stringify(state.elements));
+      if (bytes > MAX_LAYOUT_BYTES) {
+        throw new Error(`حجم بيانات التصميم (${Math.ceil(bytes / 1024)}KB) يتجاوز الحد الأقصى المسموح (256KB).`);
+      }
+      return bytes;
+    };
+
     const fetchWorkspace = async (screenKey) => {
+      flushPendingEditUndo();
       const data = await request(`admin/android-app/builder?screen=${encodeURIComponent(screenKey)}`);
       state.screenKey = data.screen_key || screenKey;
       state.screens = Array.isArray(data.screens) ? data.screens : [];
       state.catalog = Array.isArray(data.element_catalog) ? data.element_catalog : [];
       state.safeActions = Array.isArray(data.safe_actions) ? data.safe_actions : ['none'];
       state.published = data.published || null;
+      state.hasUnsavedDraft = Boolean(data.has_unsaved_draft ?? (data.draft && data.draft.id));
+      state.basePublishedVersion = Number(data.base_published_version ?? data.published?.version_number ?? 0);
       state.history = Array.isArray(data.history) ? data.history : [];
       state.elements = deepClone(data.draft?.elements || []);
       state.minAppVersion = data.draft?.min_app_version || '1.0';
@@ -293,6 +353,7 @@
             <div class="vb-stage">
               <div style="font-size:12px;color:#475569;margin-bottom:8px">
                 ${state.published ? `المنشور حاليًا: <b>إصدار #${esc(state.published.version_number)}</b>` : 'لا توجد نسخة منشورة بعد (يظهر الافتراضي)'}
+                · ${state.hasUnsavedDraft ? '<span style="color:#b45309;font-weight:700">توجد مسودة محفوظة غير منشورة</span>' : '<span style="color:#15803d">متطابق مع النسخة المنشورة</span>'}
                 · الوضع: <b>${isEdit ? 'تحرير' : 'معاينة'}</b>
               </div>
               <div class="vb-phone" style="width:${state.phoneWidth}px;max-width:100%">
@@ -309,7 +370,7 @@
                         <button type="button" data-vb-act="toggle" data-idx="${idx}" title="إظهار/إخفاء">${el.is_visible === false ? '👁' : '🙈'}</button>
                         <button type="button" data-vb-act="del" data-idx="${idx}" title="حذف">✕</button>
                       </div>` : ''}
-                      ${renderElementPreview(el)}
+                      <div data-vb-el-preview>${renderElementPreview(el)}</div>
                     </div>`;
                   }).join('') : '<div class="vb-drop-empty">اسحب عنصرًا من المكتبة أو اضغط عليه لإضافته هنا</div>'}
                 </div>
@@ -337,6 +398,7 @@
       panel.querySelector('[data-vb-note]')?.addEventListener('input', (e) => { state.changeNote = e.target.value; });
       panel.querySelector('[data-vb-min-ver]')?.addEventListener('input', (e) => { state.minAppVersion = e.target.value; });
       panel.querySelector('[data-vb-undo]')?.addEventListener('click', () => {
+        flushPendingEditUndo();
         if (!state.undoStack.length) return;
         state.redoStack.push(deepClone(state.elements));
         state.elements = state.undoStack.pop();
@@ -344,6 +406,7 @@
         draw();
       });
       panel.querySelector('[data-vb-redo]')?.addEventListener('click', () => {
+        flushPendingEditUndo();
         if (!state.redoStack.length) return;
         state.undoStack.push(deepClone(state.elements));
         state.elements = state.redoStack.pop();
@@ -446,17 +509,29 @@
           const el = state.elements.find((x) => x.id === state.selectedId);
           if (!el) return;
           const key = input.dataset.prop;
+          const burstKey = `${el.id}:${key}`;
+          if (e.type === 'input') {
+            beginCoalescedEditUndo(burstKey);
+          } else {
+            flushPendingEditUndo();
+          }
           el.props = el.props || { ...DEFAULT_PROPS };
           el.props[key] = input.type === 'number' ? Number(e.target.value) : e.target.value;
           state.dirty = true;
-          if (e.type === 'change' || key === 'action' || key === 'button_shape') draw();
+          if (e.type === 'input' && key !== 'action' && key !== 'button_shape') {
+            refreshLivePreview(el);
+          } else {
+            draw();
+          }
         };
         input.addEventListener('input', handler);
         input.addEventListener('change', handler);
       });
 
       panel.querySelector('[data-vb-save-draft]')?.addEventListener('click', async () => {
+        flushPendingEditUndo();
         try {
+          assertPayloadSize();
           await request('admin/android-app/builder/draft', {
             method: 'PUT',
             body: JSON.stringify({
@@ -475,9 +550,11 @@
       });
 
       panel.querySelector('[data-vb-publish]')?.addEventListener('click', async () => {
+        flushPendingEditUndo();
         if (!state.elements.length) { notify('لا يمكن نشر تصميم فارغ.', 'error'); return; }
         try {
-          await request('admin/android-app/builder/publish', {
+          assertPayloadSize();
+          const res = await request('admin/android-app/builder/publish', {
             method: 'POST',
             body: JSON.stringify({
               screen_key: state.screenKey,
@@ -487,7 +564,10 @@
             }),
           });
           state.dirty = false;
-          notify('تم نشر التصميم وتحديث مراجعة التطبيق.', 'success');
+          const revNote = res && res.published && res.published.config_revision_bumped === false
+            ? ' (تنبيه: عمود config_revision غير موجود؛ طبّق الترحيل 22 لضمان المزامنة الفورية).'
+            : '';
+          notify(`تم نشر التصميم وتحديث مراجعة التطبيق.${revNote}`, res?.published?.config_revision_bumped === false ? 'warning' : 'success');
           await fetchWorkspace(state.screenKey);
         } catch (err) {
           notify(err.message || 'تعذر نشر التصميم.', 'error');
@@ -496,6 +576,7 @@
 
       panel.querySelectorAll('[data-vb-rollback]').forEach((btn) => {
         btn.addEventListener('click', async () => {
+          flushPendingEditUndo();
           try {
             await request('admin/android-app/builder/rollback', {
               method: 'POST',
@@ -513,5 +594,5 @@
     await fetchWorkspace('home');
   };
 
-  window.RihlaVisualBuilder = { load: loadBuilder, renderElementPreview, DEFAULT_PROPS, makeElement };
+  window.RihlaVisualBuilder = { load: loadBuilder, renderElementPreview, DEFAULT_PROPS, makeElement, utf8ByteLength, MAX_LAYOUT_BYTES };
 })();

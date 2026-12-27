@@ -419,6 +419,83 @@ class RemoteControlAndSyncTest {
         assertNull(vm.splashError.value)
     }
 
+    @Test
+    fun `visual layouts clear on explicit empty list, survive offline failure, and flag cache provenance`() = runTest {
+        val homeLayout = com.example.domain.model.VisualLayoutScreen(
+            id = "10",
+            screenKey = "home",
+            versionNumber = 2,
+            elements = listOf(
+                com.example.domain.model.VisualLayoutElement(
+                    id = "el_welcome",
+                    type = "announcement",
+                    sortOrder = 0,
+                    isVisible = true,
+                    props = com.example.domain.model.VisualLayoutProps(titleAr = "مرحبًا بك في هيا نسافر"),
+                ),
+            ),
+        )
+        val repo = FakeSyncRepository().apply {
+            cachedBundle = RemoteSyncBundle(
+                configRevision = 5L,
+                publishedLayouts = listOf(homeLayout),
+                hasLayoutsField = true,
+            )
+            cachedRevision = 5L
+            healthResults.add(ApiResult.Error(ApiError.NetworkUnavailable("offline")))
+        }
+
+        // 1) Offline failure preserves last valid cached layout & marks provenance as cached
+        val vm = RihlaAppViewModel(repo)
+        advanceUntilIdle()
+        assertEquals(RemoteSyncStatus.CACHED_OFFLINE, vm.syncStatus.value)
+        assertEquals(true, vm.visualLayoutsFromCache.value)
+        assertEquals("مرحبًا بك في هيا نسافر", vm.visualLayouts.value["home"]?.elements?.firstOrNull()?.props?.titleAr)
+
+        // 2) Reconnect with older server omitting "layouts" key does NOT falsely wipe layout
+        repo.healthResults.add(ApiResult.Success(true))
+        repo.syncResult = ApiResult.Success(
+            RemoteSyncBundle(
+                configRevision = 6L,
+                publishedLayouts = emptyList(),
+                hasLayoutsField = false,
+            ),
+        )
+        vm.bootstrapSession()
+        advanceUntilIdle()
+        assertEquals(RemoteSyncStatus.SYNCED, vm.syncStatus.value)
+        assertEquals(1, vm.visualLayouts.value.size)
+
+        // 3) Server explicitly returns "layouts": [] -> stale layout MUST be cleared
+        repo.healthResults.add(ApiResult.Success(true))
+        repo.syncResult = ApiResult.Success(
+            RemoteSyncBundle(
+                configRevision = 7L,
+                publishedLayouts = emptyList(),
+                hasLayoutsField = true,
+            ),
+        )
+        vm.bootstrapSession()
+        advanceUntilIdle()
+        assertEquals(RemoteSyncStatus.SYNCED, vm.syncStatus.value)
+        assertEquals(false, vm.visualLayoutsFromCache.value)
+        assertTrue(vm.visualLayouts.value.isEmpty())
+
+        // 4) Server publishes new layout -> delivered and marked non-cached
+        repo.healthResults.add(ApiResult.Success(true))
+        repo.syncResult = ApiResult.Success(
+            RemoteSyncBundle(
+                configRevision = 8L,
+                publishedLayouts = listOf(homeLayout.copy(versionNumber = 3)),
+                hasLayoutsField = true,
+            ),
+        )
+        vm.bootstrapSession()
+        advanceUntilIdle()
+        assertEquals(3, vm.visualLayouts.value["home"]?.versionNumber)
+        assertEquals(false, vm.visualLayoutsFromCache.value)
+    }
+
     private class FakeSyncRepository : RihlaRepository {
         override val languageFlow: Flow<AppLanguage> = MutableStateFlow(AppLanguage.ARABIC)
         override val themeModeFlow: Flow<ThemeMode> = MutableStateFlow(ThemeMode.DARK)

@@ -141,4 +141,22 @@ class VisualBuilderLayoutTest {
         assertEquals("https://hayyansaffer.mihosting.site/offers", els[2].props.actionUrl)
         assertTrue(els[2].props.imageUrl?.contains("uploads/banners/offer.webp") == true)
     }
+
+    @Test
+    fun `parseSyncBundle distinguishes explicit empty layouts array from omitted key`() {
+        val emptyJson = """
+            {"success":true,"data":{"config_revision":12,"layouts":[]}}
+        """.trimIndent()
+        val omittedJson = """
+            {"success":true,"data":{"config_revision":12}}
+        """.trimIndent()
+
+        val emptyBundle = CustomerExtensionParser.parseSyncBundle(emptyJson)
+        assertTrue(emptyBundle.hasLayoutsField)
+        assertTrue(emptyBundle.publishedLayouts.isEmpty())
+
+        val omittedBundle = CustomerExtensionParser.parseSyncBundle(omittedJson)
+        assertEquals(false, omittedBundle.hasLayoutsField)
+        assertTrue(omittedBundle.publishedLayouts.isEmpty())
+    }
 }

@@ -81,6 +81,9 @@ class RihlaAppViewModel(
     private val _visualLayouts = MutableStateFlow<Map<String, VisualLayoutScreen>>(emptyMap())
     val visualLayouts: StateFlow<Map<String, VisualLayoutScreen>> = _visualLayouts.asStateFlow()
 
+    private val _visualLayoutsFromCache = MutableStateFlow(false)
+    val visualLayoutsFromCache: StateFlow<Boolean> = _visualLayoutsFromCache.asStateFlow()
+
     private val _tripDisplaySettings = MutableStateFlow(TripDisplaySettings())
     val tripDisplaySettings: StateFlow<TripDisplaySettings> = _tripDisplaySettings.asStateFlow()
 
@@ -146,7 +149,7 @@ class RihlaAppViewModel(
             _configRevision.value = savedRevision
             _lastSyncAtMs.value = savedLastSync
             if (cached != null) {
-                applySyncBundle(cached)
+                applySyncBundle(cached, fromCache = true)
                 _syncStatus.value = RemoteSyncStatus.CACHED_OFFLINE
             }
 
@@ -216,7 +219,7 @@ class RihlaAppViewModel(
         }
     }
 
-    private suspend fun applySyncBundle(bundle: RemoteSyncBundle) {
+    private suspend fun applySyncBundle(bundle: RemoteSyncBundle, fromCache: Boolean = false) {
         if (bundle.configRevision > 0L) {
             _configRevision.value = maxOf(_configRevision.value, bundle.configRevision)
         }
@@ -248,8 +251,13 @@ class RihlaAppViewModel(
         bundle.homeElements?.let { list ->
             _homeElements.value = list.filter { it.isVisible }.sortedBy { it.sortOrder }
         }
-        if (bundle.publishedLayouts.isNotEmpty()) {
+        if (bundle.hasLayoutsField) {
+            // Explicitly clear stale layouts when the server sends "layouts": []
             _visualLayouts.value = bundle.publishedLayouts.associateBy { it.screenKey }
+            _visualLayoutsFromCache.value = fromCache
+        } else if (bundle.publishedLayouts.isNotEmpty()) {
+            _visualLayouts.value = bundle.publishedLayouts.associateBy { it.screenKey }
+            _visualLayoutsFromCache.value = fromCache
         }
         bundle.tripDisplay?.let { _tripDisplaySettings.value = it }
     }
@@ -269,7 +277,7 @@ class RihlaAppViewModel(
             if (syncRes is ApiResult.Success) {
                 val bundle = syncRes.data
                 if (!bundle.upToDate) {
-                    applySyncBundle(bundle)
+                    applySyncBundle(bundle, fromCache = false)
                     val langCtxRes = repository.getLanguageContext()
                     (langCtxRes as? ApiResult.Success)?.data?.let { ctx ->
                         _languageContext.value = ctx
