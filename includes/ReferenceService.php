@@ -112,7 +112,7 @@ final class ReferenceService
     }
 
     /** @return list<array<string, mixed>> */
-    public function searchTrips(int $originCityId, int $destinationCityId, string $date, string $busType = '', ?int $companyId = null): array
+    public function searchTrips(int $originCityId, int $destinationCityId, string $date, string $busType = '', ?int $companyId = null, bool $allowInternalFields = false): array
     {
         $this->bookingService->expirePendingBookings();
         $companyFilter = $companyId === null ? '' : ' AND t.company_id = :company_scope';
@@ -169,11 +169,11 @@ final class ReferenceService
             }
         }
         unset($item);
-        return $items;
+        return array_map(fn (array $row): array => $this->sanitizeTripForActor($row, $allowInternalFields), $items);
     }
 
     /** @return list<array<string, mixed>> */
-    public function upcomingTrips(int $limit = 20, ?int $companyId = null): array
+    public function upcomingTrips(int $limit = 20, ?int $companyId = null, bool $allowInternalFields = false): array
     {
         $this->bookingService->expirePendingBookings();
         $limit = max(1, min(50, $limit));
@@ -226,11 +226,11 @@ final class ReferenceService
             }
         }
         unset($item);
-        return $items;
+        return array_map(fn (array $row): array => $this->sanitizeTripForActor($row, $allowInternalFields), $items);
     }
 
     /** @return array<string, mixed> */
-    public function trip(int $tripId, ?int $companyId = null): array
+    public function trip(int $tripId, ?int $companyId = null, bool $allowInternalFields = false): array
     {
         $this->bookingService->expirePendingBookings();
         $companyFilter = $companyId === null ? '' : ' AND t.company_id = :company_scope';
@@ -263,7 +263,7 @@ final class ReferenceService
              WHERE seg.route_id = :route_id ORDER BY seg.origin_order, seg.destination_order',
             ['trip_id' => $tripId, 'route_id' => $trip['route_id']]
         );
-        return $trip;
+        return $this->sanitizeTripForActor($trip, $allowInternalFields);
     }
 
     /** @return list<array<string, mixed>> */
@@ -352,6 +352,39 @@ final class ReferenceService
             $item['has_power_outlet'] = (int) ($features['has_power_outlet'] ?? 0);
             $item['has_seat_belts'] = (int) ($features['has_seat_belts'] ?? 0);
         }
+    }
+
+    /**
+     * Strip commission, cost, and internal operational columns from trip responses
+     * whenever the caller is unauthenticated or a standard customer.
+     *
+     * @param array<string, mixed> $trip
+     * @return array<string, mixed>
+     */
+    public static function sanitizeTripForActor(array $trip, bool $allowInternalFields = false): array
+    {
+        if ($allowInternalFields) {
+            return $trip;
+        }
+        $sensitiveKeys = [
+            'agent_commission_type',
+            'agent_commission_value',
+            'agent_commission_rate',
+            'commission_amount',
+            'commission_original_amount',
+            'platform_commission_amount',
+            'company_cost_amount',
+            'company_cost',
+            'company_payable_amount',
+            'cost_amount',
+            'created_by',
+            'updated_by',
+            'driver_id',
+        ];
+        foreach ($sensitiveKeys as $key) {
+            unset($trip[$key]);
+        }
+        return $trip;
     }
 
     private function all(string $sql, array $params = []): array

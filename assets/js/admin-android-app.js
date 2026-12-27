@@ -1034,8 +1034,16 @@
 
   /* ------------------------------ التبويبات والرسم ------------------------------ */
 
+  const loadVisualBuilder = async (panel) => {
+    if (!window.RihlaVisualBuilder || typeof window.RihlaVisualBuilder.load !== 'function') {
+      throw new Error('وحدة مصمم التطبيق المرئي غير محمّلة.');
+    }
+    await window.RihlaVisualBuilder.load(panel, { request, notify });
+  };
+
   const TABS = [
     { key: 'overview', label: 'ملخص التطبيق', icon: 'bi-speedometer2', load: loadOverview },
+    { key: 'builder', label: 'مصمم التطبيق المرئي', icon: 'bi-phone', load: loadVisualBuilder },
     { key: 'identity', label: 'الهوية والمظهر', icon: 'bi-palette', load: loadIdentity },
     { key: 'policies', label: 'السياسات والأسعار', icon: 'bi-sliders', load: loadPolicies },
     { key: 'sections', label: 'الأقسام', icon: 'bi-grid-3x3-gap', load: loadSections },

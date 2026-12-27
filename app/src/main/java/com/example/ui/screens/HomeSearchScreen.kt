@@ -104,6 +104,8 @@ import com.example.domain.model.CityOption
 import com.example.domain.model.HomeBannerElement
 import com.example.domain.model.HomeElementType
 import com.example.domain.model.TripSummary
+import com.example.domain.model.VisualLayoutScreen
+import com.example.ui.components.DynamicVisualLayoutSection
 import com.example.ui.components.BackendStatusNoticeBanner
 import com.example.ui.components.BookingStatusChip
 import com.example.ui.components.EmptyStateCard
@@ -150,6 +152,7 @@ fun HomeSearchScreen(
     appSettings: AndroidAppSettings = AndroidAppSettings(),
     appSections: List<AppSectionItem> = emptyList(),
     homeElements: List<HomeBannerElement> = emptyList(),
+    visualLayout: VisualLayoutScreen? = null,
     onOpenSection: (String) -> Unit = {},
     onOpenExternalUrl: (String) -> Unit = {},
 ) {
@@ -610,6 +613,19 @@ fun HomeSearchScreen(
                     )
                 }
             }
+
+            // Dynamic elements published from the Visual App Builder (display-only; core search/booking stays native)
+            DynamicVisualLayoutSection(
+                layout = visualLayout,
+                isArabic = isArabic,
+                onAction = { action, actionUrl ->
+                    when (action) {
+                        "external_url" -> actionUrl?.takeIf { it.startsWith("https://") }?.let(onOpenExternalUrl)
+                        "none" -> Unit
+                        else -> onOpenSection(action)
+                    }
+                },
+            )
 
             // Dynamic home sections quick chips (Section 12.3 & 24.2)
             val homeVisibleSections = remember(appSections) {

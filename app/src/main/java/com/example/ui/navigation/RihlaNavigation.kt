@@ -155,6 +155,7 @@ fun RihlaRootNav(
     val onboardingSeen by appViewModel.onboardingSeen.collectAsStateWithLifecycle()
     val appSections by appViewModel.appSections.collectAsStateWithLifecycle()
     val homeElements by appViewModel.homeElements.collectAsStateWithLifecycle()
+    val visualLayouts by appViewModel.visualLayouts.collectAsStateWithLifecycle()
     val optionalUpdateDismissed by appViewModel.optionalUpdateDismissed.collectAsStateWithLifecycle()
     val currentTimezone by appViewModel.currentTimezone.collectAsStateWithLifecycle()
     val availableTimezones by appViewModel.availableTimezones.collectAsStateWithLifecycle()
@@ -624,6 +625,7 @@ fun RihlaRootNav(
                     appSettings = appSettings,
                     appSections = appSections,
                     homeElements = homeElements,
+                    visualLayout = visualLayouts["home"],
                     onOpenSection = { key ->
                         if (AppSectionVisibilityHelper.canonicalKey(key) !in setOf("home", "trips")) {
                             openSectionDestination(key)

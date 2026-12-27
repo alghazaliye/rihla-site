@@ -1,7 +1,7 @@
 # دليل التحكم الإداري في تطبيق Android (Admin Control Guide)
 
 > يوضّح كيفية إدارة تطبيق **«هيا نسافر»** بالكامل من لوحة الإدارة (`admin/android_app.php`) والإعدادات المرتبطة بها (`admin/settings.php`)، والصلاحيات ومسارات API المقابلة لكل تبويب.
-> المصادر: `admin/android_app.php`، `admin/_layout.php`، `assets/js/admin-android-app.js`، `includes/AndroidAppSettingsService.php`، `includes/AndroidAppVersionService.php`، `includes/AndroidErrorReportService.php`، `includes/TripDisplaySettingsService.php`، و`api/v1/index.php`.
+> المصادر: `admin/android_app.php`، `admin/_layout.php`، `assets/js/admin-android-app.js`، `assets/js/admin-visual-builder.js`، `includes/AndroidAppSettingsService.php`، `includes/AndroidAppVersionService.php`، `includes/AndroidErrorReportService.php`، `includes/AndroidVisualBuilderService.php`، `includes/TripDisplaySettingsService.php`، و`api/v1/index.php`.
 
 ---
 
@@ -27,13 +27,13 @@
 
 ---
 
-## 2. تبويبات «إدارة تطبيق Android» (`admin/android_app.php`) — 11 تبويبًا
+## 2. تبويبات «إدارة تطبيق Android» (`admin/android_app.php`) — 12 تبويبًا
 
 | # | التبويب | الوظيفة | مسارات API | الصلاحية |
 | --- | --- | --- | --- | --- |
 | 1 | **ملخص التطبيق** (`overview`) | عرض رقم المراجعة `config_revision`، حالة الصيانة، آخر اختبار اتصال، آخر مزامنة عميل، وإحصائيات الأخطاء | `GET admin/android-app/overview` | `manage_android_app` |
 | 2 | **الهوية والمظهر** (`identity`) | اسم التطبيق، الوصف، الشعار، شاشة البداية، الألوان، سياسة الوضع الليلي (`user_choice` / `system` / `force_dark` / `force_light`)، الخط، اتجاه العرض (`auto` / `rtl` / `ltr`)، وبيانات الدعم | `GET/PUT admin/android-app` | `manage_android_app` *(دون حقول الاتصال)* |
-| 3 | **السياسات والأسعار** (`policies`) | إعدادات التسجيل وسياسة كلمة المرور، عناصر عرض الرحلات (يصل للتطبيق عبر `publicDisplaySettings()` دون تسريب التكلفة/العمولة)، إظهار الرسوم/الخصومات/الضرائب، ورابط إعدادات OTP | `admin/settings/registration`، `admin/trip-display-settings`، `PUT admin/android-app` | `manage_registration_settings` / `manage_settings` / `manage_android_app` |
+| 3 | **السياسات والأسعار** (`policies`) | إعدادات التسجيل وسياسة كلمة المرور، عناصر عرض الرحلات (يصل للتطبيق عبر `publicDisplaySettings()` وتُصفَّى العمولات/التكاليف في مسارات الرحلات العامة، وتُسجَّل التعديلات عبر `AuditLogger`)، إظهار الرسوم/الخصومات/الضرائب، ورابط إعدادات OTP | `admin/settings/registration`، `admin/trip-display-settings`، `PUT admin/android-app` | `manage_registration_settings` / `manage_settings` / `manage_android_app` |
 | 4 | **الأقسام** (`sections`) | إظهار/إخفاء وترتيب أقسام التطبيق (الرئيسية والقائمة الجانبية) واشتراط الدخول | `admin/android-app/sections` (`GET/POST/PUT/DELETE`، `/reorder`، `/{id}/toggle`) | `manage_android_app` |
 | 5 | **الصفحة الرئيسية** (`home`) | إدارة البانرات والنصوص والروابط السريعة وترتيبها | `admin/android-app/home-elements` (`GET/POST/PUT/DELETE`، `/reorder`، `/{id}/toggle`) | `manage_android_app` |
 | 6 | **خريطة المقاعد** (`seat-map`) | نمط وقالب خريطة المقاعد، الاتجاه، إظهار الأسعار والجنس والأسطورة، وتنسيق ترقيم المقاعد | `GET/PUT admin/android-app` | `manage_android_app` |
@@ -42,6 +42,7 @@
 | 9 | **سجل الإعدادات والتصنيف** (`registry`) | جدول مرجعي قابل للبحث يعرض كل إعداد ومستوى تطبيقه (`فوري` / `بعد إعادة التحميل` / `يتطلب APK جديد` / `حساس بصلاحية خاصة`) ويعرض القيم الفارغة `—` | `GET admin/android-app/registry` | `manage_android_app` |
 | 10 | **التغييرات والتراجع** (`history`) | سجل التعديلات قبل/بعد مع إمكانية **التراجع** لأي مراجعة سابقة أو **استعادة الإعدادات الافتراضية** الآمنة *(يُستثنى من الاستعادة التلقائية أعمدة الاتصال الحساسة)* | `GET admin/android-app/history`، `POST admin/android-app/rollback`، `POST admin/android-app/reset-defaults` | `manage_android_app` *(وأعمدة الاتصال معزولة لصلاحية `manage_android_connection`)* |
 | 11 | **سجل الأخطاء** (`errors`) | استعراض أخطاء التطبيق مع **بحث نصي** (`:q1..:q5`) وتصفية حسب الحالة وتحديث الحالة (`new` / `reviewing` / `fixed` / `unreproducible`) | `GET admin/error-reports?search=...`، `/stats`، `PUT /{id}/status` | `manage_error_reports` |
+| 12 | **مصمم التطبيق المرئي** (`builder`) | محرر مرئي ثلاثي الأجزاء (مكتبة عناصر، معاينة هاتف Android تفاعلية بالسحب والإفلات وتبديل المقاس 320/360/410px ووضع تحرير/معاينة، ولوحة خصائص سياقية) مع دورة **مسودة → نشر → أرشفة → سجل إصدارات وتراجع** لـ 12 شاشة حقيقية (مع حماية الشاشات الحساسة `core_protected`) | `GET admin/android-app/builder`، `PUT .../builder/draft`، `POST .../builder/publish`، `POST .../builder/rollback` *(والعام: `GET settings/android-app/layouts` + داخل `sync`)* | `manage_android_app` *(أو `manage_settings` / `super_admin`)* |
 
 ---
 

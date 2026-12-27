@@ -216,6 +216,7 @@ final class AndroidAppSettingsService
             'registration' => $extras['registration'] ?? null,
             'trip_display' => $extras['trip_display'] ?? null,
             'trusted_device_policy' => $extras['trusted_device_policy'] ?? null,
+            'layouts' => $extras['layouts'] ?? [],
         ];
     }
 

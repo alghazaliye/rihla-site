@@ -33,6 +33,9 @@ import com.example.domain.model.TrustedDeviceStatus
 import com.example.domain.model.TrustedDeviceTrustResult
 import com.example.domain.model.UserTimezoneInfo
 import com.example.domain.model.VisaTypeOption
+import com.example.domain.model.VisualLayoutElement
+import com.example.domain.model.VisualLayoutProps
+import com.example.domain.model.VisualLayoutScreen
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Types
@@ -259,8 +262,84 @@ object CustomerExtensionParser {
                 )
             },
             trustedDevicePolicy = trustedPolicyMap?.let(::parseTrustedDevicePolicy),
+            publishedLayouts = (data["layouts"] as? List<*>)
+                ?.filterIsInstance<Map<*, *>>()
+                ?.let(::parsePublishedLayoutsFromList)
+                .orEmpty(),
             rawJson = rawJson,
         )
+    }
+
+    fun parsePublishedLayouts(rawJson: String): List<VisualLayoutScreen> {
+        val data = parseDataMap(rawJson)
+        val items = data["items"] as? List<*> ?: return emptyList()
+        return parsePublishedLayoutsFromList(items.filterIsInstance<Map<*, *>>())
+    }
+
+    private fun parsePublishedLayoutsFromList(items: List<Map<*, *>>): List<VisualLayoutScreen> {
+        val safeActions = setOf(
+            "none", "home", "trips", "search", "bookings", "tickets",
+            "saved_passengers", "profile", "settings", "notifications",
+            "security", "support", "about", "faq", "privacy", "terms",
+            "external_url",
+        )
+        return items.mapNotNull { row ->
+            val screenKey = asStr(row["screen_key"]).trim().lowercase()
+            if (screenKey.isBlank()) return@mapNotNull null
+            val rawEls = row["elements"] as? List<*> ?: emptyList<Any>()
+            val elements = rawEls.filterIsInstance<Map<*, *>>().mapIndexedNotNull { idx, el ->
+                val type = asStr(el["type"]).trim().lowercase()
+                if (type.isBlank()) return@mapIndexedNotNull null
+                val propsMap = el["props"] as? Map<*, *> ?: emptyMap<String, Any>()
+                val rawAction = asStr(propsMap["action"]).ifBlank { "none" }.trim().lowercase()
+                val action = if (rawAction in safeActions) rawAction else "none"
+                val rawActionUrl = asNullableStr(propsMap["action_url"])?.trim()
+                val safeActionUrl = if (action == "external_url" && rawActionUrl?.startsWith("https://", ignoreCase = true) == true) {
+                    rawActionUrl
+                } else null
+                VisualLayoutElement(
+                    id = asStr(el["id"]).ifBlank { "el_$idx" },
+                    type = type,
+                    sortOrder = asInt(el["sort_order"], idx),
+                    isVisible = asBool(el["is_visible"], true),
+                    props = VisualLayoutProps(
+                        titleAr = asStr(propsMap["title_ar"]),
+                        titleEn = asStr(propsMap["title_en"]),
+                        bodyAr = asStr(propsMap["body_ar"]),
+                        bodyEn = asStr(propsMap["body_en"]),
+                        fontSize = asInt(propsMap["font_size"], 15).coerceIn(11, 36),
+                        fontWeight = asStr(propsMap["font_weight"]).ifBlank { "medium" },
+                        align = asStr(propsMap["align"]).ifBlank { "start" },
+                        textColorHex = asStr(propsMap["text_color"]).ifBlank { "#0F172A" },
+                        bgColorHex = asStr(propsMap["bg_color"]).ifBlank { "#FFFFFF" },
+                        borderColorHex = asStr(propsMap["border_color"]).ifBlank { "#E2E8F0" },
+                        borderWidthDp = asInt(propsMap["border_width"], 0).coerceIn(0, 6),
+                        cornerRadiusDp = asInt(propsMap["corner_radius"], 16).coerceIn(0, 40),
+                        paddingDp = asInt(propsMap["padding_dp"], 14).coerceIn(0, 48),
+                        marginBottomDp = asInt(propsMap["margin_bottom_dp"], 10).coerceIn(0, 48),
+                        widthPercent = asInt(propsMap["width_percent"], 100).coerceIn(25, 100),
+                        heightDp = asInt(propsMap["height_dp"], 0).coerceIn(0, 420),
+                        imageUrl = NetworkConfig.resolveMediaUrl(asNullableStr(propsMap["image_url"])),
+                        imageFit = asStr(propsMap["image_fit"]).ifBlank { "cover" },
+                        altText = asStr(propsMap["alt_text"]),
+                        icon = asStr(propsMap["icon"]).ifBlank { "info" },
+                        buttonShape = asStr(propsMap["button_shape"]).ifBlank { "rounded" },
+                        action = action,
+                        actionUrl = safeActionUrl,
+                        dataSource = asStr(propsMap["data_source"]).ifBlank { "static" },
+                    ),
+                )
+            }.sortedBy { it.sortOrder }
+
+            VisualLayoutScreen(
+                id = asStr(row["id"]),
+                screenKey = screenKey,
+                versionNumber = asInt(row["version_number"], 1),
+                minAppVersion = asStr(row["min_app_version"]).ifBlank { "1.0" },
+                schemaVersion = asInt(row["schema_version"], 1),
+                elements = elements,
+            )
+        }
     }
 
     private fun parseAppSectionsFromList(items: List<Map<*, *>>): List<AppSectionItem> =

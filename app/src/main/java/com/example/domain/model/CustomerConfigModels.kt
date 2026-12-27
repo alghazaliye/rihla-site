@@ -128,8 +128,62 @@ data class RemoteSyncBundle(
     val registration: RegistrationSettings? = null,
     val tripDisplay: TripDisplaySettings? = null,
     val trustedDevicePolicy: TrustedDevicePolicy? = null,
+    val publishedLayouts: List<VisualLayoutScreen> = emptyList(),
     val rawJson: String = "",
 )
+
+data class VisualLayoutProps(
+    val titleAr: String = "",
+    val titleEn: String = "",
+    val bodyAr: String = "",
+    val bodyEn: String = "",
+    val fontSize: Int = 15,
+    val fontWeight: String = "medium",
+    val align: String = "start",
+    val textColorHex: String = "#0F172A",
+    val bgColorHex: String = "#FFFFFF",
+    val borderColorHex: String = "#E2E8F0",
+    val borderWidthDp: Int = 0,
+    val cornerRadiusDp: Int = 16,
+    val paddingDp: Int = 14,
+    val marginBottomDp: Int = 10,
+    val widthPercent: Int = 100,
+    val heightDp: Int = 0,
+    val imageUrl: String? = null,
+    val imageFit: String = "cover",
+    val altText: String = "",
+    val icon: String = "info",
+    val buttonShape: String = "rounded",
+    val action: String = "none",
+    val actionUrl: String? = null,
+    val dataSource: String = "static",
+) {
+    fun localizedTitle(isArabic: Boolean): String =
+        if (isArabic) titleAr.ifBlank { titleEn } else titleEn.ifBlank { titleAr }
+
+    fun localizedBody(isArabic: Boolean): String =
+        if (isArabic) bodyAr.ifBlank { bodyEn } else bodyEn.ifBlank { bodyAr }
+}
+
+data class VisualLayoutElement(
+    val id: String,
+    val type: String,
+    val sortOrder: Int = 0,
+    val isVisible: Boolean = true,
+    val props: VisualLayoutProps = VisualLayoutProps(),
+)
+
+data class VisualLayoutScreen(
+    val id: String = "",
+    val screenKey: String,
+    val versionNumber: Int = 1,
+    val minAppVersion: String = "1.0",
+    val schemaVersion: Int = 1,
+    val elements: List<VisualLayoutElement> = emptyList(),
+) {
+    fun visibleElements(): List<VisualLayoutElement> =
+        elements.filter { it.isVisible }.sortedBy { it.sortOrder }
+}
 
 data class AppSectionItem(
     val id: String,

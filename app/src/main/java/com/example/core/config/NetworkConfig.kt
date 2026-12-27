@@ -280,6 +280,12 @@ object NetworkConfig {
 
         val candidate = if (rawPath.startsWith("//")) "$siteScheme:$rawPath" else rawPath
 
+        // Reject any explicit URI scheme other than http/https (e.g. javascript:, data:, file:, intent:).
+        val schemePrefix = Regex("""^([a-zA-Z][a-zA-Z0-9+.-]*):""").find(candidate)?.groupValues?.get(1)?.lowercase()
+        if (schemePrefix != null && schemePrefix != "http" && schemePrefix != "https") {
+            return null
+        }
+
         if (candidate.startsWith("http://", ignoreCase = true) ||
             candidate.startsWith("https://", ignoreCase = true)
         ) {

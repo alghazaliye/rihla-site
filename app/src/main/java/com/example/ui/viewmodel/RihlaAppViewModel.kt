@@ -23,6 +23,7 @@ import com.example.domain.model.ThemeMode
 import com.example.domain.model.TimezoneOption
 import com.example.domain.model.TripDisplaySettings
 import com.example.domain.model.UserProfile
+import com.example.domain.model.VisualLayoutScreen
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,6 +77,9 @@ class RihlaAppViewModel(
 
     private val _homeElements = MutableStateFlow<List<HomeBannerElement>>(emptyList())
     val homeElements: StateFlow<List<HomeBannerElement>> = _homeElements.asStateFlow()
+
+    private val _visualLayouts = MutableStateFlow<Map<String, VisualLayoutScreen>>(emptyMap())
+    val visualLayouts: StateFlow<Map<String, VisualLayoutScreen>> = _visualLayouts.asStateFlow()
 
     private val _tripDisplaySettings = MutableStateFlow(TripDisplaySettings())
     val tripDisplaySettings: StateFlow<TripDisplaySettings> = _tripDisplaySettings.asStateFlow()
@@ -243,6 +247,9 @@ class RihlaAppViewModel(
         bundle.sections?.let { list -> _appSections.value = list.sortedBy { it.sortOrder } }
         bundle.homeElements?.let { list ->
             _homeElements.value = list.filter { it.isVisible }.sortedBy { it.sortOrder }
+        }
+        if (bundle.publishedLayouts.isNotEmpty()) {
+            _visualLayouts.value = bundle.publishedLayouts.associateBy { it.screenKey }
         }
         bundle.tripDisplay?.let { _tripDisplaySettings.value = it }
     }

@@ -81,6 +81,7 @@ use App\Includes\AndroidAppSettingsService;
 use App\Includes\AndroidAppVersionService;
 use App\Includes\AndroidAppSectionService;
 use App\Includes\AndroidErrorReportService;
+use App\Includes\AndroidVisualBuilderService;
 use App\Includes\TimezoneService;
 
 header('X-Content-Type-Options: nosniff');
@@ -145,6 +146,7 @@ $androidSettings = new AndroidAppSettingsService($database);
 $androidVersions = new AndroidAppVersionService($database);
 $androidSections = new AndroidAppSectionService($database);
 $androidErrors = new AndroidErrorReportService($database);
+$visualBuilder = new AndroidVisualBuilderService($database);
 $timezones = new TimezoneService($database);
 
 if ($method === 'OPTIONS') {
@@ -895,7 +897,13 @@ if ($route === 'trips/upcoming' && $method === 'GET') {
     $limit = filter_var($_GET['limit'] ?? 20, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 50]]);
     $tripActor = $auth->currentUser();
     $tripScope = $tripActor === null ? null : TenantScope::companyIdFor($tripActor);
-    Response::success('تم جلب الرحلات القادمة.', ['items' => $references->upcomingTrips($limit === false ? 20 : $limit, $tripScope)]);
+    $allowInternal = $tripActor !== null && (
+        in_array('super_admin', $tripActor['roles'] ?? [], true)
+        || in_array('manage_trips', $tripActor['permissions'] ?? [], true)
+        || in_array('view_company_bookings', $tripActor['permissions'] ?? [], true)
+        || ($tripActor['agent_id'] ?? null) !== null
+    );
+    Response::success('تم جلب الرحلات القادمة.', ['items' => $references->upcomingTrips($limit === false ? 20 : $limit, $tripScope, $allowInternal)]);
 }
 
 if ($route === 'trips/search' && $method === 'GET') {
@@ -910,7 +918,13 @@ if ($route === 'trips/search' && $method === 'GET') {
     // عزل النطاق: وكيل الشركة يرى رحلات شركته فقط، ووكيل النظام/مدير النظام يرى الكل.
     $tripActor = $auth->currentUser();
     $tripScope = $tripActor === null ? null : TenantScope::companyIdFor($tripActor);
-    Response::success('تم جلب الرحلات المتاحة.', ['items' => $references->searchTrips($originCityId, $destinationCityId, $date, $busType, $tripScope)]);
+    $allowInternal = $tripActor !== null && (
+        in_array('super_admin', $tripActor['roles'] ?? [], true)
+        || in_array('manage_trips', $tripActor['permissions'] ?? [], true)
+        || in_array('view_company_bookings', $tripActor['permissions'] ?? [], true)
+        || ($tripActor['agent_id'] ?? null) !== null
+    );
+    Response::success('تم جلب الرحلات المتاحة.', ['items' => $references->searchTrips($originCityId, $destinationCityId, $date, $busType, $tripScope, $allowInternal)]);
 }
 
 if (preg_match('#^trips/(\d+)/seats$#', $route, $matches) === 1 && $method === 'GET') {
@@ -926,7 +940,13 @@ if (preg_match('#^trips/(\d+)/seats$#', $route, $matches) === 1 && $method === '
 if (preg_match('#^trips/(\d+)$#', $route, $matches) === 1 && $method === 'GET') {
     $tripActor = $auth->currentUser();
     $tripScope = $tripActor === null ? null : TenantScope::companyIdFor($tripActor);
-    Response::success('تم جلب تفاصيل الرحلة.', ['item' => $references->trip((int) $matches[1], $tripScope)]);
+    $allowInternal = $tripActor !== null && (
+        in_array('super_admin', $tripActor['roles'] ?? [], true)
+        || in_array('manage_trips', $tripActor['permissions'] ?? [], true)
+        || in_array('view_company_bookings', $tripActor['permissions'] ?? [], true)
+        || ($tripActor['agent_id'] ?? null) !== null
+    );
+    Response::success('تم جلب تفاصيل الرحلة.', ['item' => $references->trip((int) $matches[1], $tripScope, $allowInternal)]);
 }
 
 if ($route === 'bookings' && $method === 'POST') {
@@ -2457,8 +2477,17 @@ if ($route === 'settings/android-app/sync' && $method === 'GET') {
         'registration' => $registrationSettings->publicSettings(),
         'trip_display' => $tripDisplaySettings->publicDisplaySettings(),
         'trusted_device_policy' => $trustedDevices->publicPolicy(),
+        'layouts' => $visualBuilder->publishedLayouts(),
     ]);
     Response::success('تمت مزامنة إعدادات التطبيق.', $bundle);
+}
+
+// تصاميم مصمم التطبيق المرئي المنشورة فقط (لا يُعرض أي مسودة للعملاء).
+if ($route === 'settings/android-app/layouts' && $method === 'GET') {
+    $screen = isset($_GET['screen']) ? trim((string) $_GET['screen']) : null;
+    Response::success('تم جلب تصاميم التطبيق المنشورة.', [
+        'items' => $visualBuilder->publishedLayouts($screen !== '' ? $screen : null),
+    ]);
 }
 
 // حالة التطبيق: وضع الصيانة + رقم النسخة + سياسة الأجهزة الموثوقة + الوقت الحالي للتحقق من اتصال الشبكة.
@@ -2773,6 +2802,29 @@ if ($route === 'admin/android-app/test-connection' && $method === 'POST') {
 if ($route === 'admin/android-app/overview' && $method === 'GET') {
     $actor = $auth->requirePermissions(['manage_android_app']);
     Response::success('تم جلب ملخص تطبيق Android.', ['overview' => $androidSettings->getOverview($actor, $androidVersions, $androidErrors)]);
+}
+if ($route === 'admin/android-app/builder' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    $screenKey = trim((string) ($_GET['screen'] ?? 'home')) ?: 'home';
+    Response::success('تم جلب بيانات مصمم التطبيق المرئي.', $visualBuilder->getWorkspace($actor, $screenKey));
+}
+if ($route === 'admin/android-app/builder/draft' && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تم حفظ مسودة التصميم.', ['draft' => $visualBuilder->saveDraft($actor, Security::jsonInput())]);
+}
+if ($route === 'admin/android-app/builder/publish' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تم نشر التصميم وتحديث مراجعة التطبيق.', ['published' => $visualBuilder->publish($actor, Security::jsonInput())]);
+}
+if ($route === 'admin/android-app/builder/rollback' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    $input = Security::jsonInput();
+    $layoutId = (int) ($input['layout_id'] ?? $input['id'] ?? 0);
+    $reason = (string) ($input['reason'] ?? '');
+    Response::success('تمت استعادة الإصدار السابق من التصميم.', ['published' => $visualBuilder->rollback($actor, $layoutId, $reason)]);
 }
 
 if ($route === 'admin/android-app/registry' && $method === 'GET') {
