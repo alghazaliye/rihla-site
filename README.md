@@ -249,3 +249,124 @@ curl -X POST "https://YOUR_DOMAIN/api/v1/auth/me/profile-image" \
 
 - مطابقة أسماء الحقول الحرفية في استجابات PHP (`DTOs`) لكل من المواقع، قنوات الدفع، الإشعارات، وإثبات الدفع.
 - اختبار التكامل الحي على خادم فعلي مصرح به، والتقاط لقطات شاشة حية من جهاز أو محاكي متصل (البيئة الحالية لا تحتوي على ADB أو محاكي متاح للوكيل).
+
+
+---
+
+## 10. دليل التثبيت السريع للمطورين الجدد
+
+### المتطلبات
+
+يتكون المشروع من موقع وخادم PHP، واجهة REST API، قاعدة بيانات MySQL/MariaDB، وتطبيقات Android أصلية وFlutter متعددة المنصة. للتطوير المحلي ثبّت:
+
+- PHP 8.1 أو أحدث مع إضافات `pdo_mysql` و`mbstring`.
+- MySQL 8 أو MariaDB 10.6 أو أحدث.
+- Git.
+- Java 17 لبناء تطبيق Android الحالي.
+- Flutter 3.22 أو أحدث لبناء نسخة Flutter.
+- Android SDK لبناء Android. ويتطلب بناء iOS جهاز macOS مع Xcode وCocoaPods.
+
+### جلب المشروع
+
+```bash
+git clone https://github.com/alghazaliye/rihla-site.git
+cd rihla-site
+```
+
+### إعداد ملف التكوين
+
+انسخ نموذج التكوين التجريبي ثم عدّله لبيئتك المحلية:
+
+```bash
+cp config/config.php.example config/config.php
+```
+
+استبدل القيم التي تبدأ بـ `REPLACE_` بمفاتيح محلية وقاعدة اختبار فقط. لا ترفع `config/config.php` إلى GitHub ولا تشارك مفاتيح التشفير أو كلمات المرور.
+
+### إعداد قاعدة البيانات
+
+أنشئ قاعدة اختبار جديدة ثم استعد المخطط والبيانات التجريبية:
+
+```bash
+mysql -u root -p -e "CREATE DATABASE rihla_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+mysql -u root -p rihla_test < database/rihla.sql
+```
+
+بعد الاستعادة، طبّق ملفات الترحيل المرقمة بالترتيب عند الحاجة. لا تشغّل ملفات النسخ الاحتياطية الموجودة في `database/backups/` فوق قاعدة قائمة، ولا تستخدمها بدل النسخة الرئيسية دون مراجعة.
+
+### تشغيل الموقع وواجهة API محليًا
+
+من جذر المشروع:
+
+```bash
+php -S 127.0.0.1:8081 -t .
+```
+
+بعدها افتح:
+
+```text
+http://127.0.0.1:8081/
+http://127.0.0.1:8081/admin.php
+http://127.0.0.1:8081/api/v1/index.php?route=health
+```
+
+### تشغيل تطبيق Flutter
+
+```bash
+cd flutter_app
+flutter pub get
+flutter analyze
+flutter test
+```
+
+لربط التطبيق بخادم محلي أو خادم اختبار آمن، مرّر عنوان API عبر `dart-define`:
+
+```bash
+flutter run --dart-define=HAYYA_API_BASE_URL=https://example.test/api/v1/index.php
+```
+
+لإعداد iOS لأول مرة، يجب تشغيل الأمر على macOS مع مراجعة التغييرات الناتجة:
+
+```bash
+flutter create . --platforms=android,ios
+cd ios
+pod install
+```
+
+### توقيع نسخة Android الإنتاجية
+
+أنشئ Keystore خارج المستودع، ثم انسخ القالب:
+
+```bash
+cp android/key.properties.example android/key.properties
+```
+
+ضع بيانات Keystore المحلية داخل `android/key.properties`. هذا الملف وملف `.jks` مستثنيان من Git ولا يجب رفعهما. لبناء الحزمة:
+
+```bash
+flutter build appbundle --release
+```
+
+ستجد الملف الناتج في:
+
+```text
+build/app/outputs/bundle/release/app-release.aab
+```
+
+### فحوص قبل إرسال التعديلات
+
+```bash
+git diff --check
+find . -type f -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l
+cd flutter_app
+flutter analyze
+flutter test
+```
+
+### قواعد الأمان
+
+- استخدم قاعدة بيانات اختبار منفصلة دائمًا.
+- لا ترفع `config/config.php` أو `key.properties` أو ملفات `.jks`.
+- لا تضع كلمات المرور أو رموز API داخل الكود أو ملفات التوثيق.
+- لا تستخدم بيانات العملاء أو إعدادات الإنتاج في بيئة التطوير.
+- قبل النشر، بدّل مفاتيح الخدمات الخارجية وراجع صلاحيات المستخدمين وملفات الرفع.
