@@ -51,7 +51,7 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
   <link rel="stylesheet" href="<?= Security::escape($bootstrapCss) ?>">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="assets/css/app.css?v=20261222-10">
-  <link rel="stylesheet" href="assets/css/apple-liquid-glass.css?v=20261215-02">
+  <link rel="stylesheet" href="assets/css/apple-liquid-glass.css?v=20261228-09">
   <script src="assets/js/apple-ui.js?v=20261212-01"></script>
   <style>
     :root {

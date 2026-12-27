@@ -10,12 +10,20 @@ body {
   --apple-font: -apple-system, BlinkMacSystemFont, "SF Pro Arabic", "SF Arabic", "IBM Plex Sans Arabic", "Segoe UI", system-ui, sans-serif;
   --apple-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* Apple Semantic Palette - Light */
-  --apple-blue: #007BFF;
-  --apple-blue-hover: #0063CC;
-  --apple-blue-deep: #0B2D5D;
+  /* Apple Semantic Palette - Light
+     مرتبطة برموز نظام التصميم الموحّد (--ds-*) كي يتحكم مركز التصميم
+     في ألوان الواجهة العامة. القيم الافتراضية تُبقي المظهر الحالي كما هو. */
+  --apple-blue: var(--ds-primary-hover, #007BFF);
+  --apple-blue-hover: var(--apple-blue-600);
+  --apple-blue-deep: var(--ds-primary, #0B2D5D);
+  /* تدرّجات مشتقّة من رمز اللون الأساسي (تطابق القيم الأصلية للمظهر الحالي) */
+  --apple-blue-600: color-mix(in srgb, var(--apple-blue) 80%, #000000);
+  --apple-blue-700: color-mix(in srgb, var(--apple-blue) 74%, #000000);
+  --apple-blue-900: color-mix(in srgb, var(--apple-blue-deep) 76%, #000000);
+  --apple-blue-100: color-mix(in srgb, var(--apple-blue) 90%, #ffffff);
+  --apple-blue-200: color-mix(in srgb, var(--apple-blue) 80%, #ffffff);
   --apple-indigo: #5856d6;
-  --apple-teal: #16B8A6;
+  --apple-teal: var(--ds-accent, #16B8A6);
   --apple-green: #248a3d;
   --apple-green-vivid: #34c759;
   --apple-orange: #c96a00;
@@ -23,20 +31,26 @@ body {
   --apple-red: #d70015;
   --apple-red-vivid: #ff3b30;
 
-  /* Surface & Glass Tokens - Light */
-  --apple-bg: #eef2f8;
-  --apple-bg-elevated: rgba(255, 255, 255, 0.72);
-  --apple-glass-bg: rgba(255, 255, 255, 0.66);
-  --apple-glass-strong: rgba(255, 255, 255, 0.84);
-  --apple-glass-subtle: rgba(255, 255, 255, 0.48);
-  --apple-glass-input: rgba(255, 255, 255, 0.76);
-  --apple-glass-hover: rgba(255, 255, 255, 0.90);
+  /* Surface & Glass Tokens - Light
+     مرتبطة برموز نظام التصميم الموحّد (--ds-*) كي يتحكم مركز التصميم في خلفية
+     اللوحات (الإدارة/الوكيل/الشركة) وأسطحها الزجاجية. الصيغ أدناه تُنتج نفس
+     القيم الحالية تماماً عند القيم الافتراضية (لا تغيير بصري)، وتتبع أي
+     تخصيص لرمز «خلفية البطاقات» (--ds-surface) من المركز. */
+  --apple-bg: var(--ds-bg, #eef2f8);
+  --apple-bg-elevated: color-mix(in srgb, var(--ds-surface, #ffffff) 72%, transparent);
+  --apple-glass-bg: color-mix(in srgb, var(--ds-surface, #ffffff) 66%, transparent);
+  --apple-glass-strong: color-mix(in srgb, var(--ds-surface, #ffffff) 84%, transparent);
+  --apple-glass-subtle: color-mix(in srgb, var(--ds-surface, #ffffff) 48%, transparent);
+  --apple-glass-input: color-mix(in srgb, var(--ds-surface, #ffffff) 76%, transparent);
+  --apple-glass-hover: color-mix(in srgb, var(--ds-surface, #ffffff) 90%, transparent);
+  /* سطح القائمة الجانبية لون مميّز (مائل للأزرق) لا يقابله رمز مركزي — يُبقى كما هو. */
   --apple-sidebar-bg: rgba(246, 249, 255, 0.74);
 
-  /* Text Tokens - Light */
-  --apple-text: #1d1d1f;
+  /* Text Tokens - Light
+     اللون الأساسي والثانوي مرتبطان برموز المركز (--ds-text / --ds-muted). */
+  --apple-text: var(--ds-text, #1d1d1f);
   --apple-text-secondary: #515154;
-  --apple-text-muted: #6e6e73;
+  --apple-text-muted: var(--ds-muted, #6e6e73);
   --apple-text-tertiary: #86868b;
 
   /* Borders & Specular Highlights - Light */
@@ -64,7 +78,7 @@ body {
 
   /* Legacy Variable Bridges */
   --primary: var(--apple-blue);
-  --primary-light: #3399FF;
+  --primary-light: var(--apple-blue-200);
   --primary-dark: var(--apple-blue-deep);
   --bg-main: var(--apple-bg);
   --bg-card: var(--apple-glass-bg);
@@ -73,17 +87,10 @@ body {
   --border: var(--apple-border);
   --border-color: var(--apple-border);
   --primary-rgb: 0, 122, 255;
-  --ds-font: var(--apple-font);
-  --ds-bg: var(--apple-bg);
-  --ds-surface: var(--apple-glass-bg);
-  --ds-surface-soft: var(--apple-glass-subtle);
-  --ds-text: var(--apple-text);
-  --ds-muted: var(--apple-text-muted);
-  --ds-line: var(--apple-border);
-  --ds-primary: var(--apple-blue);
-  --ds-primary-hover: var(--apple-blue-hover);
-  --ds-focus: rgba(0, 123, 255, 0.24);
-  --ds-shadow: var(--apple-shadow-sm);
+  /* رموز نظام التصميم الموحّد (--ds-*) لم تعد تُعرَّف في هذا الملف.
+     مصدرها الوحيد هو design-system.css ووسم الرموز المحقون من
+     DesignTokenService::headTags(). السبب: هذه القاعدة تحمل أخصّية أعلى
+     (html[data-theme="light"]) فكانت تلغي أي تخصيص من مركز التصميم. */
   --ds-admin-bg: var(--apple-bg);
   --ds-admin-surface: var(--apple-glass-bg);
   --ds-admin-soft: var(--apple-glass-subtle);
@@ -97,7 +104,7 @@ body {
   --dash-muted: var(--apple-text-muted);
   --dash-border: var(--apple-border);
   --dash-primary: var(--apple-blue);
-  --dash-blue: #3399FF;
+  --dash-blue: var(--apple-blue-200);
   --dash-accent: var(--apple-teal);
   --ui-surface: var(--apple-glass-strong);
   --ui-solid: var(--apple-glass-input);
@@ -105,19 +112,9 @@ body {
   --ui-muted: var(--apple-text-muted);
   --ui-line: var(--apple-border);
   --ui-blue: var(--apple-blue);
-  --pub-primary: var(--apple-blue);
-  --pub-primary-light: #3399FF;
-  --pub-primary-dark: var(--apple-blue-deep);
-  --pub-soft: rgba(0, 123, 255, 0.10);
-  --pub-n50: var(--apple-bg);
-  --pub-n100: rgba(15, 23, 42, 0.06);
-  --pub-n200: var(--apple-border);
-  --pub-n300: var(--apple-border-strong);
-  --pub-n400: var(--apple-text-tertiary);
-  --pub-n500: var(--apple-text-muted);
-  --pub-n600: var(--apple-text-secondary);
-  --pub-n800: var(--apple-text);
-  --pub-n900: var(--apple-text);
+  /* رموز القالب العام (--pub-*) لم تعد تُعرَّف في هذا الملف أيضاً.
+     مصدرها public-template.css و DesignTokenService، ويربطها design-system.css
+     برموز التصميم الموحّد (--ds-*). */
 }
 
 /* Dark Mode Palette */
@@ -128,11 +125,14 @@ body.login-dark,
 body.rp-dark,
 .dashboard-shell.template-dashboard[data-theme="dark"] {
   color-scheme: dark;
-  --apple-blue: #3399FF;
-  --apple-blue-hover: #5CADFF;
-  --apple-blue-deep: #0B2D5D;
+  /* هوية الوضع الليلي مشتقّة من رموز نظام التصميم الموحّد (--ds-*):
+     يُفتَّح اللون الأساسي ليتلاءم مع الخلفيات الداكنة. القيم الافتراضية
+     تُبقي المظهر الليلي الحالي كما هو، وتبقى الاستجابة لمركز التصميم فعّالة. */
+  --apple-blue: color-mix(in srgb, var(--ds-primary-hover, #007BFF) 80%, #ffffff);
+  --apple-blue-hover: color-mix(in srgb, var(--apple-blue, #3399FF) 80%, #ffffff);
+  --apple-blue-deep: var(--ds-primary, #0B2D5D);
   --apple-indigo: #5e5ce6;
-  --apple-teal: #2DD4BF;
+  --apple-teal: var(--ds-accent, #2DD4BF);
   --apple-green: #30d158;
   --apple-green-vivid: #30d158;
   --apple-orange: #ff9f0a;
@@ -165,9 +165,6 @@ body.rp-dark,
   --apple-shadow-lg: 0 32px 84px rgba(0, 0, 0, 0.65);
   --apple-shadow-blue: 0 10px 28px rgba(51, 153, 255, 0.34);
   --apple-focus-ring: 0 0 0 4px rgba(51, 153, 255, 0.28);
-
-  --pub-soft: rgba(51, 153, 255, 0.16);
-  --pub-n100: rgba(255, 255, 255, 0.07);
 }
 
 /* ==========================================================================
@@ -338,7 +335,7 @@ h1, h2, h3, h4, strong, b {
 .rihla-public .cms-btn-primary,
 .login-submit,
 .rp-submit {
-  background: linear-gradient(180deg, #3399FF 0%, var(--apple-blue) 52%, #0063CC 100%) !important;
+  background: linear-gradient(180deg, var(--apple-blue-200) 0%, var(--apple-blue) 52%, var(--apple-blue-600) 100%) !important;
   color: #ffffff !important;
   border: 1px solid rgba(255, 255, 255, 0.22) !important;
   box-shadow:
@@ -544,7 +541,7 @@ body.public-dark .rihla-public .site-header {
   width: 42px;
   height: 42px;
   border-radius: 14px !important;
-  background: linear-gradient(145deg, #3399FF, var(--apple-blue-deep)) !important;
+  background: linear-gradient(145deg, var(--apple-blue-200), var(--apple-blue-deep)) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 8px 18px rgba(0, 123, 255, 0.25) !important;
   color: #fff;
 }
@@ -750,7 +747,7 @@ body.public-dark .rihla-public .site-header {
   background:
     radial-gradient(circle at 18% 18%, rgba(90, 200, 250, 0.36), transparent 44%),
     radial-gradient(circle at 82% 76%, rgba(88, 86, 214, 0.32), transparent 48%),
-    linear-gradient(135deg, #0b2247 0%, #0055c4 52%, #198cff 100%) !important;
+    linear-gradient(135deg, var(--apple-blue-900) 0%, var(--apple-blue-700) 52%, var(--apple-blue-100) 100%) !important;
   border: 1px solid rgba(255, 255, 255, 0.22);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.36),
@@ -974,7 +971,7 @@ body.public-dark .rihla-public .hero {
 
 .rihla-public .approved-company-logo {
   border-radius: 16px !important;
-  background: linear-gradient(145deg, #3399FF, var(--apple-blue-deep)) !important;
+  background: linear-gradient(145deg, var(--apple-blue-200), var(--apple-blue-deep)) !important;
 }
 
 .rihla-public .approved-company-logo.is-round {
@@ -996,7 +993,7 @@ body.public-dark .rihla-public .hero {
 }
 
 .rihla-public .approved-route-bus {
-  background: linear-gradient(145deg, #3399FF, var(--apple-blue)) !important;
+  background: linear-gradient(145deg, var(--apple-blue-200), var(--apple-blue)) !important;
   box-shadow: var(--apple-shadow-blue) !important;
 }
 
@@ -1117,7 +1114,7 @@ body.public-dark .rihla-public .hero {
 }
 
 .modern-ticket-head {
-  background: linear-gradient(135deg, #0b2247 0%, #0055c4 52%, #198cff 100%) !important;
+  background: linear-gradient(135deg, var(--apple-blue-900) 0%, var(--apple-blue-700) 52%, var(--apple-blue-100) 100%) !important;
   color: #fff !important;
 }
 
@@ -1202,7 +1199,7 @@ html .modal-backdrop,
 }
 
 .drawer-actions .drawer-primary {
-  background: linear-gradient(180deg, #3399FF, var(--apple-blue)) !important;
+  background: linear-gradient(180deg, var(--apple-blue-200), var(--apple-blue)) !important;
   color: #fff !important;
   border-color: transparent !important;
 }
@@ -1389,7 +1386,7 @@ body.dashboard-page {
   width: 42px !important;
   height: 42px !important;
   border-radius: 14px !important;
-  background: linear-gradient(145deg, #3399FF, var(--apple-blue-deep)) !important;
+  background: linear-gradient(145deg, var(--apple-blue-200), var(--apple-blue-deep)) !important;
   color: #ffffff !important;
   box-shadow: var(--apple-shadow-blue) !important;
 }
@@ -1486,7 +1483,7 @@ body.dashboard-page {
 }
 
 .template-dashboard .template-nav-btn.active {
-  background: linear-gradient(180deg, #3399FF, var(--apple-blue)) !important;
+  background: linear-gradient(180deg, var(--apple-blue-200), var(--apple-blue)) !important;
   color: #ffffff !important;
   font-weight: 700 !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 16px rgba(0, 123, 255, 0.28) !important;
@@ -1562,7 +1559,7 @@ body.dashboard-page {
 }
 
 .template-dashboard .template-user-avatar {
-  background: linear-gradient(145deg, #3399FF, var(--apple-blue-deep)) !important;
+  background: linear-gradient(145deg, var(--apple-blue-200), var(--apple-blue-deep)) !important;
 }
 
 /* ==========================================================================
@@ -1611,7 +1608,7 @@ body.dashboard-page {
 .template-dashboard .small-box-badge,
 .template-dashboard .template-activity-dot {
   border-radius: 14px !important;
-  background: linear-gradient(145deg, #3399FF, var(--apple-blue)) !important;
+  background: linear-gradient(145deg, var(--apple-blue-200), var(--apple-blue)) !important;
   color: #ffffff !important;
   box-shadow: 0 8px 18px rgba(0, 123, 255, 0.24) !important;
 }
@@ -2047,7 +2044,7 @@ body.login-page .login-submit,
 body.reset-page .rp-submit {
   min-height: 52px;
   border-radius: 999px !important;
-  background: linear-gradient(180deg, #3399FF, var(--apple-blue) 52%, #0063CC) !important;
+  background: linear-gradient(180deg, var(--apple-blue-200), var(--apple-blue) 52%, var(--apple-blue-600)) !important;
   box-shadow: var(--apple-shadow-blue) !important;
   font-family: var(--apple-font) !important;
 }
@@ -2419,7 +2416,7 @@ body.public-dark .drawer-actions button:hover,
 
 body.public-dark .drawer-actions .drawer-primary,
 .account-drawer-layer.is-dark .drawer-actions .drawer-primary {
-  background: linear-gradient(180deg, #3399FF, var(--apple-blue)) !important;
+  background: linear-gradient(180deg, var(--apple-blue-200), var(--apple-blue)) !important;
   border-color: transparent !important;
   color: #ffffff !important;
   box-shadow: var(--apple-shadow-blue) !important;
@@ -2706,15 +2703,19 @@ body.dashboard-page .login-gate {
 
 /* 1) لوحة ألوان مسطّحة للإدارة: أسطح صلبة، حواف صغيرة، بلا زجاج أو تدرّجات Apple. */
 body.dashboard-page {
-  --flat-bg: #eef2f6;
-  --flat-card: #ffffff;
-  --flat-soft: #f4f7fa;
-  --flat-line: #dbe3ec;
+  /* مرتبطة بمركز التصميم (--ds-*): القيم الافتراضية للأسطح المسطّحة في
+     DesignTokenService::SURFACE_DEFAULT_OVERRIDES تطابق هذه القيم حرفياً،
+     لذا لا يتغيّر المظهر، ويصبح بإمكان المركز تخصيصها بالكامل.
+     (الوضع الليلي لهذه الأسطح مرتبط أيضاً بالمركز عبر كتلته الليلية أدناه.) */
+  --flat-bg: var(--ds-bg, #eef2f6);
+  --flat-card: var(--ds-surface, #ffffff);
+  --flat-soft: var(--ds-surface-soft, #f4f7fa);
+  --flat-line: var(--ds-line, #dbe3ec);
   --flat-line-strong: #c6d3e1;
-  --flat-text: #1f3550;
-  --flat-muted: #6d7e92;
-  --flat-primary: #0B2D5D;
-  --flat-primary-hover: #007BFF;
+  --flat-text: var(--ds-text, #1f3550);
+  --flat-muted: var(--ds-muted, #6d7e92);
+  --flat-primary: var(--ds-primary);
+  --flat-primary-hover: var(--ds-primary-hover);
   --flat-navy: #0B2D5D;
   --flat-navy-2: #081F42;
   --flat-danger: #b3261e;
@@ -2730,6 +2731,9 @@ body.dashboard-page {
 
 html[data-theme="dark"] body.dashboard-page,
 body.dashboard-page[data-theme="dark"] {
+  /* القيم الافتراضية أدناه مطابقة حرفياً لرموز «الوضع الليلي (لوحات التحكم)» في
+     مركز التصميم (DesignTokenService)، فتبقى بديلاً احتياطياً مطابقاً للمظهر الحالي.
+     تخصيص المركز يُحقَن بعد هذا الملف بنفس المُحدِّد، فيتجاوز هذه القيم عند الحاجة. */
   --flat-bg: #111b29;
   --flat-card: #1b293b;
   --flat-soft: #22334a;
@@ -2744,9 +2748,9 @@ body.dashboard-page[data-theme="dark"] {
   --flat-warning: #d69742;
   --flat-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
   --flat-shadow-lg: 0 12px 30px rgba(0, 0, 0, 0.4);
-  background-color: #111b29 !important;
+  background-color: var(--flat-bg) !important;
   background-image: none !important;
-  color: #e7eef7 !important;
+  color: var(--flat-text) !important;
 }
 
 /* 2) تحييد رموز التصميم الزجاجي (Apple) داخل الإدارة دون حذف مصادرها. */
@@ -3321,7 +3325,7 @@ body.dashboard-page .login-gate .brand-mark {
   width: 42px;
   height: 42px;
   border-radius: 14px;
-  background: linear-gradient(145deg, #3399FF, var(--apple-blue-deep));
+  background: linear-gradient(145deg, var(--apple-blue-200), var(--apple-blue-deep));
   color: #ffffff;
 }
 

@@ -370,8 +370,13 @@
     if (document.body.dataset.publicTemplateNavigation === '1') return;
     document.body.dataset.publicTemplateNavigation = '1';
     document.addEventListener('click', (event) => {
+      if (event.defaultPrevented) return;
+      // الروابط الحقيقية تُتنقَّل عبر المتصفح مباشرة، لا عبر إعادة الرسم.
+      if (event.target.closest('a[href]')) return;
       const target = event.target.closest('[data-public-page]');
       if (!target || target.tagName === 'A') return;
+      // حاوية الصفحة (main/#app) تحمل data-public-page كسياق عرض، وليست عنصر تنقّل.
+      if (target.hasAttribute('data-role') || target.id === 'app') return;
       const page = target.dataset.publicPage;
       if (!page) return;
       event.preventDefault();
@@ -4725,8 +4730,8 @@ catch(error){showToast(error.message,'error');}}
   const cmsMediaTypeLabel = (t) => ({ image: 'صورة', document: 'ملف', video: 'فيديو', other: 'أخرى' }[t] || t || '—');
   const cmsFormatBytes = (bytes) => { const n = Number(bytes || 0); if (!n) return '0 بايت'; const units = ['بايت', 'كيلوبايت', 'ميجابايت', 'جيجابايت']; const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024))); return `${(n / Math.pow(1024, i)).toFixed(i ? 1 : 0)} ${units[i]}`; };
   const cmsSubNav = (active, base = 'cms.php') => {
-    const tabs = [['pages', 'الصفحات'], ['content', 'المحتوى الديناميكي'], ['media', 'مكتبة الوسائط'], ['menus', 'القوائم والروابط'], ['branches', 'فروع الاتصال'], ['redirects', 'إعادة التوجيه'], ['cms-settings', 'إعدادات المحتوى']];
-    return `<nav class="cms-subnav">${tabs.map(([key, label]) => `<a class="cms-subnav-tab ${active === key ? 'active' : ''}" href="${base}?section=${key}">${label}</a>`).join('')}</nav>`;
+    const tabs = [['pages', 'الصفحات'], ['content', 'المحتوى الديناميكي'], ['media', 'مكتبة الوسائط'], ['menus', 'القوائم والروابط'], ['branches', 'فروع الاتصال'], ['redirects', 'إعادة التوجيه'], ['cms-settings', 'إعدادات المحتوى'], ['design', 'تحرير تصميم الموقع بالكامل']];
+    return `<nav class="cms-subnav">${tabs.map(([key, label]) => `<a class="cms-subnav-tab ${active === key ? 'active' : ''}" href="${key === 'design' ? 'design.php' : `${base}?section=${key}`}">${label}</a>`).join('')}</nav>`;
   };
 
   // صفحة «إدارة المحتوى» المستقلة: تُنسّق أقسام CMS الستة وتقرأ القسم من ?section=.

@@ -43,20 +43,19 @@
     return withPublicLanguage(path);
   }
   function cmsPageHref(ctx, slug) {
-    const base = String(ctx.appBasePath || '').replace(/\/$/, '');
     const key = String(slug || '');
-    if (key === 'home') return publicMenuUrl(ctx, `${base}/`);
+    if (key === 'home') return publicMenuUrl(ctx, '/');
     const known = KNOWN_STATIC_PATHS[key];
-    return publicMenuUrl(ctx, known ? `${base}/${known}` : `${base}/page.php?slug=${encodeURIComponent(key)}`);
+    return publicMenuUrl(ctx, known ? `/${known}` : `/page.php?slug=${encodeURIComponent(key)}`);
   }
   function navMiddleModel(ctx) {
     const menus = Array.isArray(ctx.state.cmsMenus?.header) ? ctx.state.cmsMenus.header : [];
     if (menus.length) {
-      return menus.map((menu) => ({ label: menu.title_ar, href: publicMenuUrl(ctx, menu.url), target: menu.target, icon: menu.icon || 'bi-link-45deg', page: '' })).filter((item) => item.href);
+      return menus.map((menu) => ({ label: menu.title_ar, href: String(menu.url || ''), target: menu.target, icon: menu.icon || 'bi-link-45deg', page: '' })).filter((item) => item.href);
     }
     const pages = (ctx.state.cmsNavPages || []).filter((page) => Number(page.show_in_header) === 1 && Number(page.is_home) !== 1);
     if (pages.length) {
-      return pages.map((page) => ({ label: page.title_ar, href: cmsPageHref(ctx, page.slug), icon: 'bi-file-earmark-text', page: KNOWN_STATIC_PATHS[String(page.slug)] ? String(page.slug) : '' }));
+      return pages.map((page) => ({ label: page.title_ar, href: KNOWN_STATIC_PATHS[String(page.slug)] || `page.php?slug=${encodeURIComponent(String(page.slug))}`, icon: 'bi-file-earmark-text', page: KNOWN_STATIC_PATHS[String(page.slug)] ? String(page.slug) : '' }));
     }
     return [
       { label: 'من نحن', href: 'about.php', page: 'about', icon: 'bi-info-circle' },
@@ -175,10 +174,10 @@
     const basePath = String(ctx.appBasePath || '').replace(/\/$/, '');
     if (ctx.root && !ctx.root.querySelector('.site-footer')) ctx.root.insertAdjacentHTML('beforeend', footer(ctx));
     const pagePaths = { home: '/', about: '/about.php', contact: '/contact.php', privacy: '/privacy.php', developers: '/developers.php', bookings: '/bookings/' };
-    const homeUrl = publicMenuUrl(ctx, `${basePath}/`);
+    const homeUrl = publicMenuUrl(ctx, '/');
     ctx.root?.querySelectorAll('a[data-public-page]').forEach((link) => {
       const target = pagePaths[link.dataset.publicPage];
-      if (target) link.href = publicMenuUrl(ctx, `${basePath}${target}`);
+      if (target) link.href = publicMenuUrl(ctx, target);
       if (link.dataset.publicPage === 'home' && link.dataset.homeNavigationBound !== '1') {
         link.dataset.homeNavigationBound = '1';
         link.addEventListener('click', (event) => {

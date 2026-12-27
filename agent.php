@@ -101,9 +101,9 @@ $bootstrapCss = (string) ($languageContext['bootstrap_css'] ?? 'https://cdn.jsde
   <link rel="stylesheet" href="<?= Security::escape($bootstrapCss) ?>">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="<?= Security::escape($agentBasePath) ?>/assets/css/app.css?v=20261222-10">
-  <link rel="stylesheet" href="<?= Security::escape($agentBasePath) ?>/assets/css/design-system.css?v=20261209-01">
-  <link rel="stylesheet" href="<?= Security::escape($agentBasePath) ?>/assets/css/public-template.css?v=20261222-10">
-  <link rel="stylesheet" href="<?= Security::escape($agentBasePath) ?>/assets/css/apple-liquid-glass.css?v=20261220-02">
+  <link rel="stylesheet" href="<?= Security::escape($agentBasePath) ?>/assets/css/design-system.css?v=20261228-02">
+  <link rel="stylesheet" href="<?= Security::escape($agentBasePath) ?>/assets/css/public-template.css?v=20261228-03">
+  <link rel="stylesheet" href="<?= Security::escape($agentBasePath) ?>/assets/css/apple-liquid-glass.css?v=20261228-09">
   <style>
     /* تضمين نموذج البحث وبطاقات الرحلات العامة داخل قسم حجز رحلة جديدة في لوحة الوكيل
        دون التأثير على بقية مكوّنات اللوحة (النموذج مُقيّد داخل .agent-public-embed). */
@@ -138,6 +138,7 @@ $bootstrapCss = (string) ($languageContext['bootstrap_css'] ?? 'https://cdn.jsde
       white-space: nowrap !important;
     }
   </style>
+  <?= \App\Includes\DesignTokenService::headTags($database ?? null, 'agent') ?>
   <script src="<?= Security::escape($agentBasePath) ?>/assets/js/apple-ui.js?v=20261212-02"></script>
 </head>
 

@@ -699,6 +699,27 @@
 
 ---
 
+## المرحلة 18 — مركز التصميم: نظام التصميم الموحّد القابل للتحرير
+**الملف:** `20261228_22_design_center.sql` — **الحالة:** ✅ منفّذ ومُتحقَّق منه.
+
+- **الهدف:** مخزن مركزي لرموز التصميم (Design Tokens) يُدار من «تحرير تصميم الموقع بالكامل»
+  داخل إدارة المحتوى، مع دورة عمل مسودة → معاينة → نشر لكل واجهة على حدة.
+- **جدول جديد:** `design_themes`
+  (`id, surface, name, status ENUM('draft','published','archived'), tokens LONGTEXT, note,
+  based_on, created_by, updated_by, published_by, published_at, created_at, updated_at`)
+  ومفتاحان: `idx_design_surface_status (surface,status)` و`idx_design_surface_created (surface,created_at)`.
+- **بذور:** صف منشور واحد لكل سطح — `public, admin, agent, company, customer` بقيمة `tokens='{}'`
+  (أي استخدام الافتراضيات في `DesignTokenService::defaults()`).
+- **صلاحيات جديدة:** `cms.design.manage` و`cms.design.publish`، مُنحت لدوري
+  `super_admin` و`content_manager` (مُتحقَّق: `super_admin,content_manager`).
+- **لا يمسّ أي جدول أو عمود قائم** — إضافة بحتة (CREATE TABLE / INSERT IGNORE فقط).
+- **الملفات المرتبطة بالتنفيذ:** `includes/DesignTokenService.php`، `admin/design.php`،
+  `assets/js/admin-design.js`، `assets/css/admin-design.css`، ومسارات `admin/design/*` في `api/v1/index.php`،
+  وحقن `DesignTokenService::headTags()` في `customer.php` و`admin/_layout.php`.
+- **الرجوع (Rollback):** موثّق في رأس ملف الهجرة (DROP TABLE + حذف الصلاحيات المضافة).
+
+---
+
 ## المشغّلات (Triggers) — قرارات تصميمية
 **الملف:** `20261219_05_phase5_improvements.sql` — **الحالة:** ✅ منفّذ جزئيًا (بقرار موثّق).
 

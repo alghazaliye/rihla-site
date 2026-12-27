@@ -50,6 +50,7 @@ function adminPages(): array
         'permissions' => ['title' => 'الصلاحيات', 'page' => 'permissions', 'permissions' => ['manage_roles_permissions'], 'any' => false],
         'settings' => ['title' => 'الإعدادات', 'page' => 'settings', 'permissions' => ['manage_settings'], 'any' => false],
         'cms' => ['title' => 'إدارة المحتوى', 'page' => 'cms', 'permissions' => ['cms.view', 'cms.content.manage', 'cms.components.manage', 'cms.pages.manage', 'cms.media.manage', 'cms.menus.manage', 'cms.seo.manage', 'cms.settings.manage', 'manage_settings'], 'any' => true],
+        'design' => ['title' => 'تحرير تصميم الموقع بالكامل', 'page' => 'design', 'permissions' => ['cms.design.manage', 'cms.pages.manage', 'manage_settings'], 'any' => true],
         'otp_settings' => ['title' => 'إعدادات OTP', 'page' => 'otp_settings', 'permissions' => ['manage_settings'], 'any' => false],
         'android_app' => ['title' => 'إدارة تطبيق Android', 'page' => 'android_app', 'permissions' => ['manage_android_app'], 'any' => false],
         'languages' => ['title' => 'إدارة اللغات', 'page' => 'languages', 'permissions' => ['languages.view'], 'any' => false],
@@ -74,7 +75,7 @@ function adminForbidden(array $user, string $title): never
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>403 | غير مصرح</title>
         <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Tajawal:wght@400;700;900&display=swap" rel="stylesheet">
-        <link rel="stylesheet" href="../assets/css/apple-liquid-glass.css?v=20261220-03">
+        <link rel="stylesheet" href="../assets/css/apple-liquid-glass.css?v=20261228-09">
         <script src="../assets/js/apple-ui.js?v=20261212-01"></script>
         <style>
             body {
@@ -176,6 +177,10 @@ function adminForbidden(array $user, string $title): never
             $loadSubroutesModule = $page['page'] === 'route_stops';
             $adminPageTitle = $languageService->translate((string) $page['title'], (string) $page['title']);
             $platformTitle = (string) ($siteSettings['site_name'] ?? $siteSettings['site_name_ar'] ?? 'منصة حجوزات الباصات');
+            // سطح التصميم بحسب الدور: لوحة شركة النقل سطح مستقل عن لوحة الإدارة العامة.
+            // super_admin يبقى على سطح «الإدارة» دائماً، وشركة النقل على سطح «الشركة».
+            $adminRoles = (array) ($context['user']['roles'] ?? []);
+            $designSurface = (!in_array('super_admin', $adminRoles, true) && in_array('company_admin', $adminRoles, true)) ? 'company' : 'admin';
             ?>
     <!doctype html>
     <html lang="<?= Security::escape($languageCode) ?>" dir="<?= Security::escape($languageDirection) ?>">
@@ -195,9 +200,10 @@ function adminForbidden(array $user, string $title): never
         <link rel="stylesheet" href="../assets/css/app.css?v=20261226-09">
         <link rel="stylesheet" href="../assets/css/admin-seats.css?v=20261213-02">
         <link rel="stylesheet" href="../assets/css/admin-modal-theme.css?v=20261209-01">
-        <link rel="stylesheet" href="../assets/css/design-system.css?v=20261209-01"><?= $page['page'] === 'translations' ? '<link rel="stylesheet" href="../assets/css/admin-translations.css?v=20261129-02">' : '' ?>
-        <link rel="stylesheet" href="../assets/css/apple-liquid-glass.css?v=20261220-03">
+        <link rel="stylesheet" href="../assets/css/design-system.css?v=20261228-02"><?= $page['page'] === 'translations' ? '<link rel="stylesheet" href="../assets/css/admin-translations.css?v=20261129-02">' : '' ?>
+        <link rel="stylesheet" href="../assets/css/apple-liquid-glass.css?v=20261228-09">
         <script src="../assets/js/apple-ui.js?v=20261212-01"></script>
+        <?= \App\Includes\DesignTokenService::headTags($database ?? null, $designSurface) ?>
     </head>
 
     <body class="dashboard-page" data-api-base="../api/v1" data-language-code="<?= Security::escape($languageCode) ?>" data-language-direction="<?= Security::escape($languageDirection) ?>">

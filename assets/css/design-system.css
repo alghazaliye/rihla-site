@@ -55,6 +55,12 @@ body.customer-page.public-dark {
   --pub-n800: var(--ds-text);
   --pub-n900: var(--ds-text);
   --pub-soft: color-mix(in srgb, var(--ds-primary) 12%, var(--ds-surface));
+  /* ربط هوية القالب العام برموز نظام التصميم الموحّد حتى يتحكم مركز التصميم
+     في اللون الأساسي/المكمّل للقالب العام بالكامل من نقطة واحدة. */
+  --pub-primary: var(--ds-primary);
+  --pub-primary-light: var(--ds-primary-hover);
+  --pub-primary-dark: color-mix(in srgb, var(--ds-primary) 82%, #04122a);
+  --pub-accent: var(--ds-accent, #16B8A6);
   min-width: 0;
   color: var(--ds-text);
   font-family: var(--ds-font);

@@ -68,6 +68,7 @@ use App\Includes\CmsSettingsService;
 use App\Includes\CmsContentService;
 use App\Includes\CmsComponentService;
 use App\Includes\CmsSeoAuditService;
+use App\Includes\DesignTokenService;
 use App\Includes\CompanyGovernanceService;
 use App\Includes\RegistrationSettingsService;
 use App\Includes\VisaTypeService;
@@ -1138,6 +1139,88 @@ if (preg_match('#^cms/pages/([a-z0-9-]+)$#', $route, $matches) === 1 && $method 
 }
 
 // --- CMS Routes (Admin) ---
+
+// =====================================================================
+// مركز التصميم (Design Center) — نظام التصميم الموحّد القابل للتحرير
+// =====================================================================
+if ($route === 'admin/design/meta' && $method === 'GET') {
+    $user = $auth->requireUser();
+    $allowedSurfaces = DesignTokenService::allowedSurfaces($user);
+    if ($allowedSurfaces === []) {
+        Response::error('لا تملك صلاحية تعديل أي تصميم في المنصة.', 'FORBIDDEN', 403);
+    }
+    Response::success('تم جلب تعريفات نظام التصميم.', [
+        'schema' => DesignTokenService::schema(),
+        'surfaces' => $allowedSurfaces,
+        'surface_labels' => DesignTokenService::SURFACE_LABELS,
+        'defaults' => DesignTokenService::defaults(),
+        'can_publish' => array_values(array_filter($allowedSurfaces, static fn(string $surface): bool => DesignTokenService::canPublish($user, $surface))),
+    ]);
+}
+
+if ($route === 'admin/design/state' && $method === 'GET') {
+    $user = $auth->requireUser();
+    $surface = (string) ($_GET['surface'] ?? 'public');
+    DesignTokenService::assertCanManage($user, $surface);
+    $service = new DesignTokenService($database);
+    Response::success('تم جلب حالة تصميم الواجهة.', [
+        'state' => $service->editorState($surface),
+        'published' => $service->publishedRow($surface),
+        'history' => $service->history($surface, 20),
+    ]);
+}
+
+if ($route === 'admin/design/history' && $method === 'GET') {
+    $user = $auth->requireUser();
+    $surface = (string) ($_GET['surface'] ?? 'public');
+    DesignTokenService::assertCanManage($user, $surface);
+    Response::success('تم جلب سجل إصدارات التصميم.', ['items' => (new DesignTokenService($database))->history($surface, 50)]);
+}
+
+// CSS الإصدار المنشور أو المسودة — يُستخدم لتغذية معاينة حقيقية داخل المحرر.
+if ($route === 'admin/design/preview-css' && $method === 'GET') {
+    $user = $auth->requireUser();
+    $surface = (string) ($_GET['surface'] ?? 'public');
+    DesignTokenService::assertCanManage($user, $surface);
+    $service = new DesignTokenService($database);
+    $useDraft = (string) ($_GET['mode'] ?? 'published') === 'draft';
+    $tokens = $useDraft ? $service->draftResolved($surface) : $service->resolved($surface);
+    Response::success('تم توليد CSS المعاينة.', [
+        'surface' => $surface,
+        'mode' => $useDraft ? 'draft' : 'published',
+        'css' => $service->cssBlock($surface),
+        'tokens' => $tokens,
+    ]);
+}
+
+if ($route === 'admin/design/draft' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $input = Security::jsonInput();
+    $surface = (string) ($input['surface'] ?? 'public');
+    $tokens = is_array($input['tokens'] ?? null) ? $input['tokens'] : [];
+    $service = new DesignTokenService($database);
+    Response::success('تم حفظ مسودة التصميم.', $service->saveDraft($actor, $surface, $tokens, isset($input['note']) ? (string) $input['note'] : null), 201);
+}
+
+if ($route === 'admin/design/publish' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $input = Security::jsonInput();
+    $surface = (string) ($input['surface'] ?? 'public');
+    $themeId = filter_var($input['theme_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
+    $service = new DesignTokenService($database);
+    Response::success('تم نشر التصميم بنجاح.', $service->publish($actor, $surface, $themeId));
+}
+
+if ($route === 'admin/design/restore' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    $input = Security::jsonInput();
+    $themeId = (int) ($input['theme_id'] ?? 0);
+    $service = new DesignTokenService($database);
+    Response::success('تمت استعادة الإصدار كمسودة.', $service->restore($actor, $themeId));
+}
 
 if ($route === 'admin/cms/pages' && $method === 'GET') {
     $auth->requireAnyPermissions(['cms.view', 'manage_settings']);
