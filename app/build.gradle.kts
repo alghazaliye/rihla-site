@@ -114,6 +114,14 @@ secrets {
   ignoreList.add("RIHLA_API_BASE_URL")
   ignoreList.add("RIHLA_API_BASE_URL_DEBUG")
   ignoreList.add("RIHLA_API_BASE_URL_RELEASE")
+  // Exclude PHP backend variables from Android BuildConfig (prevents secret leakage and empty-value compile errors).
+  ignoreList.add("APP_.*")
+  ignoreList.add("DB_.*")
+  ignoreList.add("RIHLA_ENCRYPTION_KEY")
+  ignoreList.add("SMTP_.*")
+  ignoreList.add("OTP_.*")
+  ignoreList.add("ERTIQASOFT_.*")
+  ignoreList.add("PAYMENT_.*")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }

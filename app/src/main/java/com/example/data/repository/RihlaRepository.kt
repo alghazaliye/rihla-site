@@ -912,7 +912,14 @@ class RihlaRepositoryImpl(
     }
 
     override suspend fun getSeatMap(tripId: String, segmentId: String?): ApiResult<SeatMap> = safeApiCall {
-        unwrapResponse(api.getTripSeats(tripId = tripId, segmentId = segmentId)).toDomain()
+        val resolvedSegmentId = segmentId?.trim()?.takeIf { it.isNotEmpty() }
+            ?: runCatching { unwrapResponse(api.getTripDetail(tripId)).toDomain().summary.defaultSegmentId }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() }
+        if (resolvedSegmentId.isNullOrBlank()) {
+            throw ApiHttpException(ApiError.ValidationError("معرّف المسار الفرعي للرحلة غير متوفر."))
+        }
+        unwrapResponse(api.getTripSeats(tripId = tripId, segmentId = resolvedSegmentId)).toDomain()
     }
 
     override suspend fun getPaymentChannels(): ApiResult<List<PaymentChannelOption>> = safeApiCall {

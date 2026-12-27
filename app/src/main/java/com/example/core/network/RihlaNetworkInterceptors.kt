@@ -111,6 +111,19 @@ class RihlaAuthCsrfInterceptor(
             RihlaNetLog.e("${built.method} $requestUrl failed: ${t::class.java.simpleName}: ${t.message}", t)
             throw t
         }
+        val contentType = response.body?.contentType()
+        val isHtmlResponse = contentType?.subtype.equals("html", ignoreCase = true)
+        if (isHtmlResponse) {
+            val htmlSnippet = runCatching { response.peekBody(1024).string() }.getOrDefault("")
+            val isSecurityChallenge = htmlSnippet.contains("Security Check Required", ignoreCase = true) ||
+                htmlSnippet.contains("405 Not Allowed", ignoreCase = true) ||
+                htmlSnippet.contains("nginx", ignoreCase = true)
+            if (isSecurityChallenge) {
+                RihlaNetLog.w("Hosting security challenge/HTML intercepted on ${built.method} $requestUrl (HTTP ${response.code})")
+                response.close()
+                throw HostingSecurityChallengeException("Hosting WAF returned HTML challenge (HTTP ${response.code})")
+            }
+        }
         captureCsrfFromResponse(response)
 
         if (!response.isSuccessful || route.equals("health", ignoreCase = true)) {

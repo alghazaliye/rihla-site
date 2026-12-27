@@ -161,15 +161,26 @@ class RihlaAppViewModel(
     private suspend fun fetchRemoteConfig() {
         lastRemoteConfigRefreshMs = System.currentTimeMillis()
         coroutineScope {
+            // Wave 1: critical status & app settings (keeps startup burst gentle for hosting WAF).
             val statusDef = async { repository.getAppStatus() }
             val settingsDef = async { repository.getAndroidAppSettings() }
+            val loadedSettings = (settingsDef.await() as? ApiResult.Success)?.data
+            val loadedStatus = (statusDef.await() as? ApiResult.Success)?.data
+
+            // Wave 2: version check, sections & home elements.
             val versionDef = async { repository.checkAppVersion(BuildConfig.VERSION_NAME) }
             val sectionsDef = async { repository.getAndroidAppSections() }
             val homeDef = async { repository.getAndroidAppHomeElements() }
+            val versionRes = versionDef.await()
+            val sectionsRes = sectionsDef.await()
+            val homeRes = homeDef.await()
+
+            // Wave 3: language context & trip display flags.
             val langCtxDef = async { repository.getLanguageContext() }
             val tripDisplayDef = async { repository.getTripDisplaySettings() }
+            val langCtxRes = langCtxDef.await()
+            val tripDisplayRes = tripDisplayDef.await()
 
-            val loadedSettings = (settingsDef.await() as? ApiResult.Success)?.data
             if (loadedSettings != null) {
                 _appSettings.value = loadedSettings
                 if (!repository.hasExplicitLanguage()) {
@@ -182,7 +193,6 @@ class RihlaAppViewModel(
                     }
                 }
             }
-            val loadedStatus = (statusDef.await() as? ApiResult.Success)?.data
             if (loadedStatus != null) {
                 _appStatus.value = loadedStatus.copy(
                     maintenanceMode = loadedStatus.maintenanceMode || (loadedSettings?.maintenanceMode == true),
@@ -197,19 +207,19 @@ class RihlaAppViewModel(
                 )
             }
 
-            (versionDef.await() as? ApiResult.Success)?.data?.let {
+            (versionRes as? ApiResult.Success)?.data?.let {
                 _appVersion.value = it
             }
-            (sectionsDef.await() as? ApiResult.Success)?.data?.let { list ->
+            (sectionsRes as? ApiResult.Success)?.data?.let { list ->
                 _appSections.value = list.sortedBy { it.sortOrder }
             }
-            (homeDef.await() as? ApiResult.Success)?.data?.let { list ->
+            (homeRes as? ApiResult.Success)?.data?.let { list ->
                 _homeElements.value = list.filter { it.isVisible }.sortedBy { it.sortOrder }
             }
-            (langCtxDef.await() as? ApiResult.Success)?.data?.let { ctx ->
+            (langCtxRes as? ApiResult.Success)?.data?.let { ctx ->
                 _languageContext.value = ctx
             }
-            (tripDisplayDef.await() as? ApiResult.Success)?.data?.let { td ->
+            (tripDisplayRes as? ApiResult.Success)?.data?.let { td ->
                 _tripDisplaySettings.value = td
             }
         }

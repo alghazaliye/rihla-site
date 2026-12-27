@@ -370,6 +370,15 @@ final class Auth
 
     public function logout(): void
     {
+        $header = Security::authorizationHeader();
+        if (preg_match('/^Bearer\s+(.+)$/i', $header, $matches) === 1) {
+            $tokenHash = hash('sha256', trim($matches[1]));
+            $revoke = $this->database->pdo()->prepare(
+                'UPDATE api_tokens SET revoked_at = NOW() WHERE token_hash = :token_hash AND revoked_at IS NULL'
+            );
+            $revoke->execute(['token_hash' => $tokenHash]);
+        }
+
         $current = $this->currentUser();
         if ($current !== null) {
             $this->endCurrentSession('logged_out');
@@ -381,7 +390,9 @@ final class Auth
             $params = session_get_cookie_params();
             setcookie(session_name(), '', time() - 42000, $params['path'], $params['domain'], (bool) $params['secure'], (bool) $params['httponly']);
         }
-        session_destroy();
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_destroy();
+        }
     }
 
     /** @return array<string, mixed> */

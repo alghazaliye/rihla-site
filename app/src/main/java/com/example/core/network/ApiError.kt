@@ -11,6 +11,8 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
 
+class HostingSecurityChallengeException(message: String) : IOException(message)
+
 internal object RihlaNetLog {
     private const val TAG = "RihlaNetwork"
 
@@ -105,6 +107,9 @@ object ApiErrorMapper {
         RihlaNetLog.e("Network failure [$typeName]: $detail", throwable)
         val debugSuffix = if (BuildConfig.DEBUG && detail.isNotBlank()) " ($typeName: $detail)" else if (BuildConfig.DEBUG) " ($typeName)" else ""
         return when (throwable) {
+            is HostingSecurityChallengeException -> ApiError.RateLimited(
+                "يخضع الاتصال حاليًا للتحقق الأمني من الاستضافة. يرجى الانتظار قليلًا ثم إعادة المحاولة.",
+            )
             is SocketTimeoutException -> ApiError.Timeout(
                 "انتهت مهلة الاتصال بالخادم. يرجى التحقق قبل إعادة الإرسال.$debugSuffix",
             )

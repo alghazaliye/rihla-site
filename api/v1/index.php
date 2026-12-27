@@ -160,7 +160,7 @@ if ($route === 'language/context' && $method === 'GET') {
 }
 
 if ($route === 'language/set' && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $input = Security::jsonInput();
     $actor = $auth->currentUser();
     try {
@@ -460,7 +460,7 @@ if ($route === 'admin/otp-provider-logs' && $method === 'GET') {
 }
 
 if ($route === 'auth/logout' && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $auth->logout();
     Response::success('تم تسجيل الخروج بنجاح.');
 }
@@ -471,14 +471,14 @@ if ($route === 'auth/me' && $method === 'GET') {
 }
 
 if ($route === 'auth/me' && $method === 'PUT') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     $user = $auth->updateCurrentUser($actor, Security::jsonInput());
     Response::success('تم تحديث بيانات الحساب.', ['user' => $user, 'csrf_token' => Security::csrfToken()]);
 }
 
 if ($route === 'auth/me/verification/request' && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     Response::success('تم إرسال رمز التحقق.', $otp->startProfileVerification(Security::jsonInput(), $actor), 202);
 }
@@ -489,14 +489,14 @@ if ($route === 'auth/me/sessions' && $method === 'GET') {
 }
 
 if (preg_match('#^auth/me/sessions/(\d+)/revoke$#', $route, $matches) === 1 && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     $auth->revokeSession($actor, (int) $matches[1]);
     Response::success('تم إنهاء الجلسة المحددة.');
 }
 
 if ($route === 'auth/me/sessions/revoke-others' && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     Response::success('تم إنهاء جلسات الأجهزة الأخرى.', ['count' => $auth->revokeOtherSessions($actor)]);
 }
@@ -604,13 +604,13 @@ if ($route === 'auth/me/customer-profile' && $method === 'GET') {
 }
 
 if ($route === 'auth/me/customer-profile' && $method === 'PUT') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     Response::success('تم حفظ بيانات المسافر لاستخدامها لاحقًا.', ['profile' => $auth->updateCustomerProfile($actor, Security::jsonInput())]);
 }
 
 if ($route === 'auth/me/profile-image' && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     $media = $auth->uploadProfileImage($actor, $_FILES['file'] ?? []);
     Response::success('تم حفظ صورة المستخدم.', ['media' => $media, 'user' => $auth->currentUser(), 'csrf_token' => Security::csrfToken()]);
@@ -625,6 +625,7 @@ if ($route === 'auth/token' && $method === 'POST') {
 }
 
 if ($route === 'auth/refresh' && $method === 'POST') {
+    Security::assertCsrfOrBearer();
     $user = $auth->requireUser();
     Response::success('تم تجديد جلسة الوصول.', ['user' => $user, 'csrf_token' => Security::csrfToken()]);
 }
@@ -776,7 +777,7 @@ if (preg_match('#^admin/payment-settings/(\d+)/test$#', $route, $matches) === 1 
 }
 
 if (preg_match('#^bookings/(\\d+)/payments/hosted$#', $route, $matches) === 1 && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     Response::success('تم تجهيز صفحة الدفع الآمنة.', ['attempt' => $payments->createHostedCheckout($actor, (int) $matches[1])], 201);
 }
@@ -929,7 +930,7 @@ if (preg_match('#^trips/(\d+)$#', $route, $matches) === 1 && $method === 'GET') 
 }
 
 if ($route === 'bookings' && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     $booking = $bookingService->create($actor, Security::jsonInput());
     Response::success('تم إنشاء طلب الحجز وهو بانتظار تأكيد الإدارة.', ['booking' => $booking], 201);
@@ -963,14 +964,14 @@ if (preg_match('#^bookings/(\d+)/reject$#', $route, $matches) === 1 && $method =
 }
 
 if (preg_match('#^bookings/(\d+)/receipt$#', $route, $matches) === 1 && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     $media = $bookingService->uploadPaymentReceipt($actor, (int) $matches[1], $_FILES['file'] ?? []);
     Response::success('تم حفظ صورة إشعار التحويل.', ['media' => $media]);
 }
 
 if (preg_match('#^bookings/(\d+)/cancel$#', $route, $matches) === 1 && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     $input = Security::jsonInput();
     $booking = $bookingService->cancel($actor, (int) $matches[1], (string) ($input['reason'] ?? 'تم إلغاء الحجز بناءً على طلب المستخدم.'));
@@ -997,7 +998,7 @@ if (preg_match('#^bookings/(\d+)/passengers$#', $route, $matches) === 1 && $meth
 }
 
 if (preg_match('#^bookings/(\d+)/review$#', $route, $matches) === 1 && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     $review = $bookingService->createReview($actor, (int) $matches[1], Security::jsonInput());
     Response::success('تم حفظ تقييمك للرحلة.', ['review' => $review], 201);
@@ -1506,7 +1507,7 @@ if (preg_match('#^booking-requests/(\d+)/adjust-penalty$#', $route, $matches) ==
 }
 
 if ($route === 'booking-requests' && $method === 'POST') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     Response::success('تم تقديم الطلب وهو بانتظار المراجعة.', ['request' => $bookingRequests->create($actor, Security::jsonInput())], 201);
 }
@@ -2394,7 +2395,7 @@ if ($route === 'notifications' && $method === 'GET') {
 }
 
 if (preg_match('#^notifications/(\d+)/read$#', $route, $matches) === 1 && $method === 'PUT') {
-    Security::assertCsrf();
+    Security::assertCsrfOrBearer();
     $actor = $auth->requireUser();
     $statement = $database->pdo()->prepare('UPDATE notifications SET read_at = NOW() WHERE id = :id AND user_id = :user_id');
     $statement->execute(['id' => $matches[1], 'user_id' => $actor['id']]);
