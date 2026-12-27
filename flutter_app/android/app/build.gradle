@@ -1,3 +1,6 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id "com.android.application"
     id "dev.flutter.flutter-gradle-plugin"
@@ -10,6 +13,18 @@ if (localPropertiesFile.exists()) {
         localProperties.load(reader)
     }
 }
+
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
+
+def hasReleaseKeystore = keystorePropertiesFile.exists() &&
+        keystoreProperties["storePassword"] &&
+        keystoreProperties["keyPassword"] &&
+        keystoreProperties["keyAlias"] &&
+        keystoreProperties["storeFile"]
 
 def flutterVersionCode = localProperties.getProperty("flutter.versionCode") ?: "2"
 def flutterVersionName = localProperties.getProperty("flutter.versionName") ?: "1.1.0"
@@ -33,10 +48,25 @@ android {
         multiDexEnabled = true
     }
 
+    signingConfigs {
+        release {
+            if (hasReleaseKeystore) {
+                keyAlias = keystoreProperties["keyAlias"]
+                keyPassword = keystoreProperties["keyPassword"]
+                storeFile = file(keystoreProperties["storeFile"])
+                storePassword = keystoreProperties["storePassword"]
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Configure a real upload keystore via key.properties before Play Store release.
-            signingConfig = signingConfigs.getByName("debug")
+            if (!hasReleaseKeystore) {
+                throw new GradleException(
+                        "Release keystore is missing. Create android/key.properties before building a release."
+                )
+            }
+            signingConfig = signingConfigs.release
             minifyEnabled = false
             shrinkResources = false
         }
