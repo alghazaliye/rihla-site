@@ -6,6 +6,7 @@ import '../../core/security/secure_session_store.dart';
 import '../../domain/models/booking_models.dart';
 import '../../domain/models/config_models.dart';
 import '../../domain/models/core_models.dart';
+import '../../domain/models/visual_layout_models.dart';
 
 /// Unified repository speaking directly to the production PHP API
 /// (`https://hayyansaffer.mihosting.site/api/v1/index.php?route=...`).
@@ -119,6 +120,50 @@ class HayyaRepository {
               .toList(),
         );
       },
+      onFailure: ApiResult.failure,
+    );
+  }
+
+  /// حزمة المزامنة الموحّدة: تجلب الإعدادات + الأقسام + التصاميم المنشورة.
+  ///
+  /// يدعم `since_revision`: عند مطابقته لنسخة الخادم تُعاد استجابة خفيفة
+  /// (`up_to_date = true`) بدون تصاميم، فيُحتفظ بالنسخة المخزّنة.
+  ///
+  /// ملاحظة: لنقل التحديثات فورًا حتى لو لم يُرفع `config_revision` على الخادم،
+  /// يمرّر `force` قيمة 0 لجلب الحزمة الكاملة عند التحديث اليدوي.
+  Future<ApiResult<AppLayoutBundle>> syncAppConfig({
+    int sinceRevision = 0,
+    bool force = false,
+    String? currentVersion,
+  }) async {
+    final res = await api.getRoute(
+      'settings/android-app/sync',
+      query: {
+        'since_revision': force ? 0 : sinceRevision,
+        if (currentVersion != null && currentVersion.isNotEmpty) 'current': currentVersion,
+      },
+    );
+    return res.fold(
+      onSuccess: (data) => ApiResult.success(AppLayoutBundle.fromJson(data)),
+      onFailure: ApiResult.failure,
+    );
+  }
+
+  /// يجلب تصاميم مصمم التطبيق المرئي المنشورة فقط (يتجاهل المسودات).
+  Future<ApiResult<List<VisualLayoutScreen>>> getPublishedLayouts({String? screenKey}) async {
+    final res = await api.getRoute(
+      'settings/android-app/layouts',
+      query: {
+        if (screenKey != null && screenKey.isNotEmpty) 'screen': screenKey,
+      },
+    );
+    return res.fold(
+      onSuccess: (data) => ApiResult.success(
+        _extractList(data, ['items'])
+            .map(VisualLayoutScreen.fromJson)
+            .where((s) => s.screenKey.isNotEmpty)
+            .toList(),
+      ),
       onFailure: ApiResult.failure,
     );
   }
