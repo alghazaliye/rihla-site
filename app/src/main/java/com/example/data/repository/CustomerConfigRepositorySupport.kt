@@ -108,6 +108,115 @@ internal class CustomerConfigRepositorySupport(
         transform = { CustomerExtensionParser.parseHomeElements(it) },
     )
 
+    suspend fun syncAndroidConfig(
+        sinceRevision: Long,
+        currentVersion: String,
+        buildNumber: Int,
+    ): ApiResult<com.example.domain.model.RemoteSyncBundle> = safeRawCall(
+        call = { api.getAndroidAppSync(sinceRevision, currentVersion, buildNumber) },
+        transform = { raw ->
+            val bundle = CustomerExtensionParser.parseSyncBundle(raw)
+            if (!bundle.upToDate) {
+                sessionStorage.saveCachedRemoteConfigJson(raw)
+                sessionStorage.saveCachedConfigRevision(bundle.configRevision)
+                bundle.settings?.let { settings ->
+                    NetworkConfig.applyServerTimeouts(
+                        connectSec = settings.connectTimeoutSeconds,
+                        responseSec = settings.responseTimeoutSeconds,
+                    )
+                    NetworkConfig.applySyncPolicy(
+                        retryMax = settings.retryMaxAttempts,
+                        syncIntervalMin = settings.syncIntervalMinutes,
+                    )
+                    if (settings.trustedApiHosts.isNotEmpty()) {
+                        NetworkConfig.updateTrustedHosts(settings.trustedApiHosts)
+                        sessionStorage.saveTrustedApiHosts(settings.trustedApiHosts.joinToString(","))
+                    }
+                    settings.apiUrlFallback?.takeIf { it.isNotBlank() }?.let { fb ->
+                        NetworkConfig.validateDynamicCandidate(fb)?.let { validFb ->
+                            sessionStorage.saveFallbackApiBaseUrl(validFb)
+                        }
+                    }
+                }
+            }
+            sessionStorage.saveLastSyncAtMs(System.currentTimeMillis())
+            bundle
+        },
+    )
+
+    suspend fun loadCachedRemoteConfig(): com.example.domain.model.RemoteSyncBundle? {
+        val raw = sessionStorage.getCachedRemoteConfigJson() ?: return null
+        return runCatching { CustomerExtensionParser.parseSyncBundle(raw) }.getOrNull()
+    }
+
+    suspend fun getLastSyncAtMs(): Long = sessionStorage.getLastSyncAtMs()
+
+    suspend fun getCachedConfigRevision(): Long = sessionStorage.getCachedConfigRevision()
+
+    suspend fun hydrateDynamicConnection() {
+        val active = sessionStorage.getActiveApiBaseUrl()
+        val lastGood = sessionStorage.getLastKnownGoodApiBaseUrl()
+        val fallback = sessionStorage.getFallbackApiBaseUrl()
+        val hosts = sessionStorage.getTrustedApiHosts()
+            ?.split(',')
+            ?.map { it.trim() }
+            ?.filter { it.isNotBlank() }
+        NetworkConfig.hydrateDynamicConnection(
+            activeUrl = active,
+            lastGoodUrl = lastGood,
+            fallbackUrl = fallback,
+            hosts = hosts,
+        )
+    }
+
+    suspend fun markCurrentBaseUrlHealthy() {
+        val current = NetworkConfig.rawBaseUrl
+        NetworkConfig.markCurrentAsLastKnownGood(current)
+        sessionStorage.saveLastKnownGoodApiBaseUrl(current)
+        sessionStorage.saveActiveApiBaseUrl(current)
+    }
+
+    suspend fun rollbackApiBaseUrl(): String {
+        val safe = NetworkConfig.rollbackToSafeBaseUrl()
+        sessionStorage.saveActiveApiBaseUrl(safe)
+        return safe
+    }
+
+    suspend fun probeAndAdoptCandidateBaseUrl(candidateUrl: String?): Boolean {
+        val validated = NetworkConfig.validateDynamicCandidate(candidateUrl) ?: return false
+        if (validated.equals(NetworkConfig.rawBaseUrl, ignoreCase = true)) {
+            markCurrentBaseUrlHealthy()
+            return true
+        }
+        val probeOk = runCatching {
+            val base = NetworkConfig.normalizedBaseUrlForRetrofit(validated)
+            val healthUrl = "${base}index.php?route=health"
+            val client = okhttp3.OkHttpClient.Builder()
+                .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build()
+            val req = okhttp3.Request.Builder()
+                .url(healthUrl)
+                .get()
+                .header("Accept", "application/json")
+                .build()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                client.newCall(req).execute().use { resp ->
+                    resp.isSuccessful && (resp.body?.string()?.contains("\"success\":true") == true || resp.code == 200)
+                }
+            }
+        }.getOrDefault(false)
+        if (probeOk && NetworkConfig.adoptValidatedBaseUrl(validated)) {
+            NetworkConfig.markCurrentAsLastKnownGood(validated)
+            sessionStorage.saveActiveApiBaseUrl(validated)
+            sessionStorage.saveLastKnownGoodApiBaseUrl(validated)
+            return true
+        }
+        return false
+    }
+
     suspend fun getRegistrationSettings(): ApiResult<RegistrationSettings> = coroutineScope {
         val regDeferred = async {
             safeRawCall(

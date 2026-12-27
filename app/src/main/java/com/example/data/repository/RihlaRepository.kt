@@ -71,6 +71,7 @@ import com.example.domain.model.PassportDocument
 import com.example.domain.model.PassportRulesConfig
 import com.example.domain.model.PaymentChannelOption
 import com.example.domain.model.RegistrationSettings
+import com.example.domain.model.RemoteSyncBundle
 import com.example.domain.model.RouteSummary
 import com.example.domain.model.SavedPassenger
 import com.example.domain.model.SavedPassengerUpsert
@@ -326,6 +327,18 @@ interface RihlaRepository {
     suspend fun getAndroidAppSettings(): ApiResult<AndroidAppSettings> = ApiResult.Success(AndroidAppSettings())
     suspend fun getAndroidAppSections(): ApiResult<List<AppSectionItem>> = ApiResult.Success(emptyList())
     suspend fun getAndroidAppHomeElements(): ApiResult<List<HomeBannerElement>> = ApiResult.Success(emptyList())
+    suspend fun syncAndroidConfig(
+        sinceRevision: Long,
+        currentVersion: String,
+        buildNumber: Int,
+    ): ApiResult<RemoteSyncBundle> = ApiResult.Error(ApiError.UnsupportedEndpoint("غير متاح في الوضع المحلي."))
+    suspend fun loadCachedRemoteConfig(): RemoteSyncBundle? = null
+    suspend fun getLastSyncAtMs(): Long = 0L
+    suspend fun getCachedConfigRevision(): Long = 0L
+    suspend fun hydrateDynamicConnection() {}
+    suspend fun markCurrentBaseUrlHealthy() {}
+    suspend fun rollbackApiBaseUrl(): String = com.example.core.config.NetworkConfig.rawBaseUrl
+    suspend fun probeAndAdoptCandidateBaseUrl(candidateUrl: String?): Boolean = false
     suspend fun getRegistrationSettings(): ApiResult<RegistrationSettings> = ApiResult.Success(RegistrationSettings())
     suspend fun getPassengerFields(
         nationalityCode: String? = null,
@@ -1204,6 +1217,28 @@ class RihlaRepositoryImpl(
 
     override suspend fun getAndroidAppHomeElements(): ApiResult<List<HomeBannerElement>> =
         configSupport.getAndroidAppHomeElements()
+
+    override suspend fun syncAndroidConfig(
+        sinceRevision: Long,
+        currentVersion: String,
+        buildNumber: Int,
+    ): ApiResult<RemoteSyncBundle> = configSupport.syncAndroidConfig(sinceRevision, currentVersion, buildNumber)
+
+    override suspend fun loadCachedRemoteConfig(): RemoteSyncBundle? =
+        configSupport.loadCachedRemoteConfig()
+
+    override suspend fun getLastSyncAtMs(): Long = configSupport.getLastSyncAtMs()
+
+    override suspend fun getCachedConfigRevision(): Long = configSupport.getCachedConfigRevision()
+
+    override suspend fun hydrateDynamicConnection() = configSupport.hydrateDynamicConnection()
+
+    override suspend fun markCurrentBaseUrlHealthy() = configSupport.markCurrentBaseUrlHealthy()
+
+    override suspend fun rollbackApiBaseUrl(): String = configSupport.rollbackApiBaseUrl()
+
+    override suspend fun probeAndAdoptCandidateBaseUrl(candidateUrl: String?): Boolean =
+        configSupport.probeAndAdoptCandidateBaseUrl(candidateUrl)
 
     override suspend fun getRegistrationSettings(): ApiResult<RegistrationSettings> =
         configSupport.getRegistrationSettings()

@@ -17,6 +17,8 @@ import com.example.domain.model.BackendConfigStatus
 import com.example.domain.model.HomeBannerElement
 import com.example.domain.model.LanguageContextInfo
 import com.example.domain.model.PendingBookingDraft
+import com.example.domain.model.RemoteSyncBundle
+import com.example.domain.model.RemoteSyncStatus
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.TimezoneOption
 import com.example.domain.model.TripDisplaySettings
@@ -80,6 +82,18 @@ class RihlaAppViewModel(
     private val _languageContext = MutableStateFlow(LanguageContextInfo())
     val languageContext: StateFlow<LanguageContextInfo> = _languageContext.asStateFlow()
 
+    private val _syncStatus = MutableStateFlow(RemoteSyncStatus.IDLE)
+    val syncStatus: StateFlow<RemoteSyncStatus> = _syncStatus.asStateFlow()
+
+    private val _lastSyncAtMs = MutableStateFlow(0L)
+    val lastSyncAtMs: StateFlow<Long> = _lastSyncAtMs.asStateFlow()
+
+    private val _configRevision = MutableStateFlow(0L)
+    val configRevision: StateFlow<Long> = _configRevision.asStateFlow()
+
+    private val _activeApiHost = MutableStateFlow(NetworkConfig.activeHost())
+    val activeApiHost: StateFlow<String> = _activeApiHost.asStateFlow()
+
     @Volatile
     private var lastRemoteConfigRefreshMs: Long = 0L
 
@@ -115,17 +129,47 @@ class RihlaAppViewModel(
         viewModelScope.launch {
             _sessionState.value = SessionState.Checking
             _splashError.value = null
+
+            // Restore persisted two-tier dynamic URL state & offline cached config immediately
+            repository.hydrateDynamicConnection()
+            _activeApiHost.value = NetworkConfig.activeHost()
+            val cached = repository.loadCachedRemoteConfig()
+            val savedRevision = repository.getCachedConfigRevision()
+            val savedLastSync = repository.getLastSyncAtMs()
+            _configRevision.value = savedRevision
+            _lastSyncAtMs.value = savedLastSync
+            if (cached != null) {
+                applySyncBundle(cached)
+                _syncStatus.value = RemoteSyncStatus.CACHED_OFFLINE
+            }
+
             if (!NetworkConfig.isConfigured) {
                 _sessionState.value = SessionState.Guest
                 return@launch
             }
-            when (val health = repository.checkHealth()) {
+
+            val urlBeforeCheck = NetworkConfig.rawBaseUrl
+            var health = repository.checkHealth()
+            if (health is ApiResult.Error) {
+                // Attempt automatic rollback to last-known-good / fallback / bootstrap URL once
+                val rolledBackUrl = repository.rollbackApiBaseUrl()
+                _activeApiHost.value = NetworkConfig.activeHost()
+                if (!rolledBackUrl.equals(urlBeforeCheck, ignoreCase = true)) {
+                    health = repository.checkHealth()
+                }
+            }
+
+            when (health) {
                 is ApiResult.Error -> {
                     _splashError.value = health.error.userMessage
+                    _syncStatus.value = if (cached != null) RemoteSyncStatus.CACHED_OFFLINE else RemoteSyncStatus.ERROR
                     _sessionState.value = SessionState.Guest
                     return@launch
                 }
-                is ApiResult.Success -> Unit
+                is ApiResult.Success -> {
+                    repository.markCurrentBaseUrlHealthy()
+                    _activeApiHost.value = NetworkConfig.activeHost()
+                }
             }
 
             fetchRemoteConfig()
@@ -147,10 +191,15 @@ class RihlaAppViewModel(
         }
     }
 
-    fun refreshRemoteConfigIfStale(minIntervalMs: Long = 60_000L) {
+    fun refreshRemoteConfigIfStale(minIntervalMs: Long = -1L) {
         if (!NetworkConfig.isConfigured) return
+        val effectiveIntervalMs = if (minIntervalMs >= 0L) {
+            minIntervalMs
+        } else {
+            NetworkConfig.syncIntervalMinutes.coerceIn(1, 1440) * 60_000L
+        }
         val now = System.currentTimeMillis()
-        if (lastRemoteConfigRefreshMs > 0L && (now - lastRemoteConfigRefreshMs) < minIntervalMs) {
+        if (lastRemoteConfigRefreshMs > 0L && (now - lastRemoteConfigRefreshMs) < effectiveIntervalMs) {
             return
         }
         viewModelScope.launch {
@@ -158,8 +207,84 @@ class RihlaAppViewModel(
         }
     }
 
+    private suspend fun applySyncBundle(bundle: RemoteSyncBundle) {
+        if (bundle.configRevision > 0L) {
+            _configRevision.value = maxOf(_configRevision.value, bundle.configRevision)
+        }
+        bundle.settings?.let { settings ->
+            _appSettings.value = settings
+            if (!repository.hasExplicitLanguage()) {
+                val serverLang = settings.defaultLanguage.trim().lowercase()
+                if (serverLang == "ar" || serverLang == "en") {
+                    val target = AppLanguage.fromCode(serverLang)
+                    if (target != language.value) {
+                        repository.setLanguage(target)
+                    }
+                }
+            }
+        }
+        val mergedMaintenance = bundle.maintenanceMode || (bundle.settings?.maintenanceMode == true)
+        val mergedMessage = bundle.maintenanceMessage.ifBlank {
+            bundle.settings?.maintenanceMessage.orEmpty()
+        }
+        _appStatus.value = _appStatus.value.copy(
+            configRevision = if (bundle.configRevision > 0L) bundle.configRevision else _appStatus.value.configRevision,
+            maintenanceMode = mergedMaintenance,
+            maintenanceMessage = mergedMessage,
+            serverTimeUtc = bundle.serverTimeUtc.ifBlank { _appStatus.value.serverTimeUtc },
+            trustedDevicePolicy = bundle.trustedDevicePolicy ?: _appStatus.value.trustedDevicePolicy,
+        )
+        bundle.version?.let { _appVersion.value = it }
+        bundle.sections?.let { list -> _appSections.value = list.sortedBy { it.sortOrder } }
+        bundle.homeElements?.let { list ->
+            _homeElements.value = list.filter { it.isVisible }.sortedBy { it.sortOrder }
+        }
+        bundle.tripDisplay?.let { _tripDisplaySettings.value = it }
+    }
+
     private suspend fun fetchRemoteConfig() {
         lastRemoteConfigRefreshMs = System.currentTimeMillis()
+        val previousStatus = _syncStatus.value
+        _syncStatus.value = RemoteSyncStatus.SYNCING
+
+        val syncRes = repository.syncAndroidConfig(
+            sinceRevision = repository.getCachedConfigRevision(),
+            currentVersion = BuildConfig.VERSION_NAME,
+            buildNumber = BuildConfig.VERSION_CODE,
+        )
+        if (syncRes is ApiResult.Success) {
+            val bundle = syncRes.data
+            if (!bundle.upToDate) {
+                applySyncBundle(bundle)
+                val langCtxRes = repository.getLanguageContext()
+                (langCtxRes as? ApiResult.Success)?.data?.let { ctx ->
+                    _languageContext.value = ctx
+                }
+                val candidateUrl = bundle.settings?.takeIf {
+                    it.activeEnv.equals("production", ignoreCase = true)
+                }?.apiUrlProduction
+                if (!candidateUrl.isNullOrBlank() &&
+                    !candidateUrl.equals(NetworkConfig.rawBaseUrl, ignoreCase = true)
+                ) {
+                    val adopted = repository.probeAndAdoptCandidateBaseUrl(candidateUrl)
+                    if (adopted) {
+                        _activeApiHost.value = NetworkConfig.activeHost()
+                    }
+                }
+            }
+            if (bundle.configRevision > 0L) {
+                _configRevision.value = maxOf(_configRevision.value, bundle.configRevision)
+            }
+            _lastSyncAtMs.value = repository.getLastSyncAtMs().takeIf { it > 0L } ?: System.currentTimeMillis()
+            _syncStatus.value = RemoteSyncStatus.SYNCED
+            return
+        }
+
+        // Graceful fallback for older servers without /settings/android-app/sync
+        fetchRemoteConfigLegacy(previousStatus)
+    }
+
+    private suspend fun fetchRemoteConfigLegacy(previousStatus: RemoteSyncStatus) {
         coroutineScope {
             // Wave 1: critical status & app settings (keeps startup burst gentle for hosting WAF).
             val statusDef = async { repository.getAppStatus() }
@@ -221,6 +346,20 @@ class RihlaAppViewModel(
             }
             (tripDisplayRes as? ApiResult.Success)?.data?.let { td ->
                 _tripDisplaySettings.value = td
+            }
+
+            val anySuccess = loadedSettings != null || loadedStatus != null ||
+                versionRes is ApiResult.Success || sectionsRes is ApiResult.Success ||
+                homeRes is ApiResult.Success
+            if (anySuccess) {
+                _lastSyncAtMs.value = System.currentTimeMillis()
+                _syncStatus.value = RemoteSyncStatus.SYNCED
+            } else {
+                _syncStatus.value = if (previousStatus == RemoteSyncStatus.CACHED_OFFLINE) {
+                    RemoteSyncStatus.CACHED_OFFLINE
+                } else {
+                    RemoteSyncStatus.ERROR
+                }
             }
         }
     }

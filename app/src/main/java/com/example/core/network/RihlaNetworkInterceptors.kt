@@ -97,19 +97,41 @@ class RihlaAuthCsrfInterceptor(
             csrfToken = csrf,
             deviceIdentifier = deviceIdentifier,
         )
-        val connectSec = NetworkConfig.connectTimeoutSeconds.coerceAtLeast(NetworkConfig.CONNECT_TIMEOUT_SECONDS).toInt()
-        val readSec = NetworkConfig.responseTimeoutSeconds.coerceAtLeast(NetworkConfig.READ_TIMEOUT_SECONDS).toInt()
+        val connectSec = NetworkConfig.connectTimeoutSeconds.coerceIn(5L, 120L).toInt()
+        val readSec = NetworkConfig.responseTimeoutSeconds.coerceIn(5L, 300L).toInt()
         val configuredChain = chain
             .withConnectTimeout(connectSec, TimeUnit.SECONDS)
             .withReadTimeout(readSec, TimeUnit.SECONDS)
             .withWriteTimeout(readSec, TimeUnit.SECONDS)
 
         val route = requestUrl.queryParameter("route").orEmpty()
-        val response = try {
-            configuredChain.proceed(built)
-        } catch (t: Throwable) {
-            RihlaNetLog.e("${built.method} $requestUrl failed: ${t::class.java.simpleName}: ${t.message}", t)
-            throw t
+        val maxRetries = if (isSafeForTransientGetRetry(built.method, route)) {
+            NetworkConfig.retryMaxAttempts.coerceIn(0, 3)
+        } else {
+            0
+        }
+        var attempt = 0
+        var response: Response
+        while (true) {
+            try {
+                response = configuredChain.proceed(built)
+                if (attempt < maxRetries && response.code in TRANSIENT_HTTP_CODES) {
+                    response.close()
+                    attempt++
+                    continue
+                }
+                break
+            } catch (io: java.io.IOException) {
+                if (attempt < maxRetries && io !is HostingSecurityChallengeException) {
+                    attempt++
+                    continue
+                }
+                RihlaNetLog.e("${built.method} $requestUrl failed: ${io::class.java.simpleName}: ${io.message}", io)
+                throw io
+            } catch (t: Throwable) {
+                RihlaNetLog.e("${built.method} $requestUrl failed: ${t::class.java.simpleName}: ${t.message}", t)
+                throw t
+            }
         }
         val contentType = response.body?.contentType()
         val isHtmlResponse = contentType?.subtype.equals("html", ignoreCase = true)
@@ -241,6 +263,15 @@ class RihlaAuthCsrfInterceptor(
 
     companion object {
         private val CSRF_BODY_REGEX = Regex(""""csrf_token"\s*:\s*"([^"]+)"""")
+        private val TRANSIENT_HTTP_CODES = setOf(502, 503, 504)
+
+        fun isSafeForTransientGetRetry(method: String, route: String): Boolean {
+            val upper = method.uppercase()
+            if (upper != "GET" && upper != "HEAD") return false
+            val normalizedRoute = route.trim().trimStart('/').lowercase()
+            if (normalizedRoute.startsWith("payments/")) return false
+            return true
+        }
 
         fun isSafeForCsrfRetry(method: String, route: String): Boolean {
             if (method.uppercase() == "GET" || method.uppercase() == "HEAD") return true

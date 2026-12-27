@@ -1,133 +1,84 @@
-# دليل التحكم الإداري (Admin Control Guide)
+# دليل التحكم الإداري في تطبيق Android (Admin Control Guide)
 
-> يوضّح كيف تُدار الإعدادات من لوحة الإدارة الداخلية، وأي صلاحية أو مسار API يقابل كل شاشة.
-> المصادر: `admin/settings.php`، `admin/android_app.php`، `assets/js/app.js`، `assets/js/admin-settings-extra.js`، `assets/js/admin-android-app.js`، و`api/v1/index.php`.
+> يوضّح كيفية إدارة تطبيق **«هيا نسافر»** بالكامل من لوحة الإدارة (`admin/android_app.php`) والإعدادات المرتبطة بها (`admin/settings.php`)، والصلاحيات ومسارات API المقابلة لكل تبويب.
+> المصادر: `admin/android_app.php`، `assets/js/admin-android-app.js`، `includes/AndroidAppSettingsService.php`، `includes/AndroidAppVersionService.php`، و`api/v1/index.php`.
 
 ---
 
-## 1. الصلاحيات الإدارية المستخدمة
+## 1. الصلاحيات الإدارية المستخدمة (RBAC)
 
 | الصلاحية | النطاق |
 | --- | --- |
 | `super_admin` (دور) | تجاوز كل الفحوص |
 | `manage_settings` | صلاحية عامة تجتاز معظم فحوص الإعدادات |
-| `manage_registration_settings` | إعدادات التسجيل |
+| `manage_android_app` | هوية التطبيق، المظهر، الأقسام، عناصر الرئيسية، خريطة المقاعد، سياسات عرض الأسعار |
+| `manage_android_connection` | **الاتصال والمزامنة:** روابط API، قائمة المضيفين الموثوقين، مهلات الاتصال، إعادة المحاولة، وفترة المزامنة + اختبار الاتصال |
+| `manage_app_versions` | الإصدارات، التحديث الإجباري/الاختياري، وسجل الإصدارات التاريخية وبصمات APK |
+| `manage_error_reports` | استعراض وبحث وتحديث حالات سجل أخطاء التطبيق |
+| `manage_registration_settings` | إعدادات التسجيل وسياسة كلمة المرور |
 | `manage_passenger_fields` | حقول المسافرين الديناميكية |
 | `manage_visa_types` | أنواع التأشيرات |
 | `manage_passport_rules` | قواعد رقم الجواز |
 | `manage_ticket_templates` | قوالب التذاكر |
-| `manage_android_app` | إعدادات/أقسام/عناصر تطبيق Android |
-| `manage_android_connection` | اختبار الاتصال بالخادم |
-| `manage_app_versions` | إصدارات التطبيق |
-| `manage_error_reports` | سجل أخطاء التطبيق |
 | `manage_trusted_devices` | الأجهزة الموثوقة |
-| `manage_users` | جلسات/أجهزة المستخدمين وأمن الجلسات |
+| `manage_users` | جلسات المستخدمين وأمن الجلسات |
 
-> كل مسارات كتابة الإدارة تتطلب **جلسة مشرف + CSRF** (`X-CSRF-Token`). مسارات القراءة (GET) قد تعمل بالـ Bearer إن ملك التابع الصلاحية.
-
----
-
-## 2. قسم الإعدادات: الحجوزات وحقول المسافر
-
-**الرابط:** `admin/settings.php?section=bookings`
-
-**تبويبات داخلية:**
-
-| التبويب | الوحدة (JS) | مسارات API المستهلكة | الصلاحية |
-| --- | --- | --- | --- |
-| حقول المسافرين | `passengerFields` | `admin/passenger-fields` (GET/POST/PUT/DELETE)، `/{id}/toggle`، `/reorder` | `manage_passenger_fields` |
-| أنواع التأشيرات | `visaTypes` | `admin/visa-types` (GET/POST/PUT)، `/{id}/toggle` | `manage_visa_types` |
-| قواعد رقم الجواز | `passportRules` | `admin/passport-rules` (GET)، `/general` (PUT)، `/countries/{id}` (PUT/DELETE) | `manage_passport_rules` |
+> **أمن العمليات:** جميع عمليات الكتابة (`POST`/`PUT`/`DELETE`) تتطلب **جلسة مشرف + رمز CSRF** (`X-CSRF-Token`)، وتُسجَّل الفروقات (قبل/بعد + سبب التعديل عند توفره) في جدول `audit_logs` دون أي أسرار.
 
 ---
 
-## 3. قسم الإعدادات: العملاء والأجهزة
+## 2. تبويبات «إدارة تطبيق Android» (`admin/android_app.php`) — 11 تبويبًا
 
-**الرابط:** `admin/settings.php?section=customers`
-
-**تبويبات داخلية:**
-
-| التبويب | الوحدة (JS) | مسارات API المستهلكة | الصلاحية |
-| --- | --- | --- | --- |
-| إعدادات التسجيل | `registration` | `admin/settings/registration` (GET/PUT) | `manage_registration_settings` |
-| الأجهزة الموثوقة والجلسات | `trustedDevices` | `admin/trusted-devices` (GET)، `/policy` (GET)، `/{userId}/{identifier}/untrust` (POST) | `manage_trusted_devices` |
-
-**إعدادات التسجيل (`admin/settings/registration`):** تتحكم في إظهار/إلزام البريد والهاتف والاسم، تفعيل اسم المستخدم، والحد الأدنى لطول كلمة المرور.
-
-**قيود من الخادم:**
-
-- يجب إبقاء البريد أو الهاتف **ظاهراً** على الأقل (وإلا 422).
-- يجب إلزام البريد أو الهاتف على الأقل (وإلا 422).
-- `password_min_length` بين 6 و64.
-
-> ملاحظة: سياسات الجلسات نفسها (mfa/trust_days/... ) تُدار عبر `admin/security/settings` (PUT، يتطلب `manage_users`)، و`admin/trusted-devices/policy` **قراءة فقط**. شاشة الجلسات المتقدمة على `admin/system_setup.php?section=sessions`.
+| # | التبويب | الوظيفة | مسارات API | الصلاحية |
+| --- | --- | --- | --- | --- |
+| 1 | **ملخص التطبيق** (`overview`) | عرض رقم المراجعة `config_revision`، حالة الصيانة، آخر اختبار اتصال، آخر مزامنة عميل، وإحصائيات الأخطاء | `GET admin/android-app/overview` | `manage_android_app` |
+| 2 | **الهوية والمظهر** (`identity`) | اسم التطبيق، الوصف، الشعار، شاشة البداية، الألوان، سياسة الوضع الليلي (`user_choice` / `system` / `force_dark` / `force_light`)، الخط، اتجاه العرض (`auto` / `rtl` / `ltr`)، وبيانات الدعم | `GET/PUT admin/android-app` | `manage_android_app` *(دون حقول الاتصال)* |
+| 3 | **السياسات والأسعار** (`policies`) | إعدادات التسجيل وسياسة كلمة المرور، عناصر عرض الرحلات، إظهار الرسوم/الخصومات/الضرائب، ورابط إعدادات OTP | `admin/settings/registration`، `admin/trip-display-settings`، `PUT admin/android-app` | `manage_registration_settings` / `manage_android_app` |
+| 4 | **الأقسام** (`sections`) | إظهار/إخفاء وترتيب أقسام التطبيق (الرئيسية والقائمة الجانبية) واشتراط الدخول | `admin/android-app/sections` (`GET/POST/PUT/DELETE`، `/reorder`، `/{id}/toggle`) | `manage_android_app` |
+| 5 | **الصفحة الرئيسية** (`home`) | إدارة البانرات والنصوص والروابط السريعة وترتيبها | `admin/android-app/home-elements` (`GET/POST/PUT/DELETE`، `/reorder`، `/{id}/toggle`) | `manage_android_app` |
+| 6 | **خريطة المقاعد** (`seat-map`) | نمط وقالب خريطة المقاعد، الاتجاه، إظهار الأسعار والجنس والأسطورة، وتنسيق ترقيم المقاعد | `GET/PUT admin/android-app` | `manage_android_app` |
+| 7 | **الاتصال والمزامنة** (`connection`) | إدارة روابط API الإنتاجي/الاحتياطي، قائمة المضيفين الموثوقين، مهلات الاتصال (5–120ث / 5–300ث)، عدد إعادة المحاولات (0–3)، فاصل المزامنة (1–1440 د)، واختبار الاتصال الآمن | `GET/PUT admin/android-app`، `POST admin/android-app/test-connection` | **`manage_android_connection`** |
+| 8 | **الإصدارات** (`versions`) | تحديد الإصدار الحالي والحد الأدنى (اسم + `build number`)، نوع التحديث، رابط التحديث، بصمات `apk_sha256` و`apk_signer_sha256`، وإدارة سجل الإصدارات التاريخية وتعطيل أي إصدار | `GET/PUT admin/android-app/versions`، `GET/POST admin/android-app/releases`، `POST .../releases/{id}/toggle` | `manage_app_versions` |
+| 9 | **سجل الإعدادات والتصنيف** (`registry`) | جدول مرجعي قابل للبحث يعرض كل إعداد ومستوى تطبيقه (`فوري` / `بعد إعادة التحميل` / `يتطلب APK جديد` / `حساس بصلاحية خاصة`) | `GET admin/android-app/registry` | `manage_android_app` |
+| 10 | **التغييرات والتراجع** (`history`) | سجل التعديلات قبل/بعد مع إمكانية **التراجع** لأي مراجعة سابقة أو **استعادة الإعدادات الافتراضية** الآمنة | `GET admin/android-app/history`، `POST admin/android-app/rollback`، `POST admin/android-app/reset-defaults` | `manage_android_app` *(أو `manage_android_connection` عند مساس الاتصال)* |
+| 11 | **سجل الأخطاء** (`errors`) | استعراض أخطاء التطبيق مع **بحث نصي** وتصفية حسب الحالة وتحديث الحالة (`new` / `reviewing` / `fixed` / `unreproducible`) | `GET admin/error-reports?search=...`، `/stats`، `PUT /{id}/status` | `manage_error_reports` |
 
 ---
 
-## 4. قسم الإعدادات: قوالب التذاكر
+## 3. إدارة الاتصال الديناميكي الآمن (على مستويين)
 
-**الرابط:** `admin/settings.php?section=ticket`
+1. **المستوى الأول (المدمج داخل التطبيق):** `https://hayyansaffer.mihosting.site/api/v1/` — يُحفظ دائمًا كمضيف موثوق ومرجع أمان أخير لمنع انقطاع التطبيق عن الخدمة.
+2. **المستوى الثاني (الديناميكي من اللوحة):**
+   - أدخل عنوان API الإنتاجي أو الاحتياطي بصيغة **`https://`** فقط في تبويب «الاتصال والمزامنة».
+   - أضف المضيف في قائمة **`trusted_api_hosts`** (يُمنع أي مضيف غير موثوق أو عنوان IP خاص أو `localhost` أو `http://`).
+   - اضغط **اختبار الاتصال** للتحقق من نجاح `health` قبل الحفظ (يفحص الخادم DNS ويحجب SSRF ويعطّل إعادة التوجيه).
+   - عند تطبيق Android: يفحص العنوان الجديد عبر `health` قبل اعتماده، ويحفظ آخر عنوان سليم (`last_known_good`). إذا تعذر الاتصال عند التشغيل، يتراجع تلقائيًا إلى آخر عنوان سليم ثم الاحتياطي ثم العنوان المدمج.
 
-| الوظيفة | مسار API | الصلاحية |
+---
+
+## 4. كيف تعمل المزامنة والتخزين المحلي في التطبيق
+
+- يستدعي التطبيق المسار الموحّد:
+  `GET settings/android-app/sync?since_revision=<REV>&current=<VERSION>&build=<BUILD>`
+- إذا لم تتغير المراجعة (`up_to_date = true`)، يعود الخادم برد خفيف دون إعادة إرسال البيانات.
+- عند تغيّر المراجعة، يحفظ التطبيق الحزمة محليًا ويعرضها فورًا عند الفتح دون اتصال (`CACHED_OFFLINE`) ثم يزامن في الخلفية عند استعادة الشبكة أو عودة التطبيق للواجهة (`ON_RESUME`) وفق `sync_interval_minutes`.
+- إن تعامل التطبيق مع خادم قديم لا يوفر `/sync`، يرجع تلقائيًا إلى المسارات الفردية السابقة بسلاسة.
+
+---
+
+## 5. أقسام الإعدادات المرتبطة في `admin/settings.php`
+
+| القسم | الرابط | مسارات API |
 | --- | --- | --- |
-| عرض القوالب | `admin/ticket-templates` (GET) | `manage_ticket_templates` |
-| إنشاء | `admin/ticket-templates` (POST) | نفسها |
-| تعديل | `admin/ticket-templates/{id}` (PUT) | نفسها |
-| نسخ | `admin/ticket-templates/{id}/duplicate` (POST) | نفسها |
-| تعيين الافتراضي | `admin/ticket-templates/{id}/default` (POST) | نفسها |
-| تبديل التفعيل | `admin/ticket-templates/{id}/toggle` (POST) | نفسها |
-| حذف | `admin/ticket-templates/{id}` (DELETE) | نفسها |
-
-**قنوات القالب (`channel`):** `site` | `app` | `shared`.
-
-**قيود:**
-
-- لا يمكن تعطيل أو حذف **القالب الافتراضي** (422).
-- القالب العام للتطبيق والموقع يُقرأ عبر `settings/ticket-template?channel=app|site` (public)، ويرجّع القالب الفعّال للقناة أو الافتراضي كبديل.
+| الحجوزات وحقول المسافر | `admin/settings.php?section=bookings` | `admin/passenger-fields`، `admin/visa-types`، `admin/passport-rules` |
+| العملاء والأجهزة | `admin/settings.php?section=customers` | `admin/settings/registration`، `admin/trusted-devices`، `admin/security/settings` |
+| قوالب التذاكر | `admin/settings.php?section=ticket` | `admin/ticket-templates` |
 
 ---
 
-## 5. قسم رئيسي: إدارة تطبيق Android
+## 6. سياسة التعديلات والأثر على قاعدة البيانات
 
-**الرابط:** `admin/android_app.php`
-
-**تبويبات داخلية:**
-
-| التبويب | مسارات API | الصلاحية |
-| --- | --- | --- |
-| الهوية والإعدادات | `admin/android-app` (GET/PUT) | `manage_android_app` |
-| الأقسام | `admin/android-app/sections` (GET/POST/PUT/DELETE)، `/reorder`، `/{id}/toggle` | `manage_android_app` |
-| الصفحة الرئيسية | `admin/android-app/home-elements` (GET/POST/PUT/DELETE)، `/reorder`، `/{id}/toggle` | `manage_android_app` |
-| الاتصال بالخادم | `admin/android-app/test-connection` (POST) | `manage_android_connection` |
-| الإصدارات | `admin/android-app/versions` (GET/PUT) | `manage_app_versions` |
-| سجل الأخطاء | `admin/error-reports` (GET)، `/stats` (GET)، `/{id}/status` (PUT) | `manage_error_reports` |
-
-**اختبار الاتصال:** يمنع SSRF عبر **قائمة عناوين موثوقة**؛ عند وجود قائمة ولم يكن المضيف ضمنها → **422 HOST_NOT_TRUSTED**.
-
-**سجل الأخطاء — الحالات:** `new` (جديد) | `reviewing` (قيد المراجعة) | `fixed` (تم الإصلاح) | `unreproducible` (غير قابل لإعادة الإنتاج).
-
----
-
-## 6. جدول مرجعي: إعداد داخلي ← مسار API
-
-| الإعداد الداخلي | المسار الإداري |
-| --- | --- |
-| حقول المسافرين | `admin/passenger-fields` |
-| أنواع التأشيرات | `admin/visa-types` |
-| قواعد الجواز | `admin/passport-rules` |
-| إعدادات التسجيل | `admin/settings/registration` |
-| الأجهزة الموثوقة | `admin/trusted-devices` |
-| قوالب التذاكر | `admin/ticket-templates` |
-| هوية التطبيق/الصيانة | `admin/android-app` |
-| أقسام التطبيق | `admin/android-app/sections` |
-| عناصر الرئيسية | `admin/android-app/home-elements` |
-| إصدارات التطبيق | `admin/android-app/versions` |
-| سجل أخطاء التطبيق | `admin/error-reports` |
-| سياسات الجلسات | `admin/security/settings` |
-
----
-
-## 7. الأثر على قاعدة البيانات (كتابة فقط)
-
-- تُسجَّل كل عمليات الكتابة الإدارية في `audit_logs` (بلا أسرار: لا تُسجَّل توكنات/كلمات مرور/أرقام جواز كاملة).
-- الجداول المتأثرة: `passenger_field_definitions`, `visa_types`, `passport_rules`, `registration_settings`, `ticket_templates`, `android_app_settings`, `android_app_sections`, `android_app_home_elements`, `android_app_versions`, `android_app_error_reports`, `user_devices`, `security_settings`.
+- كل تعديل في `admin/android_app.php` يزيد رقم `config_revision` في `android_app_settings` تلقائيًا.
+- تُحفظ لقطات التعديل قبل/بعد داخل `audit_logs` القائم (دون إنشاء جداول مكررة أو تسجيل أسرار).
+- سجل الإصدارات التاريخية يُحفظ في `android_app_releases`، وتعطيل أي إصدار يمنع تفعيل التحديث الإجباري له فورًا لدى المستخدمين.
+- لا تمس أي شاشة هنا منطق الحسابات المالية أو العمولات أو الأرصدة.

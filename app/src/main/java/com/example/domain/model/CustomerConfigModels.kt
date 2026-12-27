@@ -9,6 +9,7 @@ data class TrustedDevicePolicy(
 )
 
 data class AppStatusInfo(
+    val configRevision: Long = 0L,
     val maintenanceMode: Boolean = false,
     val maintenanceMessage: String = "",
     val appName: String = "",
@@ -33,23 +34,36 @@ enum class AppUpdateType(val apiValue: String) {
 data class AppVersionInfo(
     val updateType: AppUpdateType = AppUpdateType.NONE,
     val latestVersion: String = "",
+    val latestBuildNumber: Int = 0,
     val minSupportedVersion: String = "",
+    val minBuildNumber: Int = 0,
     val updateMessage: String = "",
     val updateUrl: String? = null,
+    val apkSha256: String = "",
+    val apkSignerSha256: String = "",
+    val releaseNotes: String = "",
+    val publishedAt: String? = null,
+    val isDisabled: Boolean = false,
     val forceUpdate: Boolean = false,
 ) {
-    val isForced: Boolean get() = forceUpdate || updateType == AppUpdateType.FORCED
-    val isOptional: Boolean get() = !isForced && updateType == AppUpdateType.OPTIONAL
+    val isForced: Boolean get() = !isDisabled && (forceUpdate || updateType == AppUpdateType.FORCED)
+    val isOptional: Boolean get() = !isDisabled && !isForced && updateType == AppUpdateType.OPTIONAL
 }
 
 data class AndroidAppSettings(
+    val configRevision: Long = 0L,
+    val lastConfigUpdatedAt: String = "",
     val appName: String = "",
+    val appDescription: String = "",
     val logoUrl: String? = null,
     val splashLogoUrl: String? = null,
     val splashImageUrl: String? = null,
     val primaryColorHex: String? = null,
     val secondaryColorHex: String? = null,
     val backgroundColorHex: String? = null,
+    val darkModePolicy: String = "user_choice",
+    val fontFamily: String = "default",
+    val forceDirection: String = "auto",
     val introText: String = "",
     val supportEmail: String = "",
     val supportPhone: String = "",
@@ -60,6 +74,9 @@ data class AndroidAppSettings(
     val allowGuestBrowsing: Boolean = true,
     val pushNotificationsEnabled: Boolean = true,
     val showSupportContact: Boolean = true,
+    val priceShowFees: Boolean = true,
+    val priceShowDiscounts: Boolean = true,
+    val priceShowTaxes: Boolean = false,
     val seatMapStyle: String = "compact",
     val seatMapTemplate: String = "mobile_compact",
     val seatMapOrientation: String = "portrait",
@@ -74,11 +91,44 @@ data class AndroidAppSettings(
     val seatNumberingStart: Int = 1,
     val seatNumberingOrder: String = "row_major",
     val seatNumberingShowRowLabel: Boolean = false,
+    val activeEnv: String = "production",
+    val apiUrlProduction: String? = null,
+    val apiUrlStaging: String? = null,
+    val apiUrlFallback: String? = null,
+    val trustedApiHosts: List<String> = emptyList(),
     val apiVersion: String = "",
     val connectTimeoutSeconds: Int = 20,
     val responseTimeoutSeconds: Int = 30,
+    val retryMaxAttempts: Int = 1,
+    val syncIntervalMinutes: Int = 15,
     val maintenanceMode: Boolean = false,
     val maintenanceMessage: String = "",
+)
+
+enum class RemoteSyncStatus {
+    IDLE,
+    SYNCING,
+    SYNCED,
+    CACHED_OFFLINE,
+    ERROR,
+}
+
+data class RemoteSyncBundle(
+    val configRevision: Long = 0L,
+    val upToDate: Boolean = false,
+    val syncIntervalMinutes: Int = 15,
+    val serverTimeUtc: String = "",
+    val lastConfigUpdatedAt: String = "",
+    val maintenanceMode: Boolean = false,
+    val maintenanceMessage: String = "",
+    val settings: AndroidAppSettings? = null,
+    val version: AppVersionInfo? = null,
+    val sections: List<AppSectionItem>? = null,
+    val homeElements: List<HomeBannerElement>? = null,
+    val registration: RegistrationSettings? = null,
+    val tripDisplay: TripDisplaySettings? = null,
+    val trustedDevicePolicy: TrustedDevicePolicy? = null,
+    val rawJson: String = "",
 )
 
 data class AppSectionItem(

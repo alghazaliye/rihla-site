@@ -2445,10 +2445,27 @@ if ($route === 'settings/android-app/home' && $method === 'GET') {
     Response::success('تم جلب محتوى الصفحة الرئيسية.', ['items' => $androidSections->publicElements()]);
 }
 
-// حالة التطبيق: وضع الصيانة + سياسة الأجهزة الموثوقة + الوقت الحالي للتحقق من اتصال الشبكة.
+// حزمة المزامنة الموحّدة لتطبيق Android مع دعم since_revision لتقليل البيانات المنقولة.
+if ($route === 'settings/android-app/sync' && $method === 'GET') {
+    $sinceRevision = max(0, (int) ($_GET['since_revision'] ?? 0));
+    $currentVersion = preg_replace('/[^0-9.]/', '', (string) ($_GET['current'] ?? $_GET['current_version'] ?? '0.0.0')) ?: '0.0.0';
+    $currentBuild = max(0, (int) ($_GET['build'] ?? $_GET['build_number'] ?? 0));
+    $bundle = $androidSettings->syncBundle($sinceRevision, [
+        'version' => $androidVersions->evaluate($currentVersion, $currentBuild),
+        'sections' => $androidSections->publicSections(),
+        'home_elements' => $androidSections->publicElements(),
+        'registration' => $registrationSettings->publicSettings(),
+        'trip_display' => $tripDisplaySettings->publicPriceBadgeSetting() + $tripDisplaySettings->publicPaymentSettings(),
+        'trusted_device_policy' => $trustedDevices->publicPolicy(),
+    ]);
+    Response::success('تمت مزامنة إعدادات التطبيق.', $bundle);
+}
+
+// حالة التطبيق: وضع الصيانة + رقم النسخة + سياسة الأجهزة الموثوقة + الوقت الحالي للتحقق من اتصال الشبكة.
 if ($route === 'app/status' && $method === 'GET') {
     $settings = $androidSettings->publicSettings();
     Response::success('تم جلب حالة التطبيق.', [
+        'config_revision' => $settings['config_revision'],
         'maintenance_mode' => $settings['maintenance_mode'],
         'maintenance_message' => $settings['maintenance_message'],
         'app_name' => $settings['app_name'],
@@ -2457,10 +2474,11 @@ if ($route === 'app/status' && $method === 'GET') {
     ]);
 }
 
-// فحص إصدار التطبيق: يقارن نسخة التطبيق الحالية مع أحدث إصدار وأقل إصدار مدعوم.
+// فحص إصدار التطبيق: يقارن نسخة التطبيق الحالية ورقم البناء مع أحدث إصدار وأقل إصدار مدعوم.
 if ($route === 'app/version' && $method === 'GET') {
     $current = preg_replace('/[^0-9.]/', '', (string) ($_GET['current'] ?? $_GET['current_version'] ?? '0.0.0')) ?: '0.0.0';
-    Response::success('تم تقييم حالة الإصدار.', ['version' => $androidVersions->evaluate($current)]);
+    $currentBuild = max(0, (int) ($_GET['build'] ?? $_GET['build_number'] ?? 0));
+    Response::success('تم تقييم حالة الإصدار.', ['version' => $androidVersions->evaluate($current, $currentBuild)]);
 }
 
 // استقبال تقارير أخطاء تطبيق Android (مصادقة اختيارية: يربط التقرير بالمستخدم إن كان مسجّلًا).
@@ -2752,6 +2770,39 @@ if ($route === 'admin/android-app/test-connection' && $method === 'POST') {
     Response::success('تم تنفيذ اختبار الاتصال.', ['result' => $androidSettings->testConnection($actor, Security::jsonInput())]);
 }
 
+if ($route === 'admin/android-app/overview' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تم جلب ملخص تطبيق Android.', ['overview' => $androidSettings->getOverview($actor, $androidVersions, $androidErrors)]);
+}
+
+if ($route === 'admin/android-app/registry' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تم جلب سجل الإعدادات والتصنيف.', ['items' => $androidSettings->getRegistry($actor)]);
+}
+
+if ($route === 'admin/android-app/history' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    $limit = max(1, min(100, (int) ($_GET['limit'] ?? 40)));
+    Response::success('تم جلب سجل التغييرات.', ['items' => $androidSettings->getHistory($actor, $limit)]);
+}
+
+if ($route === 'admin/android-app/rollback' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    $input = Security::jsonInput();
+    $logId = (int) ($input['audit_log_id'] ?? $input['log_id'] ?? 0);
+    $reason = (string) ($input['reason'] ?? '');
+    Response::success('تم التراجع إلى النسخة السابقة.', ['settings' => $androidSettings->rollback($actor, $logId, $reason)]);
+}
+
+if ($route === 'admin/android-app/reset-defaults' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    $input = Security::jsonInput();
+    $reason = (string) ($input['reason'] ?? '');
+    Response::success('تمت إعادة ضبط الإعدادات الافتراضية الآمنة.', ['settings' => $androidSettings->resetDefaults($actor, $reason)]);
+}
+
 if ($route === 'admin/android-app/versions' && $method === 'GET') {
     $actor = $auth->requirePermissions(['manage_app_versions']);
     Response::success('تم جلب إصدارات التطبيق.', ['version' => $androidVersions->get($actor)]);
@@ -2761,6 +2812,23 @@ if ($route === 'admin/android-app/versions' && $method === 'PUT') {
     Security::assertCsrf();
     $actor = $auth->requirePermissions(['manage_app_versions']);
     Response::success('تم حفظ إصدارات التطبيق.', ['version' => $androidVersions->update($actor, Security::jsonInput())]);
+}
+
+if ($route === 'admin/android-app/releases' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_app_versions']);
+    Response::success('تم جلب سجل الإصدارات.', $androidVersions->listReleases($actor));
+}
+
+if ($route === 'admin/android-app/releases' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_app_versions']);
+    Response::success('تم تسجيل الإصدار الجديد.', $androidVersions->createRelease($actor, Security::jsonInput()), 201);
+}
+
+if (preg_match('#^admin/android-app/releases/(\d+)/toggle$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_app_versions']);
+    Response::success('تم تحديث حالة الإصدار.', $androidVersions->toggleRelease($actor, (int) $matches[1]));
 }
 
 // ===================== الإدارة: أقسام التطبيق =====================
