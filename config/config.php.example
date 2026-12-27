@@ -1,26 +1,37 @@
 <?php
 declare(strict_types=1);
 
-// Safe template: replace credentials and generate unique encryption keys before deployment.
-return array (
-  'app_name' => 'منصة حجوزات الباصات',
-  'app_url' => 'https://example.com',
-  'environment' => 'local',
-  'timezone' => 'Asia/Aden',
-  'session_name' => 'rihla_local_session',
-  'security' =>
-  array (
-    'encryption_key' => 'REPLACE_BEFORE_DEPLOYMENT',
-  ),
-  'otp_encryption_key' => 'REPLACE_BEFORE_DEPLOYMENT',
-  'booking_hold_minutes' => 30,
-  'database' =>
-  array (
-    'host' => '127.0.0.1',
-    'port' => 3306,
-    'name' => 'rihla',
-    'username' => 'REPLACE_BEFORE_DEPLOYMENT',
-    'password' => 'REPLACE_BEFORE_DEPLOYMENT',
-    'charset' => 'utf8mb4',
-  ),
-);
+/**
+ * إعداد تجريبي لمنصة رِحلة.
+ *
+ * الاستخدام:
+ *   1) انسخ هذا الملف إلى config/config.php.
+ *   2) استبدل جميع القيم التي تبدأ بـ REPLACE_ بقيم محلية.
+ *   3) لا ترفع config/config.php أو أي أسرار إلى GitHub.
+ *
+ * هذا الملف لا يحتوي على بيانات اتصال أو مفاتيح حقيقية.
+ */
+return [
+    'app_name' => 'هيّا نسافر - بيئة اختبار',
+    'app_url' => 'http://127.0.0.1:8081',
+    'environment' => 'local',
+    'timezone' => 'Asia/Riyadh',
+    'session_name' => 'rihla_local_session',
+
+    // أنشئ قيمة عشوائية مختلفة لكل بيئة قبل التشغيل الفعلي.
+    'security' => [
+        'encryption_key' => 'REPLACE_WITH_A_RANDOM_64_CHARACTER_KEY',
+    ],
+    'otp_encryption_key' => 'REPLACE_WITH_A_RANDOM_64_CHARACTER_KEY',
+    'booking_hold_minutes' => 30,
+
+    // استخدم قاعدة اختبار منفصلة، ولا تستخدم بيانات الإنتاج هنا.
+    'database' => [
+        'host' => '127.0.0.1',
+        'port' => 3306,
+        'name' => 'rihla_test',
+        'username' => 'REPLACE_WITH_LOCAL_DATABASE_USER',
+        'password' => 'REPLACE_WITH_LOCAL_DATABASE_PASSWORD',
+        'charset' => 'utf8mb4',
+    ],
+];
