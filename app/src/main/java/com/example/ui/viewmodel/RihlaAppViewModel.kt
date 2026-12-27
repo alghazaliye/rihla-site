@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 sealed interface SessionState {
     data object Checking : SessionState
@@ -96,6 +97,8 @@ class RihlaAppViewModel(
 
     @Volatile
     private var lastRemoteConfigRefreshMs: Long = 0L
+
+    private val syncInFlight = AtomicBoolean(false)
 
     private val _availableTimezones = MutableStateFlow<List<TimezoneOption>>(emptyList())
     val availableTimezones: StateFlow<List<TimezoneOption>> = _availableTimezones.asStateFlow()
@@ -199,9 +202,11 @@ class RihlaAppViewModel(
             NetworkConfig.syncIntervalMinutes.coerceIn(1, 1440) * 60_000L
         }
         val now = System.currentTimeMillis()
+        if (syncInFlight.get()) return
         if (lastRemoteConfigRefreshMs > 0L && (now - lastRemoteConfigRefreshMs) < effectiveIntervalMs) {
             return
         }
+        lastRemoteConfigRefreshMs = now
         viewModelScope.launch {
             fetchRemoteConfig()
         }
@@ -243,45 +248,50 @@ class RihlaAppViewModel(
     }
 
     private suspend fun fetchRemoteConfig() {
-        lastRemoteConfigRefreshMs = System.currentTimeMillis()
-        val previousStatus = _syncStatus.value
-        _syncStatus.value = RemoteSyncStatus.SYNCING
+        if (!syncInFlight.compareAndSet(false, true)) return
+        try {
+            lastRemoteConfigRefreshMs = System.currentTimeMillis()
+            val previousStatus = _syncStatus.value
+            _syncStatus.value = RemoteSyncStatus.SYNCING
 
-        val syncRes = repository.syncAndroidConfig(
-            sinceRevision = repository.getCachedConfigRevision(),
-            currentVersion = BuildConfig.VERSION_NAME,
-            buildNumber = BuildConfig.VERSION_CODE,
-        )
-        if (syncRes is ApiResult.Success) {
-            val bundle = syncRes.data
-            if (!bundle.upToDate) {
-                applySyncBundle(bundle)
-                val langCtxRes = repository.getLanguageContext()
-                (langCtxRes as? ApiResult.Success)?.data?.let { ctx ->
-                    _languageContext.value = ctx
-                }
-                val candidateUrl = bundle.settings?.takeIf {
-                    it.activeEnv.equals("production", ignoreCase = true)
-                }?.apiUrlProduction
-                if (!candidateUrl.isNullOrBlank() &&
-                    !candidateUrl.equals(NetworkConfig.rawBaseUrl, ignoreCase = true)
-                ) {
-                    val adopted = repository.probeAndAdoptCandidateBaseUrl(candidateUrl)
-                    if (adopted) {
-                        _activeApiHost.value = NetworkConfig.activeHost()
+            val syncRes = repository.syncAndroidConfig(
+                sinceRevision = repository.getCachedConfigRevision(),
+                currentVersion = BuildConfig.VERSION_NAME,
+                buildNumber = BuildConfig.VERSION_CODE,
+            )
+            if (syncRes is ApiResult.Success) {
+                val bundle = syncRes.data
+                if (!bundle.upToDate) {
+                    applySyncBundle(bundle)
+                    val langCtxRes = repository.getLanguageContext()
+                    (langCtxRes as? ApiResult.Success)?.data?.let { ctx ->
+                        _languageContext.value = ctx
+                    }
+                    val candidateUrl = bundle.settings?.takeIf {
+                        it.activeEnv.equals("production", ignoreCase = true)
+                    }?.apiUrlProduction
+                    if (!candidateUrl.isNullOrBlank() &&
+                        !candidateUrl.equals(NetworkConfig.rawBaseUrl, ignoreCase = true)
+                    ) {
+                        val adopted = repository.probeAndAdoptCandidateBaseUrl(candidateUrl)
+                        if (adopted) {
+                            _activeApiHost.value = NetworkConfig.activeHost()
+                        }
                     }
                 }
+                if (bundle.configRevision > 0L) {
+                    _configRevision.value = maxOf(_configRevision.value, bundle.configRevision)
+                }
+                _lastSyncAtMs.value = repository.getLastSyncAtMs().takeIf { it > 0L } ?: System.currentTimeMillis()
+                _syncStatus.value = RemoteSyncStatus.SYNCED
+                return
             }
-            if (bundle.configRevision > 0L) {
-                _configRevision.value = maxOf(_configRevision.value, bundle.configRevision)
-            }
-            _lastSyncAtMs.value = repository.getLastSyncAtMs().takeIf { it > 0L } ?: System.currentTimeMillis()
-            _syncStatus.value = RemoteSyncStatus.SYNCED
-            return
-        }
 
-        // Graceful fallback for older servers without /settings/android-app/sync
-        fetchRemoteConfigLegacy(previousStatus)
+            // Graceful fallback for older servers without /settings/android-app/sync
+            fetchRemoteConfigLegacy(previousStatus)
+        } finally {
+            syncInFlight.set(false)
+        }
     }
 
     private suspend fun fetchRemoteConfigLegacy(previousStatus: RemoteSyncStatus) {

@@ -346,6 +346,79 @@ class RemoteControlAndSyncTest {
         assertEquals(RemoteSyncStatus.SYNCED, vm.syncStatus.value)
     }
 
+    @Test
+    fun `parseTripDisplaySettings honors show_price_change_badge from PHP backend`() {
+        val json = """
+            {"success":true,"data":{"settings":{"show_price_change_badge":0,"show_available_seats":0}}}
+        """.trimIndent()
+        val td = CustomerExtensionParser.parseTripDisplaySettings(json)
+        assertFalse(td.showPriceChange)
+        assertFalse(td.showAvailableSeats)
+    }
+
+    @Test
+    fun `hydrateDynamicConnection and rollback never adopt untrusted or legacy or http hosts`() {
+        NetworkConfig.hydrateDynamicConnection(
+            activeUrl = "http://hayyansaffer.mihosting.site/api/v1/",
+            lastGoodUrl = "https://100.88.166.4/api/v1/",
+            fallbackUrl = "https://evil.attacker.example/api/v1/",
+            hosts = listOf("127.0.0.1", "rihla.kesug.com"),
+        )
+        assertEquals(NetworkConfig.DEFAULT_PRODUCTION_BASE_URL, NetworkConfig.rawBaseUrl)
+        assertEquals(NetworkConfig.DEFAULT_PRODUCTION_BASE_URL, NetworkConfig.getLastKnownGoodBaseUrl())
+        assertNull(NetworkConfig.getFallbackBaseUrl())
+        assertEquals(NetworkConfig.DEFAULT_PRODUCTION_BASE_URL, NetworkConfig.rollbackToSafeBaseUrl())
+    }
+
+    @Test
+    fun `refreshRemoteConfigIfStale deduplicates rapid back-to-back calls`() = runTest {
+        val repo = FakeSyncRepository().apply {
+            healthResults.add(ApiResult.Success(true))
+            syncResult = ApiResult.Success(
+                RemoteSyncBundle(configRevision = 12L, settings = AndroidAppSettings(configRevision = 12L)),
+            )
+        }
+        val vm = RihlaAppViewModel(repo)
+        advanceUntilIdle()
+        val callsAfterBootstrap = repo.syncCalls
+
+        vm.refreshRemoteConfigIfStale()
+        vm.refreshRemoteConfigIfStale()
+        advanceUntilIdle()
+        assertEquals(callsAfterBootstrap, repo.syncCalls)
+    }
+
+    @Test
+    fun `offline cached session recovers and syncs newer revision when reconnected`() = runTest {
+        val repo = FakeSyncRepository().apply {
+            cachedBundle = RemoteSyncBundle(
+                configRevision = 3L,
+                settings = AndroidAppSettings(configRevision = 3L, appName = "قديم"),
+            )
+            cachedRevision = 3L
+            healthResults.add(ApiResult.Error(ApiError.NetworkUnavailable("offline")))
+        }
+        val vm = RihlaAppViewModel(repo)
+        advanceUntilIdle()
+        assertEquals(RemoteSyncStatus.CACHED_OFFLINE, vm.syncStatus.value)
+        assertEquals("قديم", vm.appSettings.value.appName)
+
+        // Simulate network returning and server publishing revision 4
+        repo.healthResults.add(ApiResult.Success(true))
+        repo.syncResult = ApiResult.Success(
+            RemoteSyncBundle(
+                configRevision = 4L,
+                settings = AndroidAppSettings(configRevision = 4L, appName = "محدّث"),
+            ),
+        )
+        vm.bootstrapSession()
+        advanceUntilIdle()
+        assertEquals(RemoteSyncStatus.SYNCED, vm.syncStatus.value)
+        assertEquals(4L, vm.configRevision.value)
+        assertEquals("محدّث", vm.appSettings.value.appName)
+        assertNull(vm.splashError.value)
+    }
+
     private class FakeSyncRepository : RihlaRepository {
         override val languageFlow: Flow<AppLanguage> = MutableStateFlow(AppLanguage.ARABIC)
         override val themeModeFlow: Flow<ThemeMode> = MutableStateFlow(ThemeMode.DARK)
@@ -360,6 +433,7 @@ class RemoteControlAndSyncTest {
         var rollbackCalls = 0
         var markHealthyCalls = 0
         var legacySettingsCalls = 0
+        var syncCalls = 0
 
         override suspend fun setLanguage(language: AppLanguage) {}
         override suspend fun setThemeMode(mode: ThemeMode) {}
@@ -376,6 +450,7 @@ class RemoteControlAndSyncTest {
             currentVersion: String,
             buildNumber: Int,
         ): ApiResult<RemoteSyncBundle> {
+            syncCalls++
             val res = syncResult
             if (res is ApiResult.Success && !res.data.upToDate) {
                 cachedRevision = res.data.configRevision

@@ -226,11 +226,13 @@ final class AndroidAppVersionService
             Response::error('جدول سجل الإصدارات غير متاح بعد — نفّذ الترحيل 20261227_22 أولًا.', 'MIGRATION_REQUIRED', 409);
         }
 
-        $versionName = $this->normalizeVersion($input['version_name'] ?? '');
-        $buildNumber = max(1, (int) ($input['build_number'] ?? 0));
-        if ($versionName === '' || $buildNumber < 1) {
-            Response::error('رقم الإصدار ورقم البناء مطلوبان.', 'VALIDATION_ERROR', 422);
+        $rawVersion = trim((string) ($input['version_name'] ?? ''));
+        $rawBuild = (int) ($input['build_number'] ?? 0);
+        if ($rawVersion === '' || preg_replace('/[^0-9.]/', '', $rawVersion) === '' || $rawBuild < 1) {
+            Response::error('رقم الإصدار ورقم البناء (أكبر من 0) مطلوبان.', 'VALIDATION_ERROR', 422);
         }
+        $versionName = $this->normalizeVersion($rawVersion);
+        $buildNumber = $rawBuild;
         $minVersion = $this->normalizeVersion($input['min_supported_version'] ?? '1.0.0');
         if (version_compare($minVersion, $versionName, '>')) {
             $minVersion = $versionName;
@@ -250,36 +252,22 @@ final class AndroidAppVersionService
         $publishedAt = $this->nullableDate($input['published_at'] ?? null) ?? date('Y-m-d H:i:s');
 
         $pdo = $this->database->pdo();
-        $this->database->transaction(function () use ($pdo, $actor, $versionName, $buildNumber, $minVersion, $minBuild, $updateType, $updateUrl, $apkSha, $signerSha, $notes, $publishedAt, $setAsCurrent): void {
-            if ($setAsCurrent === 1) {
-                $pdo->exec('UPDATE android_app_releases SET is_current = 0 WHERE is_current = 1');
-            }
-            $stmt = $pdo->prepare(
-                'INSERT INTO android_app_releases
-                    (version_name, build_number, min_supported_version, min_build_number, update_type, update_url,
-                     apk_sha256, apk_signer_sha256, release_notes, is_disabled, is_current, published_at, created_by)
-                 VALUES
-                    (:version_name, :build_number, :min_supported_version, :min_build_number, :update_type, :update_url,
-                     :apk_sha256, :apk_signer_sha256, :release_notes, 0, :is_current, :published_at, :created_by)'
-            );
-            $stmt->execute([
-                'version_name' => $versionName,
-                'build_number' => $buildNumber,
-                'min_supported_version' => $minVersion,
-                'min_build_number' => $minBuild,
-                'update_type' => $updateType,
-                'update_url' => $updateUrl,
-                'apk_sha256' => $apkSha,
-                'apk_signer_sha256' => $signerSha,
-                'release_notes' => $notes,
-                'is_current' => $setAsCurrent,
-                'published_at' => $publishedAt,
-                'created_by' => (int) ($actor['id'] ?? 0) ?: null,
-            ]);
-            if ($setAsCurrent === 1) {
-                $this->update($actor, [
-                    'latest_version' => $versionName,
-                    'latest_build_number' => $buildNumber,
+        try {
+            $this->database->transaction(function () use ($pdo, $actor, $versionName, $buildNumber, $minVersion, $minBuild, $updateType, $updateUrl, $apkSha, $signerSha, $notes, $publishedAt, $setAsCurrent): void {
+                if ($setAsCurrent === 1) {
+                    $pdo->exec('UPDATE android_app_releases SET is_current = 0 WHERE is_current = 1');
+                }
+                $stmt = $pdo->prepare(
+                    'INSERT INTO android_app_releases
+                        (version_name, build_number, min_supported_version, min_build_number, update_type, update_url,
+                         apk_sha256, apk_signer_sha256, release_notes, is_disabled, is_current, published_at, created_by)
+                     VALUES
+                        (:version_name, :build_number, :min_supported_version, :min_build_number, :update_type, :update_url,
+                         :apk_sha256, :apk_signer_sha256, :release_notes, 0, :is_current, :published_at, :created_by)'
+                );
+                $stmt->execute([
+                    'version_name' => $versionName,
+                    'build_number' => $buildNumber,
                     'min_supported_version' => $minVersion,
                     'min_build_number' => $minBuild,
                     'update_type' => $updateType,
@@ -287,13 +275,34 @@ final class AndroidAppVersionService
                     'apk_sha256' => $apkSha,
                     'apk_signer_sha256' => $signerSha,
                     'release_notes' => $notes,
-                    'update_message' => mb_substr($notes, 0, 600),
+                    'is_current' => $setAsCurrent,
                     'published_at' => $publishedAt,
-                    'is_disabled' => 0,
-                    'reason' => "نشر الإصدار {$versionName} (build {$buildNumber})",
+                    'created_by' => (int) ($actor['id'] ?? 0) ?: null,
                 ]);
+                if ($setAsCurrent === 1) {
+                    $this->update($actor, [
+                        'latest_version' => $versionName,
+                        'latest_build_number' => $buildNumber,
+                        'min_supported_version' => $minVersion,
+                        'min_build_number' => $minBuild,
+                        'update_type' => $updateType,
+                        'update_url' => $updateUrl,
+                        'apk_sha256' => $apkSha,
+                        'apk_signer_sha256' => $signerSha,
+                        'release_notes' => $notes,
+                        'update_message' => mb_substr($notes, 0, 600),
+                        'published_at' => $publishedAt,
+                        'is_disabled' => 0,
+                        'reason' => "نشر الإصدار {$versionName} (build {$buildNumber})",
+                    ]);
+                }
+            });
+        } catch (\PDOException $ex) {
+            if ((string) $ex->getCode() === '23000') {
+                Response::error('يوجد إصدار مسجّل مسبقًا بنفس الاسم ورقم البناء.', 'DUPLICATE_RELEASE', 409);
             }
-        });
+            throw $ex;
+        }
 
         (new AuditLogger($this->database))->log(
             (int) ($actor['id'] ?? 0) ?: null,

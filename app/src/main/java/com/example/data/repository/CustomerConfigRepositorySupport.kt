@@ -204,7 +204,10 @@ internal class CustomerConfigRepositorySupport(
                 .build()
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 client.newCall(req).execute().use { resp ->
-                    resp.isSuccessful && (resp.body?.string()?.contains("\"success\":true") == true || resp.code == 200)
+                    val bodyText = resp.body?.string().orEmpty()
+                    val isJsonSuccess = Regex(""""success"\s*:\s*true""").containsMatchIn(bodyText)
+                    val isHtmlChallenge = bodyText.contains("<html", ignoreCase = true)
+                    resp.isSuccessful && isJsonSuccess && !isHtmlChallenge
                 }
             }
         }.getOrDefault(false)

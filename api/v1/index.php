@@ -2455,7 +2455,7 @@ if ($route === 'settings/android-app/sync' && $method === 'GET') {
         'sections' => $androidSections->publicSections(),
         'home_elements' => $androidSections->publicElements(),
         'registration' => $registrationSettings->publicSettings(),
-        'trip_display' => $tripDisplaySettings->publicPriceBadgeSetting() + $tripDisplaySettings->publicPaymentSettings(),
+        'trip_display' => $tripDisplaySettings->publicDisplaySettings(),
         'trusted_device_policy' => $trustedDevices->publicPolicy(),
     ]);
     Response::success('تمت مزامنة إعدادات التطبيق.', $bundle);

@@ -819,7 +819,7 @@ object CustomerExtensionParser {
             showCompanyRating = asBool(s["show_company_rating"] ?: s["show_rating"], true),
             showAmenities = asBool(s["show_amenities"] ?: s["show_bus_features"], true),
             showAvailableSeats = asBool(s["show_available_seats"], true),
-            showPriceChange = asBool(s["show_price_change"] ?: s["show_previous_price"], true),
+            showPriceChange = asBool(s["show_price_change"] ?: s["show_previous_price"] ?: s["show_price_change_badge"], true),
             showStationNames = asBool(s["show_station_names"] ?: s["show_stations"], false),
         )
     }

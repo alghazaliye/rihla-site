@@ -3,16 +3,16 @@
 > **تاريخ التقرير:** 2026-12-27  
 > **الخادم الإنتاجي المعتمد:** `https://hayyansaffer.mihosting.site/api/v1/` (`index.php?route=...`)  
 > **معرّف تطبيق Android:** `com.aistudio.rihla.v2k9mx` (الإصدار `1.1` / `versionCode = 2`)  
-> **الحالة:** تم تنفيذ التعديلات الفعلية وبناء تطبيق Android واجتياز 83/83 من اختبارات JVM، مع توثيق القيود البيئية غير المنفَّذة بصراحة كاملة أدناه.
+> **الحالة:** تم استكمال التدقيق الفعلي وإصلاح 7 عيوب حقيقية في PHP/JS/Android وبناء تطبيق Android واجتياز **87/87** اختبار JVM و**15/15** فحص JS + محاكاة DOM لجميع التبويبات الـ 11، مع توثيق القيود البيئية غير المنفَّذة بصراحة كاملة أدناه. (انظر أيضًا تقرير الإغلاق: `ANDROID_CLOSURE_REPORT_AR.md`).
 
 ---
 
 ## أ. ملخص تنفيذي
 تم ترقية منظومة «هيا نسافر» لتصبح لوحة **إدارة تطبيق Android** (`admin/android_app.php`) مركز التحكم الفعلي عن بُعد في التطبيق عبر ثلاثة محاور متكاملة دون إعادة بناء من الصفر ودون لمس المنطق المالي أو `/flutter_app/`:
 
-1. **قاعدة البيانات والترحيل الآمن:** إضافة ترحيل إضافي (Additive & Idempotent) مع ملف تراجع (Rollback) خاص به لتوسيع جدولي `android_app_settings` و`android_app_versions` وإضافة جدول `android_app_releases` لتاريخ الإصدارات فقط (مع إعادة استخدام `audit_logs` القائم).
-2. **الواجهات الخلفية ولوحة الإدارة:** ترقية `AndroidAppSettingsService.php` و`AndroidAppVersionService.php` و`AndroidErrorReportService.php` و`api/v1/index.php` بإضافة حزمة المزامنة المرقّمة `GET settings/android-app/sync`، والتحقق من SSRF لروابط الاتصال، ونظام التصنيف والتراجع عن التغييرات، وترقية `assets/js/admin-android-app.js` إلى 11 تبويبًا عربيًا متكاملًا مع صلاحيات RBAC دقيقة.
-3. **تطبيق Android (Kotlin / Jetpack Compose):** تطبيق نظام الاتصال الديناميكي الآمن على مستويين (Tier 1 المدمج الموثوق + Tier 2 الديناميكي المفحوص بقائمة مضيفين موثوقين وحجب العناوين الخاصة مع التراجع التلقائي)، وإزالة قيد الـ 30 ثانية القسري عن مهلات الاتصال، وإضافة إعادة المحاولة المحدودة لطلبات `GET/HEAD` الآمنة فقط، وتفعيل المزامنة المرقّمة والتخزين المحلي المستمر للعمل دون اتصال، واحترام سياسات `dark_mode_policy` و`force_direction` القادمة من الخادم.
+1. **قاعدة البيانات والترحيل الآمن:** إضافة ترحيل إضافي (MariaDB 10.2.1+/10.4+ باستخدام `ADD COLUMN IF NOT EXISTS`) مع ملف تراجع (Rollback) متطابق 1-إلى-1 (24 عمودًا + جدول `android_app_releases`).
+2. **الواجهات الخلفية ولوحة الإدارة:** ترقية `AndroidAppSettingsService.php` و`AndroidAppVersionService.php` و`AndroidErrorReportService.php` و`TripDisplaySettingsService.php` و`api/v1/index.php` بإضافة حزمة المزامنة المرقّمة `GET settings/android-app/sync` (مع `publicDisplaySettings()` دون تسريب التكلفة أو العمولة)، وسد ثغرات SSRF/RBAC (بما فيها `DNS_AAAA` و`api_url_development` و`resetDefaults`، واستبدال `:q` المكرر بـ `:q1..:q5`)، وترقية `assets/js/admin-android-app.js` إلى 11 تبويبًا عربيًا محميًا من XSS مع معالجة `null -> '—'` في سجل الإعدادات.
+3. **تطبيق Android (Kotlin / Jetpack Compose):** تطبيق نظام الاتصال الديناميكي الآمن على مستويين، وتشديد فحص `health` لرفض استجابات HTML/البوابات الأسرية، ومنع تزامن المزامنة المكرر عبر `AtomicBoolean` (`syncInFlight`)، ودعم `show_price_change_badge` في مسار التوافق القديم، واحترام سياسات `dark_mode_policy` و`force_direction` القادمة من الخادم.
 
 ---
 
@@ -23,16 +23,15 @@
 - `/database/migrations/20261227_22_android_remote_control_sync_rollback.sql`
 
 ### 2. الخادم الخلفي وAPI (PHP 8.2)
-- `/includes/AndroidAppSettingsService.php` — تفعيل `config_revision`، حزمة `syncBundle()`، الحماية ضد SSRF (HTTPS فقط + قائمة `trusted_api_hosts` + حجب IP خاص/محلي + تعطيل إعادة التوجيه)، تسجيل الفروقات قبل/بعد مع `_reason` في `audit_logs`، دوال `getOverview` و`getHistory` و`rollback` و`resetDefaults` و`getRegistry`، وفحص صلاحية `manage_android_connection` لأعمدة الاتصال فقط.
-- `/includes/AndroidAppVersionService.php` — دعم أرقام البناء (`latest_build_number` / `min_build_number`)، بصمات `apk_sha256` و`apk_signer_sha256`، ملاحظات الإصدار، التعطيل (`is_disabled`)، إدارة سجل الإصدارات (`listReleases` / `createRelease` / `toggleRelease`)، وفحص HTTPS لـ `update_url`.
-- `/includes/AndroidErrorReportService.php` — إضافة فلتر البحث المهيّأ (`LIKE` بمعاملات مربوطة) في `list()`.
-- `/api/v1/index.php` — إضافة المسارات:
-  - عام: `GET settings/android-app/sync` (يدعم `since_revision`، `current`، `build`)، وإرجاع `config_revision` في `GET app/status`، ودعم `build` في `GET app/version`.
-  - إداري (جلسة مشرف + CSRF للكتابة + RBAC): `GET admin/android-app/overview`، `GET admin/android-app/registry`، `GET admin/android-app/history`، `POST admin/android-app/rollback`، `POST admin/android-app/reset-defaults`، `GET admin/android-app/releases`، `POST admin/android-app/releases`، `POST admin/android-app/releases/{id}/toggle`.
+- `/includes/AndroidAppSettingsService.php` — تفعيل `config_revision`، حزمة `syncBundle()`، الحماية ضد SSRF (HTTPS إلزامي على جميع حقول URL الأربعة بما فيها `api_url_development` + `isBlockedOrPrivateHostLiteral()` + فحص IPv6 `DNS_AAAA` + رفض المضيفين المحليين والقدامى في `normalizeHosts()` مع الإبقاء دائمًا على `hayyansaffer.mihosting.site` + تعطيل إعادة التوجيه)، استبعاد `CONNECTION_COLUMNS` من `resetDefaults()` لحماية RBAC، وتسجيل الفروقات قبل/بعد مع `_reason` في `audit_logs`.
+- `/includes/AndroidAppVersionService.php` — دعم أرقام البناء (`latest_build_number` / `min_build_number`)، بصمات `apk_sha256` و`apk_signer_sha256`، ملاحظات الإصدار، التعطيل (`is_disabled`)، التحقق من المدخلات الخام في `createRelease()` قبل التطبيع ومعالجة `SQLSTATE 23000` بإرجاع `409 DUPLICATE_RELEASE` بدل 500، وفحص HTTPS لـ `update_url`.
+- `/includes/AndroidErrorReportService.php` — فلتر البحث المهيّأ بمعاملات فريدة `:q1..:q5` (بدل تكرار `:q` الذي يكسر MariaDB مع `ATTR_EMULATE_PREPARES=false`).
+- `/includes/TripDisplaySettingsService.php` — إضافة `publicDisplaySettings()` لإرجاع الحقول العامة فقط (`show_available_seats`, `show_bookings_button`, `show_price_change_badge`, `allow_agent_payment`, `allow_company_payment`, `allow_bank_transfer`) مع استبعاد التكلفة والعمولة صراحةً.
+- `/api/v1/index.php` — إضافة المسارات العامة والإدارية المحمية بـ CSRF وRBAC، وربط `trip_display` في `settings/android-app/sync` بدالة `publicDisplaySettings()`.
 
 ### 3. لوحة إدارة التطبيق (JavaScript / Layout)
-- `/assets/js/admin-android-app.js` — 11 تبويبًا عربيًا (RTL) محمية ضد XSS عبر `esc()`: ملخص التطبيق، الهوية والمظهر، السياسات والأسعار، الأقسام، الصفحة الرئيسية، خريطة المقاعد، الاتصال والمزامنة، الإصدارات وسجلها التاريخي، سجل الإعدادات والتصنيف القابل للبحث، التغييرات والتراجع واستعادة الافتراضيات، وسجل الأخطاء مع البحث.
-- `/admin/_layout.php` — تحديث معامل الكسر المؤقت إلى `admin-android-app.js?v=20261227-01`.
+- `/assets/js/admin-android-app.js` — 11 تبويبًا عربيًا (RTL) محمية ضد XSS عبر `esc()`، مع إصلاح عرض القيم `null` في جدول السجل (`loadRegistry`) لتظهر `—` بدل `null`.
+- `/admin/_layout.php` — تحميل `admin-android-app.js?v=20261227-01` للصفحة `android_app` المحمية بصلاحية `manage_android_app`.
 
 ### 4. تطبيق Android (Kotlin + Jetpack Compose)
 - `/app/src/main/java/com/example/core/config/NetworkConfig.kt`
@@ -48,10 +47,11 @@
 - `/app/src/main/java/com/example/MainActivity.kt`
 
 ### 5. الاختبارات والتوثيق
-- `/app/src/test/java/com/example/RemoteControlAndSyncTest.kt` (جديد — 11 اختبارًا)
+- `/app/src/test/java/com/example/RemoteControlAndSyncTest.kt` (موسَّع إلى **15** اختبارًا — تغطي إضافةً إلى السابق: `show_price_change_badge`، حماية `hydrateDynamicConnection`/`rollback`، إزالة تكرار `refreshRemoteConfigIfStale`، والتعافي من الكاش دون اتصال)
 - `/app/src/test/java/com/example/CustomerApiExtensionsTest.kt` (تحديث توقع مهلة الاتصال بعد إزالة أرضية 30 ثانية)
 - `/docs/android-api-integration/ANDROID_ADMIN_CONTROL_GUIDE.md` (محدَّث)
 - `/docs/android-api-integration/ANDROID_ADMIN_INTEGRATION_REPORT_AR.md` (هذا التقرير)
+- `/docs/android-api-integration/ANDROID_CLOSURE_REPORT_AR.md` (تقرير الإغلاق النهائي)
 
 ---
 
@@ -69,22 +69,24 @@
 | البند | الأداة / الطريقة | النتيجة | ملاحظة |
 | --- | --- | --- | --- |
 | بناء تطبيق Android كاملًا | `compile_applet` | **ناجح** | `Build succeeded - the applet is compiled` |
-| اختبارات JVM الجديدة (`RemoteControlAndSyncTest`) | `./gradlew :app:testDebugUnitTest` | **ناجح (11/11)** | تغطي التحقق من URL الديناميكي، التراجع، المهلات، إعادة المحاولة، `parseSyncBundle`، `Theme`، والكاش دون اتصال |
-| جميع اختبارات JVM النقية (7 أصناف) | `./gradlew :app:testDebugUnitTest --tests ...` | **ناجح (83/83)** | صفر أخطاء، صفر إخفاقات، صفر تخطي |
-| فحص بنية JS (`assets/js/admin-android-app.js`) | `node --check` | **ناجح** | `JS_SYNTAX_OK` |
-| فحص توازن الأقواس والاستعلامات (PHP) | سكريبت تدقيق ثابت `python3` | **ناجح** | فُحصت 4 ملفات PHP دون اختلال أقواس أو استدعاءات `var_dump`/`print_r` |
-| فحص العناوين القديمة في المشروع | `grep` | **ناجح** | التواجد الوحيد داخل قائمة الحظر `legacyOrBlockedHosts` في `NetworkConfig.kt` |
-| `ExampleRobolectricTest` | Gradle Robolectric | **غير منفَّذ (قيد شبكة)** | حاوية البناء لا تملك اتصال إنترنت لتنزيل `android-all` لـ SDK 36 من Maven Central |
-| `php -l` على ملفات PHP | غير متاح | **لم يُنفَّذ** | أداة `php` CLI غير مثبتة في هذه البيئة |
-| تشغيل ترحيل MariaDB واختبارات API الحية | غير متاح | **لم يُنفَّذ** | لا يوجد اتصال مباشر بخادم MariaDB أو PHP حي داخل البيئة |
-| أوامر Git (branch / commit / push) | `git` | **لم يُنفَّذ** | المجلد الحالي ليس مستودع Git (`fatal: not a git repository`) |
+| اختبارات JVM الجديدة (`RemoteControlAndSyncTest`) | `./gradlew :app:testDebugUnitTest` | **ناجح (15/15)** | تغطي التحقق من URL، التراجع، المهلات، إعادة المحاولة، `parseSyncBundle`، `show_price_change_badge`، `Theme`، إزالة التكرار، والكاش دون اتصال |
+| جميع اختبارات JVM النقية (7 أصناف) | `./gradlew :app:testDebugUnitTest --tests ...` | **ناجح (87/87)** | صفر أخطاء، صفر إخفاقات، صفر تخطي |
+| فحص بنية جميع ملفات JS (15 ملفًا) | `node --check` (Node v22.24.0) | **ناجح (15/15)** | بما فيها `assets/js/admin-android-app.js` |
+| اختبار تشغيل DOM للتبويبات الـ 11 وXSS و`null -> '—'` | Node.js `vm` harness | **ناجح (11/11)** | تحميل 12 مسار GET فعلي وتحييد `<script>`/`<img onerror>`/`<svg onload>` |
+| تدقيق توازن PHP (`tokenizer`) وفحص تكرار `:q` | سكريبت `python3` | **ناجح (5/5)** | `BALANCED OK` و`prepare_dups=[]` و`debug=[]` |
+| تدقيق تماثل الترحيل والتراجع | سكريبت `python3` | **ناجح (ساكنًا)** | 24 عمودًا وجدول `android_app_releases` بتماثل 1-إلى-1؛ يعتمد صيغة MariaDB 10.2.1+ (`ADD COLUMN IF NOT EXISTS`) |
+| فحص العناوين القديمة في الكود النشط | `grep` | **ناجح** | لا توجد إلا في قوائم الحظر (`NetworkConfig.kt`, `build.gradle.kts`, `AndroidAppSettingsService.php`) والاختبارات وملفات الأرشيف/النسخ الاحتياطية القديمة |
+| `ExampleRobolectricTest` | Gradle Robolectric | **فاشل (قيد شبكة بيئي)** | `MavenArtifactFetcher.java:129` -> `IOException` لعدم توفر إنترنت لتنزيل حزمة SDK 36 |
+| `php -l` على ملفات PHP الـ 5 | غير متاح | **متعذّر بيئيًا** | أداة `php` CLI غير مثبتة في هذه البيئة |
+| تشغيل ترحيل MariaDB واختبارات API الحية | غير متاح | **غير منفَّذ** | لا يوجد خادم `mysql`/`mariadb` أو اتصال حي داخل البيئة |
+| أوامر Git (branch / commit / push) | `git` | **متعذّر بيئيًا** | المجلد الحالي ليس مستودع Git (`fatal: not a git repository`) |
 
-### تفاصيل نتائج اختبارات JVM (83/83)
+### تفاصيل نتائج اختبارات JVM (87/87)
 - `CustomerApiExtensionsTest`: 22 نجاح / 0 فشل
 - `RihlaDomainAndMappingTest`: 17 نجاح / 0 فشل
 - `RihlaViewModelsTest`: 15 نجاح / 0 فشل
+- `RemoteControlAndSyncTest`: 15 نجاح / 0 فشل
 - `RihlaApiContractTest`: 13 نجاح / 0 فشل
-- `RemoteControlAndSyncTest`: 11 نجاح / 0 فشل
 - `HybridRihlaRepositoryTest`: 4 نجاح / 0 فشل
 - `ExampleUnitTest`: 1 نجاح / 0 فشل
 
@@ -97,6 +99,7 @@
    php -l includes/AndroidAppSettingsService.php
    php -l includes/AndroidAppVersionService.php
    php -l includes/AndroidErrorReportService.php
+   php -l includes/TripDisplaySettingsService.php
    php -l api/v1/index.php
    ```
 3. تنفيذ الترحيل الإضافي على قاعدة بيانات اختبار أولًا ثم الإنتاج:
@@ -132,11 +135,11 @@
 
 ## ح. القيود البيئية (شفافية كاملة)
 - **Git:** بيئة العمل الحالية ليست مستودع Git؛ لذا لم يتم إنشاء فرع أو commit أو push.
-- **PHP CLI:** غير مثبت، لذا تم الاكتفاء بتدقيق توازن الأقواس والاستعلامات عبر Python بدل `php -l`.
-- **MariaDB / الاستضافة الحية:** لم تُنفَّذ الترحيلات أو طلبات الشبكة الحية على قاعدة البيانات الإنتاجية.
-- **Robolectric SDK 36:** يتعذر تنزيل الاعتماد الخارجي في بيئة غير متصلة بالإنترنت؛ لذا اختُبرت جميع وحدات المنطق في JVM النقية بنجاح كامل (83/83).
+- **PHP CLI:** غير مثبت، لذا تم الاكتفاء بتدقيق توازن PHP (`tokenizer`) والاستعلامات عبر Python بدل `php -l`.
+- **MariaDB / الاستضافة الحية:** لم تُنفَّذ الترحيلات أو طلبات الشبكة الحية على قاعدة البيانات الإنتاجية. (تنبيه مهم: الترحيل يستخدم صيغة **MariaDB 10.2.1+ / 10.4+** `ADD COLUMN IF NOT EXISTS` ولا يعمل على MySQL 8.0 القياسي).
+- **Robolectric SDK 36:** يتعذر تنزيل الاعتماد الخارجي في بيئة غير متصلة بالإنترنت؛ لذا اختُبرت جميع وحدات المنطق في JVM النقية بنجاح كامل (**87/87**) وأُبقي على `ExampleRobolectricTest.kt` دون حذف.
 
 ---
 
 ## ط. حالة التسليم
-التعديلات البرمجية جاهزة ومبنية (`compile_applet` ناجح و83/83 اختبار JVM ناجحة و`JS_SYNTAX_OK`)، وبانتظار تنفيذ `php -l` والترحيل على بيئة Staging متصلة بـ MariaDB ثم اعتماد النشر اليدوي.
+التعديلات البرمجية جاهزة ومبنية (`compile_applet` ناجح و**87/87** اختبار JVM ناجحة و**15/15** `node --check` ناجحة و11/11 تبويب DOM ناجحة)، وبانتظار تنفيذ `php -l` على الملفات الـ 5 وتطبيق الترحيل على بيئة **Staging (MariaDB)** ثم اعتماد النشر اليدوي. التفاصيل الكاملة في `/docs/android-api-integration/ANDROID_CLOSURE_REPORT_AR.md`.

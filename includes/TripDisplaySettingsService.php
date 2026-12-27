@@ -38,6 +38,20 @@ final class TripDisplaySettingsService
         ];
     }
 
+    /** @return array<string, int> Public non-sensitive display & payment flags (excludes company cost & agent commission). */
+    public function publicDisplaySettings(): array
+    {
+        $row = $this->row();
+        return [
+            'show_available_seats' => (int) ($row['show_available_seats'] ?? 1),
+            'show_bookings_button' => (int) ($row['show_bookings_button'] ?? 1),
+            'show_price_change_badge' => (int) ($row['show_price_change_badge'] ?? 0),
+            'allow_agent_payment' => (int) ($row['allow_agent_payment'] ?? 1),
+            'allow_company_payment' => (int) ($row['allow_company_payment'] ?? 1),
+            'allow_bank_transfer' => (int) ($row['allow_bank_transfer'] ?? 1),
+        ];
+    }
+
     /** @return array<string, int> */
     public function update(array $actor, array $input): array
     {

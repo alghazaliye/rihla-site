@@ -265,12 +265,13 @@ final class AndroidAppSettingsService
         return $this->present($this->row());
     }
 
-    /** إعادة ضبط الإعدادات البصرية والسلوكية الآمنة للقيم الافتراضية دون مسح روابط API أو المضيفين الموثوقين. */
+    /** إعادة ضبط الإعدادات البصرية والسلوكية الآمنة للقيم الافتراضية دون مساس روابط API أو مهلات الاتصال أو النطاقات الموثوقة. */
     public function resetDefaults(array $actor, string $reason = ''): array
     {
         $this->assertManage($actor);
         $existing = $this->row();
-        $merged = array_merge($existing, self::SAFE_DEFAULTS);
+        $visualDefaults = array_diff_key(self::SAFE_DEFAULTS, array_flip(self::CONNECTION_COLUMNS));
+        $merged = array_merge($existing, $visualDefaults);
         $data = $this->buildValidatedData($merged, $existing);
         $this->persistData($data, (int) ($actor['id'] ?? 0));
 
@@ -749,25 +750,59 @@ final class AndroidAppSettingsService
         return $defaults;
     }
 
-    private function isPublicResolvableHost(string $host): bool
+    private function isBlockedOrPrivateHostLiteral(string $host): bool
     {
         $host = strtolower(trim($host, "[] \t\n\r\0\x0B"));
         if ($host === '' || $host === 'localhost' || str_ends_with($host, '.local') || str_ends_with($host, '.internal')) {
+            return true;
+        }
+        $legacy = ['100.88.166.4', '10.0.2.2', 'rihla.kesug.com', '0.0.0.0', '::1', 'your_domain'];
+        foreach ($legacy as $blocked) {
+            if ($host === $blocked || str_contains($host, $blocked)) {
+                return true;
+            }
+        }
+        if (str_contains($host, ':8081')) {
+            return true;
+        }
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
+        }
+        return false;
+    }
+
+    private function isPublicResolvableHost(string $host): bool
+    {
+        $host = strtolower(trim($host, "[] \t\n\r\0\x0B"));
+        if ($this->isBlockedOrPrivateHostLiteral($host)) {
             return false;
         }
         if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
             return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
         }
+        $resolvedAny = false;
         $records = @gethostbynamel($host);
-        if (!is_array($records) || $records === []) {
-            return false;
-        }
-        foreach ($records as $ip) {
-            if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
-                return false;
+        if (is_array($records) && $records !== []) {
+            $resolvedAny = true;
+            foreach ($records as $ip) {
+                if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+                    return false;
+                }
             }
         }
-        return true;
+        if (function_exists('dns_get_record') && defined('DNS_AAAA')) {
+            $aaaa = @dns_get_record($host, DNS_AAAA);
+            if (is_array($aaaa) && $aaaa !== []) {
+                $resolvedAny = true;
+                foreach ($aaaa as $rec) {
+                    $ipv6 = (string) ($rec['ipv6'] ?? '');
+                    if ($ipv6 !== '' && filter_var($ipv6, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return $resolvedAny;
     }
 
     /** @param array<string, mixed> $row @return array<string, mixed> */
@@ -836,15 +871,24 @@ final class AndroidAppSettingsService
         $prodUrl = $this->strictHttpsUrl($input['api_url_production'] ?? $existing['api_url_production'] ?? '');
         $stagingUrl = $this->strictHttpsUrl($input['api_url_staging'] ?? $existing['api_url_staging'] ?? '');
         $fallbackUrl = $this->strictHttpsUrl($input['api_url_fallback'] ?? $existing['api_url_fallback'] ?? '');
+        $devUrl = $this->strictHttpsUrl($input['api_url_development'] ?? $existing['api_url_development'] ?? '');
 
-        if (array_key_exists('api_url_production', $input) && trim((string) $input['api_url_production']) !== '' && $prodUrl === '') {
-            Response::error('عنوان API الإنتاجي يجب أن يبدأ بـ https:// ويكون رابطًا صالحًا.', 'VALIDATION_ERROR', 422);
-        }
-        if (array_key_exists('api_url_staging', $input) && trim((string) $input['api_url_staging']) !== '' && $stagingUrl === '') {
-            Response::error('عنوان API التجريبي يجب أن يبدأ بـ https:// ويكون رابطًا صالحًا.', 'VALIDATION_ERROR', 422);
-        }
-        if (array_key_exists('api_url_fallback', $input) && trim((string) $input['api_url_fallback']) !== '' && $fallbackUrl === '') {
-            Response::error('عنوان API البديل يجب أن يبدأ بـ https:// ويكون رابطًا صالحًا.', 'VALIDATION_ERROR', 422);
+        $urlChecks = [
+            ['api_url_production', $prodUrl, 'عنوان API الإنتاجي'],
+            ['api_url_staging', $stagingUrl, 'عنوان API التجريبي'],
+            ['api_url_fallback', $fallbackUrl, 'عنوان API البديل'],
+            ['api_url_development', $devUrl, 'عنوان API التطويري'],
+        ];
+        foreach ($urlChecks as [$key, $validatedUrl, $label]) {
+            if (array_key_exists($key, $input) && trim((string) $input[$key]) !== '') {
+                if ($validatedUrl === '') {
+                    Response::error("{$label} يجب أن يبدأ بـ https:// ويكون رابطًا صالحًا.", 'VALIDATION_ERROR', 422);
+                }
+                $uHost = strtolower((string) (parse_url($validatedUrl, PHP_URL_HOST) ?? ''));
+                if ($this->isBlockedOrPrivateHostLiteral($uHost)) {
+                    Response::error("{$label} مرفوض أمنيًا لأنه عنوان محلي أو خاص أو قديم.", 'SSRF_BLOCKED', 422);
+                }
+            }
         }
 
         $data = [
@@ -887,7 +931,7 @@ final class AndroidAppSettingsService
             'seat_numbering_order' => $this->seatNumberingOrder($input['seat_numbering_order'] ?? $existing['seat_numbering_order'] ?? 'row_major'),
             'seat_numbering_show_row_label' => $this->bool($input['seat_numbering_show_row_label'] ?? $existing['seat_numbering_show_row_label'] ?? 0, 0),
             'active_env' => $this->activeEnv($input['active_env'] ?? $existing['active_env'] ?? 'production'),
-            'api_url_development' => $this->safeUrl($input['api_url_development'] ?? $existing['api_url_development'] ?? null),
+            'api_url_development' => $devUrl,
             'api_url_staging' => $stagingUrl,
             'api_url_production' => $prodUrl,
             'api_url_fallback' => $fallbackUrl,
@@ -1117,10 +1161,13 @@ final class AndroidAppSettingsService
         $hosts = [];
         foreach ($list as $host) {
             $host = strtolower(trim((string) $host));
-            if ($host !== '' && preg_match('/^[a-z0-9.\-:]+$/', $host) === 1) {
-                $hosts[$host] = true;
+            $hostOnly = explode(':', $host)[0];
+            if ($host !== '' && preg_match('/^[a-z0-9.\-]+$/', $hostOnly) === 1 && !$this->isBlockedOrPrivateHostLiteral($hostOnly)) {
+                $hosts[$hostOnly] = true;
             }
         }
+        // ضمان بقاء نطاق الإنتاج الرسمي موثوقًا دائمًا لمنع قفل التطبيق عن الخدمة.
+        $hosts[self::DEFAULT_PRODUCTION_HOST] = true;
         return json_encode(array_keys($hosts), JSON_UNESCAPED_UNICODE) ?: '[]';
     }
 

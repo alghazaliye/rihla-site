@@ -869,8 +869,8 @@
           <td><b>${esc(item.label_ar)}</b><br><small class="muted" dir="ltr">${esc(item.key)}</small></td>
           <td>${esc(item.section)}</td>
           <td>${esc(item.type)}</td>
-          <td dir="ltr">${esc(typeof item.current_value === 'object' ? JSON.stringify(item.current_value) : String(item.current_value ?? '—'))}</td>
-          <td dir="ltr">${esc(typeof item.default_value === 'object' ? JSON.stringify(item.default_value) : String(item.default_value ?? '—'))}</td>
+          <td dir="ltr">${esc(item.current_value !== null && typeof item.current_value === 'object' ? JSON.stringify(item.current_value) : String(item.current_value ?? '—'))}</td>
+          <td dir="ltr">${esc(item.default_value !== null && typeof item.default_value === 'object' ? JSON.stringify(item.default_value) : String(item.default_value ?? '—'))}</td>
           <td>${classBadge(item.classification)}</td>
           <td>${item.supports_remote ? 'نعم' : 'لا (APK)'}</td>
         </tr>`).join('') : '<tr><td colspan="7" class="muted">لا توجد إعدادات مطابقة للبحث.</td></tr>';
