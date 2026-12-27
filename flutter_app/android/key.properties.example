@@ -1,0 +1,7 @@
+# Copy this file to key.properties and replace every placeholder.
+# Never commit key.properties or the .jks/.keystore file.
+
+storePassword=REPLACE_WITH_KEYSTORE_PASSWORD
+keyPassword=REPLACE_WITH_KEY_PASSWORD
+keyAlias=rihla-upload
+storeFile=/absolute/path/to/rihla-upload-keystore.jks
