@@ -150,11 +150,11 @@ void main() {
         'screen_key': 'home',
         'version_number': 4,
         'status': 'published',
-        'elements': [
-          {'id': 'c', 'type': 'text', 'sort_order': 3, 'props': {}},
-          {'id': 'a', 'type': 'banner', 'sort_order': 1, 'props': {}},
-          {'id': 'hidden', 'type': 'text', 'sort_order': 2, 'is_visible': false, 'props': {}},
-          {'id': 'b', 'type': 'button', 'sort_order': 2, 'props': {}},
+        'elements': <Map<String, dynamic>>[
+          <String, dynamic>{'id': 'c', 'type': 'text', 'sort_order': 3, 'props': <String, dynamic>{}},
+          <String, dynamic>{'id': 'a', 'type': 'banner', 'sort_order': 1, 'props': <String, dynamic>{}},
+          <String, dynamic>{'id': 'hidden', 'type': 'text', 'sort_order': 2, 'is_visible': false, 'props': <String, dynamic>{}},
+          <String, dynamic>{'id': 'b', 'type': 'button', 'sort_order': 2, 'props': <String, dynamic>{}},
         ],
       });
       final visible = screen.visibleElements();
@@ -188,9 +188,9 @@ void main() {
         'config_revision': 42,
         'up_to_date': false,
         'sync_interval_minutes': 30,
-        'layouts': [
-          {'screen_key': 'home', 'version_number': 2, 'elements': []},
-          {'screen_key': 'tickets', 'version_number': 1, 'elements': []},
+        'layouts': <Map<String, dynamic>>[
+          <String, dynamic>{'screen_key': 'home', 'version_number': 2, 'elements': <dynamic>[]},
+          <String, dynamic>{'screen_key': 'tickets', 'version_number': 1, 'elements': <dynamic>[]},
         ],
       });
       expect(bundle.configRevision, 42);
@@ -215,8 +215,8 @@ void main() {
       final bundle = AppLayoutBundle.fromJson(<String, dynamic>{
         'config_revision': 5,
         'up_to_date': false,
-        'layouts': {
-          'home': {'screen_key': 'home', 'elements': []},
+        'layouts': <String, dynamic>{
+          'home': <String, dynamic>{'screen_key': 'home', 'elements': <dynamic>[]},
         },
       });
       expect(bundle.layouts.containsKey('home'), isTrue);

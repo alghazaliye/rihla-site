@@ -27,7 +27,9 @@ GoRouter buildAppRouter(AppController app, BookingFlowController flow) {
       GoRoute(
         path: '/otp',
         builder: (_, state) {
-          final map = state.extra is Map ? state.extra as Map : const {};
+          final map = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : const <String, dynamic>{};
           return OtpVerificationScreen(
             app: app,
             purpose: (map['purpose'] ?? 'login').toString(),

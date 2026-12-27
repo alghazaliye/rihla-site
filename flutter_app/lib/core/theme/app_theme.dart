@@ -77,7 +77,7 @@ class AppTheme {
           color: scheme.onSurface,
         ),
       ),
-      cardTheme: CardTheme(
+      cardTheme: CardThemeData(
         color: scheme.surface,
         elevation: isDark ? 0 : 1,
         shadowColor: AppColors.brandNavy.withOpacity(0.08),

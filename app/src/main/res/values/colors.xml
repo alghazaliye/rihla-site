@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <color name="rihla_primary">#FF0B2D5D</color>
-    <color name="rihla_secondary">#FF16B8A6</color>
-    <color name="rihla_background">#FFF4F8FA</color>
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
-</resources>

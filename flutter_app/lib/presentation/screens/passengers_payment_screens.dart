@@ -8,8 +8,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/validators.dart';
+import '../../domain/models/booking_models.dart';
 import '../../domain/models/config_models.dart';
-import '../../domain/models/core_models.dart';
 import '../state/app_controller.dart';
 import '../state/booking_flow_controller.dart';
 

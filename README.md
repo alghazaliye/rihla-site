@@ -1,6 +1,6 @@
 # تطبيق أندرويد لمنصة «رِحلة» لحجز الحافلات (Rihla Android)
 
-تطبيق أندرويد أصلي للمسافر/العميل مبني بلغة **Kotlin** و**Jetpack Compose** و**Material Design 3** مع دعم افتراضي كامل للغة العربية واتجاه **RTL** (وإمكانية التبديل إلى الإنجليزية LTR من الإعدادات)، ودعم كامل للمظهر **الفاتح / الداكن / حسب النظام**، ومصمم معماريًا بنمط MVVM للربط المباشر بواجهة REST الخاصة بمنصة «رِحلة» المبنية بـ PHP وMariaDB.
+تطبيق جوال متعدد المنصة للمسافر/العميل مبني باستخدام **Flutter** و**Dart** مع دعم افتراضي كامل للغة العربية واتجاه **RTL** (وإمكانية التبديل إلى الإنجليزية LTR من الإعدادات)، ودعم كامل للمظهر **الفاتح / الداكن / حسب النظام**، ومصمم معماريًا بنمط MVVM للربط المباشر بواجهة REST الخاصة بمنصة «رِحلة» المبنية بـ PHP وMariaDB.
 
 > **حالة الربط بعقد API المعتمد:**
 > تم تحديث طبقة الشبكة والـ DTOs والـ Repository وفق الدليل المعتمد لـ `api/v1/index.php?route=...` (بما يشمل تبادل `POST auth/token`، خيارات الدفع `payment-options`، رفع الإيصالات `bookings/{id}/receipt` بحقل `file`، إلغاء الحجز `bookings/{id}/cancel`، استعادة كلمة المرور عبر OTP، والرحلات القادمة `trips/upcoming`). لم يُختبر التشغيل الحي مباشرة على شبكة Tailscale الخاصة بك من داخل بيئة البناء السحابية.
@@ -9,7 +9,7 @@
 
 ## نظرة عامة على المشروع الكامل
 
-«هيا نسافر» منصة متعددة المكونات لحجز الرحلات، تضم موقعًا ولوحة إدارة مبنيين بـ PHP، واجهات REST، نظام CMS، قاعدة MySQL/MariaDB، وتطبيق Android أصليًا. تطبيق Android الموثق في بقية هذا الملف هو مكوّن من المنصة وليس النظام كله. راجع [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) لفهرس المسارات والعلاقات بين المكونات.
+«هيا نسافر» منصة متعددة المكونات لحجز الرحلات، تضم موقعًا ولوحة إدارة مبنيين بـ PHP، واجهات REST، نظام CMS، قاعدة MySQL/MariaDB، وتطبيق Flutter متعدد المنصة لـ Android وiOS. راجع [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) لفهرس المسارات والعلاقات بين المكونات.
 
 ### أدلة التشغيل والتطوير
 
@@ -31,9 +31,9 @@
 - **Compile / Target SDK**: `36` | **Min SDK**: `24`
 - **JVM / Java**: `11`
 - **المكتبات الرئيسية**:
-  - Jetpack Compose + Material 3 + Navigation Compose
+  - Flutter Material وواجهات Flutter متعددة المنصة
   - Retrofit + OkHttp + Moshi (`moshi-kotlin-codegen`)
-  - DataStore Preferences مشفرة عبر Android Keystore (`AES/GCM/NoPadding`) للجلسة، وعادية لتفضيلات اللغة والمظهر
+  - تخزين جلسة آمن عبر `flutter_secure_storage` وتفضيلات اللغة والمظهر عبر `shared_preferences`
   - Coil لتحميل صور الحساب وإيصالات التحويل ورمز QR من الخادم
   - JUnit 4 + Coroutines Test للاختبارات المحلية
 
@@ -238,11 +238,11 @@ curl -X POST "https://YOUR_DOMAIN/api/v1/auth/me/profile-image" \
 ## 8. البناء وتشغيل الاختبارات
 
 ```bash
-# بناء التطبيق (Debug)
-./gradlew :app:assembleDebug
-
-# تشغيل اختبارات الوحدة الخاصة بالمجال والـ ViewModels
-./gradlew :app:testDebugUnitTest --tests "com.example.Rihla*"
+cd flutter_app
+flutter pub get
+flutter analyze
+flutter test
+flutter build appbundle --release
 ```
 
 ## 9. ما لم يكتمل بعد بسبب نقص ملفات الخادم وبيئة البناء
@@ -257,12 +257,11 @@ curl -X POST "https://YOUR_DOMAIN/api/v1/auth/me/profile-image" \
 
 ### المتطلبات
 
-يتكون المشروع من موقع وخادم PHP، واجهة REST API، قاعدة بيانات MySQL/MariaDB، وتطبيقات Android أصلية وFlutter متعددة المنصة. للتطوير المحلي ثبّت:
+يتكون المشروع من موقع وخادم PHP، واجهة REST API، قاعدة بيانات MySQL/MariaDB، وتطبيق Flutter متعدد المنصة. للتطوير المحلي ثبّت:
 
 - PHP 8.1 أو أحدث مع إضافات `pdo_mysql` و`mbstring`.
 - MySQL 8 أو MariaDB 10.6 أو أحدث.
 - Git.
-- Java 17 لبناء تطبيق Android الحالي.
 - Flutter 3.22 أو أحدث لبناء نسخة Flutter.
 - Android SDK لبناء Android. ويتطلب بناء iOS جهاز macOS مع Xcode وCocoaPods.
 

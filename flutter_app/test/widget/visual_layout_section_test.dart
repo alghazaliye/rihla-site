@@ -23,7 +23,7 @@ void main() {
     );
   }
 
-  VisualElement element(
+  VisualLayoutElement element(
     String id,
     String type, {
     int sortOrder = 0,

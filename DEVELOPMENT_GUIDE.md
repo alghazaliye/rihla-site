@@ -4,7 +4,7 @@
 
 - الموقع والـ API: PHP مع MySQL/MariaDB، ويُشغّلان محليًا على خادم مناسب مثل Apache/PHP. لم يُثبت في هذا التدقيق إعداد تشغيل PHP مدمج يغطي كل قواعد المشروع.
 - قاعدة البيانات: استخدم قاعدة اختبار جديدة؛ راجع [`DATABASE_SETUP.md`](DATABASE_SETUP.md).
-- التطبيق: Android Studio/Gradle، Kotlin وJetpack Compose. يذكر `README.md` إصدارات AGP وKotlin وSDK الخاصة بالمشروع؛ لم يُنفذ بناء Android في هذه البيئة لعدم توفر Android SDK و`adb` وGradle النظامي.
+- التطبيق: Flutter/Dart داخل `flutter_app/` لبناء Android وiOS من قاعدة كود واحدة. يتطلب Android SDK لبناء Android وmacOS/Xcode لبناء iOS.
 - لا تفترض أن ملفات `.env` تُقرأ تلقائيًا. الإعدادات الحالية موجودة في ملفات PHP ضمن `config/`؛ `.env.example` قالب توثيقي، ويجب ربطه بآلية إعداد صريحة قبل الاعتماد عليه.
 
 ## فحوص ساكنة قابلة للتكرار
@@ -20,14 +20,14 @@ find . -type f -name '*.js' -not -path './.git/*' -print0 | xargs -0 -n1 node --
 
 ## فحوص API وCMS
 
-- قارن نقطة API مع [`API_DOCUMENTATION.md`](API_DOCUMENTATION.md) وعقد تطبيق Android.
+- قارن نقطة API مع [`API_DOCUMENTATION.md`](API_DOCUMENTATION.md) وعقد تطبيق Flutter.
 - اختبر صفحات CMS والصلاحيات والتحرير وحفظ المحتوى والمعاينة والتنظيف وSEO على قاعدة اختبار معزولة.
 - اختبر إسناد الأدوار، الوصول المرفوض، CSRF/التحقق من المدخلات، ورفع الملفات. لا تستخدم لوحة أو حسابًا إنتاجيًا.
 - اختبر العمليات المالية والحجوزات والعمولات بإدخالات اختبار معروفة ونتائج قابلة للمراجعة؛ فحص الصياغة وحده لا يثبت صحة الأرصدة.
 
-## تطبيق Android
+## تطبيق Flutter
 
-يوجد `gradlew` في المشروع، لكن الاختبار لم يصل إلى مرحلة البناء لأن Android SDK/`ANDROID_HOME` غير متاح و`adb` وGradle النظامي غير موجودين في بيئة التدقيق. على جهاز تطوير مجهز، استعمل مهام Gradle المعلنة في المشروع، ثم شغّل اختبارات الوحدة والبناء على جهاز/محاكي؛ لا تُسجل نجاحًا قبل الحصول على exit code ناجح ومخرجات البناء.
+من داخل `flutter_app/` شغّل `flutter pub get` ثم `flutter analyze` و`flutter test`. يتطلب بناء Android وجود Android SDK، بينما يتطلب بناء iOS جهاز macOS مع Xcode وCocoaPods. لا تُسجل نجاح البناء قبل الحصول على exit code ناجح ومخرجات فعلية.
 
 ## إعداد الأسرار
 
