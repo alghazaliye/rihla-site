@@ -11,9 +11,10 @@ use RuntimeException;
 final class OtpService
 {
     private AuditLogger $audit;
+    private PhoneService $phones;
     private const CHANNELS = ['whatsapp', 'sms', 'email'];
     private const PROVIDER_TYPES = ['email', 'sms', 'whatsapp'];
-    private const PURPOSES = ['registration', 'login', 'phone_change', 'email_change', 'password_reset', 'test'];
+    private const PURPOSES = ['registration', 'registration_identity', 'login', 'phone_change', 'email_change', 'password_reset', 'test'];
     /** حقول الأسرار المشفّرة لكل نوع مزود. */
     private const PROVIDER_SECRETS = [
         'email' => ['smtp_password'],
@@ -37,6 +38,7 @@ final class OtpService
     public function __construct(private Database $database)
     {
         $this->audit = new AuditLogger($database);
+        $this->phones = new PhoneService();
         $this->ensureSchema();
     }
 
@@ -271,8 +273,14 @@ final class OtpService
         if (!$countryId || !$cityId) Response::error('لا توجد مدينة متاحة لإنشاء الحساب حاليًا.', 'VALIDATION_ERROR', 422);
         PasswordPolicy::validate($this->database, $password);
         $pdo = $this->database->pdo();
-        $existing = $pdo->prepare('SELECT id FROM users WHERE email = :email OR email = :email2 OR phone = :phone OR phone = :phone2 LIMIT 1');
-        $existing->execute(['email' => $email, 'email2' => mb_strtolower($email), 'phone' => $phone, 'phone2' => (string) ($input['phone'] ?? '')]);
+        $sql = 'SELECT id FROM users WHERE email = :email OR email = :email2 OR phone = :phone OR phone = :phone2';
+        $params = ['email' => $email, 'email2' => mb_strtolower($email), 'phone' => $phone, 'phone2' => (string) ($input['phone'] ?? '')];
+        if ($this->phoneE164Supported()) {
+            $sql .= ' OR phone_e164 = :e164';
+            $params['e164'] = $phone;
+        }
+        $existing = $pdo->prepare($sql . ' LIMIT 1');
+        $existing->execute($params);
         if ($existing->fetch()) Response::error('البريد الإلكتروني أو رقم الهاتف مسجل مسبقًا.', 'DUPLICATE_ACCOUNT', 409);
         $country = $pdo->prepare('SELECT id FROM countries WHERE id = :id AND is_active = 1');
         $country->execute(['id' => $countryId]);
@@ -292,6 +300,72 @@ final class OtpService
         return $challenge;
     }
 
+    /**
+     * بدء التحقق من معرّف التسجيل (البريد الإلكتروني أو رقم الهاتف) قبل جمع بقية البيانات.
+     * يُنشئ تحدّيًا بغرض registration_identity ويحفظ المعرّف في وجهة التحدّي فقط،
+     * ثم يُثبَّت التحقق في الجلسة ويُستكمل التسجيل لاحقًا عبر registerCustomer.
+     *
+     * @param array<string,mixed> $input
+     * @return array<string,mixed>
+     */
+    public function startRegistrationIdentity(array $input): array
+    {
+        $method = strtolower(trim((string) ($input['method'] ?? $input['channel'] ?? '')));
+        $email = filter_var(trim((string) ($input['email'] ?? '')), FILTER_VALIDATE_EMAIL);
+        $phone = $this->normalizePhone((string) ($input['phone'] ?? ''));
+        $pdo = $this->database->pdo();
+        if ($method === 'email' || ($method === '' && $email !== false)) {
+            if ($email === false) Response::error('أدخل بريدًا إلكترونيًا صالحًا.', 'VALIDATION_ERROR', 422);
+            $existing = $pdo->prepare('SELECT id FROM users WHERE email = :email OR email = :email2 LIMIT 1');
+            $existing->execute(['email' => $email, 'email2' => mb_strtolower((string) $email)]);
+            if ($existing->fetch()) Response::error('البريد الإلكتروني مسجل مسبقًا. سجّل الدخول أو استخدم بريدًا آخر.', 'DUPLICATE_ACCOUNT', 409);
+            $channel = $this->selectRequestedChannel($input['channel'] ?? 'email', (string) $email, null);
+            $destination = (string) $email;
+        } else {
+            if ($phone === null) Response::error('أدخل رقم هاتف صالحًا.', 'VALIDATION_ERROR', 422);
+            $sql = 'SELECT id FROM users WHERE phone = :phone OR phone = :raw';
+            $params = ['phone' => $phone, 'raw' => (string) ($input['phone'] ?? '')];
+            if ($this->phoneE164Supported()) {
+                $sql .= ' OR phone_e164 = :e164';
+                $params['e164'] = $phone;
+            }
+            $existing = $pdo->prepare($sql . ' LIMIT 1');
+            $existing->execute($params);
+            if ($existing->fetch()) Response::error('رقم الهاتف مسجل مسبقًا. سجّل الدخول أو استخدم رقمًا آخر.', 'DUPLICATE_ACCOUNT', 409);
+            $channel = $this->selectRequestedChannel($input['channel'] ?? null, '', $phone);
+            $destination = $phone;
+        }
+        return $this->createChallenge('registration_identity', $channel, $destination, [
+            'email' => $email !== false ? (string) $email : null,
+            'phone' => $phone,
+        ]);
+    }
+
+    /**
+     * التحقق من أن الجلسة تحمل معرّف تسجيل موثّقًا مطابقًا للبيانات المُرسلة، ثم يستهلكه.
+     * يُستخدم قبل إنشاء الحساب في تدفق «التحقق أولًا».
+     *
+     * @param array<string,mixed> $input
+     * @return array{channel:string,destination:string}
+     */
+    public function consumeRegistrationVerification(array $input): array
+    {
+        $verified = $_SESSION['registration_verified'] ?? null;
+        if (!is_array($verified) || (int) ($verified['verified_at'] ?? 0) < time() - 1800) {
+            Response::error('انتهت صلاحية التحقق. أعد إرسال رمز التحقق.', 'REGISTRATION_VERIFICATION_REQUIRED', 422);
+        }
+        $channel = (string) ($verified['channel'] ?? '');
+        $destination = (string) ($verified['destination'] ?? '');
+        $inputEmail = filter_var(trim((string) ($input['email'] ?? '')), FILTER_VALIDATE_EMAIL);
+        $inputPhone = $this->normalizePhone((string) ($input['phone'] ?? ''));
+        $matches = $channel === 'email'
+            ? ($inputEmail !== false && mb_strtolower((string) $inputEmail) === mb_strtolower($destination))
+            : ($inputPhone !== null && $inputPhone === $destination);
+        if (!$matches) Response::error('لا تتطابق بيانات التحقق مع البيانات المُدخلة. أعد التحقق من جديد.', 'REGISTRATION_VERIFICATION_MISMATCH', 422);
+        unset($_SESSION['registration_verified']);
+        return ['channel' => $channel, 'destination' => $destination];
+    }
+
     /** @param array<string,mixed> $input @return array<string,mixed> */
     public function startLogin(array $input): array
     {
@@ -299,8 +373,14 @@ final class OtpService
         if ($identifier === '') Response::error('أدخل البريد الإلكتروني أو رقم الهاتف.', 'VALIDATION_ERROR', 422);
         $normalizedPhone = $this->normalizePhone($identifier);
         $pdo = $this->database->pdo();
-        $statement = $pdo->prepare('SELECT id, email, phone, status FROM users WHERE email = :email OR username = :username OR phone = :phone OR phone = :raw_phone LIMIT 1');
-        $statement->execute(['email' => $identifier, 'username' => $identifier, 'phone' => $normalizedPhone ?? $identifier, 'raw_phone' => $identifier]);
+        $sql = 'SELECT id, email, phone, status FROM users WHERE email = :email OR username = :username OR phone = :phone OR phone = :raw_phone';
+        $params = ['email' => $identifier, 'username' => $identifier, 'phone' => $normalizedPhone ?? $identifier, 'raw_phone' => $identifier];
+        if ($normalizedPhone !== null && $this->phoneE164Supported()) {
+            $sql .= ' OR phone_e164 = :e164';
+            $params['e164'] = $normalizedPhone;
+        }
+        $statement = $pdo->prepare($sql . ' LIMIT 1');
+        $statement->execute($params);
         $user = $statement->fetch();
         if (!is_array($user) || (string) $user['status'] !== 'active') Response::error('تعذر بدء التحقق بهذه البيانات.', 'OTP_UNAVAILABLE', 422);
         $auth = new Auth($this->database);
@@ -315,6 +395,31 @@ final class OtpService
         $channel = $this->selectRequestedChannel($input['channel'] ?? null, $email ?? '', $phone);
         $destination = $channel === 'email' ? ($email ?? '') : ($phone ?? '');
         return $this->createChallenge('login', $channel, $destination, ['user_id' => (int) $user['id'], 'email' => $email, 'phone' => $phone]) + ['verification_reason' => (string) ($_SESSION['otp_login_reason'] ?? 'new_device')];
+    }
+
+    /**
+     * إنشاء تحدي تسجيل دخول لمستخدم تحقّقت هويته مسبقًا (مثل Google) دون إعادة كلمة المرور.
+     * يهيّئ نفس مؤشرات جلسة OTP التي يستخدمها loginAfterOtp عند التحقق.
+     *
+     * @return array<string,mixed>
+     */
+    public function startLoginChallengeForUser(int $userId, ?string $channel = null): array
+    {
+        if ($userId < 1) Response::error('حساب المستخدم غير صالح.', 'OTP_LOGIN_INVALID', 422);
+        $statement = $this->database->pdo()->prepare('SELECT id, email, phone, status FROM users WHERE id = :id LIMIT 1');
+        $statement->execute(['id' => $userId]);
+        $user = $statement->fetch();
+        if (!is_array($user) || (string) $user['status'] !== 'active') Response::error('حسابك غير نشط حاليًا.', 'ACCOUNT_INACTIVE', 403);
+        $deviceHash = (new Auth($this->database))->getCurrentDeviceHash();
+        $_SESSION['otp_login_user_id'] = $userId;
+        $_SESSION['otp_login_device_hash'] = $deviceHash;
+        $_SESSION['otp_login_expires_at'] = time() + 600;
+        $_SESSION['otp_login_reason'] = 'verified_new_device';
+        $email = filter_var((string) ($user['email'] ?? ''), FILTER_VALIDATE_EMAIL) ? (string) $user['email'] : null;
+        $phone = $this->normalizePhone((string) ($user['phone'] ?? ''));
+        $selectedChannel = $this->selectRequestedChannel($channel, $email ?? '', $phone);
+        $destination = $selectedChannel === 'email' ? ($email ?? '') : ($phone ?? '');
+        return $this->createChallenge('login', $selectedChannel, $destination, ['user_id' => $userId, 'email' => $email, 'phone' => $phone]) + ['verification_reason' => 'verified_new_device'];
     }
 
     /** @param array<string,mixed> $input @return array<string,mixed> */
@@ -350,6 +455,17 @@ final class OtpService
         });
         $purpose = (string) $row['purpose'];
         $this->audit->log($row['user_id'] !== null ? (int) $row['user_id'] : null, null, 'otp_verified', 'otp_challenge', (int) $row['id'], null, ['purpose' => $purpose, 'channel' => (string) $row['channel']]);
+        if ($purpose === 'registration_identity') {
+            // تدفق «التحقق أولًا»: لا يُنشأ الحساب هنا، بل يُثبَّت المعرّف الموثّق في الجلسة
+            // ليُستكمل إنشاء الحساب عبر مسار التسجيل بعد جمع بقية البيانات.
+            $destination = (string) $row['destination'];
+            $_SESSION['registration_verified'] = [
+                'channel' => (string) $row['channel'],
+                'destination' => $destination,
+                'verified_at' => time(),
+            ];
+            return ['identity_verified' => true, 'channel' => (string) $row['channel'], 'destination' => $this->maskDestination($destination, (string) $row['channel']), 'purpose' => $purpose];
+        }
         if ($purpose === 'registration') {
             if (!$auth) $auth = new Auth($this->database);
             $payload = $this->one($pdo, 'SELECT full_name, email, phone, password_hash, country_id, city_id FROM otp_registration_payloads WHERE challenge_id = :id LIMIT 1', ['id' => $challengeId]);
@@ -437,15 +553,26 @@ final class OtpService
         if ($identifier === '') Response::error('أدخل البريد الإلكتروني أو رقم الهاتف.', 'VALIDATION_ERROR', 422);
         $phone = $this->normalizePhone($identifier);
         $isEmail = filter_var($identifier, FILTER_VALIDATE_EMAIL) !== false;
-        $statement = $this->database->pdo()->prepare("SELECT u.id, u.email, u.phone, u.status,
+        $sql = "SELECT u.id, u.email, u.phone, u.status,
                     EXISTS (SELECT 1 FROM customers c WHERE c.user_id = u.id) AS has_customer,
                     EXISTS (SELECT 1 FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id AND r.code = 'customer') AS has_customer_role
                 FROM users u
-                WHERE u.email = :email OR u.username = :username OR u.phone = :phone OR u.phone = :raw_phone
-                LIMIT 1");
-        $statement->execute(['email' => $identifier, 'username' => $identifier, 'phone' => $phone ?? $identifier, 'raw_phone' => $identifier]);
+                WHERE u.email = :email OR u.username = :username OR u.phone = :phone OR u.phone = :raw_phone";
+        $params = ['email' => $identifier, 'username' => $identifier, 'phone' => $phone ?? $identifier, 'raw_phone' => $identifier];
+        if ($phone !== null && $this->phoneE164Supported()) {
+            $sql .= ' OR u.phone_e164 = :e164';
+            $params['e164'] = $phone;
+        }
+        $statement = $this->database->pdo()->prepare($sql . ' LIMIT 1');
+        $statement->execute($params);
         $user = $statement->fetch();
-        if (!is_array($user)) Response::error('البريد الإلكتروني أو رقم الهاتف غير مسجل في قاعدة البيانات.', 'ACCOUNT_NOT_FOUND', 404);
+        if (!is_array($user)) {
+            if (!$isEmail) {
+                if ($phone === null) Response::error('رقم الهاتف المدخل غير صالح. أدخل الرقم بصيغة دولية صحيحة (مثال: ‎+967777000000).', 'PHONE_INVALID', 422);
+                Response::error('رقم الهاتف غير مسجل في قاعدة البيانات.', 'ACCOUNT_NOT_FOUND', 404);
+            }
+            Response::error('البريد الإلكتروني غير مسجل في قاعدة البيانات.', 'ACCOUNT_NOT_FOUND', 404);
+        }
         if ((int) ($user['has_customer'] ?? 0) !== 1 || (int) ($user['has_customer_role'] ?? 0) !== 1) Response::error('هذا الحساب ليس حساب عميل.', 'CUSTOMER_ACCOUNT_REQUIRED', 403);
         if ((string) ($user['status'] ?? '') !== 'active') Response::error('حساب العميل غير مفعل حاليًا. تواصل مع إدارة المنصة.', 'ACCOUNT_INACTIVE', 403);
         $email = filter_var((string) ($user['email'] ?? ''), FILTER_VALIDATE_EMAIL) ? (string) $user['email'] : null;
@@ -492,8 +619,14 @@ final class OtpService
         } else {
             $value = $this->normalizePhone($value) ?? '';
             if ($value === '') Response::error('أدخل رقم هاتف صحيحًا.', 'VALIDATION_ERROR', 422);
-            $duplicate = $pdo->prepare('SELECT id FROM users WHERE phone = :value AND id <> :id LIMIT 1');
-            $duplicate->execute(['value' => $value, 'id' => $userId]);
+            $dupSql = 'SELECT id FROM users WHERE (phone = :value';
+            $dupParams = ['value' => $value, 'id' => $userId];
+            if ($this->phoneE164Supported()) {
+                $dupSql .= ' OR phone_e164 = :e164';
+                $dupParams['e164'] = $value;
+            }
+            $duplicate = $pdo->prepare($dupSql . ') AND id <> :id LIMIT 1');
+            $duplicate->execute($dupParams);
             if ($duplicate->fetch()) Response::error('رقم الهاتف مرتبط بحساب آخر.', 'DUPLICATE_PHONE', 409);
             $settings = $this->loadSettings();
             if ((int) $settings['enabled'] !== 1) Response::error('خدمة التحقق غير مفعلة حاليًا.', 'OTP_DISABLED', 503);
@@ -515,7 +648,8 @@ final class OtpService
         $pdo = $this->database->pdo();
         $updated = $pdo->prepare("UPDATE users u INNER JOIN otp_challenges o ON o.user_id = u.id SET u.password_hash = :password_hash, o.failure_reason = 'password_reset_completed' WHERE o.challenge_id = :challenge_id AND o.purpose = 'password_reset' AND o.status = 'verified' AND o.failure_reason IS NULL");
         $updated->execute(['password_hash' => password_hash($password, PASSWORD_DEFAULT), 'challenge_id' => $challengeId]);
-        if ($updated->rowCount() !== 1) Response::error('رمز الاستعادة منتهي أو تم استخدامه سابقًا.', 'PASSWORD_RESET_INVALID', 422);
+        // تحديث JOIN يمسّ صفّين (users + otp_challenges) فيُعيد rowCount الرقم 2؛ لذا نعتبر أي قيمة ≥ 1 نجاحًا.
+        if ($updated->rowCount() < 1) Response::error('رمز الاستعادة منتهي أو تم استخدامه سابقًا.', 'PASSWORD_RESET_INVALID', 422);
         return ['reset' => true];
     }
 
@@ -535,14 +669,19 @@ final class OtpService
         return ['items' => $items];
     }
 
+    /**
+     * تطبيع رقم الهاتف إلى E.164 عبر الخدمة المركزية PhoneService.
+     * أُبقي الاسم العام للتوافق مع الاستدعاءات الداخلية القائمة.
+     */
     public function normalizePhone(string $value, string $defaultCountry = '+967'): ?string
     {
-        $digits = strtr(trim($value), ['٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4', '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9']);
-        $digits = preg_replace('/[^0-9+]/', '', $digits) ?? '';
-        if (str_starts_with($digits, '00')) $digits = '+' . substr($digits, 2);
-        if (!str_starts_with($digits, '+') && preg_match('/^0?(7[0-9]{8})$/', $digits, $localMatch) === 1) $digits = $defaultCountry . $localMatch[1];
-        if (preg_match('/^\+[1-9][0-9]{7,14}$/', $digits) !== 1) return null;
-        return $digits;
+        return $this->phones->normalize($value, $defaultCountry);
+    }
+
+    /** هل عمود الرقم الموحّد users.phone_e164 متاح في قاعدة البيانات؟ */
+    private function phoneE164Supported(): bool
+    {
+        return $this->database->hasColumn('users', 'phone_e164');
     }
 
     /** @param array<string,mixed> $payload @return array<string,mixed> */

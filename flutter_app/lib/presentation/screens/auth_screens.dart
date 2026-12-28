@@ -7,6 +7,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils/validators.dart';
 import '../../domain/models/core_models.dart';
 import '../state/app_controller.dart';
+import '../widgets/google_sign_in_button.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, required this.app});
@@ -144,6 +145,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       icon: const Icon(Icons.sms_outlined),
                       label: Text(isAr ? 'الدخول برمز التحقق (OTP)' : 'Sign in with OTP'),
                     ),
+                    GoogleSignInButton(app: widget.app),
                     const SizedBox(height: 16),
                     TextButton(
                       onPressed: () => context.push('/register'),
@@ -352,6 +354,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   onPressed: _loading ? null : _submit,
                   child: Text(isAr ? 'إنشاء الحساب' : 'Create Account'),
                 ),
+                GoogleSignInButton(app: widget.app, mode: 'register'),
               ],
             ),
           ),

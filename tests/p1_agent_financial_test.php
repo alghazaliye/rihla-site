@@ -221,6 +221,18 @@ final class P1TestRunner
         return $stmt->fetchAll();
     }
 
+    /**
+     * قيود الدفتر المرتبطة بمرجع معيّن (FIN-REL-01): تُعيد صفوف account_transactions مع رمز الحساب.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function ledgerEntries(PDO $pdo, string $referenceType, int $referenceId): array
+    {
+        $stmt = $pdo->prepare('SELECT at.transaction_type, at.debit_amount, at.credit_amount, a.account_code FROM account_transactions at INNER JOIN accounts a ON a.id = at.account_id WHERE at.reference_type = :rt AND at.reference_id = :rid ORDER BY at.id');
+        $stmt->execute(['rt' => $referenceType, 'rid' => $referenceId]);
+        return $stmt->fetchAll();
+    }
+
     /** @return array{0:int,1:?string} */
     private function callBookingCreate(PDO $pdo, int $actor, int $tripId, int $segId, array $seatCodes, array $passengers, string $channel, float $discount): array
     {
@@ -285,6 +297,7 @@ final class P1TestRunner
             'route_segments', 'route_stops', 'stations', 'routes', 'companies',
             'cities', 'countries', 'currencies', 'tax_settings', 'trip_display_settings',
             'audit_logs', 'notifications', 'reference_sequences', 'invoices', 'booking_requests',
+            'account_transactions', 'accounts',
         ];
         foreach ($tables as $table) {
             try {
@@ -548,6 +561,18 @@ final class P1TestRunner
             $this->assert('الحركة مرتبطة بمفتاح entry_key', !empty($s['entry_key']), 'entry_key=' . (string) $s['entry_key']);
         }
         $this->assertMoney('انخفض رصيد المحفظة بمقدار الفرق (10,000)', $balAfter, $balBefore - 10000.00);
+        // FIN-REL-01: يجب أن يُرحَّل قيد دفتر مقابل لفرق التسوية الموجب (مدين متحصلات العملاء / دائن إيرادات الخدمة).
+        $ledger = count($settlements) === 1 ? $this->ledgerEntries($pdo, 'relocate_settlement', (int) $settlements[0]['id']) : [];
+        $this->assert('FIN-REL-01: قيد الدفتر مُرحَّل (صفّان D/C)', count($ledger) === 2, 'rows=' . count($ledger));
+        if (count($ledger) === 2) {
+            $debit = (float) $ledger[0]['debit_amount'] > 0 ? $ledger[0] : $ledger[1];
+            $credit = (float) $ledger[0]['debit_amount'] > 0 ? $ledger[1] : $ledger[0];
+            $this->assert('FIN-REL-01: نوع القيد = booking_relocate_settled', ($debit['transaction_type'] ?? '') === 'booking_relocate_settled', 'type=' . (string) ($debit['transaction_type'] ?? ''));
+            $this->assert('FIN-REL-01: الحساب المدين = customer_collections', ($debit['account_code'] ?? '') === 'customer_collections', 'code=' . (string) ($debit['account_code'] ?? ''));
+            $this->assert('FIN-REL-01: الحساب الدائن = service_revenue', ($credit['account_code'] ?? '') === 'service_revenue', 'code=' . (string) ($credit['account_code'] ?? ''));
+            $this->assertMoney('FIN-REL-01: مبلغ القيد المدين = 10,000.00', (float) $debit['debit_amount'], 10000.00);
+            $this->assertMoney('FIN-REL-01: مبلغ القيد الدائن = 10,000.00', (float) $credit['credit_amount'], 10000.00);
+        }
         echo "\n";
     }
 
@@ -577,6 +602,16 @@ final class P1TestRunner
             $this->assertMoney('debit_amount = 0.00 (اتجاه صحيح: استرداد)', (float) $s['debit_amount'], 0.00);
         }
         $this->assertMoney('ارتفع رصيد المحفظة بمقدار الفرق (10,000)', $balAfter, $balBefore + 10000.00);
+        // FIN-REL-01: القيد المقابل للفرق السالب (استرداد) = مدين إيرادات الخدمة / دائن متحصلات العملاء.
+        $ledger = count($settlements) === 1 ? $this->ledgerEntries($pdo, 'relocate_settlement', (int) $settlements[0]['id']) : [];
+        $this->assert('FIN-REL-01: قيد الدفتر مُرحَّل (صفّان D/C)', count($ledger) === 2, 'rows=' . count($ledger));
+        if (count($ledger) === 2) {
+            $debit = (float) $ledger[0]['debit_amount'] > 0 ? $ledger[0] : $ledger[1];
+            $credit = (float) $ledger[0]['debit_amount'] > 0 ? $ledger[1] : $ledger[0];
+            $this->assert('FIN-REL-01: الحساب المدين = service_revenue (استرداد)', ($debit['account_code'] ?? '') === 'service_revenue', 'code=' . (string) ($debit['account_code'] ?? ''));
+            $this->assert('FIN-REL-01: الحساب الدائن = customer_collections (استرداد)', ($credit['account_code'] ?? '') === 'customer_collections', 'code=' . (string) ($credit['account_code'] ?? ''));
+            $this->assertMoney('FIN-REL-01: مبلغ القيد = 10,000.00', (float) $credit['credit_amount'], 10000.00);
+        }
         echo "\n";
     }
 

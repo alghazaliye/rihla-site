@@ -148,7 +148,7 @@ $bootstrapCss = (string) ($languageContext['bootstrap_css'] ?? 'https://cdn.jsde
   <script src="<?= Security::escape($agentBasePath) ?>/assets/js/qrcode-compat.js?v=1" defer></script>
   <script src="<?= Security::escape($agentBasePath) ?>/assets/js/public-template.js?v=20261222-10" defer></script>
   <script src="<?= Security::escape($agentBasePath) ?>/assets/js/i18n.js?v=20261222-10" defer></script>
-  <script src="<?= Security::escape($agentBasePath) ?>/assets/js/app.js?v=20261222-10" defer></script>
+  <script src="<?= Security::escape($agentBasePath) ?>/assets/js/app.js?v=20261229-05" defer></script>
 </body>
 
 </html>

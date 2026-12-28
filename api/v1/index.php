@@ -56,6 +56,8 @@ use App\Includes\TripDisplaySettingsService;
 use App\Includes\BankService;
 use App\Includes\CompanyFinanceService;
 use App\Includes\OtpService;
+use App\Includes\PhoneService;
+use App\Includes\GoogleAuthService;
 use App\Includes\PaymentService;
 use App\Includes\LanguageService;
 use App\Includes\TranslationAdminService;
@@ -71,6 +73,7 @@ use App\Includes\CmsSeoAuditService;
 use App\Includes\DesignTokenService;
 use App\Includes\CompanyGovernanceService;
 use App\Includes\RegistrationSettingsService;
+use App\Includes\LoginSettingsService;
 use App\Includes\VisaTypeService;
 use App\Includes\PassportRuleService;
 use App\Includes\PassengerFieldService;
@@ -121,6 +124,8 @@ $tripDisplaySettings = new TripDisplaySettingsService($database);
 $banks = new BankService($database);
 $companyFinance = new CompanyFinanceService($database);
 $otp = new OtpService($database);
+$phoneCatalog = new PhoneService();
+$googleAuth = new GoogleAuthService($database);
 $payments = new PaymentService($database, $appConfig);
 $languageService = $GLOBALS['languageService'] instanceof LanguageService ? $GLOBALS['languageService'] : new LanguageService($database);
 $translationAdmin = new TranslationAdminService($database);
@@ -136,6 +141,7 @@ $cmsSeoAudit = new CmsSeoAuditService($database, (string) ($appConfig['app_url']
 $companyGovernance = new CompanyGovernanceService($database);
 // خدمات التطوير الجديدة (المرحلة 3): حقول المسافرين/التأشيرات/الجواز/التسجيل/الوثائق/الأجهزة/التذاكر/Android.
 $registrationSettings = new RegistrationSettingsService($database);
+$loginSettings = new LoginSettingsService($database);
 $visaTypes = new VisaTypeService($database);
 $passportRules = new PassportRuleService($database);
 $passengerFields = new PassengerFieldService($database);
@@ -301,6 +307,30 @@ if ($route === 'auth/register' && $method === 'POST') {
     Response::success('تم إنشاء حساب العميل وتسجيل الدخول بنجاح.', ['user' => $user, 'csrf_token' => $csrfToken], 201);
 }
 
+// ===================== التسجيل بالتحقق أولًا: إثبات ملكية البريد/الهاتف ثم استكمال البيانات =====================
+if ($route === 'auth/registration/identity' && $method === 'POST') {
+    Security::assertCsrf();
+    Response::success('تم إرسال رمز التحقق.', $otp->startRegistrationIdentity(Security::jsonInput()), 202);
+}
+
+if ($route === 'auth/registration/complete' && $method === 'POST') {
+    Security::assertCsrf();
+    $input = Security::jsonInput();
+    $otpEnabled = (int) ($otp->publicSettings()['enabled'] ?? 0) === 1;
+    $verifiedChannel = '';
+    if ($otpEnabled) {
+        $verifiedChannel = (string) ($otp->consumeRegistrationVerification($input)['channel'] ?? '');
+    }
+    $user = $auth->registerCustomer($input);
+    if ($verifiedChannel !== '') {
+        $auth->markChannelVerified((int) $user['id'], $verifiedChannel);
+        $user = $auth->currentUser() ?? $user;
+    }
+    $csrfToken = Security::csrfToken();
+    session_write_close();
+    Response::success('تم إنشاء حساب العميل وتسجيل الدخول بنجاح.', ['user' => $user, 'csrf_token' => $csrfToken], 201);
+}
+
 if ($route === 'auth/login' && $method === 'POST') {
     Security::assertCsrf();
     $input = Security::jsonInput();
@@ -317,6 +347,71 @@ if ($route === 'auth/login' && $method === 'POST') {
     $csrfToken = Security::csrfToken();
     session_write_close();
     Response::success('تم تسجيل الدخول بنجاح.', ['user' => $user, 'csrf_token' => $csrfToken]);
+}
+
+// ===================== تسجيل الدخول باستخدام Google (OAuth 2.0 / OIDC) =====================
+if ($route === 'auth/google/settings' && $method === 'GET') {
+    Response::success('تم جلب إعدادات تسجيل الدخول باستخدام Google.', ['settings' => $googleAuth->publicSettings()]);
+}
+
+if ($route === 'auth/google/login' && $method === 'POST') {
+    Security::assertCsrf();
+    $input = Security::jsonInput();
+    $result = $googleAuth->authenticate($input);
+    $userId = (int) $result['user_id'];
+    $otpEnabled = (int) ($otp->publicSettings()['enabled'] ?? 0) === 1;
+    if ($otpEnabled && $googleAuth->otpForNewDevice() && !$auth->isCurrentDeviceTrusted($userId)) {
+        $challenge = $otp->startLoginChallengeForUser($userId, $input['channel'] ?? null);
+        Response::success('تم التحقق من حساب Google. أكمل التحقق برمز إضافي لهذا الجهاز الجديد.', ['otp_required' => true, 'created' => $result['created'], ...$challenge], 202);
+    }
+    $user = $auth->loginVerifiedUser($userId, 'user_logged_in_google');
+    $csrfToken = Security::csrfToken();
+    session_write_close();
+    Response::success('تم تسجيل الدخول باستخدام Google بنجاح.', ['user' => $user, 'created' => $result['created'], 'csrf_token' => $csrfToken]);
+}
+
+if ($route === 'auth/google/status' && $method === 'GET') {
+    $actor = $auth->requireUser();
+    $identity = $googleAuth->identityForUser((int) $actor['id']);
+    Response::success('تم جلب حالة ربط Google.', [
+        'linked' => $identity !== null,
+        'settings' => $googleAuth->publicSettings(),
+        'identity' => $identity === null ? null : [
+            'email' => $identity['email'],
+            'display_name' => $identity['display_name'],
+            'linked_via' => $identity['linked_via'],
+            'last_login_at' => $identity['last_login_at'],
+        ],
+    ]);
+}
+
+if ($route === 'auth/google/link' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    Response::success('تم ربط حساب Google بحسابك.', $googleAuth->linkCurrentUser($actor, Security::jsonInput()));
+}
+
+if ($route === 'auth/google/link' && $method === 'DELETE') {
+    Security::assertCsrf();
+    $actor = $auth->requireUser();
+    Response::success('تم فصل ربط حساب Google.', $googleAuth->unlinkCurrentUser($actor));
+}
+
+if ($route === 'admin/google-settings' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_settings']);
+    Response::success('تم جلب إعدادات Google.', ['settings' => $googleAuth->adminSettings($actor)]);
+}
+
+if ($route === 'admin/google-settings' && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_settings']);
+    Response::success('تم حفظ إعدادات Google.', ['settings' => $googleAuth->updateSettings($actor, Security::jsonInput())]);
+}
+
+if ($route === 'admin/google-settings/test' && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_settings']);
+    Response::success('تم تنفيذ اختبار اتصال Google.', $googleAuth->testConnection($actor));
 }
 
 if ($route === 'admin/otp-settings' && $method === 'GET') {
@@ -633,6 +728,11 @@ if ($route === 'auth/refresh' && $method === 'POST') {
     Response::success('تم تجديد جلسة الوصول.', ['user' => $user, 'csrf_token' => Security::csrfToken()]);
 }
 
+// كتالوج رموز الدول للموقع والتطبيق — مصدره PhoneService (توحيد E.164)، بلا أسرار.
+if ($route === 'settings/phone-countries' && $method === 'GET') {
+    Response::success('تم جلب رموز الدول للهاتف.', ['items' => $phoneCatalog->countries(), 'default' => PhoneService::DEFAULT_COUNTRY]);
+}
+
 if ($route === 'countries' && $method === 'GET') {
     Response::success('تم جلب الدول.', ['items' => $references->countries()]);
 }
@@ -706,6 +806,19 @@ if ($route === 'admin/password-policy' && $method === 'PUT') {
     Security::assertCsrf();
     $actor = $auth->requirePermissions(['manage_settings']);
     Response::success('تم حفظ سياسة كلمة المرور.', ['policy' => $siteSettings->updatePasswordPolicy($actor, Security::jsonInput())]);
+}
+
+// ===================== الإدارة: إعدادات طرق الدخول والتسجيل =====================
+
+if ($route === 'admin/login-settings' && $method === 'GET') {
+    $actor = $auth->requireAnyPermissions(['manage_login_settings', 'manage_registration_settings', 'manage_settings']);
+    Response::success('تم جلب إعدادات طرق الدخول.', ['settings' => $loginSettings->get($actor)]);
+}
+
+if ($route === 'admin/login-settings' && $method === 'PUT') {
+    Security::assertCsrf();
+    $actor = $auth->requireAnyPermissions(['manage_login_settings', 'manage_registration_settings', 'manage_settings']);
+    Response::success('تم حفظ إعدادات طرق الدخول.', ['settings' => $loginSettings->update($actor, Security::jsonInput())]);
 }
 
 if ($route === 'admin/trip-display-settings' && $method === 'GET') {
@@ -809,7 +922,7 @@ if (preg_match('#^admin/payments/(\\d+)/refund$#', $route, $matches) === 1 && $m
     Security::assertCsrf();
     $actor = $auth->requirePermissions(['manage_settings']);
     $input = Security::jsonInput();
-    Response::success('تم إرسال طلب الاسترداد.', ['refund' => $payments->refund($actor, (int) $matches[1], isset($input['amount']) ? (string) $input['amount'] : null, (string) ($input['reason'] ?? ''))], 201);
+    Response::success('تم إرسال طلب الاسترداد.', ['refund' => $payments->refund($actor, (int) $matches[1], isset($input['amount']) ? (string) $input['amount'] : null, (string) ($input['reason'] ?? ''), isset($input['idempotency_key']) ? (string) $input['idempotency_key'] : null)], 201);
 }
 
 if ($route === 'admin/trip-display-settings' && $method === 'PUT') {
@@ -1767,7 +1880,8 @@ if (preg_match('#^company/currencies/(\d+)/rate-history$#', $route, $matches) ==
 if (preg_match('#^admin/agents/(\d+)/wallet/credit$#', $route, $matches) === 1 && $method === 'POST') {
     Security::assertCsrf();
     $actor = $auth->requirePermissions(['manage_agents']);
-    $wallet = $agents->creditWallet($actor, (int) $matches[1], Security::jsonInput());
+    $creditInput = Security::jsonInput();
+    $wallet = $agents->creditWallet($actor, (int) $matches[1], $creditInput, isset($creditInput['idempotency_key']) ? (string) $creditInput['idempotency_key'] : null);
     Response::success('تمت إضافة الرصيد وتسجيل الحركة المالية.', ['wallet' => $wallet]);
 }
 
@@ -2518,6 +2632,10 @@ if (preg_match('#^notifications/(\d+)/read$#', $route, $matches) === 1 && $metho
 
 if ($route === 'settings/registration' && $method === 'GET') {
     Response::success('تم جلب إعدادات التسجيل.', ['settings' => $registrationSettings->publicSettings()]);
+}
+
+if ($route === 'settings/login-methods' && $method === 'GET') {
+    Response::success('تم جلب طرق الدخول المتاحة.', ['settings' => $loginSettings->publicSettings()]);
 }
 
 if ($route === 'settings/passenger-fields' && $method === 'GET') {

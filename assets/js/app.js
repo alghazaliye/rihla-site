@@ -351,6 +351,7 @@
       return;
     }
     // تبقى بيانات البحث والرحلات بالتتابع لتوافق الاستضافات التي لا تتحمل طلبات PHP متزامنة.
+    loadPhoneCountries();
     if (!state.settings) { try { const siteData = await api('site-settings'); state.settings = siteData.settings || null; state.pageSettings = siteData.pages || {}; } catch { state.settings = null; state.pageSettings = {}; } }
     if (!state.tripDisplay) { try { state.tripDisplay = (await api('trip-display-public')).settings || { show_price_change_badge: 0 }; } catch { state.tripDisplay = { show_price_change_badge: 0 }; } }
     if (!state.countries.length) state.countries = (await api('countries')).items;
@@ -772,11 +773,30 @@
   }
   // حقول المسافرين تُبنى ديناميكياً من التعريفات المفعّلة في الإعدادات (settings/passenger-fields?channel=site):
   // أي حقل مفعّل يظهر في النموذج، وأي حقل معطّل لا يظهر.
-  const PHONE_COUNTRY_CODES = [['+967','🇾🇪 +967'],['+966','🇸🇦 +966'],['+971','🇦🇪 +971'],['+20','🇪🇬 +20'],['+90','🇹🇷 +90'],['+973','🇧🇭 +973'],['+968','🇴🇲 +968'],['+965','🇰🇼 +965'],['+974','🇶🇦 +974'],['+962','🇯🇴 +962']];
+  // كتالوج رموز الدول يُطابق PhoneService::countries() على الخادم؛ والقيم الابتدائية
+  // احتياطية فقط، إذ يُحدَّث تلقائيًا من settings/phone-countries عند أول تحميل.
+  let PHONE_COUNTRY_CODES = [['+967','🇾🇪 اليمن +967'],['+966','🇸🇦 السعودية +966'],['+971','🇦🇪 الإمارات +971'],['+973','🇧🇭 البحرين +973'],['+968','🇴🇲 عُمان +968'],['+965','🇰🇼 الكويت +965'],['+974','🇶🇦 قطر +974'],['+962','🇯🇴 الأردن +962'],['+961','🇱🇧 لبنان +961'],['+963','🇸🇾 سوريا +963'],['+964','🇮🇶 العراق +964'],['+20','🇪🇬 مصر +20'],['+212','🇲🇦 المغرب +212'],['+213','🇩🇿 الجزائر +213'],['+216','🇹🇳 تونس +216'],['+218','🇱🇾 ليبيا +218'],['+249','🇸🇩 السودان +249'],['+90','🇹🇷 تركيا +90'],['+996','🇰🇬 قيرغيزستان +996'],['+91','🇮🇳 الهند +91'],['+92','🇵🇰 باكستان +92'],['+880','🇧🇩 بنغلاديش +880'],['+62','🇮🇩 إندونيسيا +62'],['+63','🇵🇭 الفلبين +63'],['+60','🇲🇾 ماليزيا +60'],['+251','🇪🇹 إثيوبيا +251'],['+255','🇹🇿 تنزانيا +255']];
+  let phoneCountriesLoaded = false;
+  async function loadPhoneCountries() {
+    if (phoneCountriesLoaded) return;
+    try {
+      const data = await api('settings/phone-countries');
+      const list = Array.isArray(data.items) ? data.items : [];
+      if (list.length) PHONE_COUNTRY_CODES = list.map((country) => [String(country.code), `${country.flag ? country.flag + ' ' : ''}${country.name_ar || country.name_en || ''} ${country.code}`.trim()]);
+    } catch {}
+    phoneCountriesLoaded = true;
+  }
+  const phoneCountryOptions = (selected = '') => {
+    const current = String(selected || '+967');
+    const known = PHONE_COUNTRY_CODES.map(([code, label]) => `<option value="${code}" ${current === code ? 'selected' : ''}>${label}</option>`).join('');
+    const extra = current && !PHONE_COUNTRY_CODES.some(([code]) => code === current) ? `<option value="${esc(current)}" selected>${esc(current)}</option>` : '';
+    return known + extra;
+  };
   const PASSENGER_PLACEHOLDERS = { full_name_ar: 'اكتب الاسم الكامل للمسافر', birth_place: 'المدينة', passport_issue_place: 'مكان الإصدار', passport_number: 'رقم الجواز', visa_number: 'رقم التأشيرة', phone: '7xxxxxxxx' };
   let passengerFieldsPromise = null;
   async function ensurePassengerFields() {
     if (state.passengerFields !== null) return state.passengerFields;
+    loadPhoneCountries();
     if (!passengerFieldsPromise) {
       passengerFieldsPromise = (async () => {
         try { const data = await api('settings/passenger-fields?channel=site'); state.passengerFields = Array.isArray(data.items) ? data.items : []; } catch { state.passengerFields = []; }
@@ -799,7 +819,7 @@
     if (key === 'gender') return `<select name="${name}"${req}><option value="">اختر الجنس</option><option value="male" ${value === 'male' ? 'selected' : ''}>ذكر</option><option value="female" ${value === 'female' ? 'selected' : ''}>أنثى</option></select>`;
     if (key === 'nationality') { const options = state.countries.map((country) => `<option value="${esc(country.id)}" ${String(value) === String(country.id) ? 'selected' : ''}>${esc(country.name_ar)}</option>`).join(''); return `<select name="${name}"${req}><option value="">اختر الجنسية</option>${options}</select>`; }
     if (key === 'visa_type') { const options = (state.visaTypes || []).map((visa) => `<option value="${esc(visa.id)}" ${String(value) === String(visa.id) ? 'selected' : ''}>${esc(visa.name_ar || visa.name || '')}</option>`).join(''); return `<select name="${name}"${req}><option value="">اختر نوع التأشيرة</option>${options}</select>`; }
-    if (key === 'phone_country_code') { const known = PHONE_COUNTRY_CODES.map(([code, label]) => `<option value="${code}" ${(value || '+967') === code ? 'selected' : ''}>${label}</option>`).join(''); const extra = value && !PHONE_COUNTRY_CODES.some(([code]) => code === value) ? `<option value="${esc(value)}" selected>${esc(value)}</option>` : ''; return `<select name="${name}" aria-label="رمز الدولة">${known}${extra}</select>`; }
+    if (key === 'phone_country_code') { return `<select name="${name}" aria-label="رمز الدولة">${phoneCountryOptions(value || '+967')}</select>`; }
     if (type === 'select' || type === 'multiselect') {
       const choices = Array.isArray(field.options) ? field.options : [];
       if (type === 'multiselect') { const chosen = new Set(value.split(',').map((item) => item.trim()).filter(Boolean)); return `<select name="${name}" multiple${req}>${choices.map((choice) => `<option value="${esc(choice)}" ${chosen.has(String(choice)) ? 'selected' : ''}>${esc(choice)}</option>`).join('')}</select>`; }
@@ -1146,10 +1166,217 @@
     if(code==='complex') return `${minLength>0?minLength:12} حرفًا على الأقل مع حرف كبير وصغير ورقم ورمز.`;
     return `${minLength>0?minLength:10} أحرف على الأقل مع حروف وأرقام.`;
   }
+  // تحميل مكتبة Google Identity Services مرة واحدة وإرجاع وعدٍ جاهز.
+  let googleIdentityPromise = null;
+  function ensureGoogleIdentityScript() {
+    if (window.google?.accounts?.id) return Promise.resolve(true);
+    if (!googleIdentityPromise) {
+      googleIdentityPromise = new Promise((resolve) => {
+        const script = document.createElement('script');
+        script.src = 'https://accounts.google.com/gsi/client';
+        script.async = true;
+        script.defer = true;
+        script.onload = () => resolve(Boolean(window.google?.accounts?.id));
+        script.onerror = () => resolve(false);
+        document.head.append(script);
+      });
+    }
+    return googleIdentityPromise;
+  }
+  // زر الدخول/التسجيل عبر Google داخل نافذة المصادقة (يُبنى من إعدادات الخادم العامة).
+  async function mountGoogleAuthButton(backdrop, mode) {
+    const slot = $('#auth-google-slot', backdrop);
+    if (!slot) return;
+    let settings = {};
+    try { settings = (await api('auth/google/settings')).settings || {}; } catch { return; }
+    let loginMethods = {};
+    try { loginMethods = (await api('settings/login-methods')).settings || {}; } catch {}
+    const clientId = String(settings.web_client_id || '');
+    const visibleInMode = mode === 'register' ? Number(settings.show_web_register) === 1 : Number(settings.show_web_login) === 1;
+    if (Number(settings.enabled) !== 1 || Number(settings.show_web) !== 1 || !visibleInMode || clientId === '' || Number(loginMethods.google_login_enabled) !== 1) return;
+    slot.hidden = false;
+    const line = 'style="flex:1;height:1px;background:var(--apple-border,rgba(15,23,42,.12))"';
+    slot.innerHTML = `<div style="display:flex;align-items:center;gap:12px;margin:16px 0 14px;color:var(--apple-text-muted,#8090a0);font-size:.76rem;font-weight:800"><span ${line}></span><span>أو</span><span ${line}></span></div><div id="auth-google-btn" style="display:flex;justify-content:center"></div>`;
+    if (!(await ensureGoogleIdentityScript())) { slot.hidden = true; return; }
+    const feedback = backdrop.querySelector('[data-auth-feedback]');
+    const setFeedback = (text, type = 'error') => { if (feedback) { feedback.hidden = !text; feedback.dataset.state = type; feedback.textContent = text || ''; } };
+    google.accounts.id.initialize({
+      client_id: clientId,
+      auto_select: false,
+      cancel_on_tap_outside: true,
+      callback: async (response) => {
+        setFeedback('');
+        try {
+          const data = await api('auth/google/login', { method: 'POST', body: JSON.stringify({ id_token: response.credential, channel: 'web' }) });
+          if (data.otp_required) { showOtpVerification(backdrop, data, mode, null); return; }
+          state.user = data.user;
+          if (role === 'customer') startCustomerNotificationPolling();
+          closeModal(); showLoginWelcome();
+          if (role === 'customer') { state.trip ? (state.pendingPassengerValues ? renderPassengerForm() : renderSeatSelection()) : renderCustomerHome(); } else renderDashboard();
+        } catch (error) { setFeedback(error.message || 'تعذّر تسجيل الدخول باستخدام Google.'); }
+      }
+    });
+    const container = $('#auth-google-btn', backdrop);
+    google.accounts.id.renderButton(container, { type: 'standard', theme: 'outline', size: 'large', shape: 'pill', text: 'continue_with', logo_alignment: 'center', locale: String(document.documentElement.lang || 'ar'), width: Math.min(360, Math.max(240, container?.clientWidth || 300)) });
+  }
+  // أنماط خيارات طريقة إنشاء الحساب داخل نافذة المصادقة.
+  function ensureAuthMethodStyle() {
+    if ($('#auth-method-style')) return;
+    const style = document.createElement('style');
+    style.id = 'auth-method-style';
+    style.textContent = `.auth-backdrop .auth-method-list{display:grid;gap:11px;margin-top:14px}.auth-backdrop .auth-method-card{display:flex;align-items:center;gap:13px;width:100%;padding:15px 16px;border:1px solid var(--apple-border,rgba(15,23,42,.12));border-radius:16px;background:var(--apple-glass-subtle,#fff);text-align:right;cursor:pointer;font:inherit;transition:border-color .18s ease,box-shadow .18s ease,transform .18s ease}.auth-backdrop .auth-method-card:hover{border-color:var(--apple-blue,#007aff);box-shadow:0 8px 22px rgba(0,122,255,.14);transform:translateY(-1px)}.auth-backdrop .auth-method-card i{font-size:1.35rem;color:var(--apple-blue,#007aff)}.auth-backdrop .auth-method-card span{display:grid;gap:3px}.auth-backdrop .auth-method-card b{font-size:.94rem;font-weight:800}.auth-backdrop .auth-method-card small{color:var(--apple-text-muted,#8090a0);font-size:.74rem;line-height:1.6}.auth-backdrop .auth-verified-note{margin:0 0 4px;font-size:.78rem;font-weight:700;color:var(--apple-green,#248a3d)}`;
+    document.head.append(style);
+  }
+  // تدفق إنشاء حساب جديد متدرّج: اختيار الطريقة ← إثبات ملكية البريد/الهاتف ← استكمال بقية البيانات.
+  async function openRegisterAuth(hint = '') {
+    ensureMinimalAuthStyle();
+    ensureAuthMethodStyle();
+    if (!document.getElementById('auth-brand-style')) { const style = document.createElement('style'); style.id = 'auth-brand-style'; style.textContent = `.auth-backdrop .auth-content:before{content:var(--auth-brand-mark,'🚌')!important;background-image:var(--auth-brand-image,none);background-position:center;background-repeat:no-repeat;background-size:contain}.auth-backdrop .auth-content:after{content:var(--auth-brand-name,'منصة الحجوزات')!important}`; document.head.append(style); }
+    try { await preloadPublic(); } catch {}
+    let loginMethods = { email_login_enabled: 1, phone_login_enabled: 1, google_login_enabled: 0, default_method: 'email' };
+    try { loginMethods = (await api('settings/login-methods')).settings || loginMethods; } catch {}
+    let emailOn = Number(loginMethods.email_login_enabled) === 1;
+    const phoneOn = Number(loginMethods.phone_login_enabled) === 1;
+    const googleOn = Number(loginMethods.google_login_enabled) === 1;
+    if (!emailOn && !phoneOn && !googleOn) emailOn = true;
+    const authSettings = state.settings || { site_name_ar: 'هيّا نسافر', logo_path: '' };
+    const authPolicyCode = String(authSettings.password_policy || 'medium');
+    const authPolicyMin = Number(authSettings.password_min_length || 0);
+    const authPolicyHintText = passwordPolicyHint(authPolicyCode, authPolicyMin);
+    const authPasswordMinAttr = (authPolicyCode === 'numeric' || authPolicyCode === 'optional') ? '' : `minlength="${Math.max(8, authPolicyMin || 10)}"`;
+    const authBrandName = String(authSettings.site_name_ar || 'هيّا نسافر');
+    const authLogo = mediaPath(authSettings.logo_path);
+    const backdrop = modal(`<div class="auth-shell" data-auth-mode="register"><aside class="auth-visual" aria-hidden="true"><div class="auth-visual-glow"></div><span class="auth-visual-mark">${authLogo ? `<img src="${authLogo}" alt="${esc(authBrandName)}">` : '🚌'}</span><span class="auth-visual-kicker">رحلتك تبدأ من هنا</span><h2>حجوزاتك بوضوح، من أول بحث إلى آخر تذكرة.</h2><p>أنشئ حسابك في خطوات سريعة وتابع رحلاتك من مكان واحد.</p><div class="auth-benefits"><span>✓ حجز آمن</span><span>✓ تأكيد واضح</span><span>✓ تذاكرك دائمًا قريبة</span></div></aside><div class="auth-content"></div></div>`, 'auth-modal');
+    backdrop.classList.add('auth-backdrop'); backdrop.style.setProperty('--auth-brand-name', JSON.stringify(authBrandName)); backdrop.style.setProperty('--auth-brand-image', authLogo ? `url("${authLogo}")` : 'none'); backdrop.style.setProperty('--auth-brand-mark', authLogo ? "''" : "'🚌'");
+    const content = $('.auth-content', backdrop);
+    const setFeedback = (message, type = 'error') => { const node = content.querySelector('[data-auth-feedback]'); if (node) { node.hidden = !message; node.dataset.state = type; node.textContent = message || ''; } };
+    const bindSwitch = () => content.querySelector('#auth-switch')?.addEventListener('click', () => { closeModal(); openAuth('login'); });
+    const composePhone = (values) => { const countryCode = String(values.phone_country_code || '+967').replace(/[^\d+]/g, ''); const local = String(values.phone || '').replace(/\D/g, ''); if (!local) return ''; return local.startsWith(countryCode.replace(/\D/g, '')) ? `+${local}` : `${countryCode}${local}`; };
+    const countriesAvailable = Array.isArray(state.countries) && state.countries.length > 0;
+
+    function showMethods() {
+      content.innerHTML = `<span class="auth-eyebrow">حساب عميل جديد</span><h2>أنشئ حسابك في دقائق</h2><p class="auth-description">${esc(hint || 'اختر الطريقة المناسبة لإنشاء حسابك، ثم أكمل بياناتك بعد التحقق.')}</p><div class="auth-form-feedback" data-auth-feedback role="alert" aria-live="polite" hidden></div><div class="auth-method-list">${googleOn ? `<button type="button" class="auth-method-card" data-auth-method="google"><i class="bi bi-google" aria-hidden="true"></i><span><b>المتابعة عبر Google</b><small>أنشئ حسابك بسرعة باستخدام حساب Google.</small></span></button>` : ''}${emailOn ? `<button type="button" class="auth-method-card" data-auth-method="email"><i class="bi bi-envelope-at" aria-hidden="true"></i><span><b>البريد الإلكتروني</b><small>نتحقق من بريدك ثم تُكمل بياناتك.</small></span></button>` : ''}${phoneOn ? `<button type="button" class="auth-method-card" data-auth-method="phone"><i class="bi bi-phone" aria-hidden="true"></i><span><b>رقم الهاتف</b><small>نتحقق من رقمك عبر رمز التحقق.</small></span></button>` : ''}</div><p class="modal-switch">لديك حساب بالفعل؟ <button class="linkish" id="auth-switch">سجّل الدخول</button></p>`;
+      bindSwitch();
+      content.querySelectorAll('[data-auth-method]').forEach((button) => button.addEventListener('click', () => { const method = button.dataset.authMethod; if (method === 'google') return showGoogle(); if (method === 'phone') return showPhoneIdentity(); return showEmailIdentity(); }));
+    }
+
+    function showEmailIdentity() {
+      content.innerHTML = `<span class="auth-eyebrow">إنشاء حساب جديد</span><h2>أدخل بريدك الإلكتروني</h2><p class="auth-description">سنرسل رمز تحقق للتأكد من ملكية البريد، وبعد التحقق تُكمل بقية بياناتك.</p><div class="auth-form-feedback" data-auth-feedback role="alert" aria-live="polite" hidden></div><form class="auth-form" id="reg-identity-form"><div class="field"><label>البريد الإلكتروني</label><div class="auth-input-wrap"><span class="auth-input-icon" aria-hidden="true">✉</span><input name="email" type="email" autocomplete="email" placeholder="name@example.com" required autofocus></div></div><div class="modal-actions auth-submit"><button type="submit" class="btn btn-primary">إرسال رمز التحقق <span aria-hidden="true">←</span></button></div></form><p class="modal-switch"><button class="linkish" type="button" data-auth-back>العودة لطرق الإنشاء</button></p>`;
+      content.querySelector('[data-auth-back]')?.addEventListener('click', showMethods);
+      const form = content.querySelector('#reg-identity-form');
+      form?.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const email = String(new FormData(form).get('email') || '').trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setFeedback('تحقق من البريد الإلكتروني.'); form.querySelector('[name="email"]')?.focus(); return; }
+        const submit = form.querySelector('button[type="submit"]'); if (submit) { submit.disabled = true; submit.textContent = 'جارٍ إرسال رمز التحقق…'; } setFeedback('');
+        try {
+          const challenge = await api('auth/registration/identity', { method: 'POST', body: JSON.stringify({ method: 'email', email }) });
+          showRegistrationOtp(challenge, { method: 'email', email });
+        } catch (error) {
+          if (error.code === 'OTP_DISABLED') { return showDetails({ method: 'email', email }); }
+          setFeedback(error.message || 'تعذر إرسال رمز التحقق.'); if (submit) { submit.disabled = false; submit.innerHTML = 'إرسال رمز التحقق <span aria-hidden="true">←</span>'; }
+        }
+      });
+    }
+
+    function showPhoneIdentity() {
+      loadPhoneCountries();
+      content.innerHTML = `<span class="auth-eyebrow">إنشاء حساب جديد</span><h2>أدخل رقم هاتفك</h2><p class="auth-description">سنرسل رمز تحقق إلى رقمك للتأكد من ملكيته، وبعد التحقق تُكمل بقية بياناتك.</p><div class="auth-form-feedback" data-auth-feedback role="alert" aria-live="polite" hidden></div><form class="auth-form" id="reg-identity-form"><div class="field"><label>رقم الهاتف</label><div class="phone-field auth-phone-field"><select name="phone_country_code" aria-label="رمز الدولة" required>${phoneCountryOptions('+967')}</select><input name="phone" inputmode="tel" autocomplete="tel-national" placeholder="مثال: 777 000 000" required autofocus></div></div><div class="modal-actions auth-submit"><button type="submit" class="btn btn-primary">إرسال رمز التحقق <span aria-hidden="true">←</span></button></div></form><p class="modal-switch"><button class="linkish" type="button" data-auth-back>العودة لطرق الإنشاء</button></p>`;
+      content.querySelector('[data-auth-back]')?.addEventListener('click', showMethods);
+      const form = content.querySelector('#reg-identity-form');
+      form?.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const phone = composePhone(Object.fromEntries(new FormData(form)));
+        if (!phone || phone.replace(/\D/g, '').length < 8) { setFeedback('أدخل رقم هاتف صالحًا.'); form.querySelector('[name="phone"]')?.focus(); return; }
+        const submit = form.querySelector('button[type="submit"]'); if (submit) { submit.disabled = true; submit.textContent = 'جارٍ إرسال رمز التحقق…'; } setFeedback('');
+        try {
+          const challenge = await api('auth/registration/identity', { method: 'POST', body: JSON.stringify({ method: 'phone', phone }) });
+          showRegistrationOtp(challenge, { method: 'phone', phone });
+        } catch (error) {
+          if (error.code === 'OTP_DISABLED') { return showDetails({ method: 'phone', phone }); }
+          setFeedback(error.message || 'تعذر إرسال رمز التحقق.'); if (submit) { submit.disabled = false; submit.innerHTML = 'إرسال رمز التحقق <span aria-hidden="true">←</span>'; }
+        }
+      });
+    }
+
+    function showGoogle() {
+      content.innerHTML = `<span class="auth-eyebrow">إنشاء حساب جديد</span><h2>المتابعة باستخدام Google</h2><p class="auth-description">اختر حساب Google لإتمام إنشاء حسابك بسرعة.</p><div class="auth-form-feedback" data-auth-feedback role="alert" aria-live="polite" hidden></div><div id="auth-google-slot" class="auth-google"></div><p class="modal-switch"><button class="linkish" type="button" data-auth-back>العودة لطرق الإنشاء</button></p>`;
+      content.querySelector('[data-auth-back]')?.addEventListener('click', showMethods);
+      mountGoogleAuthButton(backdrop, 'register');
+    }
+
+    // شاشة التحقق من رمز OTP لإثبات ملكية البريد/الهاتف قبل استكمال بيانات الحساب.
+    function showRegistrationOtp(challenge, identity) {
+      const challengeId = String(challenge.challenge_id || '');
+      const channel = String(challenge.channel || '');
+      const expiresAt = Date.parse(String(challenge.expires_at || '').replace(' ', 'T')) || Date.now() + 300000;
+      const resendAfter = Number(challenge.resend_after_seconds || 60);
+      const destinationText = otpDestinationText(channel, String(challenge.destination || ''));
+      content.innerHTML = `<span class="auth-eyebrow">التحقق بخطوتين</span><h2>أدخل رمز التحقق</h2><p class="auth-description">${esc(destinationText)} أدخل الرمز لإكمال التحقق من بياناتك.</p><div class="auth-form-feedback" data-auth-feedback role="alert" aria-live="polite">${esc(destinationText)}</div><form class="auth-form otp-verify-form" novalidate><div class="field"><label>رمز التحقق</label><input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4,8}" maxlength="8" placeholder="••••••" dir="ltr" required autofocus><small class="auth-field-note">لا تشارك هذا الرمز مع أي شخص.</small></div><div class="otp-countdown" data-otp-countdown></div><div class="modal-actions auth-submit"><button type="submit" class="btn btn-primary">تحقق</button></div></form><div class="otp-resend-area"><button type="button" class="linkish" data-otp-resend disabled>إعادة إرسال الرمز</button></div><p class="modal-switch"><button class="linkish" type="button" data-auth-back>تعديل البيانات</button></p>`;
+      const feedback = content.querySelector('[data-auth-feedback]'); if (feedback) feedback.hidden = true;
+      const form = content.querySelector('.otp-verify-form'); const input = form?.querySelector('[name="code"]'); const countdown = content.querySelector('[data-otp-countdown]'); const resend = content.querySelector('[data-otp-resend]');
+      let expiresTimer = null; let resendTimer = null;
+      const setMessage = (message, type = 'error') => { const node = content.querySelector('[data-auth-feedback]'); if (node) { node.hidden = !message; node.dataset.state = type; node.textContent = message || ''; } };
+      const tick = () => { const remaining = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)); if (countdown) countdown.textContent = remaining ? `صلاحية الرمز تنتهي خلال ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}` : 'انتهت صلاحية رمز التحقق، اطلب رمزًا جديدًا.'; if (remaining < 1 && expiresTimer) { clearInterval(expiresTimer); expiresTimer = null; } }; tick(); expiresTimer = setInterval(tick, 1000);
+      let resendAt = Date.now() + resendAfter * 1000; const tickResend = () => { const remaining = Math.max(0, Math.ceil((resendAt - Date.now()) / 1000)); if (resend) { resend.disabled = remaining > 0; resend.textContent = remaining ? `إعادة الإرسال بعد ${remaining} ثانية` : 'إعادة إرسال الرمز'; } if (remaining < 1 && resendTimer) { clearInterval(resendTimer); resendTimer = null; } }; tickResend(); resendTimer = setInterval(tickResend, 1000);
+      const cleanup = () => { if (expiresTimer) clearInterval(expiresTimer); if (resendTimer) clearInterval(resendTimer); };
+      content.querySelector('[data-auth-back]')?.addEventListener('click', () => { cleanup(); identity.method === 'phone' ? showPhoneIdentity() : showEmailIdentity(); });
+      resend?.addEventListener('click', async () => { if (resend.disabled) return; resend.disabled = true; try { const data = await api('auth/otp/resend', { method: 'POST', body: JSON.stringify({ challenge_id: challengeId, channel }) }); resendAt = Date.now() + Number(data.resend_after_seconds || resendAfter) * 1000; tickResend(); setMessage('تمت إعادة إرسال رمز التحقق.', 'success'); } catch (error) { setMessage(error.message || 'تعذر إعادة إرسال الرمز.'); resendAt = Date.now() + 30000; tickResend(); } });
+      form?.addEventListener('submit', async (event) => { event.preventDefault(); const submit = form.querySelector('button[type="submit"]'); const code = String(new FormData(form).get('code') || '').trim(); if (!/^[0-9]{4,8}$/.test(code)) { setMessage('أدخل رمز التحقق المكون من أرقام.'); return; } if (submit) { submit.disabled = true; submit.textContent = 'جارٍ التحقق…'; } try { await api('auth/otp/verify', { method: 'POST', body: JSON.stringify({ challenge_id: challengeId, code }) }); cleanup(); showDetails(identity); } catch (error) { setMessage(error.message || 'رمز التحقق غير صحيح.'); if (submit) { submit.disabled = false; submit.textContent = 'تحقق'; } } });
+      input?.focus();
+    }
+
+    // إنشاء الحساب بعد التحقق: يُطلب فقط ما تبقّى من بيانات (الاسم وكلمة المرور والحقل المكمّل).
+    function showDetails(identity) {
+      const isPhone = identity.method === 'phone';
+      // في مسار الهاتف: لا يُعرض حقل البريد الإلكتروني إطلاقًا (يُرسَل فارغًا).
+      const complement = isPhone
+        ? ''
+        : `<div class="field"><label>رقم الهاتف</label><div class="phone-field auth-phone-field"><select name="phone_country_code" aria-label="رمز الدولة" required>${phoneCountryOptions('+967')}</select><input name="phone" inputmode="tel" autocomplete="tel-national" placeholder="مثال: 777 000 000" required></div></div>`;
+      content.innerHTML = `<span class="auth-eyebrow">الخطوة الأخيرة</span><h2>أكمل بياناتك</h2><p class="auth-description">اكتب اسمك وكلمة المرور لإتمام إنشاء الحساب.</p><p class="auth-verified-note"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> ${isPhone ? 'تم التحقق من رقم:' : 'تم التحقق من البريد:'} <b dir="ltr">${esc(isPhone ? identity.phone : identity.email)}</b></p><div class="auth-form-feedback" data-auth-feedback role="alert" aria-live="polite" hidden></div><form class="auth-form" id="reg-details-form"><div class="auth-registration-grid"><div class="field"><label>الاسم الكامل</label><input name="full_name" autocomplete="name" placeholder="اكتب اسمك الكامل" required autofocus></div>${complement}</div><div class="field"><label>كلمة المرور</label><div class="auth-input-wrap"><span class="auth-input-icon" aria-hidden="true">●</span><input id="auth-password" name="password" type="password" autocomplete="new-password" ${authPasswordMinAttr} placeholder="${esc(authPolicyHintText)}" required><button class="auth-password-toggle" type="button" data-action="toggle-password" aria-label="إظهار كلمة المرور" aria-pressed="false">إظهار</button></div><p class="auth-field-note">${esc(authPolicyHintText)}</p><div class="auth-strength" data-auth-strength data-score="0" aria-hidden="true"><span></span><span></span><span></span><span></span></div></div><div class="field"><label>تأكيد كلمة المرور</label><div class="auth-input-wrap"><span class="auth-input-icon" aria-hidden="true">◆</span><input id="auth-confirm-password" name="confirm_password" type="password" autocomplete="new-password" placeholder="أعد كتابة كلمة المرور" required><button class="auth-password-toggle" type="button" data-action="toggle-password" data-target="auth-confirm-password" aria-label="إظهار كلمة المرور" aria-pressed="false">إظهار</button></div></div><div class="modal-actions auth-submit"><button type="submit" class="btn btn-primary">إنشاء الحساب <span aria-hidden="true">←</span></button></div></form>`;
+      content.querySelectorAll('[data-action="toggle-password"]').forEach((button) => button.addEventListener('click', (event) => { const password = content.querySelector('#' + String(event.currentTarget.dataset.target || 'auth-password')); if (!password) return; const visible = password.type === 'text'; password.type = visible ? 'password' : 'text'; event.currentTarget.textContent = visible ? 'إظهار' : 'إخفاء'; event.currentTarget.setAttribute('aria-pressed', String(!visible)); }));
+      const strengthNode = content.querySelector('[data-auth-strength]'); const strengthInput = content.querySelector('#auth-password');
+      const paint = () => { if (!strengthNode) return; const text = String(strengthInput?.value || ''); const len = Array.from(text).length; let score = 0; if (len >= 6) score++; if (len >= 10) score++; if (/[A-Za-z]/.test(text) && /\d/.test(text)) score++; if (/[^A-Za-z0-9]/.test(text) || len >= 14) score++; strengthNode.dataset.score = String(Math.min(score, 4)); };
+      strengthInput?.addEventListener('input', paint); paint();
+      const form = content.querySelector('#reg-details-form');
+      form?.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const values = Object.fromEntries(new FormData(form));
+        const fullName = String(values.full_name || '').trim();
+        if (!fullName) { setFeedback('اكتب الاسم الكامل.'); form.querySelector('[name="full_name"]')?.focus(); return; }
+        let email = isPhone ? String(values.email || '').trim() : identity.email;
+        if (isPhone && email !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setFeedback('تحقق من البريد الإلكتروني.'); form.querySelector('[name="email"]')?.focus(); return; }
+        let phone = identity.phone;
+        if (!isPhone) { phone = composePhone(values); if (!phone || phone.replace(/\D/g, '').length < 8) { setFeedback('أدخل رقم هاتف صالحًا.'); form.querySelector('[name="phone"]')?.focus(); return; } }
+        const issue = passwordPolicyError(String(values.password || ''), authPolicyCode, authPolicyMin);
+        if (issue) { setFeedback(issue); form.querySelector('[name="password"]')?.focus(); return; }
+        if (String(values.password || '') !== String(values.confirm_password || '')) { setFeedback('كلمتا المرور غير متطابقتين.'); form.querySelector('[name="confirm_password"]')?.focus(); return; }
+        const submit = form.querySelector('button[type="submit"]'); if (submit) { submit.disabled = true; submit.textContent = 'جارٍ إنشاء الحساب…'; } setFeedback('');
+        const body = { full_name: fullName, email, phone, password: String(values.password || '') };
+        if (countriesAvailable) { const preferred = state.countries.find((country) => state.cities.some((city) => Number(city.country_id) === Number(country.id))) || state.countries[0]; const cities = state.cities.filter((city) => Number(city.country_id) === Number(preferred.id)); if (cities.length) { body.country_id = preferred.id; body.city_id = cities[0].id; } }
+        try {
+          const response = await api('auth/registration/complete', { method: 'POST', body: JSON.stringify(body) });
+          state.user = response.user; if (role === 'customer') startCustomerNotificationPolling();
+          closeModal(); showToast('تم إنشاء حسابك بنجاح، مرحبًا بك!', 'success');
+          if (role === 'customer') { state.trip ? (state.pendingPassengerValues ? renderPassengerForm() : renderSeatSelection()) : renderCustomerHome(); } else renderDashboard();
+        } catch (error) {
+          setFeedback(error.message || 'تعذر إنشاء الحساب.'); if (submit) { submit.disabled = false; submit.textContent = 'إنشاء الحساب'; }
+        }
+      });
+    }
+
+    showMethods();
+  }
   async function openAuth(mode = 'login', hint = '') {
+    if (mode === 'register') return openRegisterAuth(hint);
     ensureMinimalAuthStyle();
     if (!document.getElementById('auth-brand-style')) { const style = document.createElement('style'); style.id = 'auth-brand-style'; style.textContent = `.auth-backdrop .auth-content:before{content:var(--auth-brand-mark,'🚌')!important;background-image:var(--auth-brand-image,none);background-position:center;background-repeat:no-repeat;background-size:contain}.auth-backdrop .auth-content:after{content:var(--auth-brand-name,'منصة الحجوزات')!important}`; document.head.append(style); }
     try { await preloadPublic(); } catch {}
+    // طرق الدخول المفعّلة من إعدادات الإدارة: تُخفى الطرق غير المفعّلة في نافذة الدخول/التسجيل.
+    let loginMethods = { email_login_enabled: 1, phone_login_enabled: 1, google_login_enabled: 0, default_method: 'email' };
+    try { loginMethods = (await api('settings/login-methods')).settings || loginMethods; } catch {}
+    const emailLoginOn = Number(loginMethods.email_login_enabled) === 1;
+    const phoneLoginOn = Number(loginMethods.phone_login_enabled) === 1;
     const authSettings = state.settings || { site_name_ar: 'هيّا نسافر', logo_path: '' };
     const authPolicyCode = String(authSettings.password_policy || 'medium');
     const authPolicyMin = Number(authSettings.password_min_length || 0);
@@ -1158,11 +1385,14 @@
     const authBrandName = String(authSettings.site_name_ar || 'هيّا نسافر');
     const authLogo = mediaPath(authSettings.logo_path);
     const isLogin = mode === 'login';
-    const fields = mode === 'register' ? `<div class="auth-registration-grid"><div class="field"><label>الاسم الكامل</label><input name="full_name" autocomplete="name" placeholder="اكتب اسمك الكامل" required></div><div class="field"><label>رقم الهاتف</label><div class="phone-field auth-phone-field"><select name="phone_country_code" aria-label="رمز الدولة" required><option value="+967">🇾🇪 اليمن +967</option><option value="+966">🇸🇦 السعودية +966</option><option value="+971">🇦🇪 الإمارات +971</option><option value="+20">🇪🇬 مصر +20</option><option value="+90">🇹🇷 تركيا +90</option></select><input name="phone" inputmode="tel" autocomplete="tel-national" placeholder="مثال: 777 000 000" required></div></div><div class="field"><label>الدولة</label><select id="auth-country" name="country_id" required>${state.countries.map(c=>`<option value="${c.id}">${esc(c.name_ar)}</option>`).join('')}</select></div><div class="field"><label>المدينة</label><select id="auth-city" name="city_id" required>${cityOptions()}</select></div></div>` : '';
+    const fields = mode === 'register' ? `<div class="auth-registration-grid"><div class="field"><label>الاسم الكامل</label><input name="full_name" autocomplete="name" placeholder="اكتب اسمك الكامل" required></div><div class="field"><label>رقم الهاتف</label><div class="phone-field auth-phone-field"><select name="phone_country_code" aria-label="رمز الدولة" required>${phoneCountryOptions('+967')}</select><input name="phone" inputmode="tel" autocomplete="tel-national" placeholder="مثال: 777 000 000" required></div></div><div class="field"><label>الدولة</label><select id="auth-country" name="country_id" required>${state.countries.map(c=>`<option value="${c.id}">${esc(c.name_ar)}</option>`).join('')}</select></div><div class="field"><label>المدينة</label><select id="auth-city" name="city_id" required>${cityOptions()}</select></div></div>` : '';
     const title = isLogin ? 'سعداء بعودتك' : 'أنشئ حسابك في دقائق';
     const description = hint || (isLogin ? 'سجّل الدخول لمتابعة حجوزاتك وتذاكرك من مكان واحد.' : 'ابدأ تجربة حجز أبسط واحفظ تفاصيل رحلاتك بأمان.');
-    const identifierField = isLogin ? '<div class="field"><label>البريد الإلكتروني أو اسم المستخدم</label><div class="auth-input-wrap"><span class="auth-input-icon" aria-hidden="true">✉</span><input name="email" autocomplete="username" placeholder="مثال: محمد أو name@example.com" required></div></div>' : '<div class="field"><label>البريد الإلكتروني</label><div class="auth-input-wrap"><span class="auth-input-icon" aria-hidden="true">✉</span><input name="email" type="email" autocomplete="email" placeholder="name@example.com" required></div></div>';
-    const backdrop = modal(`<div class="auth-shell" data-auth-mode="${mode}"><aside class="auth-visual" aria-hidden="true"><div class="auth-visual-glow"></div><span class="auth-visual-mark">${authLogo ? `<img src="${authLogo}" alt="${esc(authBrandName)}">` : '🚌'}</span><span class="auth-visual-kicker">رحلتك تبدأ من هنا</span><h2>حجوزاتك بوضوح، من أول بحث إلى آخر تذكرة.</h2><p>ابحث، احجز، وتابع رحلاتك من حساب واحد مصمم ليوفّر عليك الوقت.</p><div class="auth-benefits"><span>✓ حجز آمن</span><span>✓ تأكيد واضح</span><span>✓ تذاكرك دائمًا قريبة</span></div></aside><div class="auth-content"><span class="auth-eyebrow">${isLogin ? 'تسجيل الدخول' : 'حساب عميل جديد'}</span><h2>${title}</h2><p class="auth-description">${esc(description)}</p><div class="auth-form-feedback" data-auth-feedback role="alert" aria-live="polite" hidden></div><form id="auth-form" class="auth-form">${fields}${identifierField}<div class="field"><label>كلمة المرور</label><div class="auth-input-wrap"><span class="auth-input-icon" aria-hidden="true">●</span><input id="auth-password" name="password" type="password" autocomplete="${isLogin ? 'current-password' : 'new-password'}" ${isLogin ? '' : authPasswordMinAttr} placeholder="${isLogin ? 'كلمة المرور' : authPolicyHintText}" required><button class="auth-password-toggle" type="button" data-action="toggle-password" aria-label="إظهار كلمة المرور" aria-pressed="false">إظهار</button></div>${isLogin ? '<p class="auth-field-note">تُحفظ بياناتك ضمن جلسة آمنة.</p>' : `<p class="auth-field-note">${esc(authPolicyHintText)}</p><div class="auth-strength" data-auth-strength data-score="0" aria-hidden="true"><span></span><span></span><span></span><span></span></div><div class="field"><label>تأكيد كلمة المرور</label><div class="auth-input-wrap"><span class="auth-input-icon" aria-hidden="true">◆</span><input id="auth-confirm-password" name="confirm_password" type="password" autocomplete="new-password" placeholder="أعد كتابة كلمة المرور" required><button class="auth-password-toggle" type="button" data-action="toggle-password" data-target="auth-confirm-password" aria-label="إظهار كلمة المرور" aria-pressed="false">إظهار</button></div></div>`}</div>${isLogin ? `<p class="auth-forgot"><a class="linkish" href="${appBasePath}/reset_password.php">نسيت كلمة المرور؟</a></p>` : ''}<div class="modal-actions auth-submit"><button type="submit" class="btn btn-primary">${isLogin ? 'دخول إلى حسابي' : 'إنشاء الحساب والمتابعة'} <span aria-hidden="true">←</span></button></div></form><p class="modal-switch">${isLogin ? 'ليس لديك حساب؟' : 'لديك حساب بالفعل؟'} <button class="linkish" id="auth-switch">${isLogin ? 'أنشئ حسابًا الآن' : 'سجّل الدخول'}</button></p></div></div>`, 'auth-modal');
+    const loginIdentifierLabel = emailLoginOn && phoneLoginOn ? 'البريد الإلكتروني أو اسم المستخدم أو رقم الجوال' : (phoneLoginOn ? 'رقم الجوال' : 'البريد الإلكتروني أو اسم المستخدم');
+    const loginIdentifierType = (!emailLoginOn && phoneLoginOn) ? 'tel' : 'text';
+    const loginIdentifierPlaceholder = (!emailLoginOn && phoneLoginOn) ? 'مثال: 777 000 000' : 'مثال: محمد أو name@example.com';
+    const identifierField = isLogin ? `<div class="field"><label>${loginIdentifierLabel}</label><div class="auth-input-wrap"><span class="auth-input-icon" aria-hidden="true">✉</span><input name="email" type="${loginIdentifierType}" autocomplete="username" placeholder="${loginIdentifierPlaceholder}" required></div></div>` : '<div class="field"><label>البريد الإلكتروني</label><div class="auth-input-wrap"><span class="auth-input-icon" aria-hidden="true">✉</span><input name="email" type="email" autocomplete="email" placeholder="name@example.com" required></div></div>';
+    const backdrop = modal(`<div class="auth-shell" data-auth-mode="${mode}"><aside class="auth-visual" aria-hidden="true"><div class="auth-visual-glow"></div><span class="auth-visual-mark">${authLogo ? `<img src="${authLogo}" alt="${esc(authBrandName)}">` : '🚌'}</span><span class="auth-visual-kicker">رحلتك تبدأ من هنا</span><h2>حجوزاتك بوضوح، من أول بحث إلى آخر تذكرة.</h2><p>ابحث، احجز، وتابع رحلاتك من حساب واحد مصمم ليوفّر عليك الوقت.</p><div class="auth-benefits"><span>✓ حجز آمن</span><span>✓ تأكيد واضح</span><span>✓ تذاكرك دائمًا قريبة</span></div></aside><div class="auth-content"><span class="auth-eyebrow">${isLogin ? 'تسجيل الدخول' : 'حساب عميل جديد'}</span><h2>${title}</h2><p class="auth-description">${esc(description)}</p><div class="auth-form-feedback" data-auth-feedback role="alert" aria-live="polite" hidden></div><form id="auth-form" class="auth-form">${fields}${identifierField}<div class="field"><label>كلمة المرور</label><div class="auth-input-wrap"><span class="auth-input-icon" aria-hidden="true">●</span><input id="auth-password" name="password" type="password" autocomplete="${isLogin ? 'current-password' : 'new-password'}" ${isLogin ? '' : authPasswordMinAttr} placeholder="${isLogin ? 'كلمة المرور' : authPolicyHintText}" required><button class="auth-password-toggle" type="button" data-action="toggle-password" aria-label="إظهار كلمة المرور" aria-pressed="false">إظهار</button></div>${isLogin ? '<p class="auth-field-note">تُحفظ بياناتك ضمن جلسة آمنة.</p>' : `<p class="auth-field-note">${esc(authPolicyHintText)}</p><div class="auth-strength" data-auth-strength data-score="0" aria-hidden="true"><span></span><span></span><span></span><span></span></div><div class="field"><label>تأكيد كلمة المرور</label><div class="auth-input-wrap"><span class="auth-input-icon" aria-hidden="true">◆</span><input id="auth-confirm-password" name="confirm_password" type="password" autocomplete="new-password" placeholder="أعد كتابة كلمة المرور" required><button class="auth-password-toggle" type="button" data-action="toggle-password" data-target="auth-confirm-password" aria-label="إظهار كلمة المرور" aria-pressed="false">إظهار</button></div></div>`}</div>${isLogin ? `<p class="auth-forgot"><a class="linkish" href="${appBasePath}/reset_password.php">نسيت كلمة المرور؟</a></p>` : ''}<div class="modal-actions auth-submit"><button type="submit" class="btn btn-primary">${isLogin ? 'دخول إلى حسابي' : 'إنشاء الحساب والمتابعة'} <span aria-hidden="true">←</span></button></div></form><div id="auth-google-slot" class="auth-google" hidden></div><p class="modal-switch">${isLogin ? 'ليس لديك حساب؟' : 'لديك حساب بالفعل؟'} <button class="linkish" id="auth-switch">${isLogin ? 'أنشئ حسابًا الآن' : 'سجّل الدخول'}</button></p></div></div>`, 'auth-modal');
     backdrop.classList.add('auth-backdrop'); backdrop.style.setProperty('--auth-brand-name', JSON.stringify(authBrandName)); backdrop.style.setProperty('--auth-brand-image', authLogo ? `url("${authLogo}")` : 'none'); backdrop.style.setProperty('--auth-brand-mark', authLogo ? "''" : "'🚌'");
     if(mode==='register'){
       const preferredCountry=state.countries.find(country=>state.cities.some(city=>Number(city.country_id)===Number(country.id)));
@@ -1206,6 +1436,7 @@
     $$('[data-action="toggle-password"]',backdrop).forEach((button)=>button.addEventListener('click', (event) => { const password = $('#'+String(event.currentTarget.dataset.target||'auth-password'), backdrop); if(!password) return; const visible = password.type === 'text'; password.type = visible ? 'password' : 'text'; event.currentTarget.textContent = visible ? 'إظهار' : 'إخفاء'; event.currentTarget.setAttribute('aria-label', visible ? 'إظهار كلمة المرور' : 'إخفاء كلمة المرور'); event.currentTarget.setAttribute('aria-pressed', String(!visible)); }));
     $('#auth-country',backdrop)?.addEventListener('change', async(event)=>{ const data=await api(`cities?country_id=${event.target.value}`); state.cities=data.items; $('#auth-city',backdrop).innerHTML=cityOptions(); });
     $('#auth-form',backdrop).addEventListener('submit', async(event)=>{event.preventDefault();await submitAuthWithOtp(event.currentTarget,backdrop,mode);});
+    mountGoogleAuthButton(backdrop, mode);
   }
   async function logout(){try{await api('auth/logout',{method:'POST',body:'{}'});}catch{}if(state.customerNotificationTimer)clearInterval(state.customerNotificationTimer);if(state.adminNotificationTimer)clearInterval(state.adminNotificationTimer);state.customerNotificationTimer=null;state.adminNotificationTimer=null;state.user=null;state.customerNotifications={items:[],unread_count:0};try{await api('health');}catch{}if(role==='customer')renderCustomerHome();else renderLoginGate();}
 
@@ -1714,6 +1945,44 @@
     const bindOtpTestForms=(scope)=>$$('[data-otp-test]',scope).forEach((testForm)=>testForm.addEventListener('submit',async(event)=>{event.preventDefault();const destination=String(new FormData(testForm).get('destination')||'');const channel=testForm.dataset.otpTest;const button=testForm.querySelector('button[type="submit"]');if(button)button.disabled=true;try{await api('admin/otp-test',{method:'POST',body:JSON.stringify({channel,destination})});showToast('تم إرسال اختبار القناة بنجاح.','success');}catch(error){showToast(error.message,'error');}finally{if(button)button.disabled=false;}}));
     host.querySelector('[data-otp-add-provider]')?.addEventListener('click',()=>{const layer=modal(`<div class="otp-provider-dialog"><div class="otp-provider-dialog-head"><div><span class="otp-dialog-eyebrow"><i class="bi bi-shield-check"></i> إعدادات القنوات</span><h2>إضافة أو تعديل مزود OTP</h2><p class="muted">احفظ بيانات المزودين عند توفرها، واترك الحقول السرية فارغة للإبقاء على القيمة المحفوظة.</p></div><span class="status pending">OTP معطل افتراضيًا</span></div>${providerEditor}</div>`,'otp-provider-modal');const providerForm=$('#otp-providers-form',layer);const providerStatus=$('[data-otp-provider-status]',layer);providerForm?.addEventListener('submit',async(event)=>{event.preventDefault();const generalData=new FormData(form);const providerData=new FormData(providerForm);const body=Object.fromEntries([...generalData.entries(),...providerData.entries()]);['enabled','whatsapp_enabled','sms_enabled','email_enabled'].forEach((key)=>body[key]=generalData.get(key)==='1');['code_length','ttl_minutes','resend_after_seconds','max_attempts','max_sends_per_hour','max_sends_per_day','smtp_port'].forEach((key)=>body[key]=Number(body[key]||0));const submit=providerForm.querySelector('button[type="submit"]');if(submit)submit.disabled=true;if(providerStatus)providerStatus.textContent='جارٍ الحفظ…';try{await api('admin/otp-settings',{method:'PUT',body:JSON.stringify(body)});showToast('تم حفظ بيانات قنوات OTP.','success');closeModal();await dashboardOtpSettings(host,navigation);}catch(error){if(providerStatus)providerStatus.textContent='فشل الحفظ';showToast(error.message,'error');}finally{if(submit)submit.disabled=false;}});bindOtpTestForms(layer);});
     try{const logs=(await api('admin/otp-logs?limit=50')).items||[];const rows=logs.map(item=>`<tr><td dir="ltr">${esc(item.challenge_id)}</td><td>${esc(item.full_name||'—')}</td><td dir="ltr">${esc(item.destination)}</td><td>${esc(item.channel_label)}</td><td>${esc(dateTime(item.created_at))}</td><td>${esc(dateTime(item.expires_at))}</td><td>${esc(item.status_label)}</td><td>${esc(item.attempts)}/${esc(item.send_count)}</td></tr>`).join('')||`<tr><td colspan="8">${empty('لا توجد عمليات OTP بعد.')}</td></tr>`;$('[data-otp-log-rows]',host).innerHTML=rows;}catch(error){$('[data-otp-log-rows]',host).innerHTML=`<tr><td colspan="8">${esc(error.message)}</td></tr>`;}
+  }
+
+  async function dashboardGoogleSettings(host,navigation=''){
+    const response=await api('admin/google-settings'); const s=response.settings||{};
+    const checked=(name)=>Number(s[name])===1?'checked':''; const value=(name,fallback='')=>esc(s[name]??fallback);
+    const ready=Boolean(s.completeness&&s.completeness.ready); const missing=(s.completeness&&s.completeness.missing)||[];
+    const secretReady=Boolean(s.secret_storage_configured);
+    const statusCard=(icon,label,detail,isOk)=>`<article class="otp-provider-summary"><span class="otp-provider-summary-icon"><i class="bi ${icon}" aria-hidden="true"></i></span><div><strong>${label}</strong><small>${detail}</small></div><span class="status ${isOk?'active':'pending'}">${isOk?'مُعدّ':'غير مُعدّ'}</span></article>`;
+    const summary=`<section class="panel otp-provider-panel"><div class="panel-head"><div><h3>حالة الإعداد</h3><span class="muted">التحقق يتم بالكامل على الخادم عبر توقيع Google (RS256) ومعرّف العميل والبريد الموثّق.</span></div><span class="status ${ready?'active':'pending'}">${ready?'الحد الأدنى مكتمل':'ناقص'}</span></div><div class="panel-body"><div class="otp-provider-summary-grid">${statusCard('bi-google','معرّف عميل الويب',s.web_client_id?'مضبوط':'يجب إضافة Web Client ID',Boolean(s.web_client_id))}${statusCard('bi-key','سر العميل',s.has_client_secret?'محفوظ ومشفّر':'غير محفوظ',Boolean(s.has_client_secret))}${statusCard('bi-shield-lock','تخزين الأسرار',secretReady?'مفتاح تشفير الخادم مهيأ':'مفتاح تشفير الخادم غير مهيأ',secretReady)}${statusCard('bi-toggle-on','حالة الميزة',Number(s.enabled)===1?'مفعّلة':'معطّلة',Number(s.enabled)===1)}</div>${missing.length?`<p class="status pending">نواقص: ${esc(missing.join('، '))}</p>`:''}${s.last_test_at?`<p class="muted">آخر اختبار اتصال: ${esc(dateTime(s.last_test_at))} — ${esc(s.last_test_status||'')} — ${esc(s.last_test_message||'')}</p>`:'<p class="muted">لم يُنفّذ اختبار اتصال بعد.</p>'}</div></section>`;
+    const form=`<section class="panel"><div class="panel-head"><h3>إعدادات تسجيل الدخول بـ Google</h3><span class="muted">المفتاح السري لا يُعاد إلى المتصفح بعد الحفظ.</span></div><div class="panel-body"><form id="google-settings-form" class="form-grid">
+      <label class="check-field wide"><input type="checkbox" name="enabled" value="1" ${checked('enabled')}> تفعيل تسجيل الدخول باستخدام Google</label>
+      <label class="check-field wide"><input type="checkbox" name="registration_enabled" value="1" ${checked('registration_enabled')}> السماح بإنشاء حساب جديد عبر Google</label>
+      <label class="check-field wide"><input type="checkbox" name="auto_link_by_email" value="1" ${checked('auto_link_by_email')}> ربط تلقائي بحساب موجود عند تطابق البريد الموثّق</label>
+      <label class="check-field wide"><input type="checkbox" name="require_email_verified" value="1" ${checked('require_email_verified')}> إلزام أن يكون بريد Google موثّقًا</label>
+      <label class="check-field wide"><input type="checkbox" name="otp_for_new_device" value="1" ${checked('otp_for_new_device')}> طلب رمز OTP إضافي عند الدخول من جهاز جديد (يتطلب تفعيل OTP)</label>
+      <div class="field"><label>دور الحساب الافتراضي</label><input name="default_role_code" value="${value('default_role_code','customer')}" maxlength="40" placeholder="customer"></div>
+      <div class="field"><label>ترتيب زر Google</label><input name="button_order" type="number" min="0" max="999" value="${esc(s.button_order??10)}"></div>
+      <div class="field wide"><label>رسالة منع الربط المزدوج</label><input name="link_locked_message" value="${value('link_locked_message')}" maxlength="255" placeholder="هذا الحساب مرتبط بحساب Google آخر."></div>
+      <div class="field wide"><label>Web Client ID</label><input name="web_client_id" dir="ltr" value="${value('web_client_id')}" placeholder="xxxxxxxx.apps.googleusercontent.com"><small class="muted">يجب أن ينتهي بـ .apps.googleusercontent.com، وهو الجمهور (aud) الذي يُتحقق منه على الخادم.</small></div>
+      <div class="field wide"><label>Client Secret</label><input name="client_secret" type="password" dir="ltr" autocomplete="new-password" placeholder="${s.has_client_secret?esc(s.client_secret_masked||'محفوظ — اتركه فارغًا للإبقاء عليه'):'غير محفوظ'}"><small class="muted">يُشفّر بـ AES-256-GCM ويُخزّن مشفّرًا فقط.</small></div>
+      <div class="field"><label>Android Client ID</label><input name="android_client_id" dir="ltr" value="${value('android_client_id')}"></div>
+      <div class="field"><label>iOS Client ID</label><input name="ios_client_id" dir="ltr" value="${value('ios_client_id')}"></div>
+      <div class="field"><label>اندرويد: اسم الحزمة</label><input name="application_package_name" dir="ltr" value="${value('application_package_name')}" placeholder="com.example.app"></div>
+      <div class="field"><label>نطاق Google المُقيّد (اختياري)</label><input name="hosted_domain" dir="ltr" value="${value('hosted_domain')}" placeholder="example.com"><small class="muted">اتركه فارغًا للسماح بكل حسابات Google.</small></div>
+      <div class="field"><label>بصمة SHA-1 (اندرويد)</label><input name="android_sha1" dir="ltr" value="${value('android_sha1')}"></div>
+      <div class="field"><label>بصمة SHA-256 (اندرويد)</label><input name="android_sha256" dir="ltr" value="${value('android_sha256')}"></div>
+      <div class="field wide"><label>روابط إعادة التوجيه المسموحة (سطر لكل رابط)</label><textarea name="allowed_redirect_uris" rows="3" dir="ltr">${value('allowed_redirect_uris')}</textarea></div>
+      <span class="field wide"><label>ظهور الزر</label><div class="otp-channel-grid"><label class="otp-channel-card"><input type="checkbox" name="show_web" value="1" ${checked('show_web')}><span><i class="bi bi-window"></i><b>الموقع</b><small>إظهار الزر في الموقع العام</small></span></label><label class="otp-channel-card"><input type="checkbox" name="show_web_login" value="1" ${checked('show_web_login')}><span><i class="bi bi-box-arrow-in-right"></i><b>صفحة الدخول</b><small>ظهور في نموذج الدخول</small></span></label><label class="otp-channel-card"><input type="checkbox" name="show_web_register" value="1" ${checked('show_web_register')}><span><i class="bi bi-person-plus"></i><b>صفحة التسجيل</b><small>ظهور في نموذج إنشاء الحساب</small></span></label><label class="otp-channel-card"><input type="checkbox" name="show_app" value="1" ${checked('show_app')}><span><i class="bi bi-phone"></i><b>التطبيق</b><small>إتاحة الدخول من التطبيق</small></span></label></div></span>
+      <div class="field wide"><label>نص الزر بالعربية</label><input name="button_text_ar" value="${value('button_text_ar','المتابعة باستخدام Google')}" maxlength="80"></div>
+      <div class="field wide"><label>نص الزر بالإنجليزية</label><input name="button_text_en" dir="ltr" value="${value('button_text_en','Continue with Google')}" maxlength="80"></div>
+      ${secretReady?'':'<p class="status pending wide">مفتاح تشفير الخادم غير مهيأ؛ سيُرفض حفظ سر العميل حتى يُضبط في config المحلي.</p>'}
+      <div class="modal-actions wide"><button class="btn btn-primary" type="submit">حفظ إعدادات Google</button><button class="btn btn-outline" type="button" data-google-test>اختبار الاتصال بـ Google</button><span class="settings-save-status" data-google-save-status>جاهز للحفظ</span></div>
+    </form></div></section>`;
+    const notes=`<section class="panel"><div class="panel-head"><h3>خطوات التهيئة في Google Cloud Console</h3></div><div class="panel-body"><ol class="muted"><li>إنشاء مشروع ثم شاشة الموافقة (OAuth consent screen) وإضافة نطاق التطبيق والبريد.</li><li>إنشاء معرّف عميل OAuth من نوع «تطبيق ويب» وإضافة رابط الإرجاع المسموح.</li><li>نسخ Web Client ID إلى الحقل أعلاه، وClient Secret ثم الحفظ (يُخزّن مشفّرًا).</li><li>للتطبيق: إنشاء معرّفي عميل لنظامي Android وiOS مع اسم الحزمة وبصمة SHA-1/256.</li><li>الضغط على «اختبار الاتصال» للتحقق من قدرة الخادم على جلب مفاتيح Google.</li></ol><p class="muted">لا تُخزّن أي مفاتيح داخل تطبيق الجوال أو ملفات JavaScript؛ التحقق من رمز Google يجري على الخادم فقط.</p></div></section>`;
+    host.innerHTML=`${dashTitle('تسجيل الدخول باستخدام Google','ربط حساب Google للعملاء على الموقع والتطبيق عبر OAuth 2.0 / OpenID Connect مع التحقق الكامل على الخادم.')}${navigation}${summary}${form}${notes}`;
+    const googleForm=$('#google-settings-form',host); const saveStatus=$('[data-google-save-status]',host);
+    googleForm?.addEventListener('submit',async(event)=>{event.preventDefault();const data=new FormData(googleForm);const body=Object.fromEntries(data);['enabled','registration_enabled','auto_link_by_email','require_email_verified','otp_for_new_device','show_web','show_web_login','show_web_register','show_app'].forEach((key)=>body[key]=data.get(key)==='1');body.button_order=Number(body.button_order||10);const submit=googleForm.querySelector('button[type="submit"]');if(submit)submit.disabled=true;if(saveStatus)saveStatus.textContent='جارٍ الحفظ…';try{await api('admin/google-settings',{method:'PUT',body:JSON.stringify(body)});if(saveStatus)saveStatus.textContent='تم الحفظ بنجاح';showToast('تم حفظ إعدادات Google.','success');await dashboardGoogleSettings(host,navigation);}catch(error){if(saveStatus)saveStatus.textContent='فشل الحفظ';showToast(error.message,'error');}finally{if(submit)submit.disabled=false;}});
+    host.querySelector('[data-google-test]')?.addEventListener('click',async(event)=>{const button=event.currentTarget;button.disabled=true;try{const result=await api('admin/google-settings/test',{method:'POST'});showToast(result.message||'تم تنفيذ اختبار الاتصال.','success');await dashboardGoogleSettings(host,navigation);}catch(error){showToast(error.message,'error');}finally{button.disabled=false;}});
   }
 
   async function dashboardPayments(host){const response=await api('admin/payments?limit=100');let invoices=[];try{invoices=(await api('admin/invoices?limit=100')).items||[];}catch{}const items=response.items||[];const rows=items.map(item=>`<tr><td>${esc(item.booking_number||'—')}</td><td>${esc(item.amount||'—')} ${esc(item.currency_code||'')}</td><td>${esc(item.payment_method||'—')}</td><td>${esc(item.payment_channel||'—')}</td><td dir="ltr">${esc(item.provider_payment_id||item.provider_invoice_id||'—')}</td><td>${esc(item.provider_status||item.internal_state||item.status||'—')}</td><td>${esc(dateTime(item.updated_at||item.created_at))}</td><td><button type="button" class="btn btn-outline btn-sm" data-payment-refund="${esc(item.id)}" ${item.provider_payment_id?'':'disabled'}>استرداد</button></td></tr>`).join('');host.innerHTML=`${dashTitle('المدفوعات','سجل موحد للمدفوعات اليدوية ومحاولات بوابات الدفع، مع إبقاء المعرّفات الخارجية فقط دون بيانات بطاقة.') }<section class="panel"><div class="panel-head"><div><h3>آخر العمليات</h3><span class="muted">المبلغ والعملة من الحجز؛ الحالة الخارجية لا تُعدّل يدويًا من هذه الشاشة.</span></div><button type="button" class="btn btn-outline btn-sm" data-dash="payment_settings">إعدادات الدفع</button></div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>الحجز</th><th>المبلغ</th><th>النوع</th><th>القناة</th><th>معرّف المزود</th><th>الحالة</th><th>آخر تحديث</th><th>إجراء</th></tr></thead><tbody>${rows||`<tr><td colspan="8">${empty('لا توجد عمليات دفع مسجلة.')}</td></tr>`}</tbody></table></div></div></section><section class="panel"><div class="panel-head"><div><h3>الفواتير</h3><span class="muted">الفواتير تُصدر فقط عند اكتمال الدفع وإذا فُعّلت سياسة الفوترة.</span></div></div><div class="panel-body"><div class="table-scroll"><table class="data-table"><thead><tr><th>رقم الفاتورة</th><th>الحجز</th><th>النوع</th><th>الضريبة</th><th>الإجمالي</th><th>الحالة</th><th>الإصدار</th></tr></thead><tbody>${invoices.map(item=>`<tr><td dir="ltr">${esc(item.invoice_number||'—')}</td><td>${esc(item.booking_number||'—')}</td><td>${esc(item.invoice_type||'—')}</td><td>${esc(item.tax_amount||'0.00')} ${esc(item.currency_code||'')}</td><td>${esc(item.total_amount||'0.00')} ${esc(item.currency_code||'')}</td><td>${esc(item.status||'—')}</td><td>${esc(dateTime(item.issued_at||item.created_at))}</td></tr>`).join('')||`<tr><td colspan="7">${empty('لا توجد فواتير صادرة.')}</td></tr>`}</tbody></table></div></div></section>`;host.querySelector('[data-dash]')?.addEventListener('click',()=>loadDashboardPage('payment_settings'));host.querySelectorAll('[data-payment-refund]').forEach(button=>button.addEventListener('click',async()=>{const amount=window.prompt('اتركه فارغًا للاسترداد الكامل أو أدخل المبلغ بنفس العملة:','');if(amount===null)return;const reason=window.prompt('سبب الاسترداد:','استرداد بناءً على طلب الإدارة');if(reason===null)return;try{await api(`admin/payments/${button.dataset.paymentRefund}/refund`,{method:'POST',body:JSON.stringify({amount,reason})});showToast('تم تنفيذ/تسجيل طلب الاسترداد.','success');await dashboardPayments(host);}catch(error){showToast(error.message,'error');}}));}
@@ -4721,6 +4990,50 @@ catch(error){showToast(error.message,'error');}}
     lengthInput?.addEventListener('input', preview);
     form.addEventListener('submit', async (event) => { event.preventDefault(); const submit = form.querySelector('button[type="submit"]'); const statusNode = form.querySelector('[data-policy-save-status]'); if (submit) submit.disabled = true; if (statusNode) { statusNode.className = 'settings-save-status is-saving'; statusNode.textContent = 'جارٍ الحفظ…'; } try { await api('admin/password-policy', { method: 'PUT', body: JSON.stringify(Object.fromEntries(new FormData(form))) }); showToast('تم حفظ سياسة كلمة المرور وتطبيقها على الموقع.', 'success'); if (statusNode) { statusNode.className = 'settings-save-status is-success'; statusNode.textContent = 'تم حفظ السياسة بنجاح.'; } } catch (error) { if (statusNode) { statusNode.className = 'settings-save-status is-error'; statusNode.textContent = `فشل الحفظ: ${error.message || 'تحقق من البيانات.'}`; } showToast(error.message || 'تعذر حفظ سياسة كلمة المرور.', 'error'); } finally { if (submit) submit.disabled = false; } });
   }
+  async function renderLoginMethodsSection(host, navigation) {
+    const { settings } = await api('admin/login-settings');
+    const s = settings || {};
+    const labels = { email: 'البريد الإلكتروني', phone: 'رقم الهاتف', google: 'Google' };
+    const toggleField = (key, label, hint, checked) => `<div class="field"><label for="login-${key}"><input type="checkbox" id="login-${key}" name="${key}" ${checked ? 'checked' : ''}> ${label}</label><small class="muted">${hint}</small></div>`;
+    const optionHtml = (selected) => ['email', 'phone', 'google'].map((value) => `<option value="${value}" ${selected === value ? 'selected' : ''}>${labels[value]}</option>`).join('');
+    host.innerHTML = `${dashTitle('طرق الدخول والتسجيل', 'تحكّم في الطرق المتاحة لتسجيل الدخول وإنشاء الحساب، وحدّد الطريقة الافتراضية التي تُبرز في صفحتي الدخول والتسجيل.')}${navigation}<section class="panel login-methods-panel"><div class="panel-head"><div><h3>طرق الدخول المتاحة</h3><span class="muted">تُطبَّق على صفحة تسجيل الدخول ونافذة الدخول/إنشاء الحساب في الموقع. الطرق غير المفعّلة تُخفى تلقائيًا.</span></div><span class="status active">إعداد عام للموقع</span></div><div class="panel-body"><form id="login-methods-form" class="form-grid">
+      ${toggleField('email_login_enabled', 'الدخول عبر البريد الإلكتروني', 'يسمح باستخدام البريد الإلكتروني كمعرّف للدخول.', Number(s.email_login_enabled) === 1)}
+      ${toggleField('phone_login_enabled', 'الدخول عبر رقم الهاتف', 'يسمح باستخدام رقم الهاتف مع كلمة المرور كمعرّف للدخول.', Number(s.phone_login_enabled) === 1)}
+      ${toggleField('google_login_enabled', 'الدخول عبر Google', 'يُظهر زر الدخول بـ Google (يتطلب أيضًا تفعيل إعدادات Google وإظهاره في الويب).', Number(s.google_login_enabled) === 1)}
+      <div class="field"><label for="default_method">الطريقة الافتراضية (المميّزة)</label><select id="default_method" name="default_method" required>${optionHtml(String(s.default_method || 'email'))}</select><small class="muted">تُعرض هذه الطريقة في المقدمة على صفحتي الدخول والتسجيل، مع بقاء بقية الطرق المفعّلة متاحة.</small></div>
+      <div class="field wide settings-save-actions"><button class="btn btn-primary" type="submit"><i class="bi bi-save2"></i> حفظ طرق الدخول</button><span class="settings-save-status" data-login-save-status aria-live="polite">جاهز للحفظ</span></div>
+    </form></div></section>`;
+    const form = $('#login-methods-form', host);
+    const defaultSelect = form.querySelector('[name="default_method"]');
+    const syncDefault = () => {
+      const enabled = { email: form.querySelector('[name="email_login_enabled"]').checked, phone: form.querySelector('[name="phone_login_enabled"]').checked, google: form.querySelector('[name="google_login_enabled"]').checked };
+      Array.from(defaultSelect.options).forEach((option) => { option.disabled = !enabled[option.value]; });
+      if (defaultSelect.selectedOptions[0]?.disabled) {
+        const firstEnabled = ['email', 'phone', 'google'].find((key) => enabled[key]);
+        if (firstEnabled) defaultSelect.value = firstEnabled;
+      }
+    };
+    syncDefault();
+    form.querySelectorAll('input[type="checkbox"]').forEach((input) => input.addEventListener('change', syncDefault));
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const submit = form.querySelector('button[type="submit"]');
+      const statusNode = form.querySelector('[data-login-save-status]');
+      if (submit) submit.disabled = true;
+      if (statusNode) { statusNode.className = 'settings-save-status is-saving'; statusNode.textContent = 'جارٍ الحفظ…'; }
+      try {
+        const body = { email_login_enabled: form.querySelector('[name="email_login_enabled"]').checked ? 1 : 0, phone_login_enabled: form.querySelector('[name="phone_login_enabled"]').checked ? 1 : 0, google_login_enabled: form.querySelector('[name="google_login_enabled"]').checked ? 1 : 0, default_method: defaultSelect.value };
+        await api('admin/login-settings', { method: 'PUT', body: JSON.stringify(body) });
+        showToast('تم حفظ إعدادات طرق الدخول وتطبيقها على الموقع.', 'success');
+        if (statusNode) { statusNode.className = 'settings-save-status is-success'; statusNode.textContent = 'تم الحفظ بنجاح.'; }
+      } catch (error) {
+        if (statusNode) { statusNode.className = 'settings-save-status is-error'; statusNode.textContent = `فشل الحفظ: ${error.message || 'تحقق من البيانات.'}`; }
+        showToast(error.message || 'تعذر حفظ إعدادات طرق الدخول.', 'error');
+      } finally {
+        if (submit) submit.disabled = false;
+      }
+    });
+  }
   const CMS_LOCATIONS = [['header', 'القائمة الرئيسية'], ['footer', 'تذييل الموقع'], ['services', 'قائمة الخدمات'], ['contact', 'قائمة التواصل'], ['social', 'روابط التواصل الاجتماعي'], ['quick', 'روابط سريعة']];
   const canCmsPermission = (permission) => {
     const permissions = Array.isArray(state.user?.permissions) ? state.user.permissions : [];
@@ -5091,7 +5404,9 @@ catch(error){showToast(error.message,'error');}}
       { title: 'إعدادات المنصة', items: [
         { id: 'site', icon: 'bi-globe2', label: 'هوية الموقع', description: 'الاسم والوصف والحقوق والشعار والأيقونة' },
         { id: 'contact', icon: 'bi-telephone', label: 'قنوات الاتصال', description: 'الهاتف والبريد وواتساب والعنوان وساعات العمل' },
-        { id: 'password', icon: 'bi-shield-lock', label: 'سياسات كلمة المرور', description: 'مستوى السياسة والحد الأدنى لطول كلمة المرور' }
+        { id: 'password', icon: 'bi-shield-lock', label: 'سياسات كلمة المرور', description: 'مستوى السياسة والحد الأدنى لطول كلمة المرور' },
+        { id: 'login', icon: 'bi-box-arrow-in-right', label: 'طرق الدخول والتسجيل', description: 'تفعيل الدخول عبر البريد أو الهاتف أو Google وتحديد الطريقة الافتراضية' },
+        { id: 'google', icon: 'bi-google', label: 'تسجيل الدخول بـ Google', description: 'ربط حساب Google للموقع والتطبيق والتحقق من الرموز على الخادم' }
       ] },
       { title: 'الرحلات والمدفوعات', items: [
         { id: 'trips', icon: 'bi-bus-front', label: 'إعدادات الرحلة', description: 'الأسعار والمقاعد والعمولة وطريقة عرض الرحلات' },
@@ -5163,6 +5478,24 @@ catch(error){showToast(error.message,'error');}}
     if (section === 'password') {
       try {
         await renderPasswordPolicySection(host, navigation);
+      } catch (error) {
+        contentArea.innerHTML = `<section class="panel"><div class="panel-body">${empty(error.message)}</div></section>`;
+      }
+      return;
+    }
+
+    if (section === 'login') {
+      try {
+        await renderLoginMethodsSection(host, navigation);
+      } catch (error) {
+        contentArea.innerHTML = `<section class="panel"><div class="panel-body">${empty(error.message)}</div></section>`;
+      }
+      return;
+    }
+
+    if (section === 'google') {
+      try {
+        await dashboardGoogleSettings(host, navigation);
       } catch (error) {
         contentArea.innerHTML = `<section class="panel"><div class="panel-body">${empty(error.message)}</div></section>`;
       }

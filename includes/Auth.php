@@ -10,11 +10,13 @@ final class Auth
 {
     private AuditLogger $audit;
     private NotificationService $notifications;
+    private PhoneService $phones;
 
     public function __construct(private Database $database)
     {
         $this->audit = new AuditLogger($database);
         $this->notifications = new NotificationService($database);
+        $this->phones = new PhoneService();
         // Schema checks used to run on every page/API request and could hold
         // the first auth request while MySQL was taking a metadata lock. The
         // local schema is provisioned by the migrations; keep the repair path
@@ -28,12 +30,30 @@ final class Auth
         }
     }
 
+    /** هل عمود الرقم الموحّد users.phone_e164 متاح في قاعدة البيانات؟ */
+    private function phoneE164Supported(): bool
+    {
+        return $this->database->hasColumn('users', 'phone_e164');
+    }
+
+    /** تطبيع رقم الهاتف إلى E.164 عبر PhoneService، أو null عند التعذّر. */
+    private function canonicalPhone(?string $input): ?string
+    {
+        $value = trim((string) $input);
+        if ($value === '') {
+            return null;
+        }
+        return $this->phones->normalize($value);
+    }
+
     /** @return array<string, mixed> */
     public function registerCustomer(array $input): array
     {
         $fullName = Security::cleanText($input['full_name'] ?? null, 180);
-        $email = filter_var(trim((string) ($input['email'] ?? '')), FILTER_VALIDATE_EMAIL);
-        $phone = Security::cleanText($input['phone'] ?? null, 32);
+        $emailInput = trim((string) ($input['email'] ?? ''));
+        $email = $emailInput === '' ? null : filter_var($emailInput, FILTER_VALIDATE_EMAIL);
+        $e164 = $this->canonicalPhone($input['phone'] ?? null);
+        $phone = $e164 ?? Security::cleanText($input['phone'] ?? null, 32);
         $password = (string) ($input['password'] ?? '');
         $countryId = filter_var($input['country_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $cityId = filter_var($input['city_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
@@ -48,7 +68,7 @@ final class Auth
         if (!$countryId || !$cityId) Response::error('لا توجد مدينة متاحة لإنشاء الحساب حاليًا.', 'VALIDATION_ERROR', 422);
         PasswordPolicy::validate($this->database, $password);
 
-        $result = $this->database->transaction(function (PDO $pdo) use ($fullName, $email, $phone, $password, $countryId, $cityId): array {
+        $result = $this->database->transaction(function (PDO $pdo) use ($fullName, $email, $phone, $e164, $password, $countryId, $cityId): array {
             $country = $pdo->prepare('SELECT id FROM countries WHERE id = :id AND is_active = 1');
             $country->execute(['id' => $countryId]);
             $city = $pdo->prepare('SELECT id FROM cities WHERE id = :id AND country_id = :country_id AND is_active = 1');
@@ -57,19 +77,28 @@ final class Auth
                 Response::error('الدولة أو المدينة المختارة غير متاحة.', 'VALIDATION_ERROR', 422);
             }
 
-            $exists = $pdo->prepare('SELECT id FROM users WHERE email = :email OR phone = :phone LIMIT 1');
-            $exists->execute(['email' => $email, 'phone' => $phone]);
+            $dupSql = 'SELECT id FROM users WHERE email = :email OR phone = :phone';
+            $dupParams = ['email' => $email, 'phone' => $phone];
+            if ($e164 !== null && $this->phoneE164Supported()) {
+                $dupSql .= ' OR phone_e164 = :e164';
+                $dupParams['e164'] = $e164;
+            }
+            $exists = $pdo->prepare($dupSql . ' LIMIT 1');
+            $exists->execute($dupParams);
             if ($exists->fetch()) {
                 Response::error('البريد الإلكتروني أو رقم الهاتف مسجل مسبقًا.', 'DUPLICATE_ACCOUNT', 409);
             }
 
-            $user = $pdo->prepare('INSERT INTO users (full_name, email, phone, password_hash) VALUES (:full_name, :email, :phone, :password_hash)');
-            $user->execute([
-                'full_name' => $fullName,
-                'email' => $email,
-                'phone' => $phone,
-                'password_hash' => password_hash($password, PASSWORD_DEFAULT),
-            ]);
+            $columns = 'full_name, email, phone, password_hash';
+            $values = ':full_name, :email, :phone, :password_hash';
+            $params = ['full_name' => $fullName, 'email' => $email, 'phone' => $phone, 'password_hash' => password_hash($password, PASSWORD_DEFAULT)];
+            if ($this->phoneE164Supported()) {
+                $columns = 'full_name, email, phone, phone_e164, password_hash';
+                $values = ':full_name, :email, :phone, :phone_e164, :password_hash';
+                $params['phone_e164'] = $e164;
+            }
+            $user = $pdo->prepare("INSERT INTO users ({$columns}) VALUES ({$values})");
+            $user->execute($params);
             $userId = (int) $pdo->lastInsertId();
 
             $customerRole = $pdo->query("SELECT id FROM roles WHERE code = 'customer' LIMIT 1")->fetchColumn();
@@ -92,24 +121,39 @@ final class Auth
     {
         $fullName = Security::cleanText($payload['full_name'] ?? null, 180);
         $email = filter_var(trim((string) ($payload['email'] ?? '')), FILTER_VALIDATE_EMAIL);
-        $phone = Security::cleanText($payload['phone'] ?? null, 32);
+        $e164 = $this->canonicalPhone($payload['phone'] ?? null);
+        $phone = $e164 ?? Security::cleanText($payload['phone'] ?? null, 32);
         $countryId = (int) ($payload['country_id'] ?? 0);
         $cityId = (int) ($payload['city_id'] ?? 0);
         $passwordHash = trim((string) ($payload['password_hash'] ?? ''));
         if ($email === false || $countryId < 1 || $cityId < 1 || $passwordHash === '') {
             Response::error('تعذر إكمال إنشاء الحساب بعد التحقق.', 'OTP_REGISTRATION_INVALID', 422);
         }
-        $result = $this->database->transaction(function (PDO $pdo) use ($fullName, $email, $phone, $countryId, $cityId, $passwordHash): array {
+        $result = $this->database->transaction(function (PDO $pdo) use ($fullName, $email, $phone, $e164, $countryId, $cityId, $passwordHash): array {
             $country = $pdo->prepare('SELECT id FROM countries WHERE id = :id AND is_active = 1');
             $country->execute(['id' => $countryId]);
             $city = $pdo->prepare('SELECT id FROM cities WHERE id = :id AND country_id = :country_id AND is_active = 1');
             $city->execute(['id' => $cityId, 'country_id' => $countryId]);
             if (!$country->fetch() || !$city->fetch()) Response::error('الدولة أو المدينة المختارة لم تعد متاحة.', 'VALIDATION_ERROR', 422);
-            $exists = $pdo->prepare('SELECT id FROM users WHERE email = :email OR phone = :phone LIMIT 1');
-            $exists->execute(['email' => $email, 'phone' => $phone]);
+            $dupSql = 'SELECT id FROM users WHERE email = :email OR phone = :phone';
+            $dupParams = ['email' => $email, 'phone' => $phone];
+            if ($e164 !== null && $this->phoneE164Supported()) {
+                $dupSql .= ' OR phone_e164 = :e164';
+                $dupParams['e164'] = $e164;
+            }
+            $exists = $pdo->prepare($dupSql . ' LIMIT 1');
+            $exists->execute($dupParams);
             if ($exists->fetch()) Response::error('البريد الإلكتروني أو رقم الهاتف مسجل مسبقًا.', 'DUPLICATE_ACCOUNT', 409);
-            $user = $pdo->prepare('INSERT INTO users (full_name, email, phone, password_hash) VALUES (:full_name, :email, :phone, :password_hash)');
-            $user->execute(['full_name' => $fullName, 'email' => $email, 'phone' => $phone, 'password_hash' => $passwordHash]);
+            $columns = 'full_name, email, phone, password_hash';
+            $values = ':full_name, :email, :phone, :password_hash';
+            $params = ['full_name' => $fullName, 'email' => $email, 'phone' => $phone, 'password_hash' => $passwordHash];
+            if ($this->phoneE164Supported()) {
+                $columns = 'full_name, email, phone, phone_e164, password_hash';
+                $values = ':full_name, :email, :phone, :phone_e164, :password_hash';
+                $params['phone_e164'] = $e164;
+            }
+            $user = $pdo->prepare("INSERT INTO users ({$columns}) VALUES ({$values})");
+            $user->execute($params);
             $userId = (int) $pdo->lastInsertId();
             $roleId = (int) $pdo->query("SELECT id FROM roles WHERE code = 'customer' LIMIT 1")->fetchColumn();
             if ($roleId < 1) Response::error('دور العميل غير مهيأ في النظام.', 'SERVER_ERROR', 500);
@@ -121,6 +165,17 @@ final class Auth
         $this->audit->log((int) $result['id'], null, 'customer_registered', 'user', (int) $result['id']);
         $this->notifications->sendToCustomerManagers('عميل جديد', "تم إنشاء حساب العميل {$result['full_name']} بعد التحقق من OTP.", (int) $result['id']);
         return $this->currentUser() ?? $result;
+    }
+
+    /** توثيق قناة الاتصال (البريد أو الهاتف) بعد نجاح التحقق في تدفق التسجيل. */
+    public function markChannelVerified(int $userId, string $channel): void
+    {
+        $column = $channel === 'email' ? 'email_verified_at' : 'phone_verified_at';
+        try {
+            $this->database->pdo()->prepare("UPDATE users SET {$column} = NOW() WHERE id = :id")->execute(['id' => $userId]);
+        } catch (\Throwable) {
+            // الأعمدة اختيارية؛ نتجاهل الفشل حتى لا نُعطّل إنشاء الحساب بعد التحقق الناجح.
+        }
     }
 
     /** @return array<string,mixed> */
@@ -171,8 +226,15 @@ final class Auth
             Response::error('تم تجاوز عدد محاولات تسجيل الدخول. يرجى المحاولة بعد 15 دقيقة.', 'RATE_LIMITED', 429);
         }
 
-        $statement = $this->database->pdo()->prepare('SELECT id, password_hash, status FROM users WHERE email = :email OR username = :username OR phone = :phone LIMIT 1');
-        $statement->execute(['email' => $identifier, 'username' => $identifier, 'phone' => $identifier]);
+        $identifierE164 = $this->canonicalPhone($identifier);
+        $loginSql = 'SELECT id, password_hash, status FROM users WHERE email = :email OR username = :username OR phone = :phone';
+        $loginParams = ['email' => $identifier, 'username' => $identifier, 'phone' => $identifier];
+        if ($identifierE164 !== null && $this->phoneE164Supported()) {
+            $loginSql .= ' OR phone_e164 = :e164';
+            $loginParams['e164'] = $identifierE164;
+        }
+        $statement = $this->database->pdo()->prepare($loginSql . ' LIMIT 1');
+        $statement->execute($loginParams);
         $user = $statement->fetch();
         $isValid = is_array($user) && $user['status'] === 'active' && password_verify($password, (string) $user['password_hash']);
         $this->recordLoginAttempt($identifier, $ipAddress, $isValid);
@@ -251,6 +313,50 @@ final class Auth
         return hash('sha256', $deviceToken);
     }
 
+    /** هل الجهاز الحالي موثوق لهذا المستخدم؟ (يُرجع false إن كان محظورًا أو غير مسجّل). */
+    public function isCurrentDeviceTrusted(int $userId): bool
+    {
+        $statement = $this->database->pdo()->prepare('SELECT is_trusted, blocked FROM user_devices WHERE user_id = :user_id AND device_identifier = :device_identifier LIMIT 1');
+        $statement->execute(['user_id' => $userId, 'device_identifier' => $this->getCurrentDeviceHash()]);
+        $device = $statement->fetch();
+        if (!is_array($device)) {
+            return false;
+        }
+        return (int) $device['is_trusted'] === 1 && (int) $device['blocked'] !== 1;
+    }
+
+    /**
+     * تسجيل دخول مستخدم تم التحقق من هويته مسبقًا (مثل Google) عبر نفس نظام الجلسات.
+     *
+     * @return array<string,mixed>
+     */
+    public function loginVerifiedUser(int $userId, string $auditAction = 'user_logged_in'): array
+    {
+        if ($userId < 1) {
+            Response::error('حساب المستخدم غير صالح.', 'AUTH_REQUIRED', 422);
+        }
+        $statement = $this->database->pdo()->prepare('SELECT id, status FROM users WHERE id = :id LIMIT 1');
+        $statement->execute(['id' => $userId]);
+        $row = $statement->fetch();
+        if (!is_array($row) || (string) $row['status'] !== 'active') {
+            Response::error('حسابك غير نشط حاليًا. تواصل مع الإدارة.', 'ACCOUNT_INACTIVE', 403);
+        }
+        $deviceHash = $this->getCurrentDeviceHash();
+        $deviceQuery = $this->database->pdo()->prepare('SELECT is_trusted, blocked FROM user_devices WHERE user_id = :user_id AND device_identifier = :device_identifier LIMIT 1');
+        $deviceQuery->execute(['user_id' => $userId, 'device_identifier' => $deviceHash]);
+        $device = $deviceQuery->fetch();
+        if ($device && (int) $device['blocked'] === 1) {
+            Response::error('تم حظر هذا الجهاز أمنيًا. تواصل مع الإدارة.', 'DEVICE_BLOCKED', 403);
+        }
+        $parser = $this->parseUserAgent((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''));
+        $this->database->pdo()->prepare('INSERT INTO user_devices (user_id, device_identifier, device_type, operating_system, browser, last_ip_address, last_seen_at, blocked, is_trusted, trusted_at) VALUES (:user_id, :device_identifier, :device_type, :operating_system, :browser, :ip_address, NOW(), 0, 1, NOW()) ON DUPLICATE KEY UPDATE device_type = VALUES(device_type), operating_system = VALUES(operating_system), browser = VALUES(browser), last_ip_address = VALUES(last_ip_address), last_seen_at = NOW(), is_trusted = 1, trusted_at = NOW()')
+            ->execute(['user_id' => $userId, 'device_identifier' => $deviceHash, 'device_type' => $parser['device_type'], 'operating_system' => $parser['operating_system'], 'browser' => $parser['browser'], 'ip_address' => (string) ($_SERVER['REMOTE_ADDR'] ?? '')]);
+        $this->createSession($userId);
+        $this->database->pdo()->prepare('UPDATE users SET last_login_at = NOW() WHERE id = :id')->execute(['id' => $userId]);
+        $this->audit->log($userId, $this->companyIdForUser($userId), $auditAction, 'user', $userId);
+        return $this->currentUser() ?? [];
+    }
+
     /** @return array<string, mixed> */
     public function updateCurrentUser(array $actor, array $input): array
     {
@@ -260,7 +366,8 @@ final class Auth
         }
         $fullName = Security::cleanText($input['full_name'] ?? null, 180);
         $email = filter_var(trim((string) ($input['email'] ?? '')), FILTER_VALIDATE_EMAIL);
-        $phone = Security::cleanText($input['phone'] ?? null, 32);
+        $e164 = $this->canonicalPhone($input['phone'] ?? null);
+        $phone = $e164 ?? Security::cleanText($input['phone'] ?? null, 32);
         $newPassword = (string) ($input['password'] ?? '');
         if (mb_strlen($fullName) < 3 || $email === false || mb_strlen($phone) < 5) {
             Response::error('تحقق من الاسم والبريد الإلكتروني ورقم الهاتف.', 'VALIDATION_ERROR', 422);
@@ -270,16 +377,27 @@ final class Auth
         $emailDuplicate = $pdo->prepare('SELECT id FROM users WHERE email = :email AND id <> :id LIMIT 1');
         $emailDuplicate->execute(['email' => $email, 'id' => $userId]);
         if ($emailDuplicate->fetch()) Response::error('البريد الإلكتروني مرتبط بحساب آخر.', 'DUPLICATE_EMAIL', 409);
-        $phoneDuplicate = $pdo->prepare('SELECT id FROM users WHERE phone = :phone AND id <> :id LIMIT 1');
-        $phoneDuplicate->execute(['phone' => $phone, 'id' => $userId]);
+        $phoneDupSql = 'SELECT id FROM users WHERE (phone = :phone';
+        $phoneDupParams = ['phone' => $phone, 'id' => $userId];
+        if ($e164 !== null && $this->phoneE164Supported()) {
+            $phoneDupSql .= ' OR phone_e164 = :e164';
+            $phoneDupParams['e164'] = $e164;
+        }
+        $phoneDuplicate = $pdo->prepare($phoneDupSql . ') AND id <> :id LIMIT 1');
+        $phoneDuplicate->execute($phoneDupParams);
         if ($phoneDuplicate->fetch()) Response::error('رقم الهاتف مرتبط بحساب آخر.', 'DUPLICATE_PHONE', 409);
         $current = $pdo->prepare('SELECT email, phone, email_verified_at, phone_verified_at FROM users WHERE id = :id LIMIT 1');
         $current->execute(['id' => $userId]);
         $currentUser = $current->fetch() ?: [];
         $emailVerifiedAt = strcasecmp((string) ($currentUser['email'] ?? ''), (string) $email) === 0 ? ($currentUser['email_verified_at'] ?? null) : null;
         $phoneVerifiedAt = (string) ($currentUser['phone'] ?? '') === (string) $phone ? ($currentUser['phone_verified_at'] ?? null) : null;
-        $sql = 'UPDATE users SET full_name = :full_name, email = :email, phone = :phone, email_verified_at = :email_verified_at, phone_verified_at = :phone_verified_at';
+        $sql = 'UPDATE users SET full_name = :full_name, email = :email, phone = :phone, phone_e164 = :phone_e164, email_verified_at = :email_verified_at, phone_verified_at = :phone_verified_at';
         $params = ['full_name' => $fullName, 'email' => $email, 'phone' => $phone, 'email_verified_at' => $emailVerifiedAt, 'phone_verified_at' => $phoneVerifiedAt, 'id' => $userId];
+        if ($this->phoneE164Supported()) {
+            $params['phone_e164'] = $e164;
+        } else {
+            $sql = str_replace(', phone_e164 = :phone_e164', '', $sql);
+        }
         if ($newPassword !== '') {
             $sql .= ', password_hash = :password_hash';
             $params['password_hash'] = password_hash($newPassword, PASSWORD_DEFAULT);

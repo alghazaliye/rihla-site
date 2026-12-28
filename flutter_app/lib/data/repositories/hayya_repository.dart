@@ -279,6 +279,51 @@ class HayyaRepository {
     );
   }
 
+  /// إعدادات تسجيل الدخول باستخدام Google العامة (بلا أسرار) لإظهار الزر.
+  Future<ApiResult<GoogleAuthConfig>> getGoogleAuthSettings() async {
+    final res = await api.getRoute('auth/google/settings');
+    return res.fold(
+      onSuccess: (data) {
+        final s = data['settings'] is Map<String, dynamic>
+            ? data['settings'] as Map<String, dynamic>
+            : data;
+        return ApiResult.success(GoogleAuthConfig.fromJson(s));
+      },
+      onFailure: ApiResult.failure,
+    );
+  }
+
+  /// تسجيل الدخول باستخدام رمز تعريف Google (id_token).
+  ///
+  /// يُتحقَّق من الرمز على الخادم (التوقيع وجهة الإصدار والجمهور)، ثم يُنشئ الخادم
+  /// جلسة (كوكي) أو يعيد `otp_required` عند الحاجة لتحقق إضافي لجهاز جديد.
+  /// لا يُرسَل أي Client Secret من التطبيق.
+  Future<ApiResult<GoogleLoginOutcome>> loginWithGoogle({
+    required String idToken,
+    String channel = 'app',
+  }) async {
+    final res = await api.postRoute(
+      'auth/google/login',
+      body: {'id_token': idToken, 'channel': channel},
+    );
+    if (res.isFailure) return ApiResult.failure(res.error!);
+    final data = res.data!;
+    if (data['otp_required'] == true) {
+      return ApiResult.success(
+        GoogleLoginOutcome(
+          otpRequired: true,
+          challengeId: (data['challenge_id'] ?? '').toString(),
+        ),
+      );
+    }
+    final userMap = data['user'] is Map<String, dynamic>
+        ? data['user'] as Map<String, dynamic>
+        : <String, dynamic>{};
+    return ApiResult.success(
+      GoogleLoginOutcome(otpRequired: false, user: UserProfile.fromJson(userMap)),
+    );
+  }
+
   Future<void> logout() async {
     await api.postRoute('auth/logout');
     await storage.clearSession();

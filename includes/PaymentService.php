@@ -396,50 +396,126 @@ final class PaymentService
         return ['event_id' => $parsed['event_id'], 'status' => $state];
     }
 
-    /** @param array<string,mixed> $actor @return array<string,mixed> */
-    public function refund(array $actor, int $paymentId, ?string $amount, string $reason): array
+    /**
+     * تنفيذ استرداد آمن على ثلاث مراحل (FIN-REF-01):
+     *   1) مرحلة تحضير داخل معاملة قصيرة: قفل صف الدفع (FOR UPDATE) لمنع الاسترداد المزدوج المتزامن،
+     *      والتحقق من المتبقي، وإدراج صف الاسترداد بحالة «pending»، ثم إغلاق المعاملة.
+     *   2) نداء بوابة الدفع **خارج** المعاملة (عملية شبكة خارجية لا يجوز حبس قفل قاعدة البيانات حولها).
+     *   3) مرحلة إتمام داخل معاملة قصيرة: تحديث حالة الاسترداد/الدفع/الحجز، وترحيل **قيد مقابل نسبي**
+     *      في دفتر الشركة بمقدار المبلغ المسترد فقط.
+     * Idempotency: يقبل مفتاحًا اختياريًا من المستدعي يُشتق منه مفتاح حتمي؛ إعادة الإرسال بالمفتاح نفسه
+     * لا تُنشئ استردادًا ثانيًا (محمي أيضًا بفهرس `uq_refunds_idempotency`).
+     *
+     * @param array<string,mixed> $actor @return array<string,mixed>
+     */
+    public function refund(array $actor, int $paymentId, ?string $amount, string $reason, ?string $idempotencyKey = null): array
     {
         $pdo = $this->database->pdo();
-        $payment = $this->one($pdo, 'SELECT p.*, b.booking_number, b.company_id FROM payments p INNER JOIN bookings b ON b.id = p.booking_id WHERE p.id = :id', ['id' => $paymentId]);
-        if ($payment === null) throw new RuntimeException('الدفع غير موجود.');
-        $currency = $this->one($pdo, 'SELECT decimal_places, code FROM currencies WHERE id = :id', ['id' => (int) $payment['currency_id']]);
-        if ($currency === null) throw new RuntimeException('عملة الدفع غير موجودة.');
-        $totalMinor = $this->toMinor((string) $payment['amount'], (int) $currency['decimal_places']);
-        $sumStmt = $pdo->prepare('SELECT COALESCE(SUM(amount), 0) FROM refunds WHERE payment_id = :payment_id AND status IN (\'pending\',\'completed\')');
-        $sumStmt->execute(['payment_id' => $paymentId]);
-        $refundedAmount = (float) $sumStmt->fetchColumn();
-        $requestedAmount = $amount === null || trim($amount) === '' ? (string) $payment['amount'] : trim($amount);
-        if (!preg_match('/^\d{1,12}(?:\.\d{1,2})?$/', $requestedAmount) || (float) $requestedAmount <= 0) throw new RuntimeException('قيمة الاسترداد غير صالحة.');
-        if ((float) $requestedAmount > ((float) $payment['amount'] - $refundedAmount + 0.00001)) throw new RuntimeException('قيمة الاسترداد تتجاوز المتبقي القابل للاسترداد.');
-        $providerId = trim((string) ($payment['provider_payment_id'] ?? ''));
-        if ($providerId === '') throw new RuntimeException('هذا الدفع لا يملك معرّفًا لدى مزود خارجي، ولا يمكن تنفيذ استرداد إلكتروني له من هذه الشاشة.');
-        $paymentEnvironment = strtolower((string) ($payment['gateway_environment'] ?? ''));
-        if (!in_array($paymentEnvironment, ['sandbox', 'live'], true)) $paymentEnvironment = strtolower((string) ($this->appConfig['environment'] ?? 'production')) === 'production' ? 'live' : 'sandbox';
-        $settings = $this->activeSettings($paymentEnvironment);
-        if ($settings === null) throw new RuntimeException('بوابة الدفع غير مفعلة في بيئة هذه العملية.');
-        $gateway = $this->gateway($settings);
-        $key = $this->uuid4();
-        // :amount كان مكررًا لعمودي amount و net_refund_amount، وهو غير مدعوم مع PDO::ATTR_EMULATE_PREPARES = false.
-        $stmt = $pdo->prepare('INSERT INTO refunds (payment_id, currency_id, amount, status, provider_payment_id, idempotency_key, reason_ar, approved_by_user_id, net_refund_amount) VALUES (:payment_id, :currency_id, :amount, \'pending\', :provider_payment_id, :key, :reason, :user_id, :net_refund_amount)');
-        $stmt->execute(['payment_id' => $paymentId, 'currency_id' => (int) $payment['currency_id'], 'amount' => $requestedAmount, 'provider_payment_id' => $providerId, 'key' => $key, 'reason' => Security::cleanText($reason ?: 'استرداد بناءً على طلب الإدارة', 500), 'user_id' => (int) $actor['id'], 'net_refund_amount' => $requestedAmount]);
-        $refundId = (int) $pdo->lastInsertId();
+
+        // ---- المرحلة 1: تحضير الاسترداد وقفله لمنع الازدواج ----
+        $prepared = $this->database->transaction(function (PDO $pdo) use ($actor, $paymentId, $amount, $reason, $idempotencyKey): array {
+            $payment = $this->one($pdo, 'SELECT p.*, b.booking_number, b.company_id FROM payments p INNER JOIN bookings b ON b.id = p.booking_id WHERE p.id = :id FOR UPDATE', ['id' => $paymentId]);
+            if ($payment === null) throw new RuntimeException('الدفع غير موجود.');
+            $currency = $this->one($pdo, 'SELECT decimal_places, code FROM currencies WHERE id = :id', ['id' => (int) $payment['currency_id']]);
+            if ($currency === null) throw new RuntimeException('عملة الدفع غير موجودة.');
+            $key = ($idempotencyKey !== null && trim($idempotencyKey) !== '') ? $this->idempotencyUuid(trim($idempotencyKey)) : $this->uuid4();
+            $existing = $this->one($pdo, 'SELECT id, status, provider_refund_id FROM refunds WHERE idempotency_key = :key LIMIT 1', ['key' => $key]);
+            if ($existing !== null) {
+                return ['existing' => ['refund_id' => (int) $existing['id'], 'status' => (string) $existing['status'], 'provider_status' => (string) ($existing['provider_refund_id'] ?? ''), 'idempotent' => true]];
+            }
+            $sumStmt = $pdo->prepare('SELECT COALESCE(SUM(amount), 0) FROM refunds WHERE payment_id = :payment_id AND status IN (\'pending\',\'completed\')');
+            $sumStmt->execute(['payment_id' => $paymentId]);
+            $refundedAmount = (float) $sumStmt->fetchColumn();
+            $requestedAmount = $amount === null || trim($amount) === '' ? (string) $payment['amount'] : trim($amount);
+            if (!preg_match('/^\d{1,12}(?:\.\d{1,2})?$/', $requestedAmount) || (float) $requestedAmount <= 0) throw new RuntimeException('قيمة الاسترداد غير صالحة.');
+            if ((float) $requestedAmount > ((float) $payment['amount'] - $refundedAmount + 0.00001)) throw new RuntimeException('قيمة الاسترداد تتجاوز المتبقي القابل للاسترداد.');
+            $providerId = trim((string) ($payment['provider_payment_id'] ?? ''));
+            if ($providerId === '') throw new RuntimeException('هذا الدفع لا يملك معرّفًا لدى مزود خارجي، ولا يمكن تنفيذ استرداد إلكتروني له من هذه الشاشة.');
+            $paymentEnvironment = strtolower((string) ($payment['gateway_environment'] ?? ''));
+            if (!in_array($paymentEnvironment, ['sandbox', 'live'], true)) $paymentEnvironment = strtolower((string) ($this->appConfig['environment'] ?? 'production')) === 'production' ? 'live' : 'sandbox';
+            $settings = $this->activeSettings($paymentEnvironment);
+            if ($settings === null) throw new RuntimeException('بوابة الدفع غير مفعلة في بيئة هذه العملية.');
+            // :amount كان مكررًا لعمودي amount و net_refund_amount، وهو غير مدعوم مع PDO::ATTR_EMULATE_PREPARES = false.
+            $stmt = $pdo->prepare('INSERT INTO refunds (payment_id, currency_id, amount, status, provider_payment_id, idempotency_key, reason_ar, approved_by_user_id, net_refund_amount) VALUES (:payment_id, :currency_id, :amount, \'pending\', :provider_payment_id, :key, :reason, :user_id, :net_refund_amount)');
+            $stmt->execute(['payment_id' => $paymentId, 'currency_id' => (int) $payment['currency_id'], 'amount' => $requestedAmount, 'provider_payment_id' => $providerId, 'key' => $key, 'reason' => Security::cleanText($reason ?: 'استرداد بناءً على طلب الإدارة', 500), 'user_id' => (int) $actor['id'], 'net_refund_amount' => $requestedAmount]);
+            return [
+                'payment' => $payment,
+                'currency' => $currency,
+                'refund_id' => (int) $pdo->lastInsertId(),
+                'key' => $key,
+                'requested_amount' => $requestedAmount,
+                'refunded_amount' => $refundedAmount,
+                'provider_id' => $providerId,
+                'gateway' => $this->gateway($settings),
+            ];
+        });
+
+        if (isset($prepared['existing'])) {
+            return $prepared['existing'];
+        }
+
+        // ---- المرحلة 2: نداء البوابة خارج المعاملة ----
         try {
-            $response = $gateway->refund($providerId, $this->toMinor($requestedAmount, (int) $currency['decimal_places']), $key);
-            $providerStatus = strtolower((string) ($response['status'] ?? ''));
-            $completed = in_array($providerStatus, ['refunded', 'paid', 'captured', 'completed'], true);
-            $feeAmount = $this->minorToDecimal((int) ($response['fee'] ?? 0), (int) $currency['decimal_places']);
-            $netRefund = number_format(max(0, (float) $requestedAmount - (float) $feeAmount), 2, '.', '');
+            $response = $prepared['gateway']->refund($prepared['provider_id'], $this->toMinor((string) $prepared['requested_amount'], (int) $prepared['currency']['decimal_places']), $prepared['key']);
+        } catch (\Throwable $e) {
+            $pdo->prepare("UPDATE refunds SET status = 'failed', failure_reason = :reason WHERE id = :id")->execute(['reason' => mb_substr($e->getMessage(), 0, 500), 'id' => (int) $prepared['refund_id']]);
+            throw $e;
+        }
+
+        // ---- المرحلة 3: إتمام الاسترداد وترحيل القيد المقابل ----
+        $providerStatus = strtolower((string) ($response['status'] ?? ''));
+        $completed = in_array($providerStatus, ['refunded', 'paid', 'captured', 'completed'], true);
+        $feeAmount = $this->minorToDecimal((int) ($response['fee'] ?? 0), (int) $prepared['currency']['decimal_places']);
+        $netRefund = number_format(max(0, (float) $prepared['requested_amount'] - (float) $feeAmount), 2, '.', '');
+        return $this->database->transaction(function (PDO $pdo) use ($prepared, $response, $providerStatus, $completed, $feeAmount, $netRefund, $actor): array {
+            $refundId = (int) $prepared['refund_id'];
+            $current = $this->one($pdo, 'SELECT status FROM refunds WHERE id = :id FOR UPDATE', ['id' => $refundId]);
+            if ($current !== null && (string) $current['status'] === 'completed') {
+                return ['refund_id' => $refundId, 'status' => 'completed', 'provider_status' => $providerStatus, 'idempotent' => true];
+            }
             $pdo->prepare('UPDATE refunds SET status = :status, provider_refund_id = :provider_refund_id, gateway_fee_amount = :fee, net_refund_amount = :net, refunded_at = CASE WHEN :completed = 1 THEN NOW() ELSE refunded_at END WHERE id = :id')->execute(['status' => $completed ? 'completed' : 'pending', 'provider_refund_id' => (string) ($response['id'] ?? ''), 'fee' => $feeAmount, 'net' => $netRefund, 'completed' => $completed ? 1 : 0, 'id' => $refundId]);
             if ($completed) {
-                $newTotal = $refundedAmount + (float) $requestedAmount;
+                $payment = $prepared['payment'];
+                $requestedAmount = (string) $prepared['requested_amount'];
+                $newTotal = (float) $prepared['refunded_amount'] + (float) $requestedAmount;
                 $isFull = $newTotal + 0.00001 >= (float) $payment['amount'];
-                $pdo->prepare('UPDATE payments SET internal_state = :internal_state, status = :status, updated_at = NOW() WHERE id = :id')->execute(['internal_state' => $isFull ? 'refunded' : 'partially_refunded', 'status' => $isFull ? 'refunded' : 'completed', 'id' => $paymentId]);
+                $pdo->prepare('UPDATE payments SET internal_state = :internal_state, status = :status, updated_at = NOW() WHERE id = :id')->execute(['internal_state' => $isFull ? 'refunded' : 'partially_refunded', 'status' => $isFull ? 'refunded' : 'completed', 'id' => (int) $payment['id']]);
                 if ($isFull) $pdo->prepare("UPDATE bookings SET payment_status = 'refunded', updated_at = NOW() WHERE id = :id")->execute(['id' => (int) $payment['booking_id']]);
+                // قيد مقابل نسبي: عكس الإيراد مقابل متحصلات العملاء بمقدار المبلغ المسترد فقط (idempotent عبر reference=refund:{id}).
+                $this->postRefundLedgerEntry($pdo, (int) $payment['company_id'], (int) $payment['currency_id'], $requestedAmount, $refundId, (int) $actor['id'], 'استرداد دفعة الحجز ' . (string) ($payment['booking_number'] ?? ''));
             }
             return ['refund_id' => $refundId, 'status' => $completed ? 'completed' : 'pending', 'provider_status' => $providerStatus];
-        } catch (\Throwable $e) {
-            $pdo->prepare("UPDATE refunds SET status = 'failed', failure_reason = :reason WHERE id = :id")->execute(['reason' => mb_substr($e->getMessage(), 0, 500), 'id' => $refundId]);
-            throw $e;
+        });
+    }
+
+    /**
+     * يُرحّل قيدًا مقابلًا نسبيًا لاسترداد في دفتر الشركة: مدين «إيرادات الخدمة» / دائن «متحصلات العملاء».
+     * القيد مرتبط بمرجع `refund:{refundId}` فيمنع تكراره عبر حراسة `entry_key` في المحرك.
+     */
+    private function postRefundLedgerEntry(PDO $pdo, int $companyId, int $currencyId, string $amount, int $refundId, int $actorId, string $note): void
+    {
+        if ($companyId < 1) {
+            throw new RuntimeException('تعذّر ترحيل قيد الاسترداد: الحجز بلا شركة مرتبطة.');
+        }
+        $result = $this->callProcedure($pdo, 'sp_account_post_entry', [
+            'p_company_id' => $companyId,
+            'p_currency_id' => $currencyId,
+            'p_debit_code' => 'service_revenue',
+            'p_debit_name' => 'إيرادات الخدمة',
+            'p_debit_type' => 'income',
+            'p_credit_code' => 'customer_collections',
+            'p_credit_name' => 'متحصلات العملاء',
+            'p_credit_type' => 'asset',
+            'p_amount' => number_format((float) $amount, 2, '.', ''),
+            'p_transaction_type' => 'booking_payment_refunded',
+            'p_reference_type' => 'refund',
+            'p_reference_id' => $refundId,
+            'p_note_ar' => mb_substr($note, 0, 500),
+            'p_actor_user_id' => $actorId,
+        ], ['p_debit_tx_id', 'p_credit_tx_id', 'p_error']);
+        $error = trim((string) ($result['p_error'] ?? ''));
+        if ($error !== '') {
+            throw new RuntimeException($error);
         }
     }
 
@@ -565,6 +641,50 @@ final class PaymentService
         $bytes[6] = chr((ord($bytes[6]) & 0x0f) | 0x40);
         $bytes[8] = chr((ord($bytes[8]) & 0x3f) | 0x80);
         return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
+    }
+
+    /** مفتاح حتمي (UUID بصيغة `char(36)`) مُشتق من مفتاح المستدعي لضمان idempotency إعادة الإرسال. */
+    private function idempotencyUuid(string $key): string
+    {
+        $hex = md5($key);
+        return substr($hex, 0, 8) . '-' . substr($hex, 8, 4) . '-' . substr($hex, 12, 4) . '-' . substr($hex, 16, 4) . '-' . substr($hex, 20, 12);
+    }
+
+    /**
+     * يُنفّذ إجراءً مخزّنًا بمعاملات إدخال مسمّاة ومعاملات إخراج (OUT) عبر متغيّرات جلسة.
+     *
+     * @param array<string, mixed> $inParams اسم المعامل => القيمة
+     * @param list<string> $outParams أسماء معاملات الإخراج
+     * @return array<string, mixed>
+     */
+    private function callProcedure(PDO $pdo, string $procedure, array $inParams, array $outParams = []): array
+    {
+        $placeholders = [];
+        $bindings = [];
+        foreach ($inParams as $name => $value) {
+            $placeholder = ':' . $name;
+            $placeholders[] = $placeholder;
+            $bindings[$placeholder] = $value;
+        }
+        foreach ($outParams as $name) {
+            $placeholders[] = '@' . $name;
+        }
+        $statement = $pdo->prepare(sprintf('CALL `%s`(%s)', preg_replace('/[^a-zA-Z0-9_]/', '', $procedure), implode(', ', $placeholders)));
+        foreach ($bindings as $placeholder => $value) {
+            $statement->bindValue($placeholder, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+        $statement->execute();
+        while ($statement->nextRowset()) {
+        }
+        if ($outParams === []) {
+            return [];
+        }
+        $columns = [];
+        foreach ($outParams as $name) {
+            $columns[] = '@' . $name . ' AS `' . preg_replace('/[^a-zA-Z0-9_]/', '', $name) . '`';
+        }
+        $row = $this->one($pdo, 'SELECT ' . implode(', ', $columns), []);
+        return is_array($row) ? $row : [];
     }
 
     /** @param array<string,mixed> $params @return array<string,mixed>|null */
