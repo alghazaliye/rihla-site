@@ -47,10 +47,16 @@ class NetworkConfig {
         .replaceAll("'", '')
         .replaceAll('\\', '/')
         .trim();
+    final lowerCleaned = cleaned.toLowerCase();
     if (cleaned.isEmpty ||
-        cleaned.toLowerCase() == 'null' ||
-        cleaned.toLowerCase() == 'undefined' ||
-        cleaned.toLowerCase() == 'false') {
+        lowerCleaned == 'null' ||
+        lowerCleaned == 'undefined' ||
+        lowerCleaned == 'false' ||
+        lowerCleaned.startsWith('javascript:') ||
+        lowerCleaned.startsWith('data:') ||
+        lowerCleaned.startsWith('vbscript:') ||
+        lowerCleaned.startsWith('file:') ||
+        cleaned.contains('..')) {
       return null;
     }
 
@@ -63,8 +69,8 @@ class NetworkConfig {
     if (cleaned.startsWith('//')) {
       return '${uri.scheme}:$cleaned'.replaceAll(' ', '%20');
     }
-    if (cleaned.toLowerCase().startsWith('https://') ||
-        cleaned.toLowerCase().startsWith('http://')) {
+    if (lowerCleaned.startsWith('https://') ||
+        lowerCleaned.startsWith('http://')) {
       final candidate = Uri.tryParse(cleaned);
       if (candidate == null) return null;
       final h = candidate.host.toLowerCase();
@@ -79,12 +85,12 @@ class NetworkConfig {
     return '$siteRoot$rel'.replaceAll(' ', '%20');
   }
 
-  /// Allows only http/https absolute links or relative paths starting with `/`.
+  /// Allows only https:// absolute links or safe relative paths starting with `/`.
   static String? resolveLinkUrl(String? rawPath) {
     final trimmed = (rawPath ?? '').trim();
     if (trimmed.isEmpty) return null;
     final lower = trimmed.toLowerCase();
-    if (lower.startsWith('https://') || lower.startsWith('http://')) {
+    if (lower.startsWith('https://')) {
       return resolveMediaUrl(trimmed);
     }
     if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {

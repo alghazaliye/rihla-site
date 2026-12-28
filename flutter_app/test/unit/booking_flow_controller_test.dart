@@ -93,4 +93,47 @@ void main() {
     c.setCarrierFilter('الأمانة');
     expect(c.filteredSortedResults.map((t) => t.id).toList(), ['1', '3']);
   });
+
+  test('يرفض البحث عند تطابق مدينة الانطلاق والوصول', () async {
+    final c = makeController();
+    const city = CityOption(id: '1', name: 'صنعاء');
+    c.setOrigin(city);
+    c.setDestination(city);
+    final ok = await c.searchTrips(true);
+    expect(ok, isFalse);
+    expect(c.searchError, 'يجب أن تختلف مدينة الانطلاق عن مدينة الوصول.');
+  });
+
+  test('يستخرج أنواع الباصات ديناميكيًا من بيانات الشركات والرحلات الحقيقية فقط', () {
+    final c = makeController();
+    expect(c.availableBusTypes, isEmpty);
+
+    c.companies = const [
+      CompanyItem(id: '1', tradeName: 'البركة', busTypes: ['vip', 'normal']),
+      CompanyItem(id: '2', tradeName: 'المتصدر', busTypes: ['VIP', 'tourist']),
+    ];
+    c.upcomingTrips = [
+      TripSummary(
+        id: '10',
+        companyId: '1',
+        carrierName: 'البركة',
+        originCityName: 'صنعاء',
+        destinationCityName: 'مكة',
+        departureTime: '2026-12-29 06:00:00',
+        arrivalTime: '2026-12-29 18:00:00',
+        priceAmount: 300,
+        currencyCode: 'SAR',
+        availableSeats: 10,
+        busClassLabel: 'luxury',
+      ),
+    ];
+
+    expect(c.availableBusTypes, ['luxury', 'normal', 'tourist', 'vip']);
+    c.setBusType('vip');
+    expect(c.selectedBusType, 'vip');
+    c.setBusType('   ');
+    expect(c.selectedBusType, isNull);
+    expect(BookingFlowController.formatBusTypeLabel(null, true), 'جميع الأنواع');
+    expect(c.upcomingTripsForCompany(c.companies.first).map((t) => t.id).toList(), ['10']);
+  });
 }

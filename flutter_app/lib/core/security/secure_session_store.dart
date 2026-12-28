@@ -32,6 +32,14 @@ abstract class SessionStorage {
   /// رقم نسخة الإعدادات المخزّن محليًا لدعم since_revision.
   Future<int> getConfigRevision();
   Future<void> setConfigRevision(int revision);
+
+  /// آخر نسخة صالحة من بيانات صور التطبيق (splash, hero, ads, offers) وسياسة البداية.
+  Future<String?> getMediaCacheJson();
+  Future<void> saveMediaCacheJson(String? json);
+
+  /// وقت آخر عرض لشاشة البداية الديناميكية (لدعم سياسات daily و first_launch).
+  Future<String?> getLastSplashShownAt();
+  Future<void> setLastSplashShownAt(String? iso);
 }
 
 class SecureSessionStore implements SessionStorage {
@@ -60,6 +68,8 @@ class SecureSessionStore implements SessionStorage {
   static const _kOnboarding = 'onboarding_seen';
   static const _kLayoutCache = 'enc_layout_cache';
   static const _kConfigRevision = 'config_revision';
+  static const _kMediaCache = 'app_media_cache_json';
+  static const _kLastSplashShownAt = 'last_splash_shown_at';
 
   Future<void> _writeOrDelete(String key, String? value) async {
     final trimmed = value?.trim();
@@ -137,7 +147,7 @@ class SecureSessionStore implements SessionStorage {
   @override
   Future<String> getThemeModeCode() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_kTheme) ?? 'dark';
+    return prefs.getString(_kTheme) ?? 'light';
   }
 
   @override
@@ -189,5 +199,39 @@ class SecureSessionStore implements SessionStorage {
   Future<void> setConfigRevision(int revision) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_kConfigRevision, revision < 0 ? 0 : revision);
+  }
+
+  @override
+  Future<String?> getMediaCacheJson() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kMediaCache);
+    return (raw == null || raw.isEmpty) ? null : raw;
+  }
+
+  @override
+  Future<void> saveMediaCacheJson(String? json) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (json == null || json.isEmpty) {
+      await prefs.remove(_kMediaCache);
+    } else {
+      await prefs.setString(_kMediaCache, json);
+    }
+  }
+
+  @override
+  Future<String?> getLastSplashShownAt() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kLastSplashShownAt);
+    return (raw == null || raw.isEmpty) ? null : raw;
+  }
+
+  @override
+  Future<void> setLastSplashShownAt(String? iso) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (iso == null || iso.isEmpty) {
+      await prefs.remove(_kLastSplashShownAt);
+    } else {
+      await prefs.setString(_kLastSplashShownAt, iso);
+    }
   }
 }

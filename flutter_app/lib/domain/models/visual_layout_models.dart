@@ -9,6 +9,8 @@
 ///
 /// هذه الطبقة لا تعرض شيئًا؛ هي تحويل بيانات فقط، والعرض في `visual_layout_section.dart`.
 
+import 'config_models.dart';
+
 /// أنواع المكونات المدعومة في المصمم الحالي (نسخة الخادم schema_version=1).
 class VisualElementTypes {
   VisualElementTypes._();
@@ -347,6 +349,8 @@ class AppLayoutBundle {
     this.upToDate = false,
     this.syncIntervalMinutes = 60,
     this.layouts = const {},
+    this.homeElements = const [],
+    this.splashPolicy,
   });
 
   final int configRevision;
@@ -355,6 +359,12 @@ class AppLayoutBundle {
 
   /// مفاتيح الشاشات (home, search, ...) إلى التصميم المنشور.
   final Map<String, VisualLayoutScreen> layouts;
+
+  /// جميع عناصر/صور التطبيق النشطة والمجدولة (splash, hero_banner, home_ad, offer_campaign, extra).
+  final List<HomeBannerItem> homeElements;
+
+  /// سياسة شاشة البداية القادمة من الخادم (إن توفرت في الحزمة).
+  final SplashDisplaySettings? splashPolicy;
 
   VisualLayoutScreen? screen(String key) => layouts[key];
 
@@ -376,11 +386,36 @@ class AppLayoutBundle {
         }
       });
     }
+
+    final elements = <HomeBannerItem>[];
+    final rawElements = json['home_elements'];
+    if (rawElements is List) {
+      for (final item in rawElements) {
+        if (item is Map<String, dynamic>) {
+          elements.add(HomeBannerItem.fromJson(item));
+        }
+      }
+      elements.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    }
+
+    SplashDisplaySettings? splashPolicy;
+    final rawPolicy = json['splash_policy'];
+    if (rawPolicy is Map<String, dynamic>) {
+      splashPolicy = SplashDisplaySettings.fromJson(rawPolicy);
+    } else if (json['settings'] is Map<String, dynamic>) {
+      final sMap = json['settings'] as Map<String, dynamic>;
+      if (sMap['splash_policy'] is Map<String, dynamic>) {
+        splashPolicy = SplashDisplaySettings.fromJson(sMap['splash_policy'] as Map<String, dynamic>);
+      }
+    }
+
     return AppLayoutBundle(
       configRevision: _vInt(json['config_revision'], 0),
       upToDate: _vBool(json['up_to_date']),
       syncIntervalMinutes: _vInt(json['sync_interval_minutes'], 60),
       layouts: map,
+      homeElements: elements,
+      splashPolicy: splashPolicy,
     );
   }
 }

@@ -19,47 +19,68 @@ class TripResultsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isAr = app.isArabic;
-    final trips = flow.filteredSortedResults;
 
     return Scaffold(
       appBar: AppBar(title: Text(isAr ? 'نتائج الرحلات ومقارنة الشركات' : 'Trip Results')),
-      body: Column(
-        children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Row(
-              children: [
-                ChoiceChip(
-                  label: Text(isAr ? 'الأقرب وقتًا' : 'Earliest'),
-                  selected: flow.sortMode == TripSortMode.departureAsc,
-                  onSelected: (_) => flow.setSortMode(TripSortMode.departureAsc),
-                ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  label: Text(isAr ? 'الأقل سعرًا' : 'Lowest Price'),
-                  selected: flow.sortMode == TripSortMode.priceAsc,
-                  onSelected: (_) => flow.setSortMode(TripSortMode.priceAsc),
-                ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  label: Text(isAr ? 'الأكثر مقاعد' : 'Most Seats'),
-                  selected: flow.sortMode == TripSortMode.seatsDesc,
-                  onSelected: (_) => flow.setSortMode(TripSortMode.seatsDesc),
-                ),
-                ...flow.availableCarriers.map(
-                  (carrier) => Padding(
-                    padding: const EdgeInsetsDirectional.only(start: 8),
-                    child: FilterChip(
-                      label: Text(carrier),
-                      selected: flow.carrierFilter == carrier,
-                      onSelected: (selected) => flow.setCarrierFilter(selected ? carrier : null),
+      body: ListenableBuilder(
+        listenable: flow,
+        builder: (context, _) {
+          final liveTrips = flow.filteredSortedResults;
+          return Column(
+            children: [
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Row(
+                  children: [
+                    if (flow.selectedBusType != null && flow.selectedBusType!.isNotEmpty) ...[
+                      InputChip(
+                        avatar: const Icon(Icons.directions_bus_rounded, size: 16),
+                        label: Text(
+                          BookingFlowController.formatBusTypeLabel(
+                            flow.selectedBusType,
+                            isAr,
+                          ),
+                        ),
+                        selected: true,
+                        onDeleted: () {
+                          flow.setBusType(null);
+                          flow.searchTrips(isAr);
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    ChoiceChip(
+                      label: Text(isAr ? 'الأقرب وقتًا' : 'Earliest'),
+                      selected: flow.sortMode == TripSortMode.departureAsc,
+                      onSelected: (_) => flow.setSortMode(TripSortMode.departureAsc),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: Text(isAr ? 'الأقل سعرًا' : 'Lowest Price'),
+                      selected: flow.sortMode == TripSortMode.priceAsc,
+                      onSelected: (_) => flow.setSortMode(TripSortMode.priceAsc),
+                    ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: Text(isAr ? 'الأكثر مقاعد' : 'Most Seats'),
+                      selected: flow.sortMode == TripSortMode.seatsDesc,
+                      onSelected: (_) => flow.setSortMode(TripSortMode.seatsDesc),
+                    ),
+                    ...flow.availableCarriers.map(
+                      (carrier) => Padding(
+                        padding: const EdgeInsetsDirectional.only(start: 8),
+                        child: FilterChip(
+                          label: Text(carrier),
+                          selected: flow.carrierFilter == carrier,
+                          onSelected: (selected) =>
+                              flow.setCarrierFilter(selected ? carrier : null),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
+              ),
           Expanded(
             child: flow.searchLoading
                 ? const Center(child: CircularProgressIndicator())
@@ -69,7 +90,7 @@ class TripResultsScreen extends StatelessWidget {
                         retryLabel: isAr ? 'إعادة المحاولة' : 'Retry',
                         onRetry: () => flow.searchTrips(isAr),
                       )
-                    : trips.isEmpty
+                    : liveTrips.isEmpty
                         ? EmptyStateView(
                             icon: Icons.search_off_rounded,
                             title: isAr ? 'لا توجد رحلات مطابقة لبحثك' : 'No matching trips found',
@@ -78,10 +99,10 @@ class TripResultsScreen extends StatelessWidget {
                           )
                         : ListView.separated(
                             padding: const EdgeInsets.all(16),
-                            itemCount: trips.length,
+                            itemCount: liveTrips.length,
                             separatorBuilder: (_, __) => const SizedBox(height: 12),
                             itemBuilder: (_, i) {
-                              final t = trips[i];
+                              final t = liveTrips[i];
                               return TripCard(
                                 trip: t,
                                 isArabic: isAr,
@@ -94,6 +115,8 @@ class TripResultsScreen extends StatelessWidget {
                           ),
           ),
         ],
+      );
+        },
       ),
     );
   }

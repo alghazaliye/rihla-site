@@ -112,7 +112,7 @@ class _BookingsScreenState extends State<BookingsScreen> with SingleTickerProvid
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView.separated(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 114),
         itemCount: list.length,
         separatorBuilder: (_, __) => const SizedBox(height: 12),
         itemBuilder: (_, i) {

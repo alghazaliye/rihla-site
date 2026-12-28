@@ -1041,8 +1041,16 @@
     await window.RihlaVisualBuilder.load(panel, { request, notify });
   };
 
+  const loadMediaManager = async (panel) => {
+    if (!window.RihlaAndroidMedia || typeof window.RihlaAndroidMedia.load !== 'function') {
+      throw new Error('وحدة إدارة صور التطبيق غير محمّلة.');
+    }
+    await window.RihlaAndroidMedia.load(panel, { request, notify });
+  };
+
   const TABS = [
     { key: 'overview', label: 'ملخص التطبيق', icon: 'bi-speedometer2', load: loadOverview },
+    { key: 'media', label: 'إدارة صور التطبيق', icon: 'bi-images', load: loadMediaManager },
     { key: 'identity', label: 'الهوية والمظهر', icon: 'bi-palette', load: loadIdentity },
     { key: 'policies', label: 'السياسات والأسعار', icon: 'bi-sliders', load: loadPolicies },
     { key: 'sections', label: 'الأقسام', icon: 'bi-grid-3x3-gap', load: loadSections },

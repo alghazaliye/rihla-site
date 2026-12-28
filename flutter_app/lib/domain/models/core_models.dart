@@ -19,12 +19,12 @@ enum AppThemeSetting {
 
   static AppThemeSetting fromCode(String? code) {
     switch (code) {
-      case 'light':
-        return AppThemeSetting.light;
+      case 'dark':
+        return AppThemeSetting.dark;
       case 'system':
         return AppThemeSetting.system;
       default:
-        return AppThemeSetting.dark;
+        return AppThemeSetting.light;
     }
   }
 }
@@ -148,9 +148,11 @@ class TripSummary {
     this.ratingCount = 0,
     this.galleryImages = const [],
     this.currencySymbol,
+    this.companyId,
   });
 
   final String id;
+  final String? companyId;
   final String carrierName;
   final String? carrierLogoUrl;
   final String originCityName;
@@ -188,6 +190,7 @@ class TripSummary {
     }
     return TripSummary(
       id: (json['id'] ?? json['trip_id'] ?? '').toString(),
+      companyId: json['company_id']?.toString(),
       carrierName: (json['company_name'] ?? json['carrier_name'] ?? '').toString(),
       carrierLogoUrl: (json['logo_path'] ?? json['company_logo'])?.toString(),
       originCityName: (json['origin_city_name'] ?? json['origin_city'] ?? '').toString(),
@@ -209,6 +212,74 @@ class TripSummary {
       rating: json['company_rating'] != null ? _asDouble(json['company_rating']) : null,
       ratingCount: _asInt(json['company_rating_count']),
       galleryImages: gallery,
+    );
+  }
+}
+
+/// Real carrier item returned by `GET companies` including server-aggregated `bus_types`.
+class CompanyItem {
+  const CompanyItem({
+    required this.id,
+    required this.tradeName,
+    this.legalName = '',
+    this.phone = '',
+    this.email = '',
+    this.logoPath,
+    this.coverImagePath,
+    this.currencyCode = 'SAR',
+    this.currencySymbol,
+    this.busTypes = const [],
+    this.rating,
+    this.ratingCount = 0,
+  });
+
+  final String id;
+  final String tradeName;
+  final String legalName;
+  final String phone;
+  final String email;
+  final String? logoPath;
+  final String? coverImagePath;
+  final String currencyCode;
+  final String? currencySymbol;
+  final List<String> busTypes;
+  final double? rating;
+  final int ratingCount;
+
+  String get displayName => tradeName.trim().isNotEmpty ? tradeName.trim() : legalName.trim();
+
+  factory CompanyItem.fromJson(Map<String, dynamic> json) {
+    final parsedBusTypes = <String>[];
+    final rawTypes = json['bus_types'];
+    if (rawTypes is String && rawTypes.trim().isNotEmpty) {
+      for (final part in rawTypes.split('|')) {
+        final cleaned = part.trim();
+        if (cleaned.isNotEmpty && !parsedBusTypes.contains(cleaned)) {
+          parsedBusTypes.add(cleaned);
+        }
+      }
+    } else if (rawTypes is List) {
+      for (final item in rawTypes) {
+        final cleaned = item?.toString().trim() ?? '';
+        if (cleaned.isNotEmpty && !parsedBusTypes.contains(cleaned)) {
+          parsedBusTypes.add(cleaned);
+        }
+      }
+    }
+
+    return CompanyItem(
+      id: (json['id'] ?? '').toString(),
+      tradeName: (json['trade_name'] ?? json['company_name'] ?? json['name'] ?? '').toString(),
+      legalName: (json['legal_name'] ?? '').toString(),
+      phone: (json['phone'] ?? '').toString(),
+      email: (json['email'] ?? '').toString(),
+      logoPath: (json['logo_path'] ?? json['company_logo'])?.toString(),
+      coverImagePath: json['cover_image_path']?.toString(),
+      currencyCode: (json['currency_code'] ?? 'SAR').toString(),
+      currencySymbol: json['currency_symbol']?.toString(),
+      busTypes: parsedBusTypes,
+      rating: json['company_rating'] != null ? _asDouble(json['company_rating']) : null,
+      ratingCount: _asInt(json['company_rating_count']),
     );
   }
 }

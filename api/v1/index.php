@@ -2551,7 +2551,22 @@ if ($route === 'settings/android-app/sections' && $method === 'GET') {
 }
 
 if ($route === 'settings/android-app/home' && $method === 'GET') {
-    Response::success('تم جلب محتوى الصفحة الرئيسية.', ['items' => $androidSections->publicElements()]);
+    $category = isset($_GET['category']) ? trim((string) $_GET['category']) : null;
+    Response::success('تم جلب محتوى الصفحة الرئيسية.', [
+        'items' => $androidSections->publicElements($category !== '' ? $category : null),
+        'grouped' => $androidSections->publicMediaByCategory(),
+    ]);
+}
+
+if ($route === 'settings/android-app/media' && $method === 'GET') {
+    $category = isset($_GET['category']) ? trim((string) $_GET['category']) : null;
+    $pubSettings = $androidSettings->publicSettings();
+    Response::success('تم جلب صور وبنرات التطبيق.', [
+        'config_revision' => (int) ($pubSettings['config_revision'] ?? 1),
+        'items' => $androidSections->publicElements($category !== '' ? $category : null),
+        'grouped' => $androidSections->publicMediaByCategory(),
+        'splash_policy' => $pubSettings['splash_policy'] ?? null,
+    ]);
 }
 
 // حزمة المزامنة الموحّدة لتطبيق Android مع دعم since_revision لتقليل البيانات المنقولة.
@@ -2563,6 +2578,7 @@ if ($route === 'settings/android-app/sync' && $method === 'GET') {
         'version' => $androidVersions->evaluate($currentVersion, $currentBuild),
         'sections' => $androidSections->publicSections(),
         'home_elements' => $androidSections->publicElements(),
+        'media' => $androidSections->publicMediaByCategory(),
         'registration' => $registrationSettings->publicSettings(),
         'trip_display' => $tripDisplaySettings->publicDisplaySettings(),
         'trusted_device_policy' => $trustedDevices->publicPolicy(),
@@ -3013,9 +3029,14 @@ if (preg_match('#^admin/android-app/sections/(\d+)$#', $route, $matches) === 1 &
 
 // ===================== الإدارة: عناصر الصفحة الرئيسية =====================
 
+if ($route === 'admin/android-app/media-overview' && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تم جلب ملخص صور التطبيق.', $androidSections->mediaOverview($actor, $references));
+}
+
 if ($route === 'admin/android-app/home-elements' && $method === 'GET') {
     $actor = $auth->requirePermissions(['manage_android_app']);
-    Response::success('تم جلب عناصر الصفحة الرئيسية.', ['items' => $androidSections->listElements($actor)]);
+    Response::success('تم جلب عناصر وصور التطبيق.', ['items' => $androidSections->listElements($actor, $_GET)]);
 }
 
 if ($route === 'admin/android-app/home-elements' && $method === 'POST') {
@@ -3029,6 +3050,17 @@ if (preg_match('#^admin/android-app/home-elements/(\d+)/media$#', $route, $match
     $actor = $auth->requirePermissions(['manage_android_app']);
     $media = $androidSections->uploadElementImage($actor, (int) $matches[1], $_FILES['file'] ?? []);
     Response::success('تم رفع صورة عنصر الصفحة الرئيسية.', ['media' => $media, 'csrf_token' => Security::csrfToken()]);
+}
+
+if (preg_match('#^admin/android-app/home-elements/(\d+)/duplicate$#', $route, $matches) === 1 && $method === 'POST') {
+    Security::assertCsrf();
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تم نسخ الإعدادات إلى مسودة جديدة مخفية.', ['element' => $androidSections->duplicateElement($actor, (int) $matches[1])], 201);
+}
+
+if (preg_match('#^admin/android-app/home-elements/(\d+)/usages$#', $route, $matches) === 1 && $method === 'GET') {
+    $actor = $auth->requirePermissions(['manage_android_app']);
+    Response::success('تم فحص ارتباطات الصورة.', $androidSections->elementUsages($actor, (int) $matches[1]));
 }
 
 if ($route === 'admin/android-app/home-elements/reorder' && $method === 'POST') {
@@ -3053,7 +3085,8 @@ if (preg_match('#^admin/android-app/home-elements/(\d+)$#', $route, $matches) ==
 if (preg_match('#^admin/android-app/home-elements/(\d+)$#', $route, $matches) === 1 && $method === 'DELETE') {
     Security::assertCsrf();
     $actor = $auth->requirePermissions(['manage_android_app']);
-    $androidSections->deleteElement($actor, (int) $matches[1]);
+    $force = (string) ($_GET['force'] ?? '') === '1';
+    $androidSections->deleteElement($actor, (int) $matches[1], $force);
     Response::success('تم حذف العنصر.');
 }
 

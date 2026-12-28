@@ -2810,3 +2810,74 @@ body.public-dark .profile-editor-heading{border-color:#35546c}
 .android-seat-numbering-heading{grid-column:1/-1;margin-top:8px;padding:12px 0 2px;border-top:1px solid #d9e4eb}.android-seat-numbering-heading h4{margin:0 0 4px;color:#172033;font-size:.9rem}.android-seat-numbering-heading p{margin:0;color:#64748b;font-size:.74rem}.template-dashboard[data-theme="dark"] .android-seat-numbering-heading{border-top-color:#375064}.template-dashboard[data-theme="dark"] .android-seat-numbering-heading h4{color:#e5f1f5}.template-dashboard[data-theme="dark"] .android-seat-numbering-heading p{color:#aac0ce}
 .template-dashboard .android-app-admin{--android-ink:#172033;--android-blue:#155e91;--android-blue-soft:#eaf3f8;--android-line:#d9e4eb}.template-dashboard .android-app-admin .panel{border:1px solid var(--android-line);border-radius:12px;box-shadow:0 5px 16px rgb(23 48 67/.06);overflow:hidden}.template-dashboard .android-app-admin .panel-head{padding:18px 22px;background:#f7fafc;border-bottom:1px solid var(--android-line)}.template-dashboard .android-app-admin .panel-head h3{margin:4px 0 5px;color:var(--android-ink);font-size:1.12rem}.template-dashboard .android-app-admin .panel-body{padding:20px 22px}.template-dashboard .android-app-eyebrow{display:inline-flex;align-items:center;gap:6px;color:var(--android-blue);font-size:.72rem;font-weight:900}.template-dashboard .android-app-badge{align-self:flex-start;padding:6px 10px;border:1px solid #b8d2df;border-radius:7px;background:#fff;color:var(--android-blue);font-size:.68rem;font-weight:900;white-space:nowrap}.template-dashboard .android-app-tabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}.template-dashboard .android-app-tabs .btn{width:100%;min-height:42px;border-radius:8px!important;border:1px solid #c9d8e1!important;background:#fff!important;color:#345268!important;box-shadow:none!important;font-size:.76rem;font-weight:900}.template-dashboard .android-app-tabs .btn:hover{transform:none!important;background:#edf5f8!important;border-color:#7da8bc!important}.template-dashboard .android-app-tabs .btn.btn-primary{background:#155e91!important;border-color:#155e91!important;color:#fff!important}.template-dashboard .android-app-tabs .btn.btn-primary:hover{background:#0f4d79!important}.template-dashboard .android-app-admin .btn{border-radius:8px;box-shadow:none}.template-dashboard .android-app-admin .btn-primary{background:#155e91;color:#fff}.template-dashboard .android-app-admin .btn-primary:hover{background:#0f4d79;transform:translateY(-1px)}.template-dashboard .android-app-admin .btn-outline{border:1px solid #9bb8c7;color:#155e91;background:#fff}.template-dashboard .android-app-admin .btn-outline:hover{background:#edf5f8;border-color:#6b9bb2}.template-dashboard .android-app-admin .data-table{border:1px solid var(--android-line);border-radius:9px;overflow:hidden}.template-dashboard .android-app-admin .data-table th{background:#edf4f7;color:#29475b;font-size:.76rem}.template-dashboard .android-app-admin .data-table td{font-size:.76rem}.template-dashboard .android-app-admin input,.template-dashboard .android-app-admin textarea,.template-dashboard .android-app-admin select{border-radius:8px;border-color:#cbd9e1;box-shadow:none}.template-dashboard .android-app-admin input:focus,.template-dashboard .android-app-admin textarea:focus,.template-dashboard .android-app-admin select:focus{border-color:#5f96ae;box-shadow:0 0 0 3px rgb(95 150 174/.14)}.template-dashboard[data-theme="dark"] .android-app-admin .panel-head{background:#1a2e3c;border-color:#375064}.template-dashboard[data-theme="dark"] .android-app-admin .panel{border-color:#375064;background:#132534}.template-dashboard[data-theme="dark"] .android-app-admin .android-app-badge,.template-dashboard[data-theme="dark"] .android-app-admin .android-app-tabs .btn{background:#172f40!important;color:#cde3ee!important;border-color:#466579!important}.template-dashboard[data-theme="dark"] .android-app-admin .android-app-tabs .btn.btn-primary{background:#1c6e9d!important;color:#fff!important;border-color:#1c6e9d!important}.template-dashboard[data-theme="dark"] .android-app-admin .data-table th{background:#1d3a4b;color:#d7e8f0}@media(max-width:900px){.template-dashboard .android-app-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:560px){.template-dashboard .android-app-admin .panel-head,.template-dashboard .android-app-admin .panel-body{padding:15px}.template-dashboard .android-app-admin .panel-head{align-items:flex-start}.template-dashboard .android-app-badge{align-self:stretch;text-align:center}.template-dashboard .android-app-tabs{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.template-dashboard .android-app-tabs .btn{min-height:40px;padding-inline:8px;font-size:.7rem}}
 .template-dashboard .android-settings-subsection{grid-column:1/-1;margin-top:4px;padding:18px;border:1px solid #d9e4eb;border-radius:10px;background:#f7fafc}.template-dashboard .android-settings-subsection h4{margin:0 0 4px;color:#172033;font-size:.95rem}.template-dashboard .android-settings-subsection p{margin:0 0 15px;color:#64748b;font-size:.72rem}.template-dashboard[data-theme="dark"] .android-settings-subsection{border-color:#375064;background:#172f40}.template-dashboard[data-theme="dark"] .android-settings-subsection h4{color:#e5f1f5}
+
+/* إدارة صور تطبيق Android — بطاقات ومعاينة إطار الهاتف */
+.am-head-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.am-splash-settings{margin:0 0 16px;padding:12px 14px;border:1px solid #cbd9e1;border-radius:10px;background:#f8fbfd}
+.am-splash-settings>summary{cursor:pointer;font-size:.82rem;color:#17324a;list-style:none;display:flex;align-items:center;gap:8px}
+.am-splash-settings>form{margin-top:14px}
+.am-cat-bar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.am-pill-count{display:inline-grid;place-items:center;min-width:20px;height:18px;padding:0 5px;border-radius:999px;background:rgb(15 77 121/.12);font-size:.66rem;font-weight:900}
+.btn-primary .am-pill-count{background:rgb(255 255 255/.24);color:#fff}
+.am-toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.am-toolbar input{flex:1 1 220px}
+.am-dim-guide,.am-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 14px;padding:10px 12px;border:1px solid #bfdbfe;border-radius:9px;background:#eff6ff;color:#0B2D5D;font-size:.76rem}
+.am-card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(275px,1fr));gap:14px;margin-top:12px}
+.am-card{display:flex;flex-direction:column;border:1px solid #d9e4eb;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 4px 12px rgb(11 45 93/.05)}
+.am-card-media{position:relative;width:100%;background:#0f2744;overflow:hidden;display:grid;place-items:center}
+.am-card-media img{width:100%;height:100%;display:block}
+.am-card-media.am-logo-box{height:120px;background:#f8fafc;padding:12px}
+.am-no-image{color:#b7cbd8;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:.74rem}
+.am-order-chip,.am-dur-chip{position:absolute;top:8px;padding:2px 8px;border-radius:999px;background:rgb(11 45 93/.78);color:#fff;font-size:.68rem;font-weight:800}
+.am-order-chip{right:8px}
+.am-dur-chip{left:8px}
+.am-card-body{padding:12px;display:flex;flex-direction:column;gap:6px;flex:1}
+.am-card-body h5{margin:2px 0;font-size:.9rem;color:#172033}
+.am-card-badges{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.am-cat-chip{padding:2px 8px;border-radius:999px;background:#eef4f8;color:#28506b;font-size:.66rem;font-weight:800}
+.am-meta{margin:0;color:#556b7d;font-size:.72rem;display:flex;gap:5px;align-items:center;word-break:break-word}
+.am-note-inline{margin:0;padding:5px 8px;border-radius:6px;background:#f8fafc;color:#4a6070;font-size:.7rem}
+.am-card-actions{margin-top:auto;padding-top:8px;display:flex;gap:5px;flex-wrap:wrap}
+.am-editor-panel{margin:12px 0 16px;border-color:#9bb8c7!important}
+.am-checks{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+.am-checks label{display:inline-flex;align-items:center;gap:5px;font-weight:700}
+.am-upload-row{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.am-upload-preview{width:140px;height:96px;border:1px dashed #9bb8c7;border-radius:10px;display:grid;place-items:center;overflow:hidden;background:#f8fafc;color:#64748b;font-size:.72rem}
+.am-upload-preview img{width:100%;height:100%;object-fit:cover}
+.am-upload-controls{display:flex;flex-direction:column;gap:6px;flex:1 1 200px}
+.am-form-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.am-empty{grid-column:1/-1;padding:34px;text-align:center;color:#64748b;border:1px dashed #cbd9e1;border-radius:12px}
+.am-empty i{font-size:2rem;display:block;margin-bottom:8px}
+.android-media-modal-backdrop{position:fixed;inset:0;z-index:2000;background:rgb(15 23 42/.64);display:grid;place-items:center;padding:18px}
+.android-media-modal{width:min(460px,100%);background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 24px 60px rgb(0 0 0/.35)}
+.am-modal-head{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid #e2e8f0}
+.am-modal-head h4{margin:0 0 2px;font-size:.95rem;color:#0f172a}
+.am-phone-stage{padding:18px;display:grid;place-items:center;background:#e9f1f7}
+.am-phone-frame{position:relative;width:260px;height:520px;border-radius:36px;border:9px solid #0f172a;background:#0B2D5D;overflow:hidden;box-shadow:0 18px 36px rgb(15 23 42/.35)}
+.am-phone-notch{position:absolute;top:8px;left:50%;transform:translateX(-50%);width:76px;height:18px;border-radius:999px;background:#0f172a;z-index:10}
+.am-phone-home-bar{position:absolute;bottom:7px;left:50%;transform:translateX(-50%);width:86px;height:4px;border-radius:999px;background:rgb(255 255 255/.7);z-index:10}
+.am-phone-splash{position:relative;width:100%;height:100%;display:grid;place-items:center}
+.am-phone-splash>img{position:absolute;inset:0;width:100%;height:100%}
+.am-phone-overlay{position:absolute;inset:0;z-index:2}
+.am-phone-splash-content{position:relative;z-index:4;text-align:center;padding:24px;display:flex;flex-direction:column;align-items:center;gap:10px}
+.am-phone-splash-content h4{margin:0;font-size:1.25rem;font-weight:900}
+.am-phone-splash-content p{margin:0;font-size:.78rem;line-height:1.5;opacity:.92}
+.am-phone-logo{width:76px;height:76px;object-fit:contain;border-radius:18px;background:rgb(255 255 255/.14);padding:8px}
+.am-phone-logo-icon{width:70px;height:70px;border-radius:20px;display:grid;place-items:center;background:rgb(255 255 255/.16);font-size:2rem}
+.am-phone-loader{width:24px;height:24px;border-radius:999px;border:3px solid rgb(255 255 255/.35);border-top-color:#fff;animation:am-spin .9s linear infinite}
+.am-phone-duration{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);z-index:5;padding:2px 8px;border-radius:999px;background:rgb(0 0 0/.45);color:#fff;font-size:.65rem}
+.am-phone-home{width:100%;height:100%;background:linear-gradient(180deg,#f5f9ff,#eaf2fb);padding:34px 12px 24px;display:flex;flex-direction:column;gap:12px}
+.am-phone-home-header{display:flex;justify-content:space-between;align-items:center;color:#0B2D5D;font-weight:900;font-size:.82rem}
+.am-phone-banner{position:relative;border-radius:16px;overflow:hidden;background:#0B2D5D;width:100%}
+.am-phone-banner>img{position:absolute;inset:0;width:100%;height:100%}
+.am-phone-banner-copy{position:relative;z-index:4;padding:12px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:4px;font-size:.76rem}
+.am-phone-banner-copy span{font-size:.64rem;opacity:.92}
+.am-phone-cta{display:inline-block;align-self:flex-start;margin-top:4px;padding:3px 9px;border-radius:999px;background:#0B2D5D;color:#fff;font-size:.62rem}
+.am-phone-skeleton{height:120px;border-radius:16px;background:#fff;border:1px solid #dbe6f2}
+.am-phone-skeleton.sm{height:64px}
+.am-phone-place{text-align:center;color:#475569;font-size:.65rem}
+@keyframes am-spin{to{transform:rotate(360deg)}}
+.template-dashboard[data-theme="dark"] .am-card,.template-dashboard[data-theme="dark"] .android-media-modal{background:#132534;border-color:#375064}
+.template-dashboard[data-theme="dark"] .am-card-body h5,.template-dashboard[data-theme="dark"] .am-modal-head h4,.template-dashboard[data-theme="dark"] .am-splash-settings>summary{color:#e2eef5}
+.template-dashboard[data-theme="dark"] .am-splash-settings,.template-dashboard[data-theme="dark"] .am-dim-guide,.template-dashboard[data-theme="dark"] .am-note{background:#142f48;border-color:#375064;color:#cde3ee}
+.template-dashboard[data-theme="dark"] .am-phone-stage{background:#0f2030}

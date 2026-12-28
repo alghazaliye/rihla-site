@@ -52,6 +52,9 @@ class HayyaRepository {
         final s = data['settings'] is Map<String, dynamic>
             ? data['settings'] as Map<String, dynamic>
             : data;
+        final splashPolicyMap = s['splash_policy'] is Map<String, dynamic>
+            ? s['splash_policy'] as Map<String, dynamic>
+            : s;
         return ApiResult.success(
           AppRemoteSettings(
             appName: (s['app_name'] ?? 'هيّا نسافر').toString(),
@@ -61,6 +64,10 @@ class HayyaRepository {
             privacyUrl: s['privacy_url']?.toString(),
             termsUrl: s['terms_url']?.toString(),
             playStoreUrl: s['play_store_url']?.toString(),
+            logoPath: s['logo_path']?.toString(),
+            splashLogoPath: s['splash_logo_path']?.toString(),
+            splashImagePath: s['splash_image_path']?.toString(),
+            splashPolicy: SplashDisplaySettings.fromJson(splashPolicyMap),
             allowGuestBrowsing: s['allow_guest_browsing'] == null
                 ? true
                 : _toBool(s['allow_guest_browsing']),
@@ -99,26 +106,39 @@ class HayyaRepository {
     );
   }
 
-  Future<ApiResult<List<HomeBannerItem>>> getHomeBanners() async {
-    final res = await api.getRoute('settings/android-app/home');
+  Future<ApiResult<List<HomeBannerItem>>> getHomeBanners({String? category}) async {
+    final res = await api.getRoute(
+      'settings/android-app/home',
+      query: {
+        if (category != null && category.isNotEmpty) 'category': category,
+      },
+    );
     return res.fold(
       onSuccess: (data) {
-        final items = _extractList(data, ['items', 'elements', 'banners']);
-        return ApiResult.success(
-          items
-              .map(
-                (m) => HomeBannerItem(
-                  id: (m['id'] ?? '').toString(),
-                  titleAr: (m['title_ar'] ?? m['title'] ?? '').toString(),
-                  titleEn: (m['title_en'] ?? '').toString(),
-                  bodyAr: (m['body_ar'] ?? m['body'] ?? '').toString(),
-                  bodyEn: (m['body_en'] ?? '').toString(),
-                  imageUrl: m['image_path']?.toString() ?? m['image_url']?.toString(),
-                  linkUrl: m['link_url']?.toString() ?? m['link_target']?.toString(),
-                ),
-              )
-              .toList(),
-        );
+        final items = _extractList(data, ['items', 'elements', 'banners'])
+            .map(HomeBannerItem.fromJson)
+            .toList()
+          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+        return ApiResult.success(items);
+      },
+      onFailure: ApiResult.failure,
+    );
+  }
+
+  Future<ApiResult<List<HomeBannerItem>>> getAppMedia({String? category}) async {
+    final res = await api.getRoute(
+      'settings/android-app/media',
+      query: {
+        if (category != null && category.isNotEmpty) 'category': category,
+      },
+    );
+    return res.fold(
+      onSuccess: (data) {
+        final items = _extractList(data, ['items', 'elements', 'banners'])
+            .map(HomeBannerItem.fromJson)
+            .toList()
+          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+        return ApiResult.success(items);
       },
       onFailure: ApiResult.failure,
     );
@@ -355,6 +375,20 @@ class HayyaRepository {
       if (r.isSuccess) all.addAll(r.data ?? const []);
     }
     return ApiResult.success(all);
+  }
+
+  /// Fetches real active carriers from `GET companies` including server-aggregated `bus_types`.
+  Future<ApiResult<List<CompanyItem>>> getCompanies() async {
+    final res = await api.getRoute('companies');
+    return res.fold(
+      onSuccess: (data) => ApiResult.success(
+        _extractList(data, ['items', 'companies'])
+            .map(CompanyItem.fromJson)
+            .where((c) => c.displayName.isNotEmpty)
+            .toList(),
+      ),
+      onFailure: ApiResult.failure,
+    );
   }
 
   Future<ApiResult<List<TripSummary>>> getUpcomingTrips({int limit = 20}) async {

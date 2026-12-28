@@ -18,8 +18,13 @@ class BookingFlowController extends ChangeNotifier {
 
   CityOption? originCity;
   CityOption? destinationCity;
+  String? selectedBusType;
   DateTime travelDate = DateTime.now().add(const Duration(days: 1));
   int passengersCount = 1;
+
+  List<CompanyItem> companies = const [];
+  bool companiesLoading = false;
+  String? companiesError;
 
   List<TripSummary> upcomingTrips = const [];
   bool upcomingLoading = false;
@@ -93,8 +98,89 @@ class BookingFlowController extends ChangeNotifier {
   String get currencyCode =>
       selectedSegment?.currencyCode ?? tripDetail?.summary.currencyCode ?? 'SAR';
 
+  /// Dynamically collects unique bus types strictly from real backend data
+  /// (`GET companies` `bus_types` and `GET trips/upcoming` `bus_type`).
+  /// No hardcoded bus type list is invented on the client.
+  List<String> get availableBusTypes {
+    final seen = <String, String>{};
+    void addType(String? raw) {
+      final cleaned = (raw ?? '').trim();
+      if (cleaned.isEmpty) return;
+      final key = cleaned.toLowerCase();
+      seen.putIfAbsent(key, () => cleaned);
+    }
+
+    for (final c in companies) {
+      for (final t in c.busTypes) {
+        addType(t);
+      }
+    }
+    for (final trip in upcomingTrips) {
+      addType(trip.busClassLabel);
+    }
+    final list = seen.values.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return list;
+  }
+
+  /// Formats a real server `bus_type` token for readable display without fabricating options.
+  static String formatBusTypeLabel(String? raw, bool isArabic) {
+    final cleaned = (raw ?? '').trim();
+    if (cleaned.isEmpty) {
+      return isArabic ? 'جميع الأنواع' : 'All Types';
+    }
+    switch (cleaned.toLowerCase()) {
+      case 'vip':
+        return isArabic ? 'VIP (فاخر)' : 'VIP';
+      case 'normal':
+      case 'standard':
+        return isArabic ? 'عادي' : 'Standard';
+      case 'tourist':
+        return isArabic ? 'سياحي' : 'Tourist';
+      case 'economy':
+      case 'economic':
+        return isArabic ? 'اقتصادي' : 'Economy';
+      case 'luxury':
+        return isArabic ? 'فاخر' : 'Luxury';
+      default:
+        return cleaned;
+    }
+  }
+
+  /// Returns real upcoming trips belonging to the given carrier (matched by companyId or name).
+  List<TripSummary> upcomingTripsForCompany(CompanyItem company) {
+    return upcomingTrips.where((t) {
+      if (company.id.isNotEmpty && t.companyId != null && t.companyId!.isNotEmpty) {
+        return t.companyId == company.id;
+      }
+      return t.carrierName.trim() == company.displayName;
+    }).toList();
+  }
+
   Future<void> loadInitialHomeData() async {
-    await Future.wait([loadCities(), loadUpcomingTrips()]);
+    await Future.wait([loadCities(), loadCompanies(), loadUpcomingTrips()]);
+  }
+
+  Future<void> loadCompanies() async {
+    companiesLoading = true;
+    companiesError = null;
+    notifyListeners();
+    final res = await repository.getCompanies();
+    companiesLoading = false;
+    res.fold(
+      onSuccess: (data) {
+        companies = data;
+        // Clear selection if the server no longer lists that bus type once loaded.
+        if (selectedBusType != null &&
+            availableBusTypes.isNotEmpty &&
+            !availableBusTypes
+                .any((t) => t.toLowerCase() == selectedBusType!.toLowerCase())) {
+          selectedBusType = null;
+        }
+      },
+      onFailure: (e) => companiesError = e.message,
+    );
+    notifyListeners();
   }
 
   Future<void> loadCities() async {
@@ -145,6 +231,12 @@ class BookingFlowController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setBusType(String? busType) {
+    final cleaned = busType?.trim() ?? '';
+    selectedBusType = cleaned.isEmpty ? null : cleaned;
+    notifyListeners();
+  }
+
   void setPassengersCount(int count) {
     passengersCount = count.clamp(1, 8);
     notifyListeners();
@@ -161,10 +253,18 @@ class BookingFlowController extends ChangeNotifier {
   }
 
   Future<bool> searchTrips(bool isArabic) async {
+    if (searchLoading) return false;
     if (originCity == null || destinationCity == null) {
       searchError = isArabic
           ? 'يرجى اختيار مدينة الانطلاق والوصول.'
           : 'Please select origin and destination cities.';
+      notifyListeners();
+      return false;
+    }
+    if (originCity!.id == destinationCity!.id) {
+      searchError = isArabic
+          ? 'يجب أن تختلف مدينة الانطلاق عن مدينة الوصول.'
+          : 'Origin and destination cities must be different.';
       notifyListeners();
       return false;
     }
@@ -177,6 +277,7 @@ class BookingFlowController extends ChangeNotifier {
       originCityId: originCity!.id,
       destinationCityId: destinationCity!.id,
       date: formattedDate,
+      busType: selectedBusType,
     );
     searchLoading = false;
     return res.fold(

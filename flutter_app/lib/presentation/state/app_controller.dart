@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../core/media/app_media_cache.dart';
 import '../../core/network/error_report_queue.dart';
 import '../../core/security/secure_session_store.dart';
 import '../../data/repositories/hayya_repository.dart';
@@ -26,7 +27,7 @@ class AppController extends ChangeNotifier {
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
 
   AppLanguage language = AppLanguage.arabic;
-  AppThemeSetting themeSetting = AppThemeSetting.dark;
+  AppThemeSetting themeSetting = AppThemeSetting.light;
   String timezone = 'Asia/Riyadh';
   bool onboardingSeen = false;
   bool isOffline = false;
@@ -44,8 +45,11 @@ class AppController extends ChangeNotifier {
   bool optionalUpdateDismissed = false;
   String? pendingReturnRoute;
 
-  // --- مصمم التطبيق المرئي: التصاميم المنشورة من لوحة التحكم ---
+  // --- مصمم التطبيق المرئي وإدارة صور التطبيق ---
   Map<String, VisualLayoutScreen> layouts = const {};
+  SplashDisplaySettings splashPolicy = const SplashDisplaySettings();
+  DateTime? lastSplashShownAt;
+  bool _splashShownThisSession = false;
   int configRevision = 0;
   bool layoutsLoading = false;
   String? layoutsError;
@@ -59,15 +63,100 @@ class AppController extends ChangeNotifier {
   /// التصميم المنشور لشاشة محددة (أو null عند عدم وجود تصميم منشور).
   VisualLayoutScreen? layoutFor(String screenKey) => layouts[screenKey];
 
+  /// صور شاشة البداية النشطة والمجدولة مرتبةً بـ sortOrder (مع دعم حقل splash_image_path القديم).
+  List<HomeBannerItem> get activeSplashItems {
+    final now = DateTime.now();
+    final items = homeBanners
+        .where((b) => b.isSplash && b.hasImage && b.isScheduleActive(now))
+        .toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    if (items.isNotEmpty) return items;
+
+    final legacyImg = splashPolicy.fallbackImagePath ?? appSettings.splashImagePath;
+    if (legacyImg != null && legacyImg.trim().isNotEmpty) {
+      return [
+        HomeBannerItem(
+          id: 'legacy_splash',
+          titleAr: appSettings.appName,
+          titleEn: 'HAYYA NSAFFER',
+          bodyAr: appSettings.introText,
+          imageUrl: legacyImg,
+          category: 'splash',
+          placement: 'splash_fullscreen',
+          durationMs: 2800,
+          scaleMode: splashPolicy.scaleMode,
+          focalPoint: splashPolicy.focalPoint,
+          showLogo: splashPolicy.showLogo,
+          showText: splashPolicy.showText,
+          showLoader: splashPolicy.showLoader,
+          transitionType: splashPolicy.transitionType,
+        ),
+      ];
+    }
+    return const [];
+  }
+
+  /// هل يجب عرض شاشة البداية الديناميكية في هذا الإقلاع حسب السياسة المضبوطة من الإدارة؟
+  bool get shouldPlayDynamicSplash => SplashPolicyEvaluator.shouldShowDynamicSlides(
+        policy: splashPolicy,
+        hasActiveSlides: activeSplashItems.isNotEmpty,
+        shownInCurrentSession: _splashShownThisSession,
+        lastShownAt: lastSplashShownAt,
+        now: DateTime.now(),
+      );
+
+  /// البنرات الرئيسية النشطة والمجدولة للواجهة الرئيسية.
+  List<HomeBannerItem> get activeHeroBanners {
+    final now = DateTime.now();
+    return homeBanners
+        .where((b) => b.isHeroBanner && b.isScheduleActive(now))
+        .toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+  }
+
+  /// إعلانات الصفحة الرئيسية النشطة والمجدولة في موضع محدد.
+  List<HomeBannerItem> homeAdsFor(String placement) {
+    final now = DateTime.now();
+    return homeBanners
+        .where((b) => b.isHomeAd && b.placement == placement && b.isScheduleActive(now))
+        .toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+  }
+
+  /// العروض والحملات الترويجية النشطة والمجدولة.
+  List<HomeBannerItem> get activeOffers {
+    final now = DateTime.now();
+    return homeBanners
+        .where((b) => b.isOffer && b.isScheduleActive(now))
+        .toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+  }
+
+  Future<void> markSplashShown() async {
+    _splashShownThisSession = true;
+    final now = DateTime.now();
+    lastSplashShownAt = now;
+    try {
+      await storage.setLastSplashShownAt(now.toIso8601String());
+    } catch (_) {}
+  }
+
   Future<void> bootstrap() async {
     bootstrapError = null;
     sessionPhase = SessionPhase.checking;
-    notifyListeners();
 
     language = AppLanguage.fromCode(await storage.getLanguageCode());
     themeSetting = AppThemeSetting.fromCode(await storage.getThemeModeCode());
     timezone = await storage.getTimezone();
     onboardingSeen = await storage.isOnboardingSeen();
+
+    // Restore cached splash/banners immediately so first launch frame has zero flicker offline
+    await _restoreMediaCache();
+    final lastSplashRaw = await storage.getLastSplashShownAt();
+    if (lastSplashRaw != null) {
+      lastSplashShownAt = DateTime.tryParse(lastSplashRaw);
+    }
+    notifyListeners();
 
     _watchConnectivity();
 
@@ -79,17 +168,25 @@ class AppController extends ChangeNotifier {
     final statusRes = await repository.getAppStatus();
     if (statusRes.isSuccess) appStatus = statusRes.data!;
     final settingsRes = await repository.getAppSettings();
-    if (settingsRes.isSuccess) appSettings = settingsRes.data!;
+    if (settingsRes.isSuccess) {
+      appSettings = settingsRes.data!;
+      splashPolicy = settingsRes.data!.splashPolicy;
+      await _persistMediaCache();
+    }
 
-    // Wave 2: version + sections + banners
+    // Wave 2: version + sections + banners/media
     final versionRes = await repository.checkAppVersion('1.1');
     if (versionRes.isSuccess) appVersion = versionRes.data!;
     final sectionsRes = await repository.getAppSections();
     if (sectionsRes.isSuccess) appSections = sectionsRes.data!;
     final bannersRes = await repository.getHomeBanners();
-    if (bannersRes.isSuccess) homeBanners = bannersRes.data!;
+    if (bannersRes.isSuccess) {
+      homeBanners = bannersRes.data!;
+      await _persistMediaCache();
+      _prefetchPriorityMedia();
+    }
 
-    // Wave 2.5: published Visual Builder layouts (via existing sync bundle + since_revision)
+    // Wave 2.5: published Visual Builder layouts & remote media (via sync bundle + since_revision)
     await loadLayouts();
 
     // Wave 3: session restoration + flush queued error reports
@@ -238,15 +335,72 @@ class AppController extends ChangeNotifier {
     await storage.setConfigRevision(bundle.configRevision);
     layoutsLoading = false;
 
-    if (!bundle.upToDate && bundle.layouts.isNotEmpty) {
-      layouts = bundle.layouts;
-      await _persistLayoutCache();
+    if (!bundle.upToDate) {
+      if (bundle.layouts.isNotEmpty) {
+        layouts = bundle.layouts;
+        await _persistLayoutCache();
+      }
+      if (bundle.homeElements.isNotEmpty || force) {
+        homeBanners = bundle.homeElements;
+      }
+      if (bundle.splashPolicy != null) {
+        splashPolicy = bundle.splashPolicy!;
+      }
+      await _persistMediaCache();
+      _prefetchPriorityMedia();
     }
     notifyListeners();
   }
 
-  /// تحديث يدوي إجباري (للتحديث بعد النشر مباشرة من لوحة التحكم).
+  /// تحديث يدوي إجباري (للتحديث بعد النشر مباشرة من لوحة التحكم دون إعادة بناء APK).
   Future<void> refreshLayouts() => loadLayouts(force: true);
+
+  void _prefetchPriorityMedia() {
+    if (isOffline) return;
+    final urls = <String?>[
+      splashPolicy.fallbackImagePath,
+      splashPolicy.fallbackLogoPath,
+      ...activeSplashItems.map((e) => e.imageUrl),
+      ...activeHeroBanners.map((e) => e.imageUrl),
+      ...activeOffers.map((e) => e.imageUrl),
+    ];
+    unawaited(AppMediaCache.prefetchMany(urls));
+  }
+
+  Future<void> _restoreMediaCache() async {
+    final raw = await storage.getMediaCacheJson();
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        final rawItems = decoded['home_elements'];
+        if (rawItems is List) {
+          homeBanners = rawItems
+              .whereType<Map<String, dynamic>>()
+              .map(HomeBannerItem.fromJson)
+              .toList()
+            ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+        }
+        final rawPolicy = decoded['splash_policy'];
+        if (rawPolicy is Map<String, dynamic>) {
+          splashPolicy = SplashDisplaySettings.fromJson(rawPolicy);
+        }
+      }
+    } catch (_) {
+      // تجاهل الكاش التالف دون تعطيل الإقلاع.
+    }
+  }
+
+  Future<void> _persistMediaCache() async {
+    final payload = <String, dynamic>{
+      'config_revision': configRevision,
+      'splash_policy': splashPolicy.toJson(),
+      'home_elements': homeBanners.map((e) => e.toJson()).toList(),
+    };
+    try {
+      await storage.saveMediaCacheJson(jsonEncode(payload));
+    } catch (_) {}
+  }
 
   void _applyLayouts(List<VisualLayoutScreen> screens) {
     layouts = {for (final s in screens) s.screenKey: s};

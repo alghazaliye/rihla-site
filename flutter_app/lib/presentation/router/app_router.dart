@@ -1,6 +1,9 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/theme/app_colors.dart';
 import '../../domain/models/booking_models.dart';
 import '../screens/auth_screens.dart';
 import '../screens/bookings_tickets_screens.dart';
@@ -50,12 +53,14 @@ GoRouter buildAppRouter(AppController app, BookingFlowController flow) {
           final idx = loc.startsWith('/bookings')
               ? 1
               : (loc.startsWith('/account') ? 2 : 0);
-          final isAr = app.isArabic;
           return Scaffold(
+            extendBody: true,
             body: child,
-            bottomNavigationBar: NavigationBar(
+            // Floating frosted-glass bottom bar with STRICTLY 3 tabs: الرئيسية / حجوزاتي / حسابي
+            bottomNavigationBar: _FloatingGlassBottomBar(
               selectedIndex: idx,
-              onDestinationSelected: (i) {
+              isArabic: app.isArabic,
+              onSelect: (i) {
                 switch (i) {
                   case 0:
                     context.go('/home');
@@ -65,23 +70,6 @@ GoRouter buildAppRouter(AppController app, BookingFlowController flow) {
                     context.go('/account');
                 }
               },
-              destinations: [
-                NavigationDestination(
-                  icon: const Icon(Icons.directions_bus_outlined),
-                  selectedIcon: const Icon(Icons.directions_bus_rounded),
-                  label: isAr ? 'الرئيسية' : 'Home',
-                ),
-                NavigationDestination(
-                  icon: const Icon(Icons.confirmation_number_outlined),
-                  selectedIcon: const Icon(Icons.confirmation_number_rounded),
-                  label: isAr ? 'حجوزاتي' : 'Bookings',
-                ),
-                NavigationDestination(
-                  icon: const Icon(Icons.person_outline_rounded),
-                  selectedIcon: const Icon(Icons.person_rounded),
-                  label: isAr ? 'حسابي' : 'Account',
-                ),
-              ],
             ),
           );
         },
@@ -137,4 +125,163 @@ GoRouter buildAppRouter(AppController app, BookingFlowController flow) {
       GoRoute(path: '/support', builder: (_, __) => SupportHelpScreen(app: app)),
     ],
   );
+}
+
+class _FloatingGlassBottomBar extends StatelessWidget {
+  const _FloatingGlassBottomBar({
+    required this.selectedIndex,
+    required this.isArabic,
+    required this.onSelect,
+  });
+
+  final int selectedIndex;
+  final bool isArabic;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final items = [
+      (
+        icon: Icons.home_outlined,
+        selectedIcon: Icons.home_rounded,
+        label: isArabic ? 'الرئيسية' : 'Home',
+        key: const ValueKey('nav_tab_home'),
+      ),
+      (
+        icon: Icons.confirmation_number_outlined,
+        selectedIcon: Icons.confirmation_number_rounded,
+        label: isArabic ? 'حجوزاتي' : 'Bookings',
+        key: const ValueKey('nav_tab_bookings'),
+      ),
+      (
+        icon: Icons.person_outline_rounded,
+        selectedIcon: Icons.person_rounded,
+        label: isArabic ? 'حسابي' : 'Account',
+        key: const ValueKey('nav_tab_account'),
+      ),
+    ];
+
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(36),
+            boxShadow: AppColors.floatingPillShadow(isDark),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(36),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              child: Container(
+                height: 68,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? AppColors.darkNavDock.withOpacity(0.88)
+                      : Colors.white.withOpacity(0.88),
+                  borderRadius: BorderRadius.circular(36),
+                  border: Border.all(
+                    color: isDark
+                        ? Colors.white.withOpacity(0.08)
+                        : Colors.white.withOpacity(0.92),
+                    width: 1.2,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    for (int i = 0; i < items.length; i++)
+                      Expanded(
+                        child: _GlassNavItem(
+                          key: items[i].key,
+                          icon: items[i].icon,
+                          selectedIcon: items[i].selectedIcon,
+                          label: items[i].label,
+                          selected: selectedIndex == i,
+                          isDark: isDark,
+                          onTap: () => onSelect(i),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GlassNavItem extends StatelessWidget {
+  const _GlassNavItem({
+    super.key,
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+    required this.selected,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+  final bool selected;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final activeBg = isDark ? const Color(0xFF1E3B68) : AppColors.brandSkyTint;
+    final activeFg = isDark ? const Color(0xFF5CADFF) : AppColors.brandBlue;
+    final inactiveFg = isDark ? AppColors.darkTextMuted : AppColors.brandNavy;
+
+    return Semantics(
+      selected: selected,
+      button: true,
+      label: label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(28),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            constraints: const BoxConstraints(minHeight: 48),
+            decoration: BoxDecoration(
+              color: selected ? activeBg : Colors.transparent,
+              borderRadius: BorderRadius.circular(28),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  selected ? selectedIcon : icon,
+                  size: 24,
+                  color: selected ? activeFg : inactiveFg,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                    color: selected ? activeFg : inactiveFg,
+                    height: 1.1,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

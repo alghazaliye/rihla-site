@@ -55,11 +55,24 @@ final class AndroidAppSettingsService
         'sync_interval_minutes' => 15,
         'maintenance_mode' => 0,
         'maintenance_message' => 'التطبيق تحت الصيانة حاليًا، يرجى المحاولة لاحقًا.',
+        'splash_display_policy' => 'every_launch',
+        'splash_max_total_ms' => 8000,
+        'splash_allow_skip' => 1,
+        'splash_bg_color' => '#0B2D5D',
+        'splash_scale_mode' => 'cover',
+        'splash_focal_point' => 'center',
+        'splash_show_logo' => 1,
+        'splash_show_text' => 1,
+        'splash_show_loader' => 1,
+        'splash_transition_type' => 'fade',
     ];
 
     /** @var list<string> */
     private const EDITABLE_COLUMNS = [
         'app_name', 'app_description', 'logo_path', 'splash_logo_path', 'splash_image_path',
+        'splash_display_policy', 'splash_max_total_ms', 'splash_allow_skip', 'splash_bg_color',
+        'splash_scale_mode', 'splash_focal_point', 'splash_show_logo', 'splash_show_text',
+        'splash_show_loader', 'splash_transition_type',
         'primary_color', 'secondary_color', 'background_color',
         'dark_mode_policy', 'font_family', 'force_direction', 'intro_text',
         'support_email', 'support_phone', 'privacy_url', 'terms_url', 'play_store_url',
@@ -83,6 +96,9 @@ final class AndroidAppSettingsService
         'price_show_fees', 'price_show_discounts', 'price_show_taxes',
         'last_connection_test_latency_ms', 'last_connection_test_http_code', 'last_connection_test_message',
         'last_client_sync_at', 'last_config_updated_at',
+        'splash_display_policy', 'splash_max_total_ms', 'splash_allow_skip', 'splash_bg_color',
+        'splash_scale_mode', 'splash_focal_point', 'splash_show_logo', 'splash_show_text',
+        'splash_show_loader', 'splash_transition_type',
     ];
 
     /** @var list<string> */
@@ -123,6 +139,7 @@ final class AndroidAppSettingsService
             'logo_path' => $row['logo_path'] ?? null,
             'splash_logo_path' => $row['splash_logo_path'] ?? null,
             'splash_image_path' => $row['splash_image_path'] ?? null,
+            'splash_policy' => $this->splashPolicyArray($row),
             'primary_color' => (string) ($row['primary_color'] ?? '#0B2D5D'),
             'secondary_color' => (string) ($row['secondary_color'] ?? '#007BFF'),
             'background_color' => (string) ($row['background_color'] ?? '#FFFFFF'),
@@ -213,6 +230,8 @@ final class AndroidAppSettingsService
             'version' => $extras['version'] ?? null,
             'sections' => $extras['sections'] ?? [],
             'home_elements' => $extras['home_elements'] ?? [],
+            'media' => $extras['media'] ?? null,
+            'splash_policy' => $settings['splash_policy'] ?? $this->splashPolicyArray($this->row()),
             'registration' => $extras['registration'] ?? null,
             'trip_display' => $extras['trip_display'] ?? null,
             'trusted_device_policy' => $extras['trusted_device_policy'] ?? null,
@@ -308,10 +327,24 @@ final class AndroidAppSettingsService
         if ((int) ($file['size'] ?? 0) < 1 || (int) ($file['size'] ?? 0) > 8 * 1024 * 1024) {
             Response::error('حجم الصورة يجب أن يكون حتى 8 ميغابايت.', 'UPLOAD_SIZE', 422);
         }
-        $image = @getimagesize((string) $file['tmp_name']);
-        $mime = (string) ($image['mime'] ?? '');
+        $originalName = strtolower((string) ($file['name'] ?? ''));
+        if (preg_match('/\.(php|phtml|phar|php[0-9]*|cgi|pl|py|sh|exe|js|html?|svg)$/i', $originalName) === 1
+            || preg_match('/\.(php|phtml|phar)\./i', $originalName) === 1) {
+            Response::error('امتداد الملف مرفوض أمنيًا. استخدم JPG أو PNG أو WEBP فقط.', 'UPLOAD_TYPE', 422);
+        }
+        $tmp = (string) $file['tmp_name'];
+        $finfoMime = '';
+        if (class_exists('\finfo')) {
+            $finfo = new \finfo(FILEINFO_MIME_TYPE);
+            $finfoMime = (string) $finfo->file($tmp);
+        }
+        $image = @getimagesize($tmp);
+        $imageMime = (string) ($image['mime'] ?? '');
+        $mime = $finfoMime !== '' ? $finfoMime : $imageMime;
         $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
-        if (!isset($extensions[$mime]) || (int) ($image[0] ?? 0) > 6000 || (int) ($image[1] ?? 0) > 6000) {
+        if ($image === false || !isset($extensions[$mime]) || ($imageMime !== '' && $imageMime !== $mime)
+            || (int) ($image[0] ?? 0) < 1 || (int) ($image[1] ?? 0) < 1
+            || (int) ($image[0] ?? 0) > 6000 || (int) ($image[1] ?? 0) > 6000) {
             Response::error('استخدم صورة JPG أو PNG أو WEBP بأبعاد مناسبة.', 'UPLOAD_TYPE', 422);
         }
         $directory = dirname(__DIR__) . '/uploads/android';
@@ -321,13 +354,14 @@ final class AndroidAppSettingsService
         $root = dirname(__DIR__) . '/uploads';
         $htaccess = $root . '/.htaccess';
         if (!file_exists($htaccess)) {
-            @file_put_contents($htaccess, "Options -Indexes\n<FilesMatch \"\\.(php|phtml|phar|php[0-9]*)$\">\nRequire all denied\n</FilesMatch>\n");
+            @file_put_contents($htaccess, "Options -Indexes\n<FilesMatch \"\\.(php|phtml|phar|php[0-9]*|cgi|pl|py|sh|svg)$\">\nRequire all denied\n</FilesMatch>\n");
         }
-        $relative = 'uploads/android/' . $slot . '_' . bin2hex(random_bytes(6)) . '.' . $extensions[$mime];
+        $relative = 'uploads/android/' . $slot . '_' . bin2hex(random_bytes(8)) . '.' . $extensions[$mime];
         $target = dirname(__DIR__) . '/' . $relative;
-        if (!move_uploaded_file((string) $file['tmp_name'], $target)) {
+        if (!move_uploaded_file($tmp, $target)) {
             Response::error('تعذر حفظ صورة تطبيق Android.', 'UPLOAD_STORAGE', 500);
         }
+        @chmod($target, 0644);
 
         $oldPath = $this->row()[$columns[$slot]] ?? null;
         $sets = ["{$columns[$slot]} = :path", 'updated_by = :updated_by'];
@@ -528,7 +562,7 @@ final class AndroidAppSettingsService
                     u.full_name AS actor_name, u.email AS actor_email
              FROM audit_logs a
              LEFT JOIN users u ON u.id = a.user_id
-             WHERE a.entity_type IN ('android_app_settings', 'android_app_versions', 'android_app_sections', 'android_app_home_elements', 'android_app_releases')
+             WHERE a.entity_type IN ('android_app_settings', 'android_app_versions', 'android_app_sections', 'android_app_section', 'android_app_home_elements', 'android_app_home_element', 'android_app_releases')
              ORDER BY a.id DESC
              LIMIT {$limit}"
         );
@@ -633,8 +667,12 @@ final class AndroidAppSettingsService
             ['app_description', 'وصف التطبيق', 'الهوية والمظهر', 'string', '', 'instant', true],
             ['intro_text', 'النص التعريفي', 'الهوية والمظهر', 'string', '', 'instant', true],
             ['logo_path', 'الشعار الرئيسي', 'الهوية والمظهر', 'image', '', 'instant', true],
-            ['splash_logo_path', 'شعار شاشة البداية', 'الهوية والمظهر', 'image', '', 'reload', true],
-            ['splash_image_path', 'خلفية شاشة البداية', 'الهوية والمظهر', 'image', '', 'reload', true],
+            ['splash_logo_path', 'شعار شاشة البداية', 'الهوية والمظهر', 'image', '', 'instant', true],
+            ['splash_image_path', 'خلفية شاشة البداية الافتراضية', 'الهوية والمظهر', 'image', '', 'instant', true],
+            ['splash_display_policy', 'سياسة ظهور شاشة البداية', 'إدارة صور التطبيق', 'enum', 'every_launch', 'instant', true],
+            ['splash_max_total_ms', 'المدة القصوى لشاشة البداية (مللي ثانية)', 'إدارة صور التطبيق', 'integer', 8000, 'instant', true],
+            ['splash_allow_skip', 'السماح بتخطي شاشة البداية', 'إدارة صور التطبيق', 'boolean', true, 'instant', true],
+            ['splash_transition_type', 'تأثير انتقال شاشة البداية', 'إدارة صور التطبيق', 'enum', 'fade', 'instant', true],
             ['primary_color', 'اللون الأساسي', 'الهوية والمظهر', 'color', '#0B2D5D', 'instant', true],
             ['secondary_color', 'اللون الثانوي', 'الهوية والمظهر', 'color', '#007BFF', 'instant', true],
             ['background_color', 'لون الخلفية', 'الهوية والمظهر', 'color', '#FFFFFF', 'instant', true],
@@ -898,6 +936,16 @@ final class AndroidAppSettingsService
             'logo_path' => $this->path($input['logo_path'] ?? $existing['logo_path'] ?? null),
             'splash_logo_path' => $this->path($input['splash_logo_path'] ?? $existing['splash_logo_path'] ?? null),
             'splash_image_path' => $this->path($input['splash_image_path'] ?? $existing['splash_image_path'] ?? null),
+            'splash_display_policy' => $this->splashPolicy($input['splash_display_policy'] ?? $existing['splash_display_policy'] ?? 'every_launch'),
+            'splash_max_total_ms' => $this->clampInt($input['splash_max_total_ms'] ?? $existing['splash_max_total_ms'] ?? 8000, 1500, 20000),
+            'splash_allow_skip' => $this->bool($input['splash_allow_skip'] ?? $existing['splash_allow_skip'] ?? 1, 1),
+            'splash_bg_color' => $this->color($input['splash_bg_color'] ?? $existing['splash_bg_color'] ?? '#0B2D5D', '#0B2D5D'),
+            'splash_scale_mode' => $this->splashScaleMode($input['splash_scale_mode'] ?? $existing['splash_scale_mode'] ?? 'cover'),
+            'splash_focal_point' => $this->splashFocalPoint($input['splash_focal_point'] ?? $existing['splash_focal_point'] ?? 'center'),
+            'splash_show_logo' => $this->bool($input['splash_show_logo'] ?? $existing['splash_show_logo'] ?? 1, 1),
+            'splash_show_text' => $this->bool($input['splash_show_text'] ?? $existing['splash_show_text'] ?? 1, 1),
+            'splash_show_loader' => $this->bool($input['splash_show_loader'] ?? $existing['splash_show_loader'] ?? 1, 1),
+            'splash_transition_type' => $this->splashTransition($input['splash_transition_type'] ?? $existing['splash_transition_type'] ?? 'fade'),
             'primary_color' => $this->color($input['primary_color'] ?? $existing['primary_color'] ?? null, '#0B2D5D'),
             'secondary_color' => $this->color($input['secondary_color'] ?? $existing['secondary_color'] ?? null, '#007BFF'),
             'background_color' => $this->color($input['background_color'] ?? $existing['background_color'] ?? null, '#FFFFFF'),
@@ -1023,8 +1071,63 @@ final class AndroidAppSettingsService
         $row['response_timeout_seconds'] = $this->clampInt($row['response_timeout_seconds'] ?? 30, 5, 300);
         $row['retry_max_attempts'] = $this->clampInt($row['retry_max_attempts'] ?? 1, 0, 3);
         $row['sync_interval_minutes'] = $this->clampInt($row['sync_interval_minutes'] ?? 15, 1, 1440);
+        $row['splash_policy'] = $this->splashPolicyArray($row);
+        $row['splash_display_policy'] = $row['splash_policy']['display_policy'];
+        $row['splash_max_total_ms'] = $row['splash_policy']['max_total_ms'];
+        $row['splash_allow_skip'] = $row['splash_policy']['allow_skip'] ? 1 : 0;
+        $row['splash_bg_color'] = $row['splash_policy']['bg_color'];
+        $row['splash_scale_mode'] = $row['splash_policy']['scale_mode'];
+        $row['splash_focal_point'] = $row['splash_policy']['focal_point'];
+        $row['splash_show_logo'] = $row['splash_policy']['show_logo'] ? 1 : 0;
+        $row['splash_show_text'] = $row['splash_policy']['show_text'] ? 1 : 0;
+        $row['splash_show_loader'] = $row['splash_policy']['show_loader'] ? 1 : 0;
+        $row['splash_transition_type'] = $row['splash_policy']['transition_type'];
         $row['schema_migrated'] = $this->hasCol('config_revision');
+        $row['media_schema_migrated'] = $this->hasCol('splash_display_policy');
         return $row;
+    }
+
+    /** @param array<string, mixed> $row @return array<string, mixed> */
+    private function splashPolicyArray(array $row): array
+    {
+        return [
+            'display_policy' => $this->splashPolicy($row['splash_display_policy'] ?? 'every_launch'),
+            'max_total_ms' => $this->clampInt($row['splash_max_total_ms'] ?? 8000, 1500, 20000),
+            'allow_skip' => (int) ($row['splash_allow_skip'] ?? 1) === 1,
+            'bg_color' => $this->color($row['splash_bg_color'] ?? '#0B2D5D', '#0B2D5D'),
+            'scale_mode' => $this->splashScaleMode($row['splash_scale_mode'] ?? 'cover'),
+            'focal_point' => $this->splashFocalPoint($row['splash_focal_point'] ?? 'center'),
+            'show_logo' => (int) ($row['splash_show_logo'] ?? 1) === 1,
+            'show_text' => (int) ($row['splash_show_text'] ?? 1) === 1,
+            'show_loader' => (int) ($row['splash_show_loader'] ?? 1) === 1,
+            'transition_type' => $this->splashTransition($row['splash_transition_type'] ?? 'fade'),
+            'fallback_logo_path' => $row['splash_logo_path'] ?? $row['logo_path'] ?? null,
+            'fallback_image_path' => $row['splash_image_path'] ?? null,
+        ];
+    }
+
+    private function splashPolicy(mixed $value): string
+    {
+        $v = strtolower(trim((string) $value));
+        return in_array($v, ['every_launch', 'once_per_session', 'daily', 'first_launch', 'campaign_only'], true) ? $v : 'every_launch';
+    }
+
+    private function splashScaleMode(mixed $value): string
+    {
+        $v = strtolower(trim((string) $value));
+        return in_array($v, ['cover', 'contain', 'fill', 'full_screen'], true) ? $v : 'cover';
+    }
+
+    private function splashFocalPoint(mixed $value): string
+    {
+        $v = strtolower(trim((string) $value));
+        return in_array($v, ['center', 'top', 'bottom', 'left', 'right', 'top_center', 'bottom_center'], true) ? $v : 'center';
+    }
+
+    private function splashTransition(mixed $value): string
+    {
+        $v = strtolower(trim((string) $value));
+        return in_array($v, ['fade', 'slide', 'zoom', 'none'], true) ? $v : 'fade';
     }
 
     private function color(mixed $value, string $default): string
@@ -1134,7 +1237,13 @@ final class AndroidAppSettingsService
     private function path(mixed $value): ?string
     {
         $path = Security::optionalText($value, 255);
-        return $path === '' ? null : $path;
+        if ($path === '') return null;
+        $clean = str_replace('\\', '/', $path);
+        if (str_contains($clean, '..') || str_contains($clean, "\0")) return null;
+        if (preg_match('#^uploads/[a-zA-Z0-9_./\-]+\.(jpg|jpeg|png|webp)$#i', $clean) === 1) {
+            return $clean;
+        }
+        return null;
     }
 
     private function clampInt(mixed $value, int $min, int $max): int
@@ -1181,6 +1290,16 @@ final class AndroidAppSettingsService
             logo_path VARCHAR(255) NULL,
             splash_logo_path VARCHAR(255) NULL,
             splash_image_path VARCHAR(255) NULL,
+            splash_display_policy VARCHAR(32) NOT NULL DEFAULT 'every_launch',
+            splash_max_total_ms INT UNSIGNED NOT NULL DEFAULT 8000,
+            splash_allow_skip TINYINT(1) NOT NULL DEFAULT 1,
+            splash_bg_color VARCHAR(20) NOT NULL DEFAULT '#0B2D5D',
+            splash_scale_mode VARCHAR(24) NOT NULL DEFAULT 'cover',
+            splash_focal_point VARCHAR(24) NOT NULL DEFAULT 'center',
+            splash_show_logo TINYINT(1) NOT NULL DEFAULT 1,
+            splash_show_text TINYINT(1) NOT NULL DEFAULT 1,
+            splash_show_loader TINYINT(1) NOT NULL DEFAULT 1,
+            splash_transition_type VARCHAR(24) NOT NULL DEFAULT 'fade',
             primary_color VARCHAR(20) NOT NULL DEFAULT '#0B2D5D',
             secondary_color VARCHAR(20) NOT NULL DEFAULT '#007BFF',
             background_color VARCHAR(20) NOT NULL DEFAULT '#FFFFFF',

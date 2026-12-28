@@ -62,7 +62,7 @@ class AccountScreen extends StatelessWidget {
       drawer: AppSideDrawer(app: app),
       appBar: AppBar(title: Text(isAr ? 'حسابي' : 'My Account')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 114),
         children: [
           Card(
             child: Padding(

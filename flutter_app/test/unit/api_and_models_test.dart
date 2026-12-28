@@ -158,5 +158,27 @@ void main() {
       expect(settings.emailRequired, isTrue);
       expect(settings.phoneRequired, isTrue);
     });
+
+    test('parses CompanyItem with pipe-separated bus_types from GET companies', () {
+      final company = CompanyItem.fromJson({
+        'id': 4,
+        'trade_name': 'شركة البركة للنقل البري',
+        'logo_path': '/uploads/companies/4/logo.png',
+        'bus_types': 'vip|normal|tourist|vip',
+        'company_rating': '4.7',
+        'company_rating_count': 28,
+      });
+      expect(company.id, '4');
+      expect(company.displayName, 'شركة البركة للنقل البري');
+      expect(company.busTypes, ['vip', 'normal', 'tourist']);
+      expect(company.rating, 4.7);
+      expect(company.ratingCount, 28);
+    });
+
+    test('AppThemeSetting defaults to light to match reference UI', () {
+      expect(AppThemeSetting.fromCode(null), AppThemeSetting.light);
+      expect(AppThemeSetting.fromCode('dark'), AppThemeSetting.dark);
+      expect(AppThemeSetting.fromCode('system'), AppThemeSetting.system);
+    });
   });
 }

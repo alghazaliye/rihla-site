@@ -1,10 +1,24 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/media/app_media_cache.dart';
 import '../../core/theme/app_colors.dart';
+import '../../domain/models/config_models.dart';
 import '../state/app_controller.dart';
 
+/// شاشة البداية الديناميكية بملء الشاشة (Edge-to-Edge).
+///
+/// تدعم:
+/// - عرض صورة أو سلسلة صور قادمة من لوحة التحكم حسب `sort_order` و`duration_ms` وجدول النشر.
+/// - `BoxFit.cover` / `contain` / `fill` ونقطة التركيز (`focal_point`) دون هوامش أو تشويه.
+/// - احترام Safe Area للنصوص والشعار ومؤشر التحميل وزر التخطي.
+/// - انتقالات سلسة (`fade`, `slide`, `zoom`, `none`).
+/// - العمل فورًا بالكاش المحلي دون انتظار الإنترنت، والرجوع الآمن لشاشة الهوية الافتراضية.
+/// - حد زمني أقصى (`maxTotalMs`) يمنع تعليق المستخدم على شاشة البداية.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key, required this.app});
   final AppController app;
@@ -14,26 +28,133 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> {
+  int _slideIndex = 0;
+  bool _bootstrapDone = false;
+  bool _sequenceDone = false;
+  bool _navigated = false;
+  Timer? _slideTimer;
+  Timer? _maxCapTimer;
+  List<HomeBannerItem> _slides = const [];
+
   @override
   void initState() {
     super.initState();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setSystemUIOverlayStyle(
+      const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarIconBrightness: Brightness.light,
+      ),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) => _init());
   }
 
+  @override
+  void dispose() {
+    _slideTimer?.cancel();
+    _maxCapTimer?.cancel();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setSystemUIOverlayStyle(
+      const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.dark,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarIconBrightness: Brightness.dark,
+      ),
+    );
+    super.dispose();
+  }
+
   Future<void> _init() async {
-    await widget.app.bootstrap();
+    _slideTimer?.cancel();
+    _maxCapTimer?.cancel();
+    _navigated = false;
+    _bootstrapDone = false;
+    _sequenceDone = false;
+    _slideIndex = 0;
+
+    final app = widget.app;
+    // Kick off bootstrap immediately; also read already-cached splash slides for instant Frame 1.
+    final initialCapMs = app.splashPolicy.maxTotalMs.clamp(2000, 15000);
+    _maxCapTimer = Timer(Duration(milliseconds: initialCapMs), () {
+      _sequenceDone = true;
+      if (_bootstrapDone) _tryNavigate();
+    });
+
+    await app.bootstrap();
     if (!mounted) return;
-    if (widget.app.appStatus.maintenanceMode || widget.app.appSettings.maintenanceMode) {
+    _bootstrapDone = true;
+
+    if (app.appStatus.maintenanceMode || app.appSettings.maintenanceMode || app.appVersion.isForced) {
+      _slideTimer?.cancel();
+      _maxCapTimer?.cancel();
+      setState(() {});
       return;
     }
-    if (widget.app.appVersion.isForced) {
+
+    if (app.shouldPlayDynamicSplash) {
+      final slides = app.activeSplashItems;
+      if (slides.isNotEmpty) {
+        setState(() => _slides = slides);
+        unawaited(app.markSplashShown());
+        _scheduleSlide(0, slides);
+        return;
+      }
+    }
+
+    // No dynamic splash slides active -> short polished brand reveal then navigate
+    _slideTimer = Timer(const Duration(milliseconds: 650), () {
+      _sequenceDone = true;
+      _tryNavigate();
+    });
+  }
+
+  void _scheduleSlide(int index, List<HomeBannerItem> slides) {
+    if (!mounted || _navigated) return;
+    if (index >= slides.length) {
+      _sequenceDone = true;
+      _tryNavigate();
       return;
     }
-    if (!widget.app.onboardingSeen) {
+    setState(() => _slideIndex = index);
+    final durationMs = slides[index].durationMs.clamp(1200, 15000);
+    _slideTimer?.cancel();
+    _slideTimer = Timer(Duration(milliseconds: durationMs), () {
+      if (index + 1 < slides.length) {
+        _scheduleSlide(index + 1, slides);
+      } else {
+        _sequenceDone = true;
+        _tryNavigate();
+      }
+    });
+  }
+
+  void _skip() {
+    _slideTimer?.cancel();
+    _maxCapTimer?.cancel();
+    _sequenceDone = true;
+    _tryNavigate(force: true);
+  }
+
+  void _tryNavigate({bool force = false}) {
+    if (!mounted || _navigated) return;
+    if (!force && (!_bootstrapDone || !_sequenceDone)) return;
+
+    final app = widget.app;
+    if (app.appStatus.maintenanceMode || app.appSettings.maintenanceMode) return;
+    if (app.appVersion.isForced) return;
+
+    _navigated = true;
+    _slideTimer?.cancel();
+    _maxCapTimer?.cancel();
+
+    if (!app.onboardingSeen) {
       context.go('/onboarding');
       return;
     }
-    if (!widget.app.appSettings.allowGuestBrowsing && !widget.app.isAuthenticated) {
+    if (!app.appSettings.allowGuestBrowsing && !app.isAuthenticated) {
       context.go('/login');
       return;
     }
@@ -76,63 +197,295 @@ class _SplashScreenState extends State<SplashScreen> {
       );
     }
 
+    final policy = app.splashPolicy;
+    final activeSlides = _slides.isNotEmpty ? _slides : app.activeSplashItems;
+    final showDynamic = activeSlides.isNotEmpty && _slideIndex < activeSlides.length;
+    final currentSlide = showDynamic ? activeSlides[_slideIndex] : null;
+    final bgColor = AppMediaCache.parseHexColor(policy.bgColor, AppColors.brandNavy);
+    final overlayColor = currentSlide != null
+        ? AppColors.brandNavy.withOpacity((currentSlide.overlayOpacity.clamp(0, 90)) / 100.0)
+        : Colors.transparent;
+    final textColor = currentSlide != null
+        ? AppMediaCache.parseHexColor(currentSlide.textColor, Colors.white)
+        : Colors.white;
+    final showLogo = currentSlide?.showLogo ?? policy.showLogo;
+    final showText = currentSlide?.showText ?? policy.showText;
+    final showLoader = currentSlide?.showLoader ?? policy.showLoader;
+    final transition = currentSlide?.transitionType ?? policy.transitionType;
+    final logoUrl = policy.fallbackLogoPath ?? app.appSettings.splashLogoPath ?? app.appSettings.logoPath;
+
     return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(gradient: AppColors.heroGradient),
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(28),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 84,
-                  height: 84,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.14),
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  child: const Icon(Icons.directions_bus_rounded, size: 46, color: Colors.white),
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  isAr ? 'هيّا نسافر' : 'HAYYA NSAFFER',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 28,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  isAr ? 'لا تلف.. قارن واحجز!' : 'Compare & book intercity buses',
-                  style: const TextStyle(color: Colors.white70, fontSize: 15),
-                ),
-                const SizedBox(height: 28),
-                if (app.bootstrapError != null) ...[
-                  Text(
-                    app.bootstrapError!,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white, fontSize: 13.5),
-                  ),
-                  const SizedBox(height: 14),
-                  ElevatedButton.icon(
-                    onPressed: _init,
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
-                  ),
-                  TextButton(
-                    onPressed: () => context.go('/home'),
-                    child: Text(
-                      isAr ? 'المتابعة كزائر' : 'Continue as guest',
-                      style: const TextStyle(color: Colors.white70),
+      backgroundColor: bgColor,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // 1. Full-screen Edge-to-Edge background layer (dynamic cached image or sleek branded gradient)
+          AnimatedSwitcher(
+            duration: transition == 'none'
+                ? Duration.zero
+                : const Duration(milliseconds: 480),
+            transitionBuilder: (child, animation) {
+              if (transition == 'slide') {
+                return SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0.12, 0),
+                    end: Offset.zero,
+                  ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
+                  child: FadeTransition(opacity: animation, child: child),
+                );
+              }
+              if (transition == 'zoom') {
+                return ScaleTransition(
+                  scale: Tween<double>(begin: 1.05, end: 1.0)
+                      .animate(CurvedAnimation(parent: animation, curve: Curves.easeOut)),
+                  child: FadeTransition(opacity: animation, child: child),
+                );
+              }
+              return FadeTransition(opacity: animation, child: child);
+            },
+            child: currentSlide != null
+                ? SizedBox.expand(
+                    key: ValueKey('splash_slide_${currentSlide.id}_$_slideIndex'),
+                    child: CachedMediaImage(
+                      rawUrl: currentSlide.imageUrl,
+                      fit: AppMediaCache.parseBoxFit(currentSlide.scaleMode),
+                      alignment: AppMediaCache.parseFocalAlignment(currentSlide.focalPoint),
+                      fallback: _DefaultBrandedBackdrop(bgColor: bgColor),
                     ),
+                  )
+                : _DefaultBrandedBackdrop(
+                    key: const ValueKey('splash_default_brand'),
+                    bgColor: bgColor,
                   ),
-                ] else
-                  const CircularProgressIndicator(color: Colors.white),
-              ],
+          ),
+
+          // 2. Optional contrast scrim controlled by server overlayOpacity
+          if (currentSlide != null && currentSlide.overlayOpacity > 0)
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      overlayColor.withOpacity((currentSlide.overlayOpacity * 0.45) / 100.0),
+                      overlayColor,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+          // 3. Safe-area overlays (top progress dots + skip button, centered brand/copy, bottom loader)
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      if (activeSlides.length > 1)
+                        Expanded(
+                          child: Row(
+                            children: List.generate(
+                              activeSlides.length.clamp(1, 6),
+                              (i) => Expanded(
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 260),
+                                  height: 3.5,
+                                  margin: const EdgeInsetsDirectional.only(end: 6),
+                                  decoration: BoxDecoration(
+                                    color: i <= _slideIndex
+                                        ? Colors.white
+                                        : Colors.white.withOpacity(0.32),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        const Spacer(),
+                      if (policy.allowSkip && activeSlides.isNotEmpty)
+                        TextButton(
+                          onPressed: _skip,
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            backgroundColor: Colors.black.withOpacity(0.26),
+                            minimumSize: const Size(64, 48),
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                          ),
+                          child: Text(
+                            isAr ? 'تخطي' : 'Skip',
+                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const Spacer(),
+                  if (showLogo)
+                    Container(
+                      width: 96,
+                      height: 96,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.14),
+                        borderRadius: BorderRadius.circular(28),
+                        border: Border.all(color: Colors.white.withOpacity(0.24)),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(20),
+                        child: logoUrl != null && logoUrl.trim().isNotEmpty
+                            ? CachedMediaImage(
+                                rawUrl: logoUrl,
+                                fit: BoxFit.contain,
+                                fallback: Image.asset(
+                                  'assets/images/hayya_icon.png',
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, __, ___) => const Icon(
+                                    Icons.directions_bus_rounded,
+                                    size: 48,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              )
+                            : Image.asset(
+                                'assets/images/hayya_icon.png',
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, __, ___) => const Icon(
+                                  Icons.directions_bus_rounded,
+                                  size: 48,
+                                  color: Colors.white,
+                                ),
+                              ),
+                      ),
+                    ),
+                  if (showLogo && showText) const SizedBox(height: 18),
+                  if (showText) ...[
+                    Text(
+                      currentSlide != null && currentSlide.localizedTitle(isAr).isNotEmpty
+                          ? currentSlide.localizedTitle(isAr)
+                          : (isAr ? 'هيّا نسافر' : 'HAYYA NSAFFER'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: textColor,
+                        fontSize: 28,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      currentSlide != null && currentSlide.localizedBody(isAr).isNotEmpty
+                          ? currentSlide.localizedBody(isAr)
+                          : (isAr
+                              ? 'لا تلف.. قارن واحجز رحلتك بسهولة'
+                              : 'Compare carriers & book your seat'),
+                      textAlign: TextAlign.center,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: textColor.withOpacity(0.88),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                  const Spacer(),
+                  if (app.bootstrapError != null && !_navigated) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withOpacity(0.32),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Column(
+                        children: [
+                          Text(
+                            app.bootstrapError!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Colors.white, fontSize: 13),
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              ElevatedButton.icon(
+                                onPressed: _init,
+                                icon: const Icon(Icons.refresh_rounded, size: 18),
+                                label: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
+                              ),
+                              const SizedBox(width: 8),
+                              TextButton(
+                                onPressed: _skip,
+                                child: Text(
+                                  isAr ? 'المتابعة' : 'Continue',
+                                  style: const TextStyle(color: Colors.white),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ] else if (showLoader)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Column(
+                        children: [
+                          SizedBox(
+                            width: 26,
+                            height: 26,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.6,
+                              color: textColor.withOpacity(0.95),
+                            ),
+                          ),
+                          if (showText) ...[
+                            const SizedBox(height: 10),
+                            Text(
+                              isAr ? 'جارٍ التجهيز...' : 'Preparing...',
+                              style: TextStyle(
+                                color: textColor.withOpacity(0.75),
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DefaultBrandedBackdrop extends StatelessWidget {
+  const _DefaultBrandedBackdrop({super.key, required this.bgColor});
+  final Color bgColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            bgColor,
+            Color.lerp(bgColor, AppColors.brandBlue, 0.55) ?? AppColors.brandBlue,
+            const Color(0xFF071B3B),
+          ],
         ),
       ),
     );
@@ -179,7 +532,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         Icons.qr_code_2_rounded,
         isAr ? 'تذكرتك الإلكترونية معك دائمًا' : 'Instant E-Tickets with QR',
         isAr
-            ? 'احصل على تذكرة برمز QR حقيقي صادر من الخادم فور تأكيد حجزك.'
+            ? 'احصل على تذكرتك برمز QR حقيقي صادر من الخادم فور تأكيد حجزك.'
             : 'Receive server-issued QR e-tickets the moment your booking is confirmed.',
       ),
     ];
