@@ -39,7 +39,7 @@ WhatsApp وSMS، داخل نظام OTP الحالي للمشروع دون إنش
 | تسجيل الدخول | POST | `login` | `UserName`, `Password` |
 | تعيين كلمة مرور | POST | `resetPassword` | `NewPassword`, `ConfirmNewPassword` (Header: `token`) |
 | تأكيد رمز التحقق | POST | `authenticator` | `ActivationCode` (Header: `token`) |
-| حالة الربط وQR | GET | `getQrCode` | `IsLinked`, `QR` (Header: `token`) |
+| حالة الربط وQR | GET | `GetQrCode` | `IsLinked`, `QR` (Header: `token`) |
 | مجموعات واتساب | GET | `getGroups` | `GroupName`, `ID` (Header: `token`) |
 | حذف الجلسة | POST | `deleteSession` | `Id` = instanceId (Long) (Header: `token`) |
 | إرسال واتساب | POST | `sendWhatsAppMsg` | `Id` (Long), `Dest` (String[]), `DestType` (Byte), `Text` (String) — أو `Image`/`Document` (byte[]) (Header: `token`) |
@@ -63,7 +63,7 @@ WhatsApp وSMS، داخل نظام OTP الحالي للمشروع دون إنش
 | `login` | `200` `{Token, Message, Type}` | `400` `{"error":"Incorrect username or password."}` |
 | `resetPassword` | `200` `{Status:true, Message}` | `404` `API key is missing.` — `400` `Not found user.` / `The new password cannot be empty.` / `The new password does not match the confirmed password.` — `401` `Invalid token.` |
 | `authenticator` | `200` `{Status:true, Message:"Done!"}` | `400` `{"error":"Invalid code."}` |
-| `getQrCode` | `200` `{IsLinked, QR}` | يعتمد على صلاحية الـ Token |
+| `GetQrCode` | `200` `{IsLinked, QR}` | يعتمد على صلاحية الـ Token |
 | `getGroups` | `200` + قائمة `{ID, GroupName}` | يعتمد على صلاحية الـ Token |
 | `sendWhatsAppMsg` | `200` `{Status:true, Message:"Done!"}` | `400` — لم يتم العثور على مستلمين / رسالة مكرّرة / لم يتم العثور على جهاز / لم يتم العثور على باقة / انتهاء الاشتراك |
 | `sendSMSMsg` | `200` `{Status:true, Message:"Done!"}` | `400` `{"error":"رصيدك منتهى!"}` أو `{"error":"Duplicate message."}` |
@@ -71,7 +71,7 @@ WhatsApp وSMS، داخل نظام OTP الحالي للمشروع دون إنش
 
 - الأخطاء تُعاد بصيغة `{"error":"..."}`، وقرأها المحوّل في `interpret()` ويُظهر نصّها كما هو.
 - **ملف SMS يضم 4 طرق فقط** (`login` / `resetPassword` / `authenticator` / `sendSMSMsg`)، بينما ملف
-  WhatsApp يضم 7 طرق. روابط `getQrCode` / `getGroups` / `deleteSession` **خاصة بواتساب فقط** ولا توجد في SMS.
+  WhatsApp يضم 7 طرق. روابط `GetQrCode` / `getGroups` / `deleteSession` **خاصة بواتساب فقط** ولا توجد في SMS.
 
 عند أخطاء `sendWhatsAppMsg`/`sendSMSMsg` يُترجم المحوّل الرسالة الإنجليزية إلى صياغة عربية واضحة
 (تكرار، عدم وجود مستلمين، جهاز، باقة، انتهاء اشتراك، رصيد غير كافٍ) دون إعادة إرسال تلقائية.
@@ -222,7 +222,7 @@ C:\xampp\php\php.exe tests\ertiqasoft_simulation_test.php
 مصدرها ملفّا `API WhatsApp.pdf` و`API SMS Messages.pdf`:
 
 1. عنوان API الأساسي: `https://wsm.ertiqasoft.net/api`.
-2. `getQrCode` يعيد `{ IsLinked: bool, QR }`، وقيمة QR **Base64** (مؤكَّد من المزوّد).
+2. `GetQrCode` يعيد `{ IsLinked: bool, QR }`، وقيمة QR **Base64** (مؤكَّد من المزوّد).
 3. في `sendWhatsAppMsg`: `Dest` مصفوفة نصية تمثل **رقم هاتف أو معرّف مجموعة**، و`DestType` نوعه **Byte**.
 4. إرسال الوسائط (`Image` / `Document`) عبر `sendWhatsAppMsg` بنوع **byte[]** — وقد أُضيف دعمها فعليًا
    في المحوّل (`sendWhatsAppImage()` / `sendWhatsAppDocument()`) مع ترميز base64 عند إرسال JSON.
