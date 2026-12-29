@@ -76,7 +76,15 @@ data class HayyaUiState(
     val bookingsError: String? = null
 ) {
     val availableBusTypes: List<String>
-        get() = companies.flatMap { it.busTypes }.distinct().sorted()
+        get() = (
+            companies.flatMap { it.busTypes } +
+                upcomingTrips.map { it.busType } +
+                searchResults.map { it.busType }
+            )
+            .map { it.trim() }
+            .filter { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+            .distinctBy { it.lowercase() }
+            .sortedWith(compareBy { com.aistudio.rihla.v2k9mx.data.busTypeDisplayLabel(it) })
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -229,7 +237,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     busType = state.selectedBusType.ifBlank { null }
                 )
             } else {
-                api.getUpcomingTrips(limit = 30)
+                when (val upcomingRes = api.getUpcomingTrips(limit = 30)) {
+                    is ApiResult.Success -> {
+                        val filterType = state.selectedBusType.trim()
+                        val filtered = if (filterType.isBlank()) {
+                            upcomingRes.data
+                        } else {
+                            upcomingRes.data.filter { it.busType.equals(filterType, ignoreCase = true) }
+                        }
+                        ApiResult.Success(filtered)
+                    }
+                    is ApiResult.Failure -> upcomingRes
+                }
             }
             when (result) {
                 is ApiResult.Success -> _uiState.update {
@@ -487,6 +506,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    fun setCurrentUser(user: UserProfile) {
+        _uiState.update { it.copy(currentUser = user) }
     }
 
     fun logout() {

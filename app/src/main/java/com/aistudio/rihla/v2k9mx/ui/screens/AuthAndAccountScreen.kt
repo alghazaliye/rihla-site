@@ -90,6 +90,9 @@ fun AccountScreen(
     onCompleteRegistration: (String, String, String, String) -> Unit,
     onRefreshAuthConfig: () -> Unit,
     onLogout: () -> Unit,
+    onEditProfile: () -> Unit = {},
+    onOpenSupport: () -> Unit = {},
+    onOpenCmsPages: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val user = state.currentUser
@@ -99,6 +102,9 @@ fun AccountScreen(
             email = user.email,
             phone = user.phone,
             isBusy = state.isAuthBusy,
+            onEditProfile = onEditProfile,
+            onOpenSupport = onOpenSupport,
+            onOpenCmsPages = onOpenCmsPages,
             onLogout = onLogout,
             modifier = modifier
         )
@@ -135,6 +141,9 @@ private fun SignedInProfileContent(
     email: String,
     phone: String,
     isBusy: Boolean,
+    onEditProfile: () -> Unit,
+    onOpenSupport: () -> Unit,
+    onOpenCmsPages: () -> Unit,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -142,6 +151,7 @@ private fun SignedInProfileContent(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -188,7 +198,38 @@ private fun SignedInProfileContent(
                 if (phone.isNotBlank()) {
                     Text(phone, style = MaterialTheme.typography.bodyMedium, color = BrandBlue)
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
+                Button(
+                    onClick = onEditProfile,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandNavy),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("account_edit_profile_button")
+                ) {
+                    Text("تعديل الملف الشخصي", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = onOpenSupport,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("account_support_button")
+                ) {
+                    Text("الدعم والتواصل", color = BrandNavy, fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = onOpenCmsPages,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("account_cms_button")
+                ) {
+                    Text("عن المنصة والسياسات", color = BrandNavy, fontWeight = FontWeight.SemiBold)
+                }
                 OutlinedButton(
                     onClick = onLogout,
                     enabled = !isBusy,
@@ -204,6 +245,7 @@ private fun SignedInProfileContent(
                 }
             }
         }
+        Spacer(Modifier.height(92.dp))
     }
 }
 

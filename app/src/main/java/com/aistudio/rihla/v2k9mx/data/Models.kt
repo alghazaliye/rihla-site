@@ -36,6 +36,7 @@ data class CompanyItem(
 
 data class TripItem(
     val id: String,
+    val segmentId: String = "",
     val companyName: String,
     val companyLogoUrl: String?,
     val originCity: String,
@@ -43,19 +44,85 @@ data class TripItem(
     val departureTime: String,
     val arrivalTime: String,
     val travelDate: String,
+    val attendanceTime: String = "",
     val durationText: String = "",
+    val tripNumber: String = "",
     val busType: String,
+    val busName: String = "",
+    val modelYear: String = "",
+    val routeType: String = "",
+    val journeyType: String = "",
+    val tripType: String = "",
     val priceAmount: Double = 0.0,
     val currency: String = "SAR",
+    val pricePreviousAmount: Double? = null,
+    val priceChangeType: String = "",
     val availableSeats: Int = 0,
     val totalSeats: Int = 0,
-    val rating: Double? = null
+    val rating: Double? = null,
+    val ratingCount: Int = 0,
+    val recommendationPercent: Int = 0,
+    val galleryImages: List<String> = emptyList()
+)
+
+data class BusSeat(
+    val id: String,
+    val seatNumber: String,
+    val row: Int,
+    val column: Int,
+    val status: String, // available, reserved, unavailable
+    val type: String,   // standard, vip, ladies, accessible, driver, aisle, door, empty
+    val occupantGender: String = "",
+    val priceAmount: Double? = null
+) {
+    val isSelectable: Boolean
+        get() = status == "available" &&
+            type !in setOf("driver", "aisle", "door", "empty")
+}
+
+data class SeatMapData(
+    val tripId: String,
+    val segmentId: String,
+    val columns: Int = 4,
+    val currencyCode: String = "SAR",
+    val seats: List<BusSeat> = emptyList()
+)
+
+data class PassengerDraft(
+    val seatId: String,
+    val seatNumber: String,
+    val fullNameAr: String = "",
+    val gender: String = "male",
+    val phoneCountryCode: String = "+967",
+    val phone: String = "",
+    val passportNumber: String = "",
+    val birthDate: String = "",
+    val nationalityCode: String = "YE",
+    val consentSave: Boolean = false
+)
+
+data class BankAccountOption(
+    val id: String,
+    val bankName: String,
+    val accountHolder: String,
+    val accountNumber: String,
+    val iban: String = ""
+)
+
+data class PaymentChannelOption(
+    val code: String,
+    val name: String,
+    val requiresReceiptUpload: Boolean = false,
+    val requiresTransferReference: Boolean = false,
+    val bankAccounts: List<BankAccountOption> = emptyList()
 )
 
 data class BookingItem(
     val id: String,
     val bookingCode: String,
     val status: String,
+    val paymentStatus: String = "",
+    val paymentChannel: String = "",
     val originCity: String,
     val destinationCity: String,
     val travelDate: String,
@@ -64,6 +131,34 @@ data class BookingItem(
     val totalAmount: String,
     val currency: String,
     val passengersCount: Int
+)
+
+data class TicketItem(
+    val id: String,
+    val ticketCode: String,
+    val status: String,
+    val passengerName: String,
+    val seatNumber: String,
+    val originCity: String,
+    val destinationCity: String,
+    val travelDate: String,
+    val departureTime: String,
+    val companyName: String,
+    val qrToken: String = ""
+)
+
+data class ContactChannel(
+    val id: String,
+    val label: String,
+    val value: String,
+    val type: String
+)
+
+data class CmsPageItem(
+    val slug: String,
+    val title: String,
+    val excerpt: String,
+    val content: String
 )
 
 data class UserProfile(
@@ -167,6 +262,15 @@ fun validatePasswordPolicy(password: String, settings: RegistrationSettings): St
             "يجب أن تحتوي على حرف كبير وصغير ورقم ورمز."
         } else null
         else -> null
+    }
+}
+
+fun busTypeDisplayLabel(raw: String): String {
+    val clean = raw.trim()
+    return when (clean.lowercase(java.util.Locale.US)) {
+        "vip", "tourist", "tourism", "سياحي" -> "سياحي"
+        "standard", "normal", "regular", "economy", "اقتصادي" -> "اقتصادي"
+        else -> clean
     }
 }
 

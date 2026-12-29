@@ -27,7 +27,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -39,7 +38,6 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,7 +45,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -81,16 +78,13 @@ import com.aistudio.rihla.v2k9mx.data.BannerItem
 import com.aistudio.rihla.v2k9mx.data.CityItem
 import com.aistudio.rihla.v2k9mx.data.CompanyItem
 import com.aistudio.rihla.v2k9mx.data.TripItem
+import com.aistudio.rihla.v2k9mx.data.busTypeDisplayLabel
 import com.aistudio.rihla.v2k9mx.ui.HayyaUiState
 import com.aistudio.rihla.v2k9mx.ui.theme.BrandBlue
 import com.aistudio.rihla.v2k9mx.ui.theme.BrandNavy
 import com.aistudio.rihla.v2k9mx.ui.theme.BrandSkyTint
-import com.aistudio.rihla.v2k9mx.ui.theme.BrandTurquoise
 import com.aistudio.rihla.v2k9mx.ui.theme.LightBorder
 import com.aistudio.rihla.v2k9mx.ui.theme.LightSurfaceAlt
-import com.aistudio.rihla.v2k9mx.ui.theme.StatusError
-import com.aistudio.rihla.v2k9mx.ui.theme.StatusSuccess
-import com.aistudio.rihla.v2k9mx.ui.theme.StatusWarning
 import java.util.Calendar
 import java.util.Locale
 
@@ -108,6 +102,7 @@ fun HomeScreen(
     onNotificationsClick: () -> Unit,
     onMenuClick: () -> Unit,
     onRefresh: () -> Unit,
+    onBookTrip: ((TripItem) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -249,7 +244,7 @@ fun HomeScreen(
                 )
             }
             items(state.upcomingTrips.take(5), key = { it.id }) { trip ->
-                TripCardItem(trip = trip)
+                TripCardItem(trip = trip, onBookClick = onBookTrip)
             }
         }
     }
@@ -547,7 +542,11 @@ private fun SearchCard(
 
             SelectorPillField(
                 label = stringResource(R.string.bus_type_label),
-                value = state.selectedBusType.ifBlank { stringResource(R.string.all_bus_types) },
+                value = if (state.selectedBusType.isBlank()) {
+                    stringResource(R.string.all_bus_types)
+                } else {
+                    busTypeDisplayLabel(state.selectedBusType)
+                },
                 icon = Icons.Filled.DirectionsBus,
                 trailingContent = {
                     Icon(
@@ -889,7 +888,8 @@ private fun BusTypePickerSheet(
     selected: String,
     onSelect: (String) -> Unit
 ) {
-    val options = listOf("" to stringResource(R.string.all_bus_types)) + busTypes.map { it to it }
+    val options = listOf("" to stringResource(R.string.all_bus_types)) +
+        busTypes.map { raw -> raw to busTypeDisplayLabel(raw) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -903,7 +903,7 @@ private fun BusTypePickerSheet(
             modifier = Modifier.padding(bottom = 6.dp)
         )
         options.forEach { (key, label) ->
-            val isSelected = selected == key
+            val isSelected = selected.equals(key, ignoreCase = true) || (selected.isBlank() && key.isBlank())
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = if (isSelected) BrandSkyTint else LightSurfaceAlt,
@@ -913,6 +913,7 @@ private fun BusTypePickerSheet(
                     .heightIn(min = 50.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .clickable { onSelect(key) }
+                    .testTag(if (key.isBlank()) "bus_type_option_all" else "bus_type_option_$key")
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -927,221 +928,23 @@ private fun BusTypePickerSheet(
                 }
             }
         }
+        if (busTypes.isEmpty()) {
+            Text(
+                text = "لا توجد أنواع باصات مسجّلة حاليًا من المنصة.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
+            )
+        }
         Spacer(Modifier.height(24.dp))
     }
 }
 
-private fun formatTripPrice(amount: Double, currencyCode: String): String {
-    val formatted = if (amount == kotlin.math.round(amount)) {
-        amount.toInt().toString()
-    } else {
-        String.format(Locale.US, "%.2f", amount)
-    }
-    val label = when (currencyCode.uppercase(Locale.US)) {
-        "SAR" -> "ر.س"
-        "YER" -> "ر.ي"
-        "USD" -> "دولار"
-        else -> currencyCode
-    }
-    return "$formatted $label"
-}
-
 @Composable
-fun TripCardItem(trip: TripItem, modifier: Modifier = Modifier) {
-    val seatRatio = when {
-        trip.totalSeats > 0 -> (trip.availableSeats.toFloat() / trip.totalSeats.toFloat()).coerceIn(0f, 1f)
-        trip.availableSeats > 0 -> 0.65f
-        else -> 0f
-    }
-
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, LightBorder),
-        shadowElevation = 4.dp,
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("trip_card_${trip.id}")
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            // Top row: logo box, carrier name + bus class, optional rating pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(BrandSkyTint),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (trip.companyLogoUrl != null) {
-                        AsyncImage(
-                            model = trip.companyLogoUrl,
-                            contentDescription = trip.companyName,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(4.dp)
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.DirectionsBus,
-                            contentDescription = trip.companyName,
-                            tint = BrandBlue,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = trip.companyName.ifBlank { "شركة نقل" },
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (trip.busType.isNotBlank()) {
-                        Text(
-                            text = trip.busType,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                val rating = trip.rating
-                if (rating != null && rating > 0.0) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = BrandTurquoise.copy(alpha = 0.14f)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Star,
-                                contentDescription = null,
-                                tint = BrandTurquoise,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(Modifier.width(3.dp))
-                            Text(
-                                text = String.format(Locale.US, "%.1f", rating),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = BrandTurquoise
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            // Middle row: departure time/city -> arrow + duration -> arrival time/city
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.Start
-                ) {
-                    Text(
-                        text = trip.departureTime.ifBlank { trip.travelDate },
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Black,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = trip.originCity.ifBlank { "الانطلاق" },
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    if (trip.durationText.isNotBlank()) {
-                        Text(
-                            text = trip.durationText,
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.End
-                ) {
-                    Text(
-                        text = trip.arrivalTime.ifBlank { "--:--" },
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Black,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = trip.destinationCity.ifBlank { "الوصول" },
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            // Seat availability progress bar
-            LinearProgressIndicator(
-                progress = { seatRatio },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(999.dp)),
-                color = if (trip.availableSeats > 5) StatusSuccess else StatusWarning,
-                trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-            )
-
-            Spacer(Modifier.height(10.dp))
-
-            // Bottom row: available seats + formatted price
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${trip.availableSeats} مقعد متاح",
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (trip.availableSeats > 0) StatusSuccess else StatusError
-                )
-                Text(
-                    text = formatTripPrice(trip.priceAmount, trip.currency),
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Black,
-                    color = BrandNavy
-                )
-            }
-        }
-    }
+fun TripCardItem(
+    trip: TripItem,
+    modifier: Modifier = Modifier,
+    onBookClick: ((TripItem) -> Unit)? = null
+) {
+    ApprovedTripCard(trip = trip, modifier = modifier, onBookClick = onBookClick)
 }
