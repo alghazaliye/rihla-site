@@ -19,6 +19,7 @@ class ApiError implements Exception {
     this.code = '',
     this.httpStatus,
     this.fieldErrors = const {},
+    this.details = const {},
   });
 
   final ApiErrorType type;
@@ -26,6 +27,7 @@ class ApiError implements Exception {
   final String code;
   final int? httpStatus;
   final Map<String, String> fieldErrors;
+  final Map<String, dynamic> details;
 
   bool get isSessionExpired => type == ApiErrorType.sessionExpired;
   bool get isSeatConflict => type == ApiErrorType.seatConflict;

@@ -142,7 +142,7 @@ class _PassengersScreenState extends State<PassengersScreen> {
                 leading: const CircleAvatar(child: Icon(Icons.person_outline_rounded)),
                 title: Text(s.fullNameAr, style: const TextStyle(fontWeight: FontWeight.w700)),
                 subtitle: Text(
-                  [s.phone, if (s.passportNumber.isNotEmpty) s.passportNumber].join(' • '),
+                  [s.phone, if (s.displayPassport.isNotEmpty) s.displayPassport].join(' • '),
                 ),
                 onTap: () => Navigator.pop(ctx, s),
               );

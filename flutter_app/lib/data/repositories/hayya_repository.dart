@@ -34,13 +34,7 @@ class HayyaRepository {
   Future<ApiResult<AppStatusInfo>> getAppStatus() async {
     final res = await api.getRoute('app/status');
     return res.fold(
-      onSuccess: (data) => ApiResult.success(
-        AppStatusInfo(
-          maintenanceMode: _toBool(data['maintenance_mode']),
-          maintenanceMessage: (data['maintenance_message'] ?? '').toString(),
-          appName: (data['app_name'] ?? 'هيّا نسافر').toString(),
-        ),
-      ),
+      onSuccess: (data) => ApiResult.success(AppStatusInfo.fromJson(data)),
       onFailure: ApiResult.failure,
     );
   }
@@ -48,44 +42,7 @@ class HayyaRepository {
   Future<ApiResult<AppRemoteSettings>> getAppSettings() async {
     final res = await api.getRoute('settings/android-app');
     return res.fold(
-      onSuccess: (data) {
-        final s = data['settings'] is Map<String, dynamic>
-            ? data['settings'] as Map<String, dynamic>
-            : data;
-        final splashPolicyMap = s['splash_policy'] is Map<String, dynamic>
-            ? s['splash_policy'] as Map<String, dynamic>
-            : s;
-        return ApiResult.success(
-          AppRemoteSettings(
-            appName: (s['app_name'] ?? 'هيّا نسافر').toString(),
-            introText: (s['intro_text'] ?? '').toString(),
-            supportEmail: (s['support_email'] ?? '').toString(),
-            supportPhone: (s['support_phone'] ?? '').toString(),
-            privacyUrl: s['privacy_url']?.toString(),
-            termsUrl: s['terms_url']?.toString(),
-            playStoreUrl: s['play_store_url']?.toString(),
-            logoPath: s['logo_path']?.toString(),
-            splashLogoPath: s['splash_logo_path']?.toString(),
-            splashImagePath: s['splash_image_path']?.toString(),
-            splashPolicy: SplashDisplaySettings.fromJson(splashPolicyMap),
-            allowGuestBrowsing: s['allow_guest_browsing'] == null
-                ? true
-                : _toBool(s['allow_guest_browsing']),
-            showSupportContact: s['show_support_contact'] == null
-                ? true
-                : _toBool(s['show_support_contact']),
-            maintenanceMode: _toBool(s['maintenance_mode']),
-            maintenanceMessage: (s['maintenance_message'] ?? '').toString(),
-            seatMapMaxColumns: int.tryParse((s['seat_map_max_columns'] ?? '4').toString()) ?? 4,
-            seatMapShowLegend: s['seat_map_show_legend'] == null
-                ? true
-                : _toBool(s['seat_map_show_legend']),
-            seatMapShowPrices: s['seat_map_show_prices'] == null
-                ? true
-                : _toBool(s['seat_map_show_prices']),
-          ),
-        );
-      },
+      onSuccess: (data) => ApiResult.success(AppRemoteSettings.fromJson(data)),
       onFailure: ApiResult.failure,
     );
   }
@@ -93,15 +50,7 @@ class HayyaRepository {
   Future<ApiResult<AppVersionInfo>> checkAppVersion(String currentVersion) async {
     final res = await api.getRoute('app/version', query: {'current': currentVersion});
     return res.fold(
-      onSuccess: (data) => ApiResult.success(
-        AppVersionInfo(
-          updateType: (data['update_type'] ?? 'none').toString(),
-          latestVersion: (data['latest_version'] ?? '').toString(),
-          updateMessage: (data['update_message'] ?? data['message'] ?? '').toString(),
-          updateUrl: data['update_url']?.toString(),
-          forceUpdate: _toBool(data['force_update']),
-        ),
-      ),
+      onSuccess: (data) => ApiResult.success(AppVersionInfo.fromJson(data)),
       onFailure: ApiResult.failure,
     );
   }
@@ -188,6 +137,37 @@ class HayyaRepository {
     );
   }
 
+  // --- Auth Settings ---
+  Future<ApiResult<LoginMethodsConfig>> getLoginMethods() async {
+    final res = await api.getRoute('settings/login-methods');
+    return res.fold(
+      onSuccess: (data) => ApiResult.success(LoginMethodsConfig.fromJson(data)),
+      onFailure: ApiResult.failure,
+    );
+  }
+
+  Future<ApiResult<List<PhoneCountryOption>>> getPhoneCountries() async {
+    final res = await api.getRoute('settings/phone-countries');
+    return res.fold(
+      onSuccess: (data) {
+        final list = _extractList(data, ['items', 'countries'])
+            .map(PhoneCountryOption.fromJson)
+            .where((c) => c.code.isNotEmpty)
+            .toList();
+        return ApiResult.success(list);
+      },
+      onFailure: ApiResult.failure,
+    );
+  }
+
+  Future<ApiResult<GoogleAuthConfig>> getGoogleAuthSettings() async {
+    final res = await api.getRoute('auth/google/settings');
+    return res.fold(
+      onSuccess: (data) => ApiResult.success(GoogleAuthConfig.fromJson(data)),
+      onFailure: ApiResult.failure,
+    );
+  }
+
   // --- Auth & Account ---
   Future<ApiResult<UserProfile>> getCurrentUser() async {
     final res = await api.getRoute('auth/me');
@@ -202,17 +182,115 @@ class HayyaRepository {
     );
   }
 
-  Future<ApiResult<UserProfile>> login(String identifier, String password) async {
+  /// Signs in via `POST auth/login` with `otp_mode: true` (matching website flow).
+  /// Returns either direct authenticated user (HTTP 200) or OTP challenge (HTTP 202).
+  Future<ApiResult<LoginOutcome>> login(
+    String identifier,
+    String password, {
+    bool otpMode = true,
+  }) async {
     final res = await api.postRoute(
-      'auth/token',
+      'auth/login',
       body: {
         'identifier': identifier.trim(),
-        'email': identifier.trim(),
         'password': password,
+        'otp_mode': otpMode,
       },
     );
     if (res.isFailure) return ApiResult.failure(res.error!);
+    return _parseLoginOutcome(res.data!, defaultPurpose: 'login');
+  }
+
+  /// Signs in via `POST auth/google/login` sending only Google `id_token` (never any client secret).
+  Future<ApiResult<LoginOutcome>> loginWithGoogle({
+    required String idToken,
+    String channel = 'app',
+  }) async {
+    final res = await api.postRoute(
+      'auth/google/login',
+      body: {
+        'id_token': idToken.trim(),
+        'channel': channel,
+      },
+    );
+    if (res.isFailure) return ApiResult.failure(res.error!);
+    return _parseLoginOutcome(res.data!, defaultPurpose: 'login');
+  }
+
+  Future<ApiResult<LoginOutcome>> _parseLoginOutcome(
+    Map<String, dynamic> data, {
+    required String defaultPurpose,
+  }) async {
+    final csrf = data['csrf_token']?.toString();
+    if (csrf != null && csrf.isNotEmpty) {
+      await storage.saveCsrfToken(csrf);
+    }
+    final token = (data['token'] ?? data['access_token'] ?? '').toString();
+    if (token.isNotEmpty) {
+      await storage.saveBearerToken(token);
+    }
+    final status = int.tryParse((data['_http_status'] ?? '').toString()) ?? 200;
+    final challengeId = (data['challenge_id'] ?? '').toString().trim();
+    if (_toBool(data['otp_required']) || (status == 202 && challengeId.isNotEmpty) || challengeId.isNotEmpty) {
+      return ApiResult.success(
+        LoginOutcome.otpRequired(OtpChallenge.fromJson(data, defaultPurpose)),
+      );
+    }
+    final userMap = data['user'] is Map<String, dynamic>
+        ? data['user'] as Map<String, dynamic>
+        : data;
+    return ApiResult.success(LoginOutcome.authenticated(UserProfile.fromJson(userMap)));
+  }
+
+  /// Step B of progressive registration: verify ownership of email or E.164 phone via OTP.
+  Future<ApiResult<OtpChallenge>> startRegistrationIdentity({
+    required String method,
+    String? email,
+    String? phone,
+    String? channel,
+  }) async {
+    final normalizedMethod = method.trim().toLowerCase() == 'phone' ? 'phone' : 'email';
+    final body = <String, dynamic>{
+      'method': normalizedMethod,
+      if (normalizedMethod == 'email') 'email': (email ?? '').trim(),
+      if (normalizedMethod == 'phone') 'phone': (phone ?? '').trim(),
+      if (channel != null && channel.trim().isNotEmpty) 'channel': channel.trim().toLowerCase(),
+    };
+    final res = await api.postRoute('auth/registration/identity', body: body);
+    return res.fold(
+      onSuccess: (data) =>
+          ApiResult.success(OtpChallenge.fromJson(data, 'registration_identity')),
+      onFailure: ApiResult.failure,
+    );
+  }
+
+  /// Step C of progressive registration: completes account creation after OTP identity verification.
+  /// On the phone registration path, `email` is ALWAYS passed as empty string `''`.
+  Future<ApiResult<UserProfile>> completeRegistration({
+    required String fullName,
+    required String email,
+    required String phone,
+    required String password,
+    String? countryId,
+    String? cityId,
+  }) async {
+    final body = <String, dynamic>{
+      'full_name': fullName.trim(),
+      'email': email.trim(),
+      'phone': phone.trim(),
+      'password': password,
+      if (countryId != null && countryId.trim().isNotEmpty)
+        'country_id': int.tryParse(countryId.trim()) ?? countryId.trim(),
+      if (cityId != null && cityId.trim().isNotEmpty)
+        'city_id': int.tryParse(cityId.trim()) ?? cityId.trim(),
+    };
+    final res = await api.postRoute('auth/registration/complete', body: body);
+    if (res.isFailure) return ApiResult.failure(res.error!);
     final data = res.data!;
+    final csrf = data['csrf_token']?.toString();
+    if (csrf != null && csrf.isNotEmpty) {
+      await storage.saveCsrfToken(csrf);
+    }
     final token = (data['token'] ?? data['access_token'] ?? '').toString();
     if (token.isNotEmpty) {
       await storage.saveBearerToken(token);
@@ -221,6 +299,33 @@ class HayyaRepository {
         ? data['user'] as Map<String, dynamic>
         : data;
     return ApiResult.success(UserProfile.fromJson(userMap));
+  }
+
+  Future<ApiResult<GoogleLinkStatus>> getGoogleLinkStatus() async {
+    final res = await api.getRoute('auth/google/status');
+    return res.fold(
+      onSuccess: (data) => ApiResult.success(GoogleLinkStatus.fromJson(data)),
+      onFailure: ApiResult.failure,
+    );
+  }
+
+  Future<ApiResult<bool>> linkGoogleAccount({required String idToken}) async {
+    final res = await api.postRoute(
+      'auth/google/link',
+      body: {'id_token': idToken.trim()},
+    );
+    return res.fold(
+      onSuccess: (data) => ApiResult.success(_toBool(data['linked'] ?? true)),
+      onFailure: ApiResult.failure,
+    );
+  }
+
+  Future<ApiResult<bool>> unlinkGoogleAccount() async {
+    final res = await api.deleteRoute('auth/google/link');
+    return res.fold(
+      onSuccess: (_) => ApiResult.success(true),
+      onFailure: ApiResult.failure,
+    );
   }
 
   Future<ApiResult<UserProfile>> register({
@@ -556,26 +661,76 @@ class HayyaRepository {
             .map(
               (b) => BankAccountOption(
                 id: (b['id'] ?? '').toString(),
-                bankName: (b['bank_name'] ?? b['name'] ?? '').toString(),
-                accountHolder: (b['account_holder'] ?? b['account_name'] ?? '').toString(),
+                bankName: (b['name_ar'] ?? b['bank_name'] ?? b['name'] ?? '').toString(),
+                accountHolder: (b['account_name_ar'] ?? b['account_holder'] ?? b['account_name'] ?? '').toString(),
                 accountNumber: (b['account_number'] ?? '').toString(),
                 iban: b['iban']?.toString(),
               ),
             )
             .toList();
-        final list = rawChannels.map((c) {
-          final code = (c['code'] ?? c['channel'] ?? 'bank_transfer').toString();
-          return PaymentChannelOption(
-            code: code,
-            name: (c['name_ar'] ?? c['name'] ?? code).toString(),
-            requiresReceiptUpload: _toBool(c['requires_receipt_upload']) ||
-                code.toLowerCase().contains('bank'),
-            requiresTransferReference: _toBool(c['requires_transfer_reference']) ||
-                code.toLowerCase().contains('bank'),
-            bankAccounts: code.toLowerCase().contains('bank') ? banks : const [],
+        if (rawChannels.isNotEmpty) {
+          final list = rawChannels.map((c) {
+            final code = (c['code'] ?? c['channel'] ?? 'bank_transfer').toString();
+            return PaymentChannelOption(
+              code: code,
+              name: (c['name_ar'] ?? c['name'] ?? code).toString(),
+              requiresReceiptUpload: _toBool(c['requires_receipt_upload']) ||
+                  code.toLowerCase().contains('bank'),
+              requiresTransferReference: _toBool(c['requires_transfer_reference']) ||
+                  code.toLowerCase().contains('bank'),
+              bankAccounts: code.toLowerCase().contains('bank') ? banks : const [],
+            );
+          }).toList();
+          return ApiResult.success(list);
+        }
+
+        // Spec §8.1 shape: settings flags + banks[] + gateway.providers[]
+        final settings = data['settings'] is Map<String, dynamic>
+            ? data['settings'] as Map<String, dynamic>
+            : const <String, dynamic>{};
+        final gateway = data['gateway'] is Map<String, dynamic>
+            ? data['gateway'] as Map<String, dynamic>
+            : const <String, dynamic>{};
+        final providers = _extractList(gateway, ['providers']);
+        final synthesized = <PaymentChannelOption>[];
+        if (providers.isNotEmpty) {
+          final first = providers.first;
+          synthesized.add(
+            PaymentChannelOption(
+              code: 'gateway',
+              name: (first['display_name_ar'] ?? first['provider_name'] ?? 'الدفع الإلكتروني')
+                  .toString(),
+            ),
           );
-        }).toList();
-        return ApiResult.success(list);
+        }
+        if (_toBool(settings['allow_bank_transfer']) || banks.isNotEmpty) {
+          synthesized.add(
+            PaymentChannelOption(
+              code: 'bank_transfer',
+              name: 'تحويل بنكي',
+              requiresReceiptUpload: true,
+              requiresTransferReference: true,
+              bankAccounts: banks,
+            ),
+          );
+        }
+        if (_toBool(settings['allow_company_payment'])) {
+          synthesized.add(
+            const PaymentChannelOption(
+              code: 'company',
+              name: 'الدفع لدى الشركة',
+            ),
+          );
+        }
+        if (_toBool(settings['allow_agent_payment'])) {
+          synthesized.add(
+            const PaymentChannelOption(
+              code: 'agent',
+              name: 'الدفع عبر الوكيل',
+            ),
+          );
+        }
+        return ApiResult.success(synthesized);
       },
       onFailure: ApiResult.failure,
     );
@@ -896,18 +1051,7 @@ class HayyaRepository {
   Future<ApiResult<RegistrationSettings>> getRegistrationSettings() async {
     final res = await api.getRoute('settings/registration');
     if (res.isFailure) return ApiResult.failure(res.error!);
-    final d = res.data!;
-    final policy = d['password_policy'] is Map<String, dynamic>
-        ? d['password_policy'] as Map<String, dynamic>
-        : d;
-    return ApiResult.success(
-      RegistrationSettings(
-        passwordMinLength:
-            int.tryParse((policy['min_length'] ?? d['password_min_length'] ?? '8').toString()) ?? 8,
-        emailRequired: d['email_required'] == null ? true : _toBool(d['email_required']),
-        phoneRequired: d['phone_required'] == null ? true : _toBool(d['phone_required']),
-      ),
-    );
+    return ApiResult.success(RegistrationSettings.fromJson(res.data!));
   }
 
   Future<ApiResult<List<PassengerFieldRule>>> getPassengerFields() async {
@@ -993,7 +1137,10 @@ class HayyaRepository {
     return ApiResult.success(true);
   }
 
-  Future<ApiResult<List<String>>> getOtpChannels({String? email, String? phone}) async {
+  Future<ApiResult<OtpChannelsBundle>> getOtpChannelsBundle({
+    String? email,
+    String? phone,
+  }) async {
     final res = await api.getRoute(
       'auth/otp/channels',
       query: {
@@ -1002,18 +1149,29 @@ class HayyaRepository {
       },
     );
     if (res.isFailure) return ApiResult.failure(res.error!);
-    final raw = res.data!['channels'] ?? res.data!['items'];
-    final out = <String>[];
+    final data = res.data!;
+    final settingsMap = data['settings'] is Map<String, dynamic>
+        ? data['settings'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    final settings = OtpPublicSettings.fromJson(settingsMap);
+    final raw = data['channels'] ?? data['items'];
+    final out = <OtpChannelOption>[];
     if (raw is List) {
       for (final item in raw) {
-        if (item is Map && _toBool(item['enabled'] ?? true)) {
-          out.add((item['id'] ?? item['channel'] ?? '').toString());
-        } else if (item is String) {
-          out.add(item);
+        if (item is Map && item['enabled'] != null && !_toBool(item['enabled'])) {
+          continue;
         }
+        final opt = OtpChannelOption.fromJson(item);
+        if (opt.channel.isNotEmpty) out.add(opt);
       }
     }
-    return ApiResult.success(out.where((e) => e.isNotEmpty).toList());
+    return ApiResult.success(OtpChannelsBundle(settings: settings, channels: out));
+  }
+
+  Future<ApiResult<List<String>>> getOtpChannels({String? email, String? phone}) async {
+    final bundle = await getOtpChannelsBundle(email: email, phone: phone);
+    if (bundle.isFailure) return ApiResult.failure(bundle.error!);
+    return ApiResult.success(bundle.data!.channels.map((e) => e.channel).toList());
   }
 
   Future<ApiResult<OtpChallenge>> resendOtp(String challengeId, {String? channel}) async {
@@ -1028,13 +1186,25 @@ class HayyaRepository {
     return ApiResult.success(OtpChallenge.fromJson(res.data!, 'resend'));
   }
 
-  Future<ApiResult<OtpChallenge>> requestVerification(String field) async {
+  Future<ApiResult<OtpChallenge>> requestVerification(
+    String field, {
+    String? value,
+  }) async {
+    final cleanField = field.trim().toLowerCase();
     final res = await api.postRoute(
       'auth/me/verification/request',
-      body: {'field': field},
+      body: {
+        'field': cleanField,
+        if (value != null && value.trim().isNotEmpty) 'value': value.trim(),
+      },
     );
     if (res.isFailure) return ApiResult.failure(res.error!);
-    return ApiResult.success(OtpChallenge.fromJson(res.data!, 'verification'));
+    return ApiResult.success(
+      OtpChallenge.fromJson(
+        res.data!,
+        cleanField == 'phone' ? 'phone_change' : 'email_change',
+      ),
+    );
   }
 
   Future<ApiResult<CustomerSavedProfile>> getCustomerProfile() async {
@@ -1066,16 +1236,46 @@ class HayyaRepository {
     return ApiResult.success(true);
   }
 
-  Future<ApiResult<bool>> trustCurrentDevice({String label = 'Mobile Device'}) async {
+  Future<ApiResult<DeviceStatusResult>> getDeviceStatus({String? deviceIdentifier}) async {
+    final id = (deviceIdentifier != null && deviceIdentifier.trim().isNotEmpty)
+        ? deviceIdentifier.trim()
+        : await storage.getDeviceIdentifier();
+    final res = await api.postRoute(
+      'me/devices/status',
+      body: {'device_identifier': id},
+    );
+    return res.fold(
+      onSuccess: (data) => ApiResult.success(DeviceStatusResult.fromJson(data)),
+      onFailure: ApiResult.failure,
+    );
+  }
+
+  Future<ApiResult<bool>> trustCurrentDevice({
+    String label = 'Mobile Device',
+    String deviceType = 'mobile',
+    String platform = 'android',
+  }) async {
     final deviceId = await storage.getDeviceIdentifier();
     final res = await api.postRoute(
       'me/devices/trust',
-      body: {'device_identifier': deviceId, 'device_name': label},
+      body: {
+        'device_identifier': deviceId,
+        'device_name': label,
+        'device_type': deviceType,
+        'platform': platform,
+      },
     );
     if (res.isFailure) return ApiResult.failure(res.error!);
-    final trustToken = res.data!['trust_token']?.toString();
+    final deviceMap = res.data!['device'] is Map<String, dynamic>
+        ? res.data!['device'] as Map<String, dynamic>
+        : res.data!;
+    final trustToken = deviceMap['trust_token']?.toString();
+    final trustExpires = deviceMap['trust_expires_at']?.toString();
     if (trustToken != null && trustToken.isNotEmpty) {
       await storage.saveTrustToken(trustToken);
+    }
+    if (trustExpires != null && trustExpires.isNotEmpty) {
+      await storage.saveTrustExpiresAt(trustExpires);
     }
     return ApiResult.success(true);
   }
@@ -1087,6 +1287,127 @@ class HayyaRepository {
     );
     if (res.isFailure) return ApiResult.failure(res.error!);
     return ApiResult.success(true);
+  }
+
+  // --- Auth Tokens, Session Refresh & OTP Status (§3.8, §3.19, §3.20) ---
+  Future<ApiResult<Map<String, dynamic>>> getOtpStatus(String challengeId) async {
+    final res = await api.getRoute('auth/otp/status', query: {'challenge_id': challengeId.trim()});
+    return res.fold(onSuccess: ApiResult.success, onFailure: ApiResult.failure);
+  }
+
+  Future<ApiResult<String>> createApiToken({String name = 'Hayya Android App'}) async {
+    final res = await api.postRoute('auth/token', body: {'name': name.trim()});
+    if (res.isFailure) return ApiResult.failure(res.error!);
+    final token = (res.data!['token'] ?? '').toString();
+    if (token.isNotEmpty) {
+      await storage.saveBearerToken(token);
+    }
+    return ApiResult.success(token);
+  }
+
+  Future<ApiResult<UserProfile>> refreshSession() async {
+    final res = await api.postRoute('auth/refresh');
+    if (res.isFailure) return ApiResult.failure(res.error!);
+    final data = res.data!;
+    final csrf = data['csrf_token']?.toString();
+    if (csrf != null && csrf.isNotEmpty) {
+      await storage.saveCsrfToken(csrf);
+    }
+    final userMap = data['user'] is Map<String, dynamic>
+        ? data['user'] as Map<String, dynamic>
+        : data;
+    return ApiResult.success(UserProfile.fromJson(userMap));
+  }
+
+  // --- Additional Documented Public & Reference Routes (§4, §8.4, §11, §12) ---
+  Future<ApiResult<List<VisaTypeOption>>> getVisaTypes() async {
+    final res = await api.getRoute('settings/visa-types');
+    return res.fold(
+      onSuccess: (data) => ApiResult.success(
+        _extractList(data, ['items']).map(VisaTypeOption.fromJson).toList(),
+      ),
+      onFailure: ApiResult.failure,
+    );
+  }
+
+  Future<ApiResult<PassportRulesBundle>> getPassportRules() async {
+    final res = await api.getRoute('settings/passport-rules');
+    return res.fold(
+      onSuccess: (data) => ApiResult.success(PassportRulesBundle.fromJson(data)),
+      onFailure: ApiResult.failure,
+    );
+  }
+
+  Future<ApiResult<Map<String, dynamic>>> getTicketTemplate({String channel = 'app'}) async {
+    final res = await api.getRoute('settings/ticket-template', query: {'channel': channel});
+    return res.fold(
+      onSuccess: (data) => ApiResult.success(
+        data['template'] is Map<String, dynamic>
+            ? data['template'] as Map<String, dynamic>
+            : data,
+      ),
+      onFailure: ApiResult.failure,
+    );
+  }
+
+  Future<ApiResult<HostedPaymentAttempt>> getPaymentReturn(String idempotencyKey) async {
+    final res = await api.getRoute('payments/return', query: {'key': idempotencyKey.trim()});
+    return res.fold(
+      onSuccess: (data) {
+        final p = data['attempt'] is Map<String, dynamic>
+            ? data['attempt'] as Map<String, dynamic>
+            : data;
+        return ApiResult.success(
+          HostedPaymentAttempt(
+            id: (p['id'] ?? '').toString(),
+            state: (p['state'] ?? p['status'] ?? 'processing').toString(),
+            checkoutUrl: p['checkout_url']?.toString(),
+            bookingId: (p['booking_id'] ?? '').toString(),
+          ),
+        );
+      },
+      onFailure: ApiResult.failure,
+    );
+  }
+
+  Future<ApiResult<List<CurrencyOption>>> getCurrencies() async {
+    final res = await api.getRoute('currencies');
+    return res.fold(
+      onSuccess: (data) => ApiResult.success(
+        _extractList(data, ['items']).map(CurrencyOption.fromJson).toList(),
+      ),
+      onFailure: ApiResult.failure,
+    );
+  }
+
+  Future<ApiResult<List<StationOption>>> getStations(String cityId) async {
+    final res = await api.getRoute('stations', query: {'city_id': cityId.trim()});
+    return res.fold(
+      onSuccess: (data) => ApiResult.success(
+        _extractList(data, ['items']).map(StationOption.fromJson).toList(),
+      ),
+      onFailure: ApiResult.failure,
+    );
+  }
+
+  Future<ApiResult<Map<String, dynamic>>> getLanguageContext() async {
+    final res = await api.getRoute('language/context');
+    return res.fold(onSuccess: ApiResult.success, onFailure: ApiResult.failure);
+  }
+
+  Future<ApiResult<Map<String, dynamic>>> getSiteSettings() async {
+    final res = await api.getRoute('site-settings');
+    return res.fold(onSuccess: ApiResult.success, onFailure: ApiResult.failure);
+  }
+
+  Future<ApiResult<Map<String, dynamic>>> getTripDisplayPublic() async {
+    final res = await api.getRoute('trip-display-public');
+    return res.fold(onSuccess: ApiResult.success, onFailure: ApiResult.failure);
+  }
+
+  Future<ApiResult<Map<String, dynamic>>> getCmsMenus() async {
+    final res = await api.getRoute('cms/menus');
+    return res.fold(onSuccess: ApiResult.success, onFailure: ApiResult.failure);
   }
 
   Future<ApiResult<List<ContactBranchItem>>> getContactBranches() async {
@@ -1119,4 +1440,14 @@ class HayyaRepository {
     final s = (v ?? '').toString().toLowerCase().trim();
     return s == '1' || s == 'true' || s == 'yes';
   }
+}
+
+class OtpChannelsBundle {
+  const OtpChannelsBundle({
+    required this.settings,
+    required this.channels,
+  });
+
+  final OtpPublicSettings settings;
+  final List<OtpChannelOption> channels;
 }

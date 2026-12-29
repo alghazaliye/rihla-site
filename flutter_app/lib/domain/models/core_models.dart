@@ -382,29 +382,72 @@ class AppNotification {
       );
 }
 
+class OtpChannelOption {
+  const OtpChannelOption({
+    required this.channel,
+    required this.label,
+  });
+
+  final String channel;
+  final String label;
+
+  String localizedLabel(bool isArabic) {
+    if (label.trim().isNotEmpty) return label.trim();
+    switch (channel.toLowerCase()) {
+      case 'whatsapp':
+        return isArabic ? 'واتساب' : 'WhatsApp';
+      case 'sms':
+        return isArabic ? 'رسالة نصية (SMS)' : 'SMS';
+      case 'email':
+        return isArabic ? 'البريد الإلكتروني' : 'Email';
+      default:
+        return channel;
+    }
+  }
+
+  factory OtpChannelOption.fromJson(Object? raw) {
+    if (raw is Map) {
+      final ch = (raw['channel'] ?? raw['id'] ?? '').toString().trim().toLowerCase();
+      final lbl = (raw['label'] ?? raw['label_ar'] ?? raw['name'] ?? '').toString().trim();
+      return OtpChannelOption(channel: ch, label: lbl);
+    }
+    final ch = raw.toString().trim().toLowerCase();
+    return OtpChannelOption(channel: ch, label: '');
+  }
+}
+
 class OtpChallenge {
   const OtpChallenge({
     required this.challengeId,
     required this.purpose,
     required this.maskedDestination,
     required this.channel,
+    this.expiresAt = '',
     this.resendAfterSeconds = 60,
     this.availableChannels = const [],
+    this.channelOptions = const [],
   });
 
   final String challengeId;
   final String purpose;
   final String maskedDestination;
   final String channel;
+  final String expiresAt;
   final int resendAfterSeconds;
   final List<String> availableChannels;
+  final List<OtpChannelOption> channelOptions;
 
   factory OtpChallenge.fromJson(Map<String, dynamic> json, String purpose) {
     final channels = <String>[];
+    final options = <OtpChannelOption>[];
     final raw = json['available_channels'];
     if (raw is List) {
       for (final c in raw) {
-        channels.add(c is Map ? (c['id'] ?? c['channel'] ?? '').toString() : c.toString());
+        final opt = OtpChannelOption.fromJson(c);
+        if (opt.channel.isNotEmpty) {
+          channels.add(opt.channel);
+          options.add(opt);
+        }
       }
     }
     return OtpChallenge(
@@ -412,10 +455,25 @@ class OtpChallenge {
       purpose: purpose,
       maskedDestination: (json['masked_destination'] ?? json['destination'] ?? '').toString(),
       channel: (json['channel'] ?? 'email').toString(),
+      expiresAt: (json['expires_at'] ?? '').toString(),
       resendAfterSeconds: _asInt(json['resend_after_seconds'], fallback: 60),
-      availableChannels: channels.where((c) => c.isNotEmpty).toList(),
+      availableChannels: channels,
+      channelOptions: options,
     );
   }
+}
+
+/// Outcome of `POST auth/login` or `POST auth/google/login` (either direct user or OTP challenge).
+class LoginOutcome {
+  const LoginOutcome._({this.user, this.challenge});
+
+  factory LoginOutcome.authenticated(UserProfile user) => LoginOutcome._(user: user);
+  factory LoginOutcome.otpRequired(OtpChallenge challenge) => LoginOutcome._(challenge: challenge);
+
+  final UserProfile? user;
+  final OtpChallenge? challenge;
+
+  bool get requiresOtp => challenge != null && challenge!.challengeId.isNotEmpty;
 }
 
 bool _asBool(Object? v) {

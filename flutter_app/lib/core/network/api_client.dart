@@ -37,6 +37,17 @@ class ApiClient {
 
   String get baseUrl => _baseUrl;
 
+  void applyTimeouts({int? connectSeconds, int? responseSeconds}) {
+    if (connectSeconds != null && connectSeconds > 0) {
+      _dio.options.connectTimeout = Duration(seconds: connectSeconds.clamp(5, 90));
+    }
+    if (responseSeconds != null && responseSeconds > 0) {
+      final d = Duration(seconds: responseSeconds.clamp(5, 120));
+      _dio.options.receiveTimeout = d;
+      _dio.options.sendTimeout = d;
+    }
+  }
+
   Future<ApiResult<Map<String, dynamic>>> getRoute(
     String route, {
     Map<String, dynamic>? query,
@@ -171,10 +182,14 @@ class ApiClient {
       if (data is Map<String, dynamic>) {
         return ApiResult.success({
           ...data,
+          '_http_status': status,
           if (decoded['message'] != null) '_message': decoded['message'],
         });
       }
-      return ApiResult.success(decoded);
+      return ApiResult.success({
+        ...decoded,
+        '_http_status': status,
+      });
     }
 
     return ApiResult.failure(_mapHttpStatus(status, decoded));
@@ -183,6 +198,9 @@ class ApiClient {
   ApiError _mapServerError(int status, Map<String, dynamic> body) {
     final code = (body['error_code'] ?? body['code'] ?? '').toString().toUpperCase();
     final msg = (body['message'] ?? '').toString().trim();
+    final details = body['details'] is Map
+        ? Map<String, dynamic>.from(body['details'] as Map)
+        : const <String, dynamic>{};
     if (code == 'SEAT_CONFLICT' || code == 'SEAT_NOT_AVAILABLE') {
       return ApiError(
         type: ApiErrorType.seatConflict,
@@ -191,6 +209,7 @@ class ApiClient {
         message: msg.isNotEmpty
             ? msg
             : 'تعذر حجز أحد المقاعد المختارة لأن مستخدمًا آخر سبقك إليه. تم تحديث الخريطة.',
+        details: details,
       );
     }
     return ApiError(
@@ -198,6 +217,7 @@ class ApiClient {
       httpStatus: status,
       code: code,
       message: msg.isNotEmpty ? msg : 'تعذر إتمام الطلب.',
+      details: details,
     );
   }
 
@@ -211,6 +231,9 @@ class ApiClient {
         fieldErrors[k.toString()] = v.toString();
       });
     }
+    final details = body['details'] is Map
+        ? Map<String, dynamic>.from(body['details'] as Map)
+        : const <String, dynamic>{};
 
     if (code == 'SEAT_CONFLICT' || code == 'SEAT_NOT_AVAILABLE') {
       return ApiError(
@@ -220,6 +243,7 @@ class ApiClient {
         message: msg.isNotEmpty
             ? msg
             : 'تعذر حجز أحد المقاعد المختارة لأن مستخدمًا آخر سبقك إليه.',
+        details: details,
       );
     }
 
@@ -232,6 +256,7 @@ class ApiClient {
           code: code,
           message: msg.isNotEmpty ? msg : 'يرجى التحقق من البيانات المدخلة.',
           fieldErrors: fieldErrors,
+          details: details,
         );
       case 401:
         return ApiError(
@@ -241,6 +266,7 @@ class ApiClient {
           message: msg.isNotEmpty
               ? msg
               : 'انتهت صلاحية الجلسة. يرجى تسجيل الدخول للمتابعة.',
+          details: details,
         );
       case 403:
         return ApiError(
@@ -248,6 +274,7 @@ class ApiClient {
           httpStatus: status,
           code: code,
           message: msg.isNotEmpty ? msg : 'ليس لديك صلاحية لتنفيذ هذا الإجراء.',
+          details: details,
         );
       case 404:
         return ApiError(
@@ -255,6 +282,7 @@ class ApiClient {
           httpStatus: status,
           code: code,
           message: msg.isNotEmpty ? msg : 'العنصر المطلوب غير موجود.',
+          details: details,
         );
       case 409:
         return ApiError(
@@ -262,6 +290,7 @@ class ApiClient {
           httpStatus: status,
           code: code,
           message: msg.isNotEmpty ? msg : 'يوجد تعارض مع حالة الطلب الحالية.',
+          details: details,
         );
       case 429:
         return ApiError(
@@ -271,6 +300,7 @@ class ApiClient {
           message: msg.isNotEmpty
               ? msg
               : 'عدد كبير من الطلبات. يرجى الانتظار قليلًا ثم المحاولة مجددًا.',
+          details: details,
         );
       default:
         return ApiError(
@@ -280,6 +310,7 @@ class ApiClient {
           message: msg.isNotEmpty
               ? msg
               : 'حدث خطأ في الخادم. يرجى المحاولة لاحقًا.',
+          details: details,
         );
     }
   }

@@ -60,7 +60,9 @@ class _HayyaNsafferAppState extends State<HayyaNsafferApp> {
             AppThemeSetting.system => ThemeMode.system,
           };
           return MaterialApp.router(
-            title: app.isArabic ? 'هيّا نسافر' : 'HAYYA NSAFFER',
+            title: app.isArabic
+                ? (app.appSettings.appName.isNotEmpty ? app.appSettings.appName : 'هيّا نسافر')
+                : 'HAYYA NSAFFER',
             debugShowCheckedModeBanner: false,
             locale: locale,
             supportedLocales: const [Locale('ar'), Locale('en')],
@@ -69,8 +71,15 @@ class _HayyaNsafferAppState extends State<HayyaNsafferApp> {
               GlobalWidgetsLocalizations.delegate,
               GlobalCupertinoLocalizations.delegate,
             ],
-            theme: AppTheme.light(),
-            darkTheme: AppTheme.dark(),
+            theme: AppTheme.light(
+              primaryHex: app.appSettings.primaryColor,
+              secondaryHex: app.appSettings.secondaryColor,
+              backgroundHex: app.appSettings.backgroundColor,
+            ),
+            darkTheme: AppTheme.dark(
+              primaryHex: app.appSettings.primaryColor,
+              secondaryHex: app.appSettings.secondaryColor,
+            ),
             themeMode: themeMode,
             routerConfig: _router,
             builder: (context, child) {

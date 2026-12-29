@@ -5,19 +5,38 @@ import 'app_colors.dart';
 class AppTheme {
   AppTheme._();
 
-  static ThemeData light() {
+  static Color? _parseHex(String? raw) {
+    final text = (raw ?? '').trim().replaceFirst('#', '');
+    if (text.length == 6) {
+      final v = int.tryParse('FF$text', radix: 16);
+      if (v != null) return Color(v);
+    } else if (text.length == 8) {
+      final v = int.tryParse(text, radix: 16);
+      if (v != null) return Color(v);
+    }
+    return null;
+  }
+
+  static ThemeData light({
+    String? primaryHex,
+    String? secondaryHex,
+    String? backgroundHex,
+  }) {
+    final primary = _parseHex(primaryHex) ?? AppColors.brandNavy;
+    final secondary = _parseHex(secondaryHex) ?? AppColors.brandBlue;
+    final bg = _parseHex(backgroundHex) ?? AppColors.lightBg;
     final scheme = ColorScheme.fromSeed(
-      seedColor: AppColors.brandNavy,
+      seedColor: primary,
       brightness: Brightness.light,
     ).copyWith(
-      primary: AppColors.brandNavy,
+      primary: primary,
       onPrimary: Colors.white,
       primaryContainer: AppColors.brandSkyTint,
-      onPrimaryContainer: AppColors.brandNavy,
-      secondary: AppColors.brandBlue,
+      onPrimaryContainer: primary,
+      secondary: secondary,
       onSecondary: Colors.white,
       secondaryContainer: AppColors.brandSkyTint,
-      onSecondaryContainer: AppColors.brandNavy,
+      onSecondaryContainer: primary,
       tertiary: AppColors.brandTurquoise,
       onTertiary: Colors.white,
       surface: AppColors.lightSurface,
@@ -29,19 +48,23 @@ class AppTheme {
       error: AppColors.error,
     );
 
-    return _buildTheme(scheme, AppColors.lightBg, AppColors.lightSurface);
+    return _buildTheme(scheme, bg, AppColors.lightSurface);
   }
 
-  static ThemeData dark() {
+  static ThemeData dark({
+    String? primaryHex,
+    String? secondaryHex,
+  }) {
+    final secondary = _parseHex(secondaryHex) ?? const Color(0xFF5CADFF);
     final scheme = ColorScheme.fromSeed(
-      seedColor: AppColors.brandBlue,
+      seedColor: _parseHex(primaryHex) ?? AppColors.brandBlue,
       brightness: Brightness.dark,
     ).copyWith(
       primary: const Color(0xFF3399FF),
       onPrimary: Colors.white,
       primaryContainer: const Color(0xFF1A355B),
       onPrimaryContainer: const Color(0xFFD6EAFF),
-      secondary: const Color(0xFF5CADFF),
+      secondary: secondary,
       onSecondary: const Color(0xFF042238),
       tertiary: const Color(0xFF2DD4BF),
       onTertiary: const Color(0xFF04302B),

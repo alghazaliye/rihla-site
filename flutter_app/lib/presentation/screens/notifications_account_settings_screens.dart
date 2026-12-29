@@ -466,6 +466,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       if (v != null) app.setTimezone(v);
                     },
                   ),
+                  if (app.appSettings.pushNotificationsEnabled) ...[
+                    const SizedBox(height: 16),
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        isAr ? 'تفعيل الإشعارات الفورية' : 'Push Notifications',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        isAr
+                            ? 'تنبيهات حالة الحجز والرحلات'
+                            : 'Booking and trip status alerts',
+                      ),
+                      value: app.pushNotificationsPref,
+                      onChanged: app.setPushNotificationsPref,
+                    ),
+                  ],
                 ],
               ),
             ),

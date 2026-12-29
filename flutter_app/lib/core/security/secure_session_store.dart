@@ -17,6 +17,7 @@ abstract class SessionStorage {
   Future<void> clearSession();
 
   Future<String> getLanguageCode();
+  Future<bool> hasExplicitLanguage();
   Future<void> setLanguageCode(String code);
   Future<String> getThemeModeCode();
   Future<void> setThemeModeCode(String code);
@@ -136,6 +137,12 @@ class SecureSessionStore implements SessionStorage {
   Future<String> getLanguageCode() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString(_kLanguage) ?? 'ar';
+  }
+
+  @override
+  Future<bool> hasExplicitLanguage() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.containsKey(_kLanguage);
   }
 
   @override

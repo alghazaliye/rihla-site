@@ -60,6 +60,7 @@ class SeatSelectionScreen extends StatelessWidget {
                           selectedSeatIds: flow.selectedSeats.map((s) => s.id).toSet(),
                           isArabic: isAr,
                           onToggleSeat: flow.toggleSeat,
+                          settings: app.appSettings,
                         ),
                       ],
                     ),

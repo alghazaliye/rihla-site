@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../domain/models/booking_models.dart';
+import '../../domain/models/core_models.dart';
 import '../screens/auth_screens.dart';
 import '../screens/bookings_tickets_screens.dart';
 import '../screens/home_search_screen.dart';
@@ -33,10 +34,15 @@ GoRouter buildAppRouter(AppController app, BookingFlowController flow) {
           final map = state.extra is Map<String, dynamic>
               ? state.extra as Map<String, dynamic>
               : const <String, dynamic>{};
+          final challenge = map['challenge'] is OtpChallenge
+              ? map['challenge'] as OtpChallenge
+              : null;
           return OtpVerificationScreen(
             app: app,
-            purpose: (map['purpose'] ?? 'login').toString(),
-            challengeId: (map['challengeId'] ?? '').toString(),
+            purpose: (map['purpose'] ?? challenge?.purpose ?? 'login').toString(),
+            challengeId: (map['challengeId'] ?? challenge?.challengeId ?? '').toString(),
+            initialChallenge: challenge,
+            initialCodeLength: map['codeLength'] is int ? map['codeLength'] as int : null,
           );
         },
       ),

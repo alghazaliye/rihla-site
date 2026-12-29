@@ -1,3 +1,5 @@
+import '../network/api_error.dart';
+
 class Validators {
   Validators._();
 
@@ -7,8 +9,162 @@ class Validators {
   static bool isValidEmail(String value) => _emailRegex.hasMatch(value.trim());
 
   static bool isValidPhone(String value) {
-    final digits = value.replaceAll(RegExp(r'[\s\-\(\)]'), '');
+    final digits = value.replaceAll(RegExp(r'[\s\-\(\)\+]'), '');
     return _phoneRegex.hasMatch(digits);
+  }
+
+  /// Normalizes a local or international phone number into E.164 format (default +967).
+  static String normalizeE164Phone(String rawPhone, {String countryCode = '+967'}) {
+    final trimmed = rawPhone.trim().replaceAll(RegExp(r'[\s\-\(\)]'), '');
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('+')) {
+      final digits = trimmed.substring(1).replaceAll(RegExp(r'\D'), '');
+      return digits.isEmpty ? '' : '+$digits';
+    }
+    if (trimmed.startsWith('00')) {
+      final digits = trimmed.substring(2).replaceAll(RegExp(r'\D'), '');
+      return digits.isEmpty ? '' : '+$digits';
+    }
+    final cleanCode = countryCode.trim().replaceAll(RegExp(r'[^\d+]'), '');
+    final prefix = cleanCode.startsWith('+')
+        ? cleanCode
+        : (cleanCode.isNotEmpty ? '+$cleanCode' : '+967');
+    var local = trimmed.replaceAll(RegExp(r'\D'), '');
+    if (local.isEmpty) return '';
+    // Strip leading trunk 0 when prefixing an international dial code.
+    if (local.startsWith('0')) {
+      local = local.replaceFirst(RegExp(r'^0+'), '');
+    }
+    return '$prefix$local';
+  }
+
+  /// Maps API error codes from login/registration/OTP/linking flows to clear localized text.
+  static String formatAuthErrorMessage(ApiError error, bool isArabic) {
+    final code = error.code.toUpperCase();
+    final retryAfter = int.tryParse((error.details['retry_after'] ?? '').toString());
+    switch (code) {
+      case 'DUPLICATE_ACCOUNT':
+        return isArabic
+            ? 'البريد أو الهاتف مسجّل مسبقًا. يمكنك تسجيل الدخول مباشرة.'
+            : 'This email or phone is already registered. Please sign in instead.';
+      case 'DUPLICATE_EMAIL':
+        return isArabic
+            ? 'هذا البريد الإلكتروني مرتبط بحساب آخر بالفعل.'
+            : 'This email address is already linked to another account.';
+      case 'DUPLICATE_PHONE':
+        return isArabic
+            ? 'رقم الهاتف هذا مرتبط بحساب آخر بالفعل.'
+            : 'This phone number is already linked to another account.';
+      case 'OTP_DISABLED':
+        return isArabic
+            ? 'خدمة التحقق عبر OTP غير مفعلة حاليًا.'
+            : 'OTP verification is currently disabled.';
+      case 'OTP_CHANNEL_UNAVAILABLE':
+        return isArabic
+            ? 'قناة الإرسال المختارة غير متاحة حاليًا. اختر قناة أخرى.'
+            : 'The selected delivery channel is unavailable. Please choose another channel.';
+      case 'OTP_EMAIL_NOT_CONFIGURED':
+        return isArabic
+            ? 'إرسال رمز البريد الإلكتروني غير مفعّل حاليًا.'
+            : 'Email OTP delivery is not configured right now.';
+      case 'OTP_PHONE_CHANNEL_UNAVAILABLE':
+        return isArabic
+            ? 'قنوات واتساب والرسائل النصية غير مفعلة حاليًا.'
+            : 'WhatsApp/SMS OTP channels are currently unavailable.';
+      case 'OTP_INVALID':
+      case 'OTP_NOT_ACTIVE':
+        return isArabic
+            ? 'رمز التحقق غير صحيح أو لم يعد صالحًا.'
+            : 'The verification code is invalid or no longer active.';
+      case 'OTP_EXPIRED':
+        return isArabic
+            ? 'انتهت صلاحية رمز التحقق. يرجى طلب رمز جديد.'
+            : 'The verification code has expired. Please request a new one.';
+      case 'OTP_LOCKED':
+        return isArabic
+            ? 'تم تجاوز عدد المحاولات المسموح بها. اطلب رمزًا جديدًا لاحقًا.'
+            : 'Too many failed attempts. Please request a new code later.';
+      case 'OTP_RESEND_WAIT':
+        if (retryAfter != null && retryAfter > 0) {
+          return isArabic
+              ? 'يرجى الانتظار $retryAfter ثانية قبل إعادة إرسال الرمز.'
+              : 'Please wait ${retryAfter}s before resending the code.';
+        }
+        return isArabic
+            ? 'يرجى الانتظار قليلًا قبل إعادة إرسال الرمز.'
+            : 'Please wait a moment before resending the code.';
+      case 'OTP_RATE_LIMITED':
+      case 'RATE_LIMITED':
+        return isArabic
+            ? 'تم تجاوز الحد المسموح من المحاولات. يرجى الانتظار قليلًا.'
+            : 'Rate limit exceeded. Please wait before trying again.';
+      case 'REGISTRATION_VERIFICATION_REQUIRED':
+        return isArabic
+            ? 'انتهت صلاحية التحقق. يرجى إعادة تأكيد البريد أو رقم الهاتف.'
+            : 'Verification expired. Please verify your email or phone again.';
+      case 'REGISTRATION_VERIFICATION_MISMATCH':
+        return isArabic
+            ? 'البيانات المرسلة لا تطابق البريد أو الرقم الموثّق. يرجى إعادة التحقق.'
+            : 'The submitted email/phone does not match the verified identity.';
+      case 'INVALID_CREDENTIALS':
+        return isArabic
+            ? 'بيانات الدخول غير صحيحة. تحقق من المعرّف وكلمة المرور.'
+            : 'Invalid credentials. Please check your identifier and password.';
+      case 'OTP_LOGIN_PASSWORD_REQUIRED':
+        return isArabic
+            ? 'يرجى إدخال كلمة المرور أولًا قبل طلب رمز الدخول.'
+            : 'Please enter your password before requesting a login code.';
+      case 'ACCOUNT_INACTIVE':
+        return isArabic
+            ? 'هذا الحساب غير نشط حاليًا. تواصل مع الدعم.'
+            : 'This account is inactive. Please contact support.';
+      case 'DEVICE_BLOCKED':
+        return isArabic
+            ? 'تم حظر هذا الجهاز من تسجيل الدخول لأسباب أمنية.'
+            : 'This device is blocked from signing in for security reasons.';
+      case 'GOOGLE_TOKEN_MISSING':
+        return isArabic
+            ? 'تعذّر استلام رمز الدخول من Google.'
+            : 'Google sign-in token is missing.';
+      case 'GOOGLE_TOKEN_INVALID':
+        return isArabic
+            ? 'تعذّر التحقق من رمز Google. حاول مجددًا.'
+            : 'Unable to verify Google token. Please try again.';
+      case 'GOOGLE_ALREADY_LINKED':
+        return isArabic
+            ? 'حساب Google هذا مرتبط بمستخدم آخر بالفعل.'
+            : 'This Google account is already linked to another user.';
+      case 'GOOGLE_ALREADY_LINKED_SELF':
+        return isArabic
+            ? 'حسابك مرتبط بحساب Google مسبقًا. افصل الربط أولًا لتغييره.'
+            : 'Your account is already linked to Google. Unlink it first.';
+      case 'GOOGLE_NOT_LINKED':
+        return isArabic
+            ? 'لا يوجد حساب Google مرتبط بهذا الحساب.'
+            : 'No Google account is linked to this profile.';
+      case 'GOOGLE_UNLINK_BLOCKED':
+        return isArabic
+            ? 'لا يمكن فصل Google لأن حسابك لا يملك كلمة مرور. عيّن كلمة مرور أولًا.'
+            : 'Cannot unlink Google because this account has no password set yet.';
+      case 'VERIFICATION_STALE':
+        return isArabic
+            ? 'تغيّرت البيانات منذ طلب الرمز. يرجى طلب رمز تحقق جديد.'
+            : 'The value changed since requesting the code. Please request a new code.';
+      case 'ACCOUNT_NOT_FOUND':
+        return isArabic
+            ? 'لا يوجد حساب مطابق للبيانات المدخلة.'
+            : 'No matching account was found.';
+      case 'PHONE_INVALID':
+        return isArabic
+            ? 'صيغة رقم الهاتف غير صحيحة.'
+            : 'Invalid phone number format.';
+      case 'PASSWORD_RESET_INVALID':
+        return isArabic
+            ? 'تعذّر إعادة تعيين كلمة المرور. يرجى بدء الطلب من جديد.'
+            : 'Password reset session is invalid. Please start again.';
+      default:
+        return error.message;
+    }
   }
 
   static String? validateRequired(String value, bool isArabic, String labelAr, String labelEn) {

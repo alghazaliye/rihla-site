@@ -1,19 +1,101 @@
+class TrustedDevicePolicy {
+  const TrustedDevicePolicy({
+    this.trustedDevicesEnabled = false,
+    this.trustDays = 30,
+    this.sessionDays = 30,
+    this.requireOtpNewDevice = false,
+    this.reverifyOnSecurityEvent = true,
+  });
+
+  final bool trustedDevicesEnabled;
+  final int trustDays;
+  final int sessionDays;
+  final bool requireOtpNewDevice;
+  final bool reverifyOnSecurityEvent;
+
+  factory TrustedDevicePolicy.fromJson(Map<String, dynamic> json) => TrustedDevicePolicy(
+        trustedDevicesEnabled: _cfgBool(json['trusted_devices_enabled']),
+        trustDays: _cfgInt(json['trust_days'], 30).clamp(1, 365),
+        sessionDays: _cfgInt(json['session_days'], 30).clamp(1, 365),
+        requireOtpNewDevice: _cfgBool(json['require_otp_new_device']),
+        reverifyOnSecurityEvent: json['reverify_on_security_event'] == null
+            ? true
+            : _cfgBool(json['reverify_on_security_event']),
+      );
+}
+
+class DeviceStatusResult {
+  const DeviceStatusResult({
+    required this.deviceIdentifier,
+    this.known = false,
+    this.trusted = false,
+    this.blocked = false,
+    this.trustExpiresAt,
+    this.requiresOtp = false,
+    this.policy = const TrustedDevicePolicy(),
+  });
+
+  final String deviceIdentifier;
+  final bool known;
+  final bool trusted;
+  final bool blocked;
+  final String? trustExpiresAt;
+  final bool requiresOtp;
+  final TrustedDevicePolicy policy;
+
+  factory DeviceStatusResult.fromJson(Map<String, dynamic> json) {
+    final statusMap = json['status'] is Map<String, dynamic>
+        ? json['status'] as Map<String, dynamic>
+        : json;
+    final policyMap = statusMap['policy'] is Map<String, dynamic>
+        ? statusMap['policy'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    return DeviceStatusResult(
+      deviceIdentifier: (statusMap['device_identifier'] ?? '').toString(),
+      known: _cfgBool(statusMap['known']),
+      trusted: _cfgBool(statusMap['trusted']),
+      blocked: _cfgBool(statusMap['blocked']),
+      trustExpiresAt: _cfgNullableStr(statusMap['trust_expires_at']),
+      requiresOtp: _cfgBool(statusMap['requires_otp']),
+      policy: TrustedDevicePolicy.fromJson(policyMap),
+    );
+  }
+}
+
 class AppStatusInfo {
   const AppStatusInfo({
     this.maintenanceMode = false,
     this.maintenanceMessage = '',
     this.appName = 'هيّا نسافر',
+    this.serverTimeUtc,
+    this.trustedDevicePolicy = const TrustedDevicePolicy(),
   });
 
   final bool maintenanceMode;
   final String maintenanceMessage;
   final String appName;
+  final String? serverTimeUtc;
+  final TrustedDevicePolicy trustedDevicePolicy;
+
+  factory AppStatusInfo.fromJson(Map<String, dynamic> json) {
+    final policyMap = json['trusted_device_policy'] is Map<String, dynamic>
+        ? json['trusted_device_policy'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    return AppStatusInfo(
+      maintenanceMode: _cfgBool(json['maintenance_mode']),
+      maintenanceMessage: (json['maintenance_message'] ?? '').toString(),
+      appName: (json['app_name'] ?? 'هيّا نسافر').toString(),
+      serverTimeUtc: _cfgNullableStr(json['server_time_utc']),
+      trustedDevicePolicy: TrustedDevicePolicy.fromJson(policyMap),
+    );
+  }
 }
 
 class AppVersionInfo {
   const AppVersionInfo({
     this.updateType = 'none',
     this.latestVersion = '',
+    this.minSupportedVersion = '',
     this.updateMessage = '',
     this.updateUrl,
     this.forceUpdate = false,
@@ -21,12 +103,27 @@ class AppVersionInfo {
 
   final String updateType;
   final String latestVersion;
+  final String minSupportedVersion;
   final String updateMessage;
   final String? updateUrl;
   final bool forceUpdate;
 
   bool get isForced => forceUpdate || updateType.toLowerCase() == 'forced';
   bool get isOptional => !isForced && updateType.toLowerCase() == 'optional';
+
+  factory AppVersionInfo.fromJson(Map<String, dynamic> json) {
+    final v = json['version'] is Map<String, dynamic>
+        ? json['version'] as Map<String, dynamic>
+        : json;
+    return AppVersionInfo(
+      updateType: (v['update_type'] ?? 'none').toString(),
+      latestVersion: (v['latest_version'] ?? '').toString(),
+      minSupportedVersion: (v['min_supported_version'] ?? '').toString(),
+      updateMessage: (v['update_message'] ?? v['message'] ?? '').toString(),
+      updateUrl: _cfgNullableStr(v['update_url']),
+      forceUpdate: _cfgBool(v['force_update']),
+    );
+  }
 }
 
 class SplashDisplaySettings {
@@ -145,6 +242,9 @@ class AppRemoteSettings {
   const AppRemoteSettings({
     this.appName = 'هيّا نسافر',
     this.introText = '',
+    this.primaryColor,
+    this.secondaryColor,
+    this.backgroundColor,
     this.supportEmail = '',
     this.supportPhone = '',
     this.privacyUrl,
@@ -154,17 +254,36 @@ class AppRemoteSettings {
     this.splashLogoPath,
     this.splashImagePath,
     this.splashPolicy = const SplashDisplaySettings(),
+    this.defaultLanguage = 'ar',
     this.allowGuestBrowsing = true,
+    this.pushNotificationsEnabled = true,
     this.showSupportContact = true,
+    this.apiVersion = 'v1',
+    this.connectTimeoutSeconds = 20,
+    this.responseTimeoutSeconds = 25,
     this.maintenanceMode = false,
     this.maintenanceMessage = '',
+    this.seatMapStyle = 'compact',
+    this.seatMapTemplate = 'mobile_compact',
+    this.seatMapOrientation = 'portrait',
     this.seatMapMaxColumns = 4,
     this.seatMapShowLegend = true,
     this.seatMapShowPrices = true,
+    this.seatMapShowGender = true,
+    this.seatMapShowVehicleShell = false,
+    this.seatNumberingVisible = true,
+    this.seatNumberingFormat = 'western',
+    this.seatNumberingPrefix = '',
+    this.seatNumberingStart = 1,
+    this.seatNumberingOrder = 'row_major',
+    this.seatNumberingShowRowLabel = false,
   });
 
   final String appName;
   final String introText;
+  final String? primaryColor;
+  final String? secondaryColor;
+  final String? backgroundColor;
   final String supportEmail;
   final String supportPhone;
   final String? privacyUrl;
@@ -174,13 +293,248 @@ class AppRemoteSettings {
   final String? splashLogoPath;
   final String? splashImagePath;
   final SplashDisplaySettings splashPolicy;
+  final String defaultLanguage;
   final bool allowGuestBrowsing;
+  final bool pushNotificationsEnabled;
   final bool showSupportContact;
+  final String apiVersion;
+  final int connectTimeoutSeconds;
+  final int responseTimeoutSeconds;
   final bool maintenanceMode;
   final String maintenanceMessage;
+  final String seatMapStyle;
+  final String seatMapTemplate;
+  final String seatMapOrientation;
   final int seatMapMaxColumns;
   final bool seatMapShowLegend;
   final bool seatMapShowPrices;
+  final bool seatMapShowGender;
+  final bool seatMapShowVehicleShell;
+  final bool seatNumberingVisible;
+  final String seatNumberingFormat;
+  final String seatNumberingPrefix;
+  final int seatNumberingStart;
+  final String seatNumberingOrder;
+  final bool seatNumberingShowRowLabel;
+
+  factory AppRemoteSettings.fromJson(Map<String, dynamic> json) {
+    final s = json['settings'] is Map<String, dynamic>
+        ? json['settings'] as Map<String, dynamic>
+        : json;
+    final splashPolicyMap = s['splash_policy'] is Map<String, dynamic>
+        ? s['splash_policy'] as Map<String, dynamic>
+        : s;
+    final rawStyle = (s['seat_map_style'] ?? 'compact').toString().trim().toLowerCase();
+    final rawTemplate = (s['seat_map_template'] ?? 'mobile_compact').toString().trim().toLowerCase();
+    final rawOrient = (s['seat_map_orientation'] ?? 'portrait').toString().trim().toLowerCase();
+    final rawNumFmt = (s['seat_numbering_format'] ?? 'western').toString().trim().toLowerCase();
+    final rawNumOrder = (s['seat_numbering_order'] ?? 'row_major').toString().trim().toLowerCase();
+    final rawLang = (s['default_language'] ?? 'ar').toString().trim().toLowerCase();
+
+    return AppRemoteSettings(
+      appName: (s['app_name'] ?? 'هيّا نسافر').toString(),
+      introText: (s['intro_text'] ?? '').toString(),
+      primaryColor: _cfgNullableHex(s['primary_color']),
+      secondaryColor: _cfgNullableHex(s['secondary_color']),
+      backgroundColor: _cfgNullableHex(s['background_color']),
+      supportEmail: (s['support_email'] ?? '').toString(),
+      supportPhone: (s['support_phone'] ?? '').toString(),
+      privacyUrl: _cfgNullableStr(s['privacy_url']),
+      termsUrl: _cfgNullableStr(s['terms_url']),
+      playStoreUrl: _cfgNullableStr(s['play_store_url']),
+      logoPath: _cfgNullableStr(s['logo_path']),
+      splashLogoPath: _cfgNullableStr(s['splash_logo_path']),
+      splashImagePath: _cfgNullableStr(s['splash_image_path']),
+      splashPolicy: SplashDisplaySettings.fromJson(splashPolicyMap),
+      defaultLanguage: rawLang == 'en' ? 'en' : 'ar',
+      allowGuestBrowsing:
+          s['allow_guest_browsing'] == null ? true : _cfgBool(s['allow_guest_browsing']),
+      pushNotificationsEnabled: s['push_notifications_enabled'] == null
+          ? true
+          : _cfgBool(s['push_notifications_enabled']),
+      showSupportContact:
+          s['show_support_contact'] == null ? true : _cfgBool(s['show_support_contact']),
+      apiVersion: (s['api_version'] ?? 'v1').toString(),
+      connectTimeoutSeconds: _cfgInt(s['connect_timeout_seconds'], 20).clamp(5, 90),
+      responseTimeoutSeconds: _cfgInt(s['response_timeout_seconds'], 25).clamp(5, 120),
+      maintenanceMode: _cfgBool(s['maintenance_mode']),
+      maintenanceMessage: (s['maintenance_message'] ?? '').toString(),
+      seatMapStyle: const {'compact', 'grid', 'coach'}.contains(rawStyle) ? rawStyle : 'compact',
+      seatMapTemplate: const {'web_like', 'mobile_compact', 'coach_shell'}.contains(rawTemplate)
+          ? rawTemplate
+          : 'mobile_compact',
+      seatMapOrientation: rawOrient == 'landscape' ? 'landscape' : 'portrait',
+      seatMapMaxColumns: _cfgInt(s['seat_map_max_columns'], 4).clamp(2, 6),
+      seatMapShowLegend:
+          s['seat_map_show_legend'] == null ? true : _cfgBool(s['seat_map_show_legend']),
+      seatMapShowPrices:
+          s['seat_map_show_prices'] == null ? true : _cfgBool(s['seat_map_show_prices']),
+      seatMapShowGender:
+          s['seat_map_show_gender'] == null ? true : _cfgBool(s['seat_map_show_gender']),
+      seatMapShowVehicleShell:
+          s['seat_map_show_vehicle_shell'] == null ? false : _cfgBool(s['seat_map_show_vehicle_shell']),
+      seatNumberingVisible:
+          s['seat_numbering_visible'] == null ? true : _cfgBool(s['seat_numbering_visible']),
+      seatNumberingFormat: rawNumFmt == 'arabic' ? 'arabic' : 'western',
+      seatNumberingPrefix: (s['seat_numbering_prefix'] ?? '').toString().trim(),
+      seatNumberingStart: _cfgInt(s['seat_numbering_start'], 1).clamp(1, 999),
+      seatNumberingOrder: rawNumOrder == 'column_major' ? 'column_major' : 'row_major',
+      seatNumberingShowRowLabel: _cfgBool(s['seat_numbering_show_row_label']),
+    );
+  }
+}
+
+class VisaTypeOption {
+  const VisaTypeOption({
+    required this.id,
+    required this.code,
+    required this.nameAr,
+    this.nameEn = '',
+    this.requiresVisaNumber = false,
+    this.isResident = false,
+  });
+
+  final String id;
+  final String code;
+  final String nameAr;
+  final String nameEn;
+  final bool requiresVisaNumber;
+  final bool isResident;
+
+  String localizedName(bool isArabic) =>
+      isArabic ? (nameAr.isNotEmpty ? nameAr : nameEn) : (nameEn.isNotEmpty ? nameEn : nameAr);
+
+  factory VisaTypeOption.fromJson(Map<String, dynamic> json) => VisaTypeOption(
+        id: (json['id'] ?? '').toString(),
+        code: (json['code'] ?? '').toString(),
+        nameAr: (json['name_ar'] ?? '').toString(),
+        nameEn: (json['name_en'] ?? '').toString(),
+        requiresVisaNumber: _cfgBool(json['requires_visa_number']),
+        isResident: _cfgBool(json['is_resident']),
+      );
+}
+
+class PassportRuleItem {
+  const PassportRuleItem({
+    this.countryCode = '',
+    this.isEnabled = true,
+    this.minLength = 5,
+    this.maxLength = 20,
+    this.allowedChars = '',
+    this.regex = '',
+    this.errorMessageAr = '',
+    this.errorMessageEn = '',
+  });
+
+  final String countryCode;
+  final bool isEnabled;
+  final int minLength;
+  final int maxLength;
+  final String allowedChars;
+  final String regex;
+  final String errorMessageAr;
+  final String errorMessageEn;
+
+  factory PassportRuleItem.fromJson(Map<String, dynamic> json) => PassportRuleItem(
+        countryCode: (json['country_code'] ?? '').toString().toUpperCase(),
+        isEnabled: json['is_enabled'] == null ? true : _cfgBool(json['is_enabled']),
+        minLength: _cfgInt(json['min_length'], 5),
+        maxLength: _cfgInt(json['max_length'], 20),
+        allowedChars: (json['allowed_chars'] ?? '').toString(),
+        regex: (json['regex'] ?? '').toString(),
+        errorMessageAr: (json['error_message_ar'] ?? '').toString(),
+        errorMessageEn: (json['error_message_en'] ?? '').toString(),
+      );
+}
+
+class PassportRulesBundle {
+  const PassportRulesBundle({
+    this.general = const PassportRuleItem(),
+    this.byCountry = const [],
+  });
+
+  final PassportRuleItem general;
+  final List<PassportRuleItem> byCountry;
+
+  PassportRuleItem ruleFor(String? countryCode) {
+    final code = (countryCode ?? '').trim().toUpperCase();
+    if (code.isNotEmpty) {
+      for (final item in byCountry) {
+        if (item.countryCode == code && item.isEnabled) return item;
+      }
+    }
+    return general;
+  }
+
+  factory PassportRulesBundle.fromJson(Map<String, dynamic> json) {
+    final rules = json['rules'] is Map<String, dynamic>
+        ? json['rules'] as Map<String, dynamic>
+        : json;
+    final genMap = rules['general'] is Map<String, dynamic>
+        ? rules['general'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    final list = rules['by_country'] is List
+        ? (rules['by_country'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map(PassportRuleItem.fromJson)
+            .toList()
+        : const <PassportRuleItem>[];
+    return PassportRulesBundle(
+      general: PassportRuleItem.fromJson(genMap),
+      byCountry: list,
+    );
+  }
+}
+
+class CurrencyOption {
+  const CurrencyOption({
+    required this.id,
+    required this.code,
+    required this.nameAr,
+    this.symbolAr = '',
+    this.decimalPlaces = 2,
+  });
+
+  final String id;
+  final String code;
+  final String nameAr;
+  final String symbolAr;
+  final int decimalPlaces;
+
+  factory CurrencyOption.fromJson(Map<String, dynamic> json) => CurrencyOption(
+        id: (json['id'] ?? '').toString(),
+        code: (json['code'] ?? '').toString(),
+        nameAr: (json['name_ar'] ?? '').toString(),
+        symbolAr: (json['symbol_ar'] ?? '').toString(),
+        decimalPlaces: _cfgInt(json['decimal_places'], 2),
+      );
+}
+
+class StationOption {
+  const StationOption({
+    required this.id,
+    required this.cityId,
+    required this.nameAr,
+    this.address = '',
+    this.latitude,
+    this.longitude,
+  });
+
+  final String id;
+  final String cityId;
+  final String nameAr;
+  final String address;
+  final double? latitude;
+  final double? longitude;
+
+  factory StationOption.fromJson(Map<String, dynamic> json) => StationOption(
+        id: (json['id'] ?? '').toString(),
+        cityId: (json['city_id'] ?? '').toString(),
+        nameAr: (json['name_ar'] ?? '').toString(),
+        address: (json['address'] ?? '').toString(),
+        latitude: double.tryParse((json['latitude'] ?? '').toString()),
+        longitude: double.tryParse((json['longitude'] ?? '').toString()),
+      );
 }
 
 class HomeBannerItem {
@@ -553,14 +907,245 @@ class CustomerSavedProfile {
 
 class RegistrationSettings {
   const RegistrationSettings({
-    this.passwordMinLength = 8,
+    this.emailVisible = true,
     this.emailRequired = true,
+    this.phoneVisible = true,
     this.phoneRequired = true,
+    this.fullNameRequired = true,
+    this.usernameEnabled = false,
+    this.passwordMinLength = 8,
   });
 
-  final int passwordMinLength;
+  final bool emailVisible;
   final bool emailRequired;
+  final bool phoneVisible;
   final bool phoneRequired;
+  final bool fullNameRequired;
+  final bool usernameEnabled;
+  final int passwordMinLength;
+
+  factory RegistrationSettings.fromJson(Map<String, dynamic> json) {
+    final s = json['settings'] is Map<String, dynamic>
+        ? json['settings'] as Map<String, dynamic>
+        : json;
+    final policy = s['password_policy'] is Map<String, dynamic>
+        ? s['password_policy'] as Map<String, dynamic>
+        : s;
+    return RegistrationSettings(
+      emailVisible: s['email_visible'] == null ? true : _cfgBool(s['email_visible']),
+      emailRequired: s['email_required'] == null ? true : _cfgBool(s['email_required']),
+      phoneVisible: s['phone_visible'] == null ? true : _cfgBool(s['phone_visible']),
+      phoneRequired: s['phone_required'] == null ? true : _cfgBool(s['phone_required']),
+      fullNameRequired: s['full_name_required'] == null ? true : _cfgBool(s['full_name_required']),
+      usernameEnabled: _cfgBool(s['username_enabled']),
+      passwordMinLength:
+          _cfgInt(policy['min_length'] ?? s['password_min_length'], 8).clamp(6, 32),
+    );
+  }
+}
+
+class LoginMethodsConfig {
+  const LoginMethodsConfig({
+    this.emailEnabled = true,
+    this.phoneEnabled = false,
+    this.googleEnabled = false,
+    this.defaultMethod = 'email',
+  });
+
+  final bool emailEnabled;
+  final bool phoneEnabled;
+  final bool googleEnabled;
+  final String defaultMethod;
+
+  bool get anyEnabled => emailEnabled || phoneEnabled || googleEnabled;
+
+  /// Returns enabled methods ordered with `defaultMethod` first.
+  List<String> get orderedMethods {
+    final enabled = <String>[
+      if (googleEnabled) 'google',
+      if (emailEnabled) 'email',
+      if (phoneEnabled) 'phone',
+    ];
+    if (enabled.isEmpty) return const ['email'];
+    if (enabled.contains(defaultMethod)) {
+      return [defaultMethod, ...enabled.where((m) => m != defaultMethod)];
+    }
+    return enabled;
+  }
+
+  factory LoginMethodsConfig.fromJson(Map<String, dynamic> json) {
+    final s = json['settings'] is Map<String, dynamic>
+        ? json['settings'] as Map<String, dynamic>
+        : json;
+    var email = _cfgBool(s['email_login_enabled']);
+    final phone = _cfgBool(s['phone_login_enabled']);
+    final google = _cfgBool(s['google_login_enabled']);
+    // Spec fallback: if all are 0, treat email as enabled.
+    if (!email && !phone && !google) {
+      email = true;
+    }
+    final defRaw = (s['default_method'] ?? 'email').toString().trim().toLowerCase();
+    final def = (defRaw == 'phone' || defRaw == 'google' || defRaw == 'email')
+        ? defRaw
+        : 'email';
+    return LoginMethodsConfig(
+      emailEnabled: email,
+      phoneEnabled: phone,
+      googleEnabled: google,
+      defaultMethod: def,
+    );
+  }
+}
+
+class PhoneCountryOption {
+  const PhoneCountryOption({
+    required this.code,
+    required this.nameAr,
+    this.nameEn = '',
+    this.flag = '',
+  });
+
+  final String code;
+  final String nameAr;
+  final String nameEn;
+  final String flag;
+
+  String localizedName(bool isArabic) =>
+      isArabic ? (nameAr.isNotEmpty ? nameAr : nameEn) : (nameEn.isNotEmpty ? nameEn : nameAr);
+
+  String displayLabel(bool isArabic) {
+    final f = flag.trim().isNotEmpty ? '${flag.trim()} ' : '';
+    final n = localizedName(isArabic);
+    return n.isNotEmpty ? '$f$code ($n)' : '$f$code';
+  }
+
+  factory PhoneCountryOption.fromJson(Map<String, dynamic> json) {
+    final rawCode = (json['code'] ?? json['dial_code'] ?? json['phone_code'] ?? '+967')
+        .toString()
+        .trim();
+    final normalizedCode = rawCode.startsWith('+') ? rawCode : '+$rawCode';
+    return PhoneCountryOption(
+      code: normalizedCode,
+      nameAr: (json['name_ar'] ?? json['name'] ?? '').toString(),
+      nameEn: (json['name_en'] ?? '').toString(),
+      flag: (json['flag'] ?? '').toString(),
+    );
+  }
+}
+
+class GoogleAuthConfig {
+  const GoogleAuthConfig({
+    this.enabled = false,
+    this.registrationEnabled = false,
+    this.showApp = false,
+    this.webClientId = '',
+    this.buttonTextAr = 'المتابعة باستخدام Google',
+    this.buttonTextEn = 'Continue with Google',
+    this.hostedDomain = '',
+  });
+
+  final bool enabled;
+  final bool registrationEnabled;
+  final bool showApp;
+  final String webClientId;
+  final String buttonTextAr;
+  final String buttonTextEn;
+  final String hostedDomain;
+
+  String localizedButtonText(bool isArabic) => isArabic
+      ? (buttonTextAr.isNotEmpty ? buttonTextAr : 'المتابعة باستخدام Google')
+      : (buttonTextEn.isNotEmpty ? buttonTextEn : 'Continue with Google');
+
+  /// Button is visible in Flutter only when all 3 flags permit it and webClientId is configured.
+  bool isAvailableInApp(LoginMethodsConfig methods) =>
+      enabled && showApp && methods.googleEnabled && webClientId.trim().isNotEmpty;
+
+  factory GoogleAuthConfig.fromJson(Map<String, dynamic> json) {
+    final s = json['settings'] is Map<String, dynamic>
+        ? json['settings'] as Map<String, dynamic>
+        : json;
+    return GoogleAuthConfig(
+      enabled: _cfgBool(s['enabled']),
+      registrationEnabled: _cfgBool(s['registration_enabled']),
+      showApp: _cfgBool(s['show_app']),
+      webClientId: (s['web_client_id'] ?? '').toString().trim(),
+      buttonTextAr: (s['button_text_ar'] ?? 'المتابعة باستخدام Google').toString().trim(),
+      buttonTextEn: (s['button_text_en'] ?? 'Continue with Google').toString().trim(),
+      hostedDomain: (s['hosted_domain'] ?? '').toString().trim(),
+    );
+  }
+}
+
+class GoogleLinkStatus {
+  const GoogleLinkStatus({
+    this.linked = false,
+    this.settings = const GoogleAuthConfig(),
+    this.email,
+    this.displayName,
+    this.linkedVia,
+    this.lastLoginAt,
+  });
+
+  final bool linked;
+  final GoogleAuthConfig settings;
+  final String? email;
+  final String? displayName;
+  final String? linkedVia;
+  final String? lastLoginAt;
+
+  factory GoogleLinkStatus.fromJson(Map<String, dynamic> json) {
+    final identity = json['identity'] is Map<String, dynamic>
+        ? json['identity'] as Map<String, dynamic>
+        : null;
+    final settingsMap = json['settings'] is Map<String, dynamic>
+        ? json['settings'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    return GoogleLinkStatus(
+      linked: _cfgBool(json['linked']),
+      settings: GoogleAuthConfig.fromJson(settingsMap),
+      email: _cfgNullableStr(identity?['email']),
+      displayName: _cfgNullableStr(identity?['display_name']),
+      linkedVia: _cfgNullableStr(identity?['linked_via']),
+      lastLoginAt: _cfgNullableStr(identity?['last_login_at']),
+    );
+  }
+}
+
+class OtpPublicSettings {
+  const OtpPublicSettings({
+    this.enabled = false,
+    this.codeLength = 6,
+    this.ttlMinutes = 5,
+    this.resendAfterSeconds = 60,
+    this.maxAttempts = 5,
+    this.defaultChannel = '',
+    this.channels = const {'whatsapp': false, 'sms': false, 'email': false},
+  });
+
+  final bool enabled;
+  final int codeLength;
+  final int ttlMinutes;
+  final int resendAfterSeconds;
+  final int maxAttempts;
+  final String defaultChannel;
+  final Map<String, bool> channels;
+
+  factory OtpPublicSettings.fromJson(Map<String, dynamic> json) {
+    final rawChannels = json['channels'] is Map ? json['channels'] as Map : const {};
+    return OtpPublicSettings(
+      enabled: json['enabled'] == null ? false : _cfgBool(json['enabled']),
+      codeLength: _cfgInt(json['code_length'], 6).clamp(4, 8),
+      ttlMinutes: _cfgInt(json['ttl_minutes'], 5).clamp(1, 60),
+      resendAfterSeconds: _cfgInt(json['resend_after_seconds'], 60).clamp(5, 600),
+      maxAttempts: _cfgInt(json['max_attempts'], 5).clamp(1, 20),
+      defaultChannel: (json['default_channel'] ?? '').toString().trim().toLowerCase(),
+      channels: {
+        'whatsapp': _cfgBool(rawChannels['whatsapp']),
+        'sms': _cfgBool(rawChannels['sms']),
+        'email': _cfgBool(rawChannels['email']),
+      },
+    );
+  }
 }
 
 /// إعدادات تسجيل الدخول باستخدام Google كما تظهر للتطبيق (بلا أسرار).
@@ -666,6 +1251,11 @@ String? _cfgNullableStr(Object? v) {
 String _cfgHex(Object? v, String fallback) {
   final s = (v ?? '').toString().trim();
   return RegExp(r'^#[0-9a-fA-F]{3,8}$').hasMatch(s) ? s : fallback;
+}
+
+String? _cfgNullableHex(Object? v) {
+  final s = (v ?? '').toString().trim();
+  return RegExp(r'^#[0-9a-fA-F]{3,8}$').hasMatch(s) ? s : null;
 }
 
 String _cfgScaleMode(Object? v) {

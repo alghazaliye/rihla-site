@@ -39,6 +39,8 @@ class AppController extends ChangeNotifier {
   AppStatusInfo appStatus = const AppStatusInfo();
   AppRemoteSettings appSettings = const AppRemoteSettings();
   AppVersionInfo appVersion = const AppVersionInfo();
+  DeviceStatusResult? currentDeviceStatus;
+  bool pushNotificationsPref = true;
   List<AppSectionItem> appSections = const [];
   List<HomeBannerItem> homeBanners = const [];
   List<AppNotification> notifications = const [];
@@ -59,6 +61,7 @@ class AppController extends ChangeNotifier {
   bool get isArabic => language == AppLanguage.arabic;
   bool get isAuthenticated => sessionPhase == SessionPhase.authenticated;
   int get unreadNotifications => notifications.where((n) => !n.isRead).length;
+  TrustedDevicePolicy get trustedDevicePolicy => appStatus.trustedDevicePolicy;
 
   /// التصميم المنشور لشاشة محددة (أو null عند عدم وجود تصميم منشور).
   VisualLayoutScreen? layoutFor(String screenKey) => layouts[screenKey];
@@ -145,6 +148,7 @@ class AppController extends ChangeNotifier {
     bootstrapError = null;
     sessionPhase = SessionPhase.checking;
 
+    final hasExplicitLang = await storage.hasExplicitLanguage();
     language = AppLanguage.fromCode(await storage.getLanguageCode());
     themeSetting = AppThemeSetting.fromCode(await storage.getThemeModeCode());
     timezone = await storage.getTimezone();
@@ -171,6 +175,13 @@ class AppController extends ChangeNotifier {
     if (settingsRes.isSuccess) {
       appSettings = settingsRes.data!;
       splashPolicy = settingsRes.data!.splashPolicy;
+      repository.api.applyTimeouts(
+        connectSeconds: appSettings.connectTimeoutSeconds,
+        responseSeconds: appSettings.responseTimeoutSeconds,
+      );
+      if (!hasExplicitLang && appSettings.defaultLanguage.isNotEmpty) {
+        language = AppLanguage.fromCode(appSettings.defaultLanguage);
+      }
       await _persistMediaCache();
     }
 
@@ -206,9 +217,11 @@ class AppController extends ChangeNotifier {
         currentUser = meRes.data;
         sessionPhase = SessionPhase.authenticated;
         await loadNotifications();
+        unawaited(checkCurrentDeviceStatus());
       } else {
         await storage.clearSession();
         currentUser = null;
+        currentDeviceStatus = null;
         sessionPhase = SessionPhase.guest;
       }
     } else {
@@ -270,16 +283,32 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setPushNotificationsPref(bool enabled) {
+    pushNotificationsPref = enabled;
+    notifyListeners();
+  }
+
+  Future<void> checkCurrentDeviceStatus({String? deviceIdentifier}) async {
+    if (!isAuthenticated) return;
+    final res = await repository.getDeviceStatus(deviceIdentifier: deviceIdentifier);
+    if (res.isSuccess) {
+      currentDeviceStatus = res.data;
+      notifyListeners();
+    }
+  }
+
   void onAuthenticated(UserProfile user) {
     currentUser = user;
     sessionPhase = SessionPhase.authenticated;
     sessionNotice = null;
     notifyListeners();
     loadNotifications();
+    unawaited(checkCurrentDeviceStatus());
   }
 
   void onSessionExpired(String message, {String? returnRoute}) {
     currentUser = null;
+    currentDeviceStatus = null;
     sessionPhase = SessionPhase.guest;
     sessionNotice = message;
     pendingReturnRoute = returnRoute;
@@ -290,6 +319,7 @@ class AppController extends ChangeNotifier {
   Future<void> logout() async {
     await repository.logout();
     currentUser = null;
+    currentDeviceStatus = null;
     sessionPhase = SessionPhase.guest;
     notifications = const [];
     notifyListeners();
