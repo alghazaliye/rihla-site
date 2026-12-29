@@ -252,23 +252,68 @@ class HayyaApiClient(private val sessionStore: SessionStore) {
         return ApiResult.Success(list)
     }
 
+    private fun formatShortTime(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.length >= 16 && (trimmed.contains(' ') || trimmed.contains('T'))) {
+            val sep = if (trimmed.contains('T')) 'T' else ' '
+            val timePart = trimmed.substringAfterLast(sep)
+            return if (timePart.length >= 5) timePart.substring(0, 5) else timePart
+        }
+        return if (trimmed.length >= 5) trimmed.substring(0, 5) else trimmed
+    }
+
     private fun parseTrips(arr: JSONArray): List<TripItem> = buildList {
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
+            val rawDep = o.optString("departure_at")
+                .ifBlank { o.optString("departure_time") }
+            val rawArr = o.optString("arrival_at")
+                .ifBlank { o.optString("arrival_time") }
+            val priceStr = o.optString("min_price")
+                .ifBlank { o.optString("price_amount") }
+                .ifBlank { o.optString("amount") }
+                .ifBlank { o.optString("price") }
+                .ifBlank { o.optString("fare", "0") }
+            val rawRating = if (o.has("company_rating") && !o.isNull("company_rating")) {
+                o.optDouble("company_rating", 0.0)
+            } else if (o.has("rating") && !o.isNull("rating")) {
+                o.optDouble("rating", 0.0)
+            } else {
+                0.0
+            }
             add(
                 TripItem(
-                    id = o.optString("id", i.toString()),
-                    companyName = o.optString("company_name").ifBlank { o.optString("operator_name", "شركة نقل") },
-                    companyLogoUrl = resolveMediaUrl(o.optString("company_logo").ifBlank { o.optString("logo_url") }),
-                    originCity = o.optString("origin_city").ifBlank { o.optString("origin_name", o.optString("from_city")) },
-                    destinationCity = o.optString("destination_city").ifBlank { o.optString("destination_name", o.optString("to_city")) },
-                    departureTime = o.optString("departure_time").take(5),
-                    arrivalTime = o.optString("arrival_time").take(5),
-                    travelDate = o.optString("travel_date").ifBlank { o.optString("departure_date") },
-                    busType = o.optString("bus_type").ifBlank { "عادي" },
-                    price = o.optString("price").ifBlank { o.optString("fare", "0") },
-                    currency = o.optString("currency").ifBlank { "YER" },
-                    availableSeats = o.optInt("available_seats", o.optInt("seats_available", 0))
+                    id = o.optString("id").ifBlank { o.optString("trip_id", i.toString()) },
+                    companyName = o.optString("company_name")
+                        .ifBlank { o.optString("carrier_name") }
+                        .ifBlank { o.optString("operator_name", "شركة نقل") },
+                    companyLogoUrl = resolveMediaUrl(
+                        o.optString("logo_path")
+                            .ifBlank { o.optString("company_logo") }
+                            .ifBlank { o.optString("logo_url") }
+                    ),
+                    originCity = o.optString("origin_city_name")
+                        .ifBlank { o.optString("origin_city") }
+                        .ifBlank { o.optString("origin_name") }
+                        .ifBlank { o.optString("from_city") },
+                    destinationCity = o.optString("destination_city_name")
+                        .ifBlank { o.optString("destination_city") }
+                        .ifBlank { o.optString("destination_name") }
+                        .ifBlank { o.optString("to_city") },
+                    departureTime = formatShortTime(rawDep),
+                    arrivalTime = formatShortTime(rawArr),
+                    travelDate = o.optString("travel_date")
+                        .ifBlank { o.optString("departure_date") }
+                        .ifBlank { if (rawDep.length >= 10) rawDep.substring(0, 10) else "" },
+                    durationText = o.optString("duration_text"),
+                    busType = o.optString("bus_type")
+                        .ifBlank { o.optString("bus_name") },
+                    priceAmount = priceStr.toDoubleOrNull() ?: 0.0,
+                    currency = o.optString("currency_code")
+                        .ifBlank { o.optString("currency", "SAR") },
+                    availableSeats = o.optInt("available_seats", o.optInt("seats_available", 0)),
+                    totalSeats = o.optInt("seat_count", o.optInt("total_seats", 0)),
+                    rating = if (rawRating > 0.0) rawRating else null
                 )
             )
         }

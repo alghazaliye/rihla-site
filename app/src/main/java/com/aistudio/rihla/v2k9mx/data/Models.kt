@@ -43,10 +43,13 @@ data class TripItem(
     val departureTime: String,
     val arrivalTime: String,
     val travelDate: String,
+    val durationText: String = "",
     val busType: String,
-    val price: String,
-    val currency: String,
-    val availableSeats: Int
+    val priceAmount: Double = 0.0,
+    val currency: String = "SAR",
+    val availableSeats: Int = 0,
+    val totalSeats: Int = 0,
+    val rating: Double? = null
 )
 
 data class BookingItem(

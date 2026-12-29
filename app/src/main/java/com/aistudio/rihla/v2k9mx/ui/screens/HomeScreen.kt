@@ -27,6 +27,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,6 +47,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -82,8 +85,12 @@ import com.aistudio.rihla.v2k9mx.ui.HayyaUiState
 import com.aistudio.rihla.v2k9mx.ui.theme.BrandBlue
 import com.aistudio.rihla.v2k9mx.ui.theme.BrandNavy
 import com.aistudio.rihla.v2k9mx.ui.theme.BrandSkyTint
+import com.aistudio.rihla.v2k9mx.ui.theme.BrandTurquoise
 import com.aistudio.rihla.v2k9mx.ui.theme.LightBorder
 import com.aistudio.rihla.v2k9mx.ui.theme.LightSurfaceAlt
+import com.aistudio.rihla.v2k9mx.ui.theme.StatusError
+import com.aistudio.rihla.v2k9mx.ui.theme.StatusSuccess
+import com.aistudio.rihla.v2k9mx.ui.theme.StatusWarning
 import java.util.Calendar
 import java.util.Locale
 
@@ -924,34 +931,59 @@ private fun BusTypePickerSheet(
     }
 }
 
+private fun formatTripPrice(amount: Double, currencyCode: String): String {
+    val formatted = if (amount == kotlin.math.round(amount)) {
+        amount.toInt().toString()
+    } else {
+        String.format(Locale.US, "%.2f", amount)
+    }
+    val label = when (currencyCode.uppercase(Locale.US)) {
+        "SAR" -> "ر.س"
+        "YER" -> "ر.ي"
+        "USD" -> "دولار"
+        else -> currencyCode
+    }
+    return "$formatted $label"
+}
+
 @Composable
 fun TripCardItem(trip: TripItem, modifier: Modifier = Modifier) {
+    val seatRatio = when {
+        trip.totalSeats > 0 -> (trip.availableSeats.toFloat() / trip.totalSeats.toFloat()).coerceIn(0f, 1f)
+        trip.availableSeats > 0 -> 0.65f
+        else -> 0f
+    }
+
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, LightBorder),
-        shadowElevation = 3.dp,
-        modifier = modifier.fillMaxWidth()
+        shadowElevation = 4.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("trip_card_${trip.id}")
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            // Top row: logo box, carrier name + bus class, optional rating pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(BrandSkyTint),
+                    contentAlignment = Alignment.Center
                 ) {
                     if (trip.companyLogoUrl != null) {
                         AsyncImage(
                             model = trip.companyLogoUrl,
                             contentDescription = trip.companyName,
-                            modifier = Modifier.size(32.dp)
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(4.dp)
                         )
                     } else {
                         Icon(
@@ -961,71 +993,154 @@ fun TripCardItem(trip: TripItem, modifier: Modifier = Modifier) {
                             modifier = Modifier.size(24.dp)
                         )
                     }
-                    Column {
-                        Text(
-                            text = trip.companyName,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = BrandNavy,
-                            fontWeight = FontWeight.Bold
-                        )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = trip.companyName.ifBlank { "شركة نقل" },
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (trip.busType.isNotBlank()) {
                         Text(
                             text = trip.busType,
-                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                val rating = trip.rating
+                if (rating != null && rating > 0.0) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = BrandTurquoise.copy(alpha = 0.14f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Star,
+                                contentDescription = null,
+                                tint = BrandTurquoise,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = String.format(Locale.US, "%.1f", rating),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = BrandTurquoise
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // Middle row: departure time/city -> arrow + duration -> arrival time/city
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.Start
+                ) {
+                    Text(
+                        text = trip.departureTime.ifBlank { trip.travelDate },
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Black,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = trip.originCity.ifBlank { "الانطلاق" },
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    if (trip.durationText.isNotBlank()) {
+                        Text(
+                            text = trip.durationText,
+                            fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = BrandSkyTint
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.End
                 ) {
                     Text(
-                        text = "${trip.price} ${trip.currency}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = BrandNavy,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        text = trip.arrivalTime.ifBlank { "--:--" },
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Black,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = trip.destinationCity.ifBlank { "الوصول" },
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
+            Spacer(Modifier.height(14.dp))
+
+            // Seat availability progress bar
+            LinearProgressIndicator(
+                progress = { seatRatio },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(999.dp)),
+                color = if (trip.availableSeats > 5) StatusSuccess else StatusWarning,
+                trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            // Bottom row: available seats + formatted price
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = trip.originCity.ifBlank { "الانطلاق" },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = BrandNavy,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = trip.departureTime.ifBlank { trip.travelDate },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = BrandBlue
-                    )
-                }
                 Text(
-                    text = "←",
-                    fontSize = 20.sp,
-                    color = BrandBlue,
-                    fontWeight = FontWeight.Bold
+                    text = "${trip.availableSeats} مقعد متاح",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (trip.availableSeats > 0) StatusSuccess else StatusError
                 )
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = trip.destinationCity.ifBlank { "الوصول" },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = BrandNavy,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = if (trip.availableSeats > 0) "${trip.availableSeats} مقعد متاح" else trip.travelDate,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = formatTripPrice(trip.priceAmount, trip.currency),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Black,
+                    color = BrandNavy
+                )
             }
         }
     }
