@@ -87,7 +87,9 @@ class _SplashScreenState extends State<SplashScreen> {
     if (!mounted) return;
     _bootstrapDone = true;
 
-    if (app.appStatus.maintenanceMode || app.appSettings.maintenanceMode || app.appVersion.isForced) {
+    if (app.appStatus.maintenanceMode ||
+        app.appSettings.maintenanceMode ||
+        app.appVersion.isForced) {
       _slideTimer?.cancel();
       _maxCapTimer?.cancel();
       setState(() {});
@@ -143,7 +145,8 @@ class _SplashScreenState extends State<SplashScreen> {
     if (!force && (!_bootstrapDone || !_sequenceDone)) return;
 
     final app = widget.app;
-    if (app.appStatus.maintenanceMode || app.appSettings.maintenanceMode) return;
+    if (app.appStatus.maintenanceMode || app.appSettings.maintenanceMode)
+      return;
     if (app.appVersion.isForced) return;
 
     _navigated = true;
@@ -173,8 +176,8 @@ class _SplashScreenState extends State<SplashScreen> {
         message: app.appStatus.maintenanceMessage.isNotEmpty
             ? app.appStatus.maintenanceMessage
             : (isAr
-                ? 'نعمل على تحسين الخدمة، يرجى العودة قريبًا.'
-                : 'We are improving our service. Please check back soon.'),
+                  ? 'نعمل على تحسين الخدمة، يرجى العودة قريبًا.'
+                  : 'We are improving our service. Please check back soon.'),
         actionLabel: isAr ? 'إعادة المحاولة' : 'Retry',
         onAction: _init,
       );
@@ -186,7 +189,9 @@ class _SplashScreenState extends State<SplashScreen> {
         title: isAr ? 'تحديث إلزامي مطلوب' : 'Update Required',
         message: app.appVersion.updateMessage.isNotEmpty
             ? app.appVersion.updateMessage
-            : (isAr ? 'يرجى تحديث التطبيق للمتابعة.' : 'Please update the app to continue.'),
+            : (isAr
+                  ? 'يرجى تحديث التطبيق للمتابعة.'
+                  : 'Please update the app to continue.'),
         actionLabel: isAr ? 'تحديث الآن' : 'Update Now',
         onAction: () {
           final url = app.appVersion.updateUrl ?? app.appSettings.playStoreUrl;
@@ -199,11 +204,17 @@ class _SplashScreenState extends State<SplashScreen> {
 
     final policy = app.splashPolicy;
     final activeSlides = _slides.isNotEmpty ? _slides : app.activeSplashItems;
-    final showDynamic = activeSlides.isNotEmpty && _slideIndex < activeSlides.length;
+    final showDynamic =
+        activeSlides.isNotEmpty && _slideIndex < activeSlides.length;
     final currentSlide = showDynamic ? activeSlides[_slideIndex] : null;
-    final bgColor = AppMediaCache.parseHexColor(policy.bgColor, AppColors.brandNavy);
+    final bgColor = AppMediaCache.parseHexColor(
+      policy.bgColor,
+      AppColors.brandNavy,
+    );
     final overlayColor = currentSlide != null
-        ? AppColors.brandNavy.withOpacity((currentSlide.overlayOpacity.clamp(0, 90)) / 100.0)
+        ? AppColors.brandNavy.withOpacity(
+            (currentSlide.overlayOpacity.clamp(0, 90)) / 100.0,
+          )
         : Colors.transparent;
     final textColor = currentSlide != null
         ? AppMediaCache.parseHexColor(currentSlide.textColor, Colors.white)
@@ -212,7 +223,10 @@ class _SplashScreenState extends State<SplashScreen> {
     final showText = currentSlide?.showText ?? policy.showText;
     final showLoader = currentSlide?.showLoader ?? policy.showLoader;
     final transition = currentSlide?.transitionType ?? policy.transitionType;
-    final logoUrl = policy.fallbackLogoPath ?? app.appSettings.splashLogoPath ?? app.appSettings.logoPath;
+    final logoUrl =
+        policy.fallbackLogoPath ??
+        app.appSettings.splashLogoPath ??
+        app.appSettings.logoPath;
 
     return Scaffold(
       backgroundColor: bgColor,
@@ -227,17 +241,24 @@ class _SplashScreenState extends State<SplashScreen> {
             transitionBuilder: (child, animation) {
               if (transition == 'slide') {
                 return SlideTransition(
-                  position: Tween<Offset>(
-                    begin: const Offset(0.12, 0),
-                    end: Offset.zero,
-                  ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
+                  position:
+                      Tween<Offset>(
+                        begin: const Offset(0.12, 0),
+                        end: Offset.zero,
+                      ).animate(
+                        CurvedAnimation(
+                          parent: animation,
+                          curve: Curves.easeOutCubic,
+                        ),
+                      ),
                   child: FadeTransition(opacity: animation, child: child),
                 );
               }
               if (transition == 'zoom') {
                 return ScaleTransition(
-                  scale: Tween<double>(begin: 1.05, end: 1.0)
-                      .animate(CurvedAnimation(parent: animation, curve: Curves.easeOut)),
+                  scale: Tween<double>(begin: 1.05, end: 1.0).animate(
+                    CurvedAnimation(parent: animation, curve: Curves.easeOut),
+                  ),
                   child: FadeTransition(opacity: animation, child: child),
                 );
               }
@@ -245,11 +266,15 @@ class _SplashScreenState extends State<SplashScreen> {
             },
             child: currentSlide != null
                 ? SizedBox.expand(
-                    key: ValueKey('splash_slide_${currentSlide.id}_$_slideIndex'),
+                    key: ValueKey(
+                      'splash_slide_${currentSlide.id}_$_slideIndex',
+                    ),
                     child: CachedMediaImage(
                       rawUrl: currentSlide.imageUrl,
                       fit: AppMediaCache.parseBoxFit(currentSlide.scaleMode),
-                      alignment: AppMediaCache.parseFocalAlignment(currentSlide.focalPoint),
+                      alignment: AppMediaCache.parseFocalAlignment(
+                        currentSlide.focalPoint,
+                      ),
                       fallback: _DefaultBrandedBackdrop(bgColor: bgColor),
                     ),
                   )
@@ -268,7 +293,9 @@ class _SplashScreenState extends State<SplashScreen> {
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [
-                      overlayColor.withOpacity((currentSlide.overlayOpacity * 0.45) / 100.0),
+                      overlayColor.withOpacity(
+                        (currentSlide.overlayOpacity * 0.45) / 100.0,
+                      ),
                       overlayColor,
                     ],
                   ),
@@ -293,7 +320,9 @@ class _SplashScreenState extends State<SplashScreen> {
                                 child: AnimatedContainer(
                                   duration: const Duration(milliseconds: 260),
                                   height: 3.5,
-                                  margin: const EdgeInsetsDirectional.only(end: 6),
+                                  margin: const EdgeInsetsDirectional.only(
+                                    end: 6,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: i <= _slideIndex
                                         ? Colors.white
@@ -321,7 +350,10 @@ class _SplashScreenState extends State<SplashScreen> {
                           ),
                           child: Text(
                             isAr ? 'تخطي' : 'Skip',
-                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
                           ),
                         ),
                     ],
@@ -335,7 +367,9 @@ class _SplashScreenState extends State<SplashScreen> {
                       decoration: BoxDecoration(
                         color: Colors.white.withOpacity(0.14),
                         borderRadius: BorderRadius.circular(28),
-                        border: Border.all(color: Colors.white.withOpacity(0.24)),
+                        border: Border.all(
+                          color: Colors.white.withOpacity(0.24),
+                        ),
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(20),
@@ -367,7 +401,8 @@ class _SplashScreenState extends State<SplashScreen> {
                   if (showLogo && showText) const SizedBox(height: 18),
                   if (showText) ...[
                     Text(
-                      currentSlide != null && currentSlide.localizedTitle(isAr).isNotEmpty
+                      currentSlide != null &&
+                              currentSlide.localizedTitle(isAr).isNotEmpty
                           ? currentSlide.localizedTitle(isAr)
                           : (isAr ? 'هيّا نسافر' : 'HAYYA NSAFFER'),
                       textAlign: TextAlign.center,
@@ -380,11 +415,12 @@ class _SplashScreenState extends State<SplashScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      currentSlide != null && currentSlide.localizedBody(isAr).isNotEmpty
+                      currentSlide != null &&
+                              currentSlide.localizedBody(isAr).isNotEmpty
                           ? currentSlide.localizedBody(isAr)
                           : (isAr
-                              ? 'لا تلف.. قارن واحجز رحلتك بسهولة'
-                              : 'Compare carriers & book your seat'),
+                                ? 'لا تلف.. قارن واحجز رحلتك بسهولة'
+                                : 'Compare carriers & book your seat'),
                       textAlign: TextAlign.center,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
@@ -399,7 +435,10 @@ class _SplashScreenState extends State<SplashScreen> {
                   const Spacer(),
                   if (app.bootstrapError != null && !_navigated) ...[
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.black.withOpacity(0.32),
                         borderRadius: BorderRadius.circular(18),
@@ -409,7 +448,10 @@ class _SplashScreenState extends State<SplashScreen> {
                           Text(
                             app.bootstrapError!,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(color: Colors.white, fontSize: 13),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                            ),
                           ),
                           const SizedBox(height: 10),
                           Row(
@@ -417,7 +459,10 @@ class _SplashScreenState extends State<SplashScreen> {
                             children: [
                               ElevatedButton.icon(
                                 onPressed: _init,
-                                icon: const Icon(Icons.refresh_rounded, size: 18),
+                                icon: const Icon(
+                                  Icons.refresh_rounded,
+                                  size: 18,
+                                ),
                                 label: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
                               ),
                               const SizedBox(width: 8),
@@ -483,7 +528,8 @@ class _DefaultBrandedBackdrop extends StatelessWidget {
           end: Alignment.bottomCenter,
           colors: [
             bgColor,
-            Color.lerp(bgColor, AppColors.brandBlue, 0.55) ?? AppColors.brandBlue,
+            Color.lerp(bgColor, AppColors.brandBlue, 0.55) ??
+                AppColors.brandBlue,
             const Color(0xFF071B3B),
           ],
         ),
@@ -524,16 +570,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       (
         Icons.event_seat_rounded,
         isAr ? 'اختر مقعدك مباشرة' : 'Pick Your Exact Seat',
-        isAr
-            ? 'خريطة حافلة تفاعلية تُظهر المقاعد المتاحة والمحجوزة فورًا.'
-            : 'Interactive seat maps show real-time availability before booking.',
+        isAr ? 'خريطة حافلة تفاعلية تُظهر المقاعد المتاحة والمحجوزة فورًا.' : 'Interactive seat maps show real-time availability before booking.',
       ),
       (
         Icons.qr_code_2_rounded,
         isAr ? 'تذكرتك الإلكترونية معك دائمًا' : 'Instant E-Tickets with QR',
-        isAr
-            ? 'احصل على تذكرتك برمز QR حقيقي صادر من الخادم فور تأكيد حجزك.'
-            : 'Receive server-issued QR e-tickets the moment your booking is confirmed.',
+        isAr ? 'احصل على تذكرتك برمز QR حقيقي صادر من الخادم فور تأكيد حجزك.' : 'Receive server-issued QR e-tickets the moment your booking is confirmed.',
       ),
     ];
 
@@ -576,17 +618,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         Text(
                           s.$2,
                           textAlign: TextAlign.center,
-                          style: Theme.of(context)
-                              .textTheme
-                              .headlineSmall
+                          style: Theme.of(context).textTheme.headlineSmall
                               ?.copyWith(fontWeight: FontWeight.w800),
                         ),
                         const SizedBox(height: 12),
                         Text(
                           s.$3,
                           textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          style: Theme.of(context).textTheme.bodyLarge
+                              ?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
                               ),
                         ),
                       ],
@@ -672,7 +715,11 @@ class _BlockScaffold extends StatelessWidget {
             children: [
               Icon(icon, size: 64, color: AppColors.brandBlue),
               const SizedBox(height: 16),
-              Text(title, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+              Text(
+                title,
+                style: Theme.of(context).textTheme.titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w800),
+              ),
               const SizedBox(height: 10),
               Text(message, textAlign: TextAlign.center),
               const SizedBox(height: 22),

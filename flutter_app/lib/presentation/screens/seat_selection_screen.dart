@@ -10,11 +10,7 @@ import '../widgets/bus_seat_map.dart';
 import '../widgets/common_states.dart';
 
 class SeatSelectionScreen extends StatelessWidget {
-  const SeatSelectionScreen({
-    super.key,
-    required this.app,
-    required this.flow,
-  });
+  const SeatSelectionScreen({super.key, required this.app, required this.flow});
 
   final AppController app;
   final BookingFlowController flow;
@@ -27,17 +23,21 @@ class SeatSelectionScreen extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final scheme = theme.colorScheme;
 
-    final passengerSeats = map?.seats
-            .where((s) =>
-                s.type != SeatType.aisle &&
-                s.type != SeatType.empty &&
-                s.type != SeatType.driver &&
-                s.type != SeatType.door)
+    final passengerSeats =
+        map?.seats
+            .where(
+              (s) =>
+                  s.type != SeatType.aisle &&
+                  s.type != SeatType.empty &&
+                  s.type != SeatType.driver &&
+                  s.type != SeatType.door,
+            )
             .toList() ??
         const <BusSeat>[];
     final totalCount = passengerSeats.length;
-    final availableCount =
-        passengerSeats.where((s) => s.status == SeatStatus.available).length;
+    final availableCount = passengerSeats
+        .where((s) => s.status == SeatStatus.available)
+        .length;
     final selectedCount = flow.selectedSeats.length;
 
     return Scaffold(
@@ -57,107 +57,111 @@ class SeatSelectionScreen extends StatelessWidget {
       body: flow.seatMapLoading
           ? const SeatMapSkeleton()
           : flow.seatMapError != null
-              ? ErrorStateView(
-                  message: flow.seatMapError!,
-                  retryLabel: isAr ? 'إعادة المحاولة' : 'Retry',
-                  onRetry: () {
-                    final tripId = flow.tripDetail?.summary.id;
-                    if (tripId != null) flow.loadSeatMap(tripId);
-                  },
-                )
-              : map == null || map.seats.isEmpty
-                  ? EmptyStateView(
-                      icon: Icons.event_seat_outlined,
-                      title: isAr ? 'خريطة المقاعد غير متاحة حاليًا' : 'Seat map unavailable',
-                    )
-                  : ListView(
-                      padding: const EdgeInsets.all(16),
+          ? ErrorStateView(
+              message: flow.seatMapError!,
+              retryLabel: isAr ? 'إعادة المحاولة' : 'Retry',
+              onRetry: () {
+                final tripId = flow.tripDetail?.summary.id;
+                if (tripId != null) flow.loadSeatMap(tripId);
+              },
+            )
+          : map == null || map.seats.isEmpty
+          ? EmptyStateView(
+              icon: Icons.event_seat_outlined,
+              title: isAr
+                  ? 'خريطة المقاعد غير متاحة حاليًا'
+                  : 'Seat map unavailable',
+            )
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                // Website-style stats strip (.scs-stats)
+                Row(
+                  children: [
+                    Expanded(
+                      child: _SeatStatCard(
+                        label: isAr ? 'مقاعد الرحلة' : 'Total Seats',
+                        value: '$totalCount',
+                        accentColor: scheme.onSurface,
+                        isDark: isDark,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _SeatStatCard(
+                        label: isAr ? 'المتاح الآن' : 'Available',
+                        value: '$availableCount',
+                        accentColor: AppColors.success,
+                        isDark: isDark,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _SeatStatCard(
+                        label: isAr ? 'المختار' : 'Selected',
+                        value: '$selectedCount',
+                        accentColor: AppColors.brandBlue,
+                        isDark: isDark,
+                      ),
+                    ),
+                  ],
+                ),
+                if (flow.selectedSeats.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  // Selected seat chips bar (.seat-picked)
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? AppColors.darkSurfaceAlt
+                          : AppColors.brandSkyTint,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: AppColors.brandBlue.withOpacity(0.25),
+                      ),
+                    ),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        // Website-style stats strip (.scs-stats)
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _SeatStatCard(
-                                label: isAr ? 'مقاعد الرحلة' : 'Total Seats',
-                                value: '$totalCount',
-                                accentColor: scheme.onSurface,
-                                isDark: isDark,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: _SeatStatCard(
-                                label: isAr ? 'المتاح الآن' : 'Available',
-                                value: '$availableCount',
-                                accentColor: AppColors.success,
-                                isDark: isDark,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: _SeatStatCard(
-                                label: isAr ? 'المختار' : 'Selected',
-                                value: '$selectedCount',
-                                accentColor: AppColors.brandBlue,
-                                isDark: isDark,
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (flow.selectedSeats.isNotEmpty) ...[
-                          const SizedBox(height: 12),
-                          // Selected seat chips bar (.seat-picked)
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: isDark ? AppColors.darkSurfaceAlt : AppColors.brandSkyTint,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: AppColors.brandBlue.withOpacity(0.25),
-                              ),
-                            ),
-                            child: Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  isAr ? 'مقاعدك المختارة:' : 'Selected seats:',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: scheme.onSurface,
-                                  ),
-                                ),
-                                ...flow.selectedSeats.map(
-                                  (seat) => InputChip(
-                                    label: Text(
-                                      seat.seatNumber,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                    backgroundColor: const Color(0xFF22C55E),
-                                    deleteIconColor: Colors.white,
-                                    onDeleted: () => flow.toggleSeat(seat),
-                                    visualDensity: VisualDensity.compact,
-                                  ),
-                                ),
-                              ],
-                            ),
+                        Text(
+                          isAr ? 'مقاعدك المختارة:' : 'Selected seats:',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: scheme.onSurface,
                           ),
-                        ],
-                        const SizedBox(height: 14),
-                        BusSeatMap(
-                          seatMap: map,
-                          selectedSeatIds: flow.selectedSeats.map((s) => s.id).toSet(),
-                          isArabic: isAr,
-                          onToggleSeat: flow.toggleSeat,
-                          settings: app.appSettings,
+                        ),
+                        ...flow.selectedSeats.map(
+                          (seat) => InputChip(
+                            label: Text(
+                              seat.seatNumber,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                            backgroundColor: const Color(0xFF22C55E),
+                            deleteIconColor: Colors.white,
+                            onDeleted: () => flow.toggleSeat(seat),
+                            visualDensity: VisualDensity.compact,
+                          ),
                         ),
                       ],
                     ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                BusSeatMap(
+                  seatMap: map,
+                  selectedSeatIds: flow.selectedSeats.map((s) => s.id).toSet(),
+                  isArabic: isAr,
+                  onToggleSeat: flow.toggleSeat,
+                  settings: app.appSettings,
+                ),
+              ],
+            ),
       bottomNavigationBar: SafeArea(
         child: Container(
           padding: const EdgeInsets.all(16),
@@ -179,7 +183,11 @@ class SeatSelectionScreen extends StatelessWidget {
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     Text(
-                      BookingFormatters.formatPrice(flow.estimatedTotal, flow.currencyCode, isAr),
+                      BookingFormatters.formatPrice(
+                        flow.estimatedTotal,
+                        flow.currencyCode,
+                        isAr,
+                      ),
                       style: TextStyle(
                         color: scheme.secondary,
                         fontWeight: FontWeight.w800,

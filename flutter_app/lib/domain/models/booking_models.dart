@@ -2,7 +2,15 @@ enum SeatStatus { available, reserved, unavailable }
 
 enum SeatType { standard, vip, ladies, accessible, driver, aisle, door, empty }
 
-enum BookingStatus { pending, confirmed, completed, rejected, cancelled, expired, unknown }
+enum BookingStatus {
+  pending,
+  confirmed,
+  completed,
+  rejected,
+  cancelled,
+  expired,
+  unknown,
+}
 
 class BusSeat {
   const BusSeat({
@@ -34,25 +42,32 @@ class BusSeat {
 
   factory BusSeat.fromJson(Map<String, dynamic> json) {
     final isBookedFlag =
-        json['is_booked'] == true || json['is_booked'] == 1 || json['is_booked'] == '1';
+        json['is_booked'] == true ||
+        json['is_booked'] == 1 ||
+        json['is_booked'] == '1';
     final availRaw = json['seat_is_available'] ?? json['is_available'];
     final hasAvailFlag = availRaw != null;
     final availFlag = availRaw == true || availRaw == 1 || availRaw == '1';
 
-    final rawStatus = (json['status'] ??
-            (isBookedFlag
-                ? 'reserved'
-                : (hasAvailFlag
-                    ? (availFlag ? 'available' : 'unavailable')
-                    : 'reserved')))
-        .toString()
-        .toLowerCase();
+    final rawStatus =
+        (json['status'] ??
+                (isBookedFlag
+                    ? 'reserved'
+                    : (hasAvailFlag
+                          ? (availFlag ? 'available' : 'unavailable')
+                          : 'reserved')))
+            .toString()
+            .toLowerCase();
     final status = rawStatus == 'available' || rawStatus == 'free'
         ? SeatStatus.available
-        : (rawStatus == 'unavailable' || rawStatus == 'blocked' || rawStatus == 'disabled'
-            ? SeatStatus.unavailable
-            : SeatStatus.reserved);
-    final rawType = (json['seat_type'] ?? json['type'] ?? 'regular').toString().toLowerCase();
+        : (rawStatus == 'unavailable' ||
+                  rawStatus == 'blocked' ||
+                  rawStatus == 'disabled'
+              ? SeatStatus.unavailable
+              : SeatStatus.reserved);
+    final rawType = (json['seat_type'] ?? json['type'] ?? 'regular')
+        .toString()
+        .toLowerCase();
     final type = switch (rawType) {
       'vip' => SeatType.vip,
       'ladies' || 'female' || 'female_only' => SeatType.ladies,
@@ -64,16 +79,25 @@ class BusSeat {
       _ => SeatType.standard,
     };
     final colCode = (json['column_code'] ?? '').toString().trim().toUpperCase();
-    final parsedCol = int.tryParse((json['col_index'] ?? json['column'] ?? '').toString()) ??
-        (colCode.length == 1 && colCode.codeUnitAt(0) >= 65 && colCode.codeUnitAt(0) <= 90
+    final parsedCol =
+        int.tryParse((json['col_index'] ?? json['column'] ?? '').toString()) ??
+        (colCode.length == 1 &&
+                colCode.codeUnitAt(0) >= 65 &&
+                colCode.codeUnitAt(0) <= 90
             ? colCode.codeUnitAt(0) - 65
             : 0);
-    final code = (json['seat_code'] ?? json['seat_number'] ?? json['label'] ?? json['code'] ?? '')
-        .toString();
-    final rawGender = (json['seat_gender'] ?? json['occupant_gender'] ?? json['gender'] ?? '')
-        .toString()
-        .trim()
-        .toLowerCase();
+    final code =
+        (json['seat_code'] ??
+                json['seat_number'] ??
+                json['label'] ??
+                json['code'] ??
+                '')
+            .toString();
+    final rawGender =
+        (json['seat_gender'] ?? json['occupant_gender'] ?? json['gender'] ?? '')
+            .toString()
+            .trim()
+            .toLowerCase();
     final normalizedGender = switch (rawGender) {
       'male' || 'm' || 'ذكر' => 'male',
       'female' || 'f' || 'أنثى' || 'انثى' => 'female',
@@ -82,13 +106,19 @@ class BusSeat {
     return BusSeat(
       id: (json['id'] ?? json['seat_id'] ?? code).toString(),
       seatNumber: code,
-      row: int.tryParse((json['seat_row'] ?? json['row_index'] ?? json['row'] ?? '0').toString()) ??
+      row:
+          int.tryParse(
+            (json['seat_row'] ?? json['row_index'] ?? json['row'] ?? '0')
+                .toString(),
+          ) ??
           0,
       column: parsedCol,
       status: status,
       type: type,
       occupantGender: normalizedGender,
-      priceAmount: double.tryParse((json['price'] ?? json['price_amount'] ?? '').toString()),
+      priceAmount: double.tryParse(
+        (json['price'] ?? json['price_amount'] ?? '').toString(),
+      ),
     );
   }
 }
@@ -137,19 +167,21 @@ class PassengerFormData {
   bool consentSave;
 
   Map<String, dynamic> toApiJson() => {
-        'seat_id': seatId,
-        'seat_number': seatNumber,
-        'full_name_ar': fullNameAr.trim(),
-        'gender': gender,
-        'phone_country_code': phoneCountryCode.trim(),
-        'phone': phone.trim(),
-        if (passportNumber.trim().isNotEmpty) 'passport_number': passportNumber.trim(),
-        if (birthDate.trim().isNotEmpty) 'birth_date': birthDate.trim(),
-        if (nationalityCode.trim().isNotEmpty) 'nationality_code': nationalityCode.trim(),
-        if (passportImagePath != null && passportImagePath!.isNotEmpty)
-          'passport_image_path': passportImagePath,
-        'consent_save': consentSave,
-      };
+    'seat_id': seatId,
+    'seat_number': seatNumber,
+    'full_name_ar': fullNameAr.trim(),
+    'gender': gender,
+    'phone_country_code': phoneCountryCode.trim(),
+    'phone': phone.trim(),
+    if (passportNumber.trim().isNotEmpty)
+      'passport_number': passportNumber.trim(),
+    if (birthDate.trim().isNotEmpty) 'birth_date': birthDate.trim(),
+    if (nationalityCode.trim().isNotEmpty)
+      'nationality_code': nationalityCode.trim(),
+    if (passportImagePath != null && passportImagePath!.isNotEmpty)
+      'passport_image_path': passportImagePath,
+    'consent_save': consentSave,
+  };
 }
 
 class SavedPassenger {
@@ -198,31 +230,32 @@ class SavedPassenger {
       passportNumberMasked.isNotEmpty ? passportNumberMasked : passportNumber;
 
   factory SavedPassenger.fromJson(Map<String, dynamic> json) => SavedPassenger(
-        id: (json['id'] ?? '').toString(),
-        fullNameAr: (json['full_name_ar'] ?? json['full_name'] ?? '').toString(),
-        gender: (json['gender'] ?? 'male').toString(),
-        phoneCountryCode: (json['phone_country_code'] ?? '+967').toString(),
-        phone: (json['phone'] ?? '').toString(),
-        passportNumber: (json['passport_number'] ?? '').toString(),
-        passportNumberMasked: (json['passport_number_masked'] ?? '').toString(),
-        hasPassportImage: json['has_passport_image'] == true ||
-            json['has_passport_image'] == 1 ||
-            json['has_passport_image'] == '1',
-        nationalityCode: (json['nationality_code'] ?? '').toString(),
-        nationalityName: (json['nationality_name'] ?? '').toString(),
-        birthDate: (json['birth_date'] ?? '').toString(),
-        birthPlace: (json['birth_place'] ?? '').toString(),
-        passportIssueDate: (json['passport_issue_date'] ?? '').toString(),
-        passportIssuePlace: (json['passport_issue_place'] ?? '').toString(),
-        visaTypeId: json['visa_type_id']?.toString(),
-        visaTypeName: (json['visa_type_name'] ?? '').toString(),
-        visaNumber: (json['visa_number'] ?? '').toString(),
-        consentSave: json['consent_save'] == null
-            ? true
-            : (json['consent_save'] == true ||
-                json['consent_save'] == 1 ||
-                json['consent_save'] == '1'),
-      );
+    id: (json['id'] ?? '').toString(),
+    fullNameAr: (json['full_name_ar'] ?? json['full_name'] ?? '').toString(),
+    gender: (json['gender'] ?? 'male').toString(),
+    phoneCountryCode: (json['phone_country_code'] ?? '+967').toString(),
+    phone: (json['phone'] ?? '').toString(),
+    passportNumber: (json['passport_number'] ?? '').toString(),
+    passportNumberMasked: (json['passport_number_masked'] ?? '').toString(),
+    hasPassportImage:
+        json['has_passport_image'] == true ||
+        json['has_passport_image'] == 1 ||
+        json['has_passport_image'] == '1',
+    nationalityCode: (json['nationality_code'] ?? '').toString(),
+    nationalityName: (json['nationality_name'] ?? '').toString(),
+    birthDate: (json['birth_date'] ?? '').toString(),
+    birthPlace: (json['birth_place'] ?? '').toString(),
+    passportIssueDate: (json['passport_issue_date'] ?? '').toString(),
+    passportIssuePlace: (json['passport_issue_place'] ?? '').toString(),
+    visaTypeId: json['visa_type_id']?.toString(),
+    visaTypeName: (json['visa_type_name'] ?? '').toString(),
+    visaNumber: (json['visa_number'] ?? '').toString(),
+    consentSave: json['consent_save'] == null
+        ? true
+        : (json['consent_save'] == true ||
+              json['consent_save'] == 1 ||
+              json['consent_save'] == '1'),
+  );
 }
 
 class PaymentChannelOption {
@@ -331,7 +364,11 @@ class BookingRecord {
     final seats = <String>[];
     if (seatsRaw is List) {
       for (final s in seatsRaw) {
-        seats.add(s is Map ? (s['seat_number'] ?? s['number'] ?? '').toString() : s.toString());
+        seats.add(
+          s is Map
+              ? (s['seat_number'] ?? s['number'] ?? '').toString()
+              : s.toString(),
+        );
       }
     }
     final passengersRaw = json['passengers'];
@@ -339,7 +376,9 @@ class BookingRecord {
     if (passengersRaw is List) {
       for (final p in passengersRaw) {
         if (p is Map) {
-          passengers.add((p['full_name_ar'] ?? p['full_name'] ?? '').toString());
+          passengers.add(
+            (p['full_name_ar'] ?? p['full_name'] ?? '').toString(),
+          );
         } else {
           passengers.add(p.toString());
         }
@@ -354,25 +393,32 @@ class BookingRecord {
         }
       }
     }
-    final rawStatus = (json['status'] ?? json['booking_status'] ?? '').toString();
+    final rawStatus = (json['status'] ?? json['booking_status'] ?? '')
+        .toString();
     return BookingRecord(
       id: (json['id'] ?? '').toString(),
-      bookingNumber: (json['booking_number'] ?? json['reference'] ?? '').toString(),
+      bookingNumber: (json['booking_number'] ?? json['reference'] ?? '')
+          .toString(),
       status: parseStatus(rawStatus),
       statusLabel: (json['status_label_ar'] ?? rawStatus).toString(),
       paymentStatus: (json['payment_status'] ?? '').toString(),
       paymentChannel: (json['payment_channel'] ?? '').toString(),
-      routeSummary: (json['route_summary'] ?? json['route_name'] ?? '').toString(),
-      departureTime: (json['departure_at'] ?? json['travel_date'] ?? '').toString(),
-      carrierName: (json['company_name'] ?? json['carrier_name'] ?? '').toString(),
-      totalAmount: double.tryParse((json['total_amount'] ?? '0').toString()) ?? 0.0,
+      routeSummary: (json['route_summary'] ?? json['route_name'] ?? '')
+          .toString(),
+      departureTime: (json['departure_at'] ?? json['travel_date'] ?? '')
+          .toString(),
+      carrierName: (json['company_name'] ?? json['carrier_name'] ?? '')
+          .toString(),
+      totalAmount:
+          double.tryParse((json['total_amount'] ?? '0').toString()) ?? 0.0,
       currencyCode: (json['currency_code'] ?? 'SAR').toString(),
       seatNumbers: seats.where((e) => e.isNotEmpty).toList(),
       passengerNames: passengers.where((e) => e.isNotEmpty).toList(),
       paymentReceiptUrl: json['receipt_image_path']?.toString(),
       paymentReference: json['reference_number']?.toString(),
       tickets: tickets,
-      reviewSubmitted: json['review_submitted'] == true || json['review_submitted'] == 1,
+      reviewSubmitted:
+          json['review_submitted'] == true || json['review_submitted'] == 1,
       heldUntil: json['held_until']?.toString(),
     );
   }
@@ -406,18 +452,24 @@ class TicketRecord {
   final String bookingNumber;
 
   factory TicketRecord.fromJson(Map<String, dynamic> json) => TicketRecord(
-        id: (json['id'] ?? '').toString(),
-        ticketNumber: (json['ticket_number'] ?? '').toString(),
-        bookingId: (json['booking_id'] ?? '').toString(),
-        qrPayload: (json['qr_token'] ?? json['qr_payload'])?.toString(),
-        passengerName: (json['passenger_name'] ?? json['full_name_ar'] ?? '').toString(),
-        seatNumber: (json['seat_code'] ?? json['seat_number'] ?? '').toString(),
-        routeSummary: (json['route_label'] ?? json['route_summary'] ?? json['route_name'] ?? '').toString(),
-        departureTime: (json['departure_at'] ?? '').toString(),
-        status: (json['ticket_status'] ?? json['status'] ?? 'active').toString(),
-        companyName: (json['company_name'] ?? '').toString(),
-        bookingNumber: (json['booking_number'] ?? '').toString(),
-      );
+    id: (json['id'] ?? '').toString(),
+    ticketNumber: (json['ticket_number'] ?? '').toString(),
+    bookingId: (json['booking_id'] ?? '').toString(),
+    qrPayload: (json['qr_token'] ?? json['qr_payload'])?.toString(),
+    passengerName: (json['passenger_name'] ?? json['full_name_ar'] ?? '')
+        .toString(),
+    seatNumber: (json['seat_code'] ?? json['seat_number'] ?? '').toString(),
+    routeSummary:
+        (json['route_label'] ??
+                json['route_summary'] ??
+                json['route_name'] ??
+                '')
+            .toString(),
+    departureTime: (json['departure_at'] ?? '').toString(),
+    status: (json['ticket_status'] ?? json['status'] ?? 'active').toString(),
+    companyName: (json['company_name'] ?? '').toString(),
+    bookingNumber: (json['booking_number'] ?? '').toString(),
+  );
 }
 
 class HostedPaymentAttempt {
@@ -450,13 +502,16 @@ class FeePolicy {
   final String notes;
 
   factory FeePolicy.fromJson(Map<String, dynamic> json) => FeePolicy(
-        cancellationFeePercent:
-            double.tryParse((json['cancellation_fee_percent'] ?? '0').toString()) ?? 0.0,
-        cancellationFreeHours:
-            int.tryParse((json['cancellation_free_hours'] ?? '24').toString()) ?? 24,
-        changeFeePercent: double.tryParse((json['change_fee_percent'] ?? '0').toString()) ?? 0.0,
-        notes: (json['notes_ar'] ?? json['notes'] ?? '').toString(),
-      );
+    cancellationFeePercent:
+        double.tryParse((json['cancellation_fee_percent'] ?? '0').toString()) ??
+        0.0,
+    cancellationFreeHours:
+        int.tryParse((json['cancellation_free_hours'] ?? '24').toString()) ??
+        24,
+    changeFeePercent:
+        double.tryParse((json['change_fee_percent'] ?? '0').toString()) ?? 0.0,
+    notes: (json['notes_ar'] ?? json['notes'] ?? '').toString(),
+  );
 }
 
 class BookingRequestRecord {
@@ -478,7 +533,8 @@ class BookingRequestRecord {
   final String adminNotes;
   final String createdAt;
 
-  factory BookingRequestRecord.fromJson(Map<String, dynamic> json) => BookingRequestRecord(
+  factory BookingRequestRecord.fromJson(Map<String, dynamic> json) =>
+      BookingRequestRecord(
         id: (json['id'] ?? '').toString(),
         bookingId: (json['booking_id'] ?? '').toString(),
         requestType: (json['request_type'] ?? '').toString(),

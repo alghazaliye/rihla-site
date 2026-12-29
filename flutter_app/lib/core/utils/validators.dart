@@ -15,7 +15,10 @@ class Validators {
 
   /// Normalizes a local or international phone number into E.164 format (default +967),
   /// preventing duplicated dial codes when the user pastes/types the prefix manually.
-  static String normalizeE164Phone(String rawPhone, {String countryCode = '+967'}) {
+  static String normalizeE164Phone(
+    String rawPhone, {
+    String countryCode = '+967',
+  }) {
     final trimmed = rawPhone.trim().replaceAll(RegExp(r'[\s\-\(\)]'), '');
     if (trimmed.isEmpty) return '';
     if (trimmed.startsWith('+')) {
@@ -49,14 +52,16 @@ class Validators {
   /// Maps API error codes from login/registration/OTP/Google/linking flows to clear localized text.
   static String formatAuthErrorMessage(ApiError error, bool isArabic) {
     final code = error.code.toUpperCase();
-    final retryAfter = int.tryParse((error.details['retry_after'] ?? '').toString());
+    final retryAfter = int.tryParse(
+      (error.details['retry_after'] ?? '').toString(),
+    );
     switch (code) {
       case 'METHOD_REGISTRATION_DISABLED':
         return error.message.isNotEmpty
             ? error.message
             : (isArabic
-                ? 'طريقة التسجيل هذه متوقفة حاليًا من إدارة المنصة.'
-                : 'This registration method is currently disabled.');
+                  ? 'طريقة التسجيل هذه متوقفة حاليًا من إدارة المنصة.'
+                  : 'This registration method is currently disabled.');
       case 'GOOGLE_REGISTRATION_DISABLED':
         return isArabic
             ? 'إنشاء حساب جديد عبر Google متوقف حاليًا. يمكنك اختيار طريقة أخرى.'
@@ -93,8 +98,8 @@ class Validators {
         return error.message.isNotEmpty
             ? error.message
             : (isArabic
-                ? 'كلمة المرور لا تطابق متطلبات الأمان المعتمدة.'
-                : 'Password does not meet the security policy.');
+                  ? 'كلمة المرور لا تطابق متطلبات الأمان المعتمدة.'
+                  : 'Password does not meet the security policy.');
       case 'OTP_DISABLED':
         return isArabic
             ? 'خدمة التحقق عبر OTP غير مفعلة حاليًا.'
@@ -223,7 +228,12 @@ class Validators {
     }
   }
 
-  static String? validateRequired(String value, bool isArabic, String labelAr, String labelEn) {
+  static String? validateRequired(
+    String value,
+    bool isArabic,
+    String labelAr,
+    String labelEn,
+  ) {
     if (value.trim().isEmpty) {
       return isArabic ? 'حقل $labelAr مطلوب.' : '$labelEn is required.';
     }
@@ -245,7 +255,9 @@ class Validators {
     }
     if (code == 'numeric') {
       if (!RegExp(r'^\d+$').hasMatch(value)) {
-        return isArabic ? 'يجب أن تتكون كلمة المرور من أرقام فقط.' : 'Password must contain digits only.';
+        return isArabic
+            ? 'يجب أن تتكون كلمة المرور من أرقام فقط.'
+            : 'Password must contain digits only.';
       }
       if (minLength > 0 && value.length < minLength) {
         return isArabic
@@ -269,7 +281,8 @@ class Validators {
             : 'Password must include letters and numbers.';
       }
     } else if (code == 'complex') {
-      final ok = RegExp(r'[a-z]').hasMatch(value) &&
+      final ok =
+          RegExp(r'[a-z]').hasMatch(value) &&
           RegExp(r'[A-Z]').hasMatch(value) &&
           RegExp(r'\d').hasMatch(value) &&
           RegExp(r'[^A-Za-z\d]').hasMatch(value);

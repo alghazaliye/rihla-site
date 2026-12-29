@@ -92,11 +92,7 @@ class AppColors {
   static const LinearGradient lightScaffoldGradient = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
-    colors: [
-      Color(0xFFF7FAFF),
-      Color(0xFFF1F7FF),
-      Color(0xFFEAF3FD),
-    ],
+    colors: [Color(0xFFF7FAFF), Color(0xFFF1F7FF), Color(0xFFEAF3FD)],
   );
 
   static const LinearGradient heroGradient = LinearGradient(

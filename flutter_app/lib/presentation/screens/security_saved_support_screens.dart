@@ -79,14 +79,12 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
 
     final isPhone = field == 'phone';
     final formKey = GlobalKey<FormState>();
-    final ctrl = TextEditingController(
-      text: isPhone ? user.phone : user.email,
-    );
+    final ctrl = TextEditingController(text: isPhone ? user.phone : user.email);
     var dialCode = _phoneCountries.any((c) => c.code == user.phoneCountryCode)
         ? user.phoneCountryCode
         : (_phoneCountries.any((c) => c.code == '+967')
-            ? '+967'
-            : _phoneCountries.first.code);
+              ? '+967'
+              : _phoneCountries.first.code);
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -94,8 +92,12 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
         builder: (ctx, setDialogState) => AlertDialog(
           title: Text(
             isPhone
-                ? (isAr ? 'توثيق أو تغيير رقم الهاتف' : 'Verify or Change Phone')
-                : (isAr ? 'توثيق أو تغيير البريد الإلكتروني' : 'Verify or Change Email'),
+                ? (isAr
+                      ? 'توثيق أو تغيير رقم الهاتف'
+                      : 'Verify or Change Phone')
+                : (isAr
+                      ? 'توثيق أو تغيير البريد الإلكتروني'
+                      : 'Verify or Change Email'),
           ),
           content: Form(
             key: formKey,
@@ -106,11 +108,11 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                 Text(
                   isPhone
                       ? (isAr
-                          ? 'سنرسل رمز تحقق إلى الرقم الجديد لتأكيد ملكيته.'
-                          : 'We will send a verification code to confirm this phone number.')
+                            ? 'سنرسل رمز تحقق إلى الرقم الجديد لتأكيد ملكيته.'
+                            : 'We will send a verification code to confirm this phone number.')
                       : (isAr
-                          ? 'سنرسل رمز تحقق إلى البريد الإلكتروني لتأكيد ملكيته.'
-                          : 'We will send a verification code to confirm this email address.'),
+                            ? 'سنرسل رمز تحقق إلى البريد الإلكتروني لتأكيد ملكيته.'
+                            : 'We will send a verification code to confirm this email address.'),
                   style: TextStyle(
                     fontSize: 13,
                     color: Theme.of(ctx).colorScheme.onSurfaceVariant,
@@ -123,11 +125,14 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                     controller: ctrl,
                     countries: _phoneCountries,
                     selectedCode: dialCode,
-                    onCodeChanged: (code) => setDialogState(() => dialCode = code),
+                    onCodeChanged: (code) =>
+                        setDialogState(() => dialCode = code),
                     isArabic: isAr,
                     validator: (v) => Validators.isValidPhone(v ?? '')
                         ? null
-                        : (isAr ? 'أدخل رقم هاتف صحيحًا.' : 'Enter a valid phone number.'),
+                        : (isAr
+                              ? 'أدخل رقم هاتف صحيحًا.'
+                              : 'Enter a valid phone number.'),
                   )
                 else
                   TextFormField(
@@ -141,7 +146,9 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                     ),
                     validator: (v) => Validators.isValidEmail(v ?? '')
                         ? null
-                        : (isAr ? 'أدخل بريدًا إلكترونيًا صحيحًا.' : 'Enter a valid email address.'),
+                        : (isAr
+                              ? 'أدخل بريدًا إلكترونيًا صحيحًا.'
+                              : 'Enter a valid email address.'),
                   ),
               ],
             ),
@@ -196,17 +203,17 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
           await _load();
         }
       },
-      onFailure: (e) => _showSnack(
-        Validators.formatAuthErrorMessage(e, isAr),
-        isError: true,
-      ),
+      onFailure: (e) =>
+          _showSnack(Validators.formatAuthErrorMessage(e, isAr), isError: true),
     );
   }
 
   Future<void> _linkGoogle() async {
     final isAr = widget.app.isArabic;
     final config = _googleStatus?.settings;
-    if (config == null || !config.enabled || config.webClientId.trim().isEmpty) {
+    if (config == null ||
+        !config.enabled ||
+        config.webClientId.trim().isEmpty) {
       _showSnack(
         isAr
             ? 'تسجيل الدخول عبر Google غير مفعّل حاليًا.'
@@ -240,14 +247,14 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
     res.fold(
       onSuccess: (_) async {
         _showSnack(
-          isAr ? 'تم ربط حساب Google بنجاح.' : 'Google account linked successfully.',
+          isAr
+              ? 'تم ربط حساب Google بنجاح.'
+              : 'Google account linked successfully.',
         );
         await _load();
       },
-      onFailure: (e) => _showSnack(
-        Validators.formatAuthErrorMessage(e, isAr),
-        isError: true,
-      ),
+      onFailure: (e) =>
+          _showSnack(Validators.formatAuthErrorMessage(e, isAr), isError: true),
     );
   }
 
@@ -290,10 +297,8 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
         );
         await _load();
       },
-      onFailure: (e) => _showSnack(
-        Validators.formatAuthErrorMessage(e, isAr),
-        isError: true,
-      ),
+      onFailure: (e) =>
+          _showSnack(Validators.formatAuthErrorMessage(e, isAr), isError: true),
     );
   }
 
@@ -302,7 +307,8 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
     final isAr = widget.app.isArabic;
     final user = widget.app.currentUser;
     final googleStatus = _googleStatus;
-    final canShowGoogleCard = googleStatus != null &&
+    final canShowGoogleCard =
+        googleStatus != null &&
         (googleStatus.linked ||
             (googleStatus.settings.enabled &&
                 googleStatus.settings.showApp &&
@@ -312,12 +318,14 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
     final hasPhone = user != null && user.phone.trim().isNotEmpty;
     final phoneDisplay = hasPhone
         ? (user.phone.trim().startsWith('+')
-            ? user.phone.trim()
-            : '${user.phoneCountryCode} ${user.phone.trim()}')
+              ? user.phone.trim()
+              : '${user.phoneCountryCode} ${user.phone.trim()}')
         : (isAr ? 'لم يُضف رقم هاتف بعد' : 'No phone number added');
 
     return Scaffold(
-      appBar: AppBar(title: Text(isAr ? 'الأمان والجلسات' : 'Security & Devices')),
+      appBar: AppBar(
+        title: Text(isAr ? 'الأمان والجلسات' : 'Security & Devices'),
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
@@ -326,7 +334,10 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                 if (user != null) ...[
                   Text(
                     isAr ? 'توثيق الحساب' : 'Account Verification',
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Card(
@@ -337,20 +348,30 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                             user.emailVerified
                                 ? Icons.verified_rounded
                                 : Icons.mail_outline_rounded,
-                            color: user.emailVerified ? AppColors.success : AppColors.warning,
+                            color: user.emailVerified
+                                ? AppColors.success
+                                : AppColors.warning,
                           ),
                           title: Text(
                             hasEmail
                                 ? user.email
-                                : (isAr ? 'لم يُضف بريد إلكتروني بعد' : 'No email added'),
+                                : (isAr
+                                      ? 'لم يُضف بريد إلكتروني بعد'
+                                      : 'No email added'),
                             textDirection: hasEmail ? TextDirection.ltr : null,
                           ),
                           subtitle: Text(
                             user.emailVerified
-                                ? (isAr ? 'البريد الإلكتروني موثق' : 'Email verified')
+                                ? (isAr
+                                      ? 'البريد الإلكتروني موثق'
+                                      : 'Email verified')
                                 : (hasEmail
-                                    ? (isAr ? 'البريد الإلكتروني غير موثق' : 'Email not verified')
-                                    : (isAr ? 'أضف بريدًا ووثّقه برمز OTP' : 'Add & verify email via OTP')),
+                                      ? (isAr
+                                            ? 'البريد الإلكتروني غير موثق'
+                                            : 'Email not verified')
+                                      : (isAr
+                                            ? 'أضف بريدًا ووثّقه برمز OTP'
+                                            : 'Add & verify email via OTP')),
                           ),
                           trailing: Wrap(
                             spacing: 6,
@@ -362,7 +383,9 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                                   color: AppColors.success,
                                 ),
                               TextButton(
-                                key: const ValueKey('security_verify_email_button'),
+                                key: const ValueKey(
+                                  'security_verify_email_button',
+                                ),
                                 onPressed: _verificationBusy
                                     ? null
                                     : () => _openVerificationDialog('email'),
@@ -370,8 +393,8 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                                   user.emailVerified
                                       ? (isAr ? 'تغيير' : 'Change')
                                       : (hasEmail
-                                          ? (isAr ? 'توثيق' : 'Verify')
-                                          : (isAr ? 'إضافة' : 'Add')),
+                                            ? (isAr ? 'توثيق' : 'Verify')
+                                            : (isAr ? 'إضافة' : 'Add')),
                                 ),
                               ),
                             ],
@@ -383,7 +406,9 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                             user.phoneVerified
                                 ? Icons.verified_rounded
                                 : Icons.phone_android_rounded,
-                            color: user.phoneVerified ? AppColors.success : AppColors.warning,
+                            color: user.phoneVerified
+                                ? AppColors.success
+                                : AppColors.warning,
                           ),
                           title: Text(
                             phoneDisplay,
@@ -393,8 +418,12 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                             user.phoneVerified
                                 ? (isAr ? 'رقم الهاتف موثق' : 'Phone verified')
                                 : (hasPhone
-                                    ? (isAr ? 'رقم الهاتف غير موثق' : 'Phone not verified')
-                                    : (isAr ? 'أضف رقم هاتف ووثّقه برمز OTP' : 'Add & verify phone via OTP')),
+                                      ? (isAr
+                                            ? 'رقم الهاتف غير موثق'
+                                            : 'Phone not verified')
+                                      : (isAr
+                                            ? 'أضف رقم هاتف ووثّقه برمز OTP'
+                                            : 'Add & verify phone via OTP')),
                           ),
                           trailing: Wrap(
                             spacing: 6,
@@ -406,7 +435,9 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                                   color: AppColors.success,
                                 ),
                               TextButton(
-                                key: const ValueKey('security_verify_phone_button'),
+                                key: const ValueKey(
+                                  'security_verify_phone_button',
+                                ),
                                 onPressed: _verificationBusy
                                     ? null
                                     : () => _openVerificationDialog('phone'),
@@ -414,8 +445,8 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                                   user.phoneVerified
                                       ? (isAr ? 'تغيير' : 'Change')
                                       : (hasPhone
-                                          ? (isAr ? 'توثيق' : 'Verify')
-                                          : (isAr ? 'إضافة' : 'Add')),
+                                            ? (isAr ? 'توثيق' : 'Verify')
+                                            : (isAr ? 'إضافة' : 'Add')),
                                 ),
                               ),
                             ],
@@ -429,7 +460,10 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                 if (canShowGoogleCard) ...[
                   Text(
                     isAr ? 'ربط حساب Google' : 'Google Account Linking',
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Card(
@@ -465,18 +499,27 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                                   children: [
                                     Text(
                                       googleStatus.linked
-                                          ? (isAr ? 'حساب Google مرتبط' : 'Google account linked')
-                                          : (isAr ? 'غير مرتبط بحساب Google' : 'Not linked to Google'),
-                                      style: const TextStyle(fontWeight: FontWeight.w700),
+                                          ? (isAr
+                                                ? 'حساب Google مرتبط'
+                                                : 'Google account linked')
+                                          : (isAr
+                                                ? 'غير مرتبط بحساب Google'
+                                                : 'Not linked to Google'),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
                                     if (googleStatus.linked &&
-                                        (googleStatus.email?.isNotEmpty ?? false))
+                                        (googleStatus.email?.isNotEmpty ??
+                                            false))
                                       Text(
                                         googleStatus.email!,
                                         textDirection: TextDirection.ltr,
                                         style: TextStyle(
                                           fontSize: 12.5,
-                                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurfaceVariant,
                                         ),
                                       ),
                                   ],
@@ -495,23 +538,34 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                           const SizedBox(height: 12),
                           if (googleStatus.linked)
                             OutlinedButton.icon(
-                              key: const ValueKey('security_unlink_google_button'),
+                              key: const ValueKey(
+                                'security_unlink_google_button',
+                              ),
                               onPressed: _googleBusy ? null : _unlinkGoogle,
                               icon: _googleBusy
                                   ? const SizedBox(
                                       width: 16,
                                       height: 16,
-                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
                                     )
-                                  : const Icon(Icons.link_off_rounded, color: AppColors.error),
+                                  : const Icon(
+                                      Icons.link_off_rounded,
+                                      color: AppColors.error,
+                                    ),
                               label: Text(
-                                isAr ? 'فك ربط حساب Google' : 'Unlink Google Account',
+                                isAr
+                                    ? 'فك ربط حساب Google'
+                                    : 'Unlink Google Account',
                                 style: const TextStyle(color: AppColors.error),
                               ),
                             )
                           else
                             GoogleContinueButton(
-                              key: const ValueKey('security_link_google_button'),
+                              key: const ValueKey(
+                                'security_link_google_button',
+                              ),
                               label: isAr
                                   ? 'ربط حساب Google'
                                   : 'Link Google Account',
@@ -526,7 +580,10 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                 ],
                 Text(
                   isAr ? 'الجلسات النشطة' : 'Active Sessions',
-                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 ..._sessions.map(
@@ -534,8 +591,12 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                     margin: const EdgeInsets.only(bottom: 8),
                     child: ListTile(
                       leading: Icon(
-                        s.isCurrent ? Icons.verified_user_rounded : Icons.devices_rounded,
-                        color: s.isCurrent ? AppColors.success : AppColors.brandBlue,
+                        s.isCurrent
+                            ? Icons.verified_user_rounded
+                            : Icons.devices_rounded,
+                        color: s.isCurrent
+                            ? AppColors.success
+                            : AppColors.brandBlue,
                       ),
                       title: Text(s.deviceName),
                       subtitle: Text('${s.ipAddress} • ${s.lastActiveAt}'),
@@ -543,7 +604,10 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                           ? null
                           : IconButton(
                               tooltip: isAr ? 'إنهاء الجلسة' : 'Revoke session',
-                              icon: const Icon(Icons.logout_rounded, color: AppColors.error),
+                              icon: const Icon(
+                                Icons.logout_rounded,
+                                color: AppColors.error,
+                              ),
                               onPressed: () async {
                                 await widget.app.repository.revokeSession(s.id);
                                 await _load();
@@ -558,7 +622,11 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                     await widget.app.repository.revokeOtherSessions();
                     await _load();
                   },
-                  child: Text(isAr ? 'إنهاء جميع الجلسات الأخرى' : 'Sign out other sessions'),
+                  child: Text(
+                    isAr
+                        ? 'إنهاء جميع الجلسات الأخرى'
+                        : 'Sign out other sessions',
+                  ),
                 ),
                 const SizedBox(height: 20),
                 Row(
@@ -566,7 +634,10 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                   children: [
                     Text(
                       isAr ? 'الأجهزة الموثوقة' : 'Trusted Devices',
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                      ),
                     ),
                     TextButton.icon(
                       onPressed: () async {
@@ -581,8 +652,10 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                 const SizedBox(height: 8),
                 Builder(
                   builder: (_) {
-                    final status = _deviceStatus ?? widget.app.currentDeviceStatus;
-                    final policy = status?.policy ?? widget.app.trustedDevicePolicy;
+                    final status =
+                        _deviceStatus ?? widget.app.currentDeviceStatus;
+                    final policy =
+                        status?.policy ?? widget.app.trustedDevicePolicy;
                     return Card(
                       margin: const EdgeInsets.only(bottom: 10),
                       child: Padding(
@@ -596,25 +669,31 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                                   status?.trusted == true
                                       ? Icons.verified_user_rounded
                                       : (status?.blocked == true
-                                          ? Icons.block_rounded
-                                          : Icons.phonelink_lock_outlined),
+                                            ? Icons.block_rounded
+                                            : Icons.phonelink_lock_outlined),
                                   color: status?.blocked == true
                                       ? AppColors.error
                                       : (status?.trusted == true
-                                          ? AppColors.success
-                                          : AppColors.warning),
+                                            ? AppColors.success
+                                            : AppColors.warning),
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: Text(
                                     status?.blocked == true
-                                        ? (isAr ? 'هذا الجهاز محظور' : 'This device is blocked')
+                                        ? (isAr
+                                              ? 'هذا الجهاز محظور'
+                                              : 'This device is blocked')
                                         : (status?.trusted == true
-                                            ? (isAr ? 'هذا الجهاز موثوق' : 'This device is trusted')
-                                            : (isAr
-                                                ? 'هذا الجهاز غير موثوق بعد'
-                                                : 'This device is not trusted yet')),
-                                    style: const TextStyle(fontWeight: FontWeight.w700),
+                                              ? (isAr
+                                                    ? 'هذا الجهاز موثوق'
+                                                    : 'This device is trusted')
+                                              : (isAr
+                                                    ? 'هذا الجهاز غير موثوق بعد'
+                                                    : 'This device is not trusted yet')),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
                                 if (status?.requiresOtp == true)
@@ -633,7 +712,9 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                                     : 'Trust expires: ${status.trustExpiresAt}',
                                 style: TextStyle(
                                   fontSize: 12.5,
-                                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
                                 ),
                               ),
                             ],
@@ -644,7 +725,9 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                                   : 'Trust duration: ${policy.trustDays} days • OTP for new devices: ${policy.requireOtpNewDevice ? 'On' : 'Off'}',
                               style: TextStyle(
                                 fontSize: 12,
-                                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
                               ),
                             ),
                           ],
@@ -668,7 +751,10 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                               },
                               child: Text(isAr ? 'إلغاء الثقة' : 'Untrust'),
                             )
-                          : StatusBadge(label: isAr ? 'غير موثوق' : 'Untrusted', color: AppColors.warning),
+                          : StatusBadge(
+                              label: isAr ? 'غير موثوق' : 'Untrusted',
+                              color: AppColors.warning,
+                            ),
                     ),
                   ),
                 ),
@@ -676,10 +762,15 @@ class _CustomerSecurityScreenState extends State<CustomerSecurityScreen> {
                   const SizedBox(height: 20),
                   Text(
                     isAr ? 'سجل نشاط الحساب' : 'Account Activity',
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                    ),
                   ),
                   const SizedBox(height: 8),
-                  ..._activity.take(15).map(
+                  ..._activity
+                      .take(15)
+                      .map(
                         (a) => Card(
                           margin: const EdgeInsets.only(bottom: 6),
                           child: ListTile(
@@ -726,7 +817,10 @@ class _SavedPassengersScreenState extends State<SavedPassengersScreen> {
 
   Future<void> _uploadPassportFor(SavedPassenger passenger) async {
     final isAr = widget.app.isArabic;
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85);
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+    );
     if (picked == null || !mounted) return;
     final res = await widget.app.repository.uploadPassportDocument(
       filePath: picked.path,
@@ -738,8 +832,11 @@ class _SavedPassengersScreenState extends State<SavedPassengersScreen> {
       SnackBar(
         content: Text(
           res.isSuccess
-              ? (isAr ? 'تم رفع صورة الجواز بنجاح.' : 'Passport image uploaded.')
-              : (res.error?.message ?? (isAr ? 'تعذر رفع الصورة.' : 'Upload failed.')),
+              ? (isAr
+                    ? 'تم رفع صورة الجواز بنجاح.'
+                    : 'Passport image uploaded.')
+              : (res.error?.message ??
+                    (isAr ? 'تعذر رفع الصورة.' : 'Upload failed.')),
         ),
         backgroundColor: res.isFailure ? AppColors.error : null,
       ),
@@ -774,36 +871,62 @@ class _SavedPassengersScreenState extends State<SavedPassengersScreen> {
                 existing == null
                     ? (isAr ? 'إضافة مسافر جديد' : 'Add Passenger')
                     : (isAr ? 'تعديل بيانات المسافر' : 'Edit Passenger'),
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 17,
+                ),
               ),
               const SizedBox(height: 12),
-              TextField(controller: nameCtrl, decoration: InputDecoration(labelText: isAr ? 'الاسم الكامل' : 'Full Name')),
+              TextField(
+                controller: nameCtrl,
+                decoration: InputDecoration(
+                  labelText: isAr ? 'الاسم الكامل' : 'Full Name',
+                ),
+              ),
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
                 value: gender,
-                decoration: InputDecoration(labelText: isAr ? 'الجنس' : 'Gender'),
+                decoration: InputDecoration(
+                  labelText: isAr ? 'الجنس' : 'Gender',
+                ),
                 items: [
-                  DropdownMenuItem(value: 'male', child: Text(isAr ? 'ذكر' : 'Male')),
-                  DropdownMenuItem(value: 'female', child: Text(isAr ? 'أنثى' : 'Female')),
+                  DropdownMenuItem(
+                    value: 'male',
+                    child: Text(isAr ? 'ذكر' : 'Male'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'female',
+                    child: Text(isAr ? 'أنثى' : 'Female'),
+                  ),
                 ],
                 onChanged: (v) {
                   if (v != null) setSheetState(() => gender = v);
                 },
               ),
               const SizedBox(height: 10),
-              TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: isAr ? 'رقم الهاتف' : 'Phone')),
+              TextField(
+                controller: phoneCtrl,
+                keyboardType: TextInputType.phone,
+                decoration: InputDecoration(
+                  labelText: isAr ? 'رقم الهاتف' : 'Phone',
+                ),
+              ),
               const SizedBox(height: 10),
               TextField(
                 controller: passportCtrl,
                 decoration: InputDecoration(
-                  labelText: isAr ? 'رقم الجواز (اختياري)' : 'Passport (optional)',
-                  hintText: existing != null && existing.displayPassport.isNotEmpty
+                  labelText: isAr
+                      ? 'رقم الجواز (اختياري)'
+                      : 'Passport (optional)',
+                  hintText:
+                      existing != null && existing.displayPassport.isNotEmpty
                       ? existing.displayPassport
                       : null,
-                  helperText: existing != null && existing.displayPassport.isNotEmpty
+                  helperText:
+                      existing != null && existing.displayPassport.isNotEmpty
                       ? (isAr
-                          ? 'اتركه فارغًا للإبقاء على الرقم المحفوظ.'
-                          : 'Leave empty to keep the saved passport.')
+                            ? 'اتركه فارغًا للإبقاء على الرقم المحفوظ.'
+                            : 'Leave empty to keep the saved passport.')
                       : null,
                 ),
               ),
@@ -843,7 +966,9 @@ class _SavedPassengersScreenState extends State<SavedPassengersScreen> {
   Widget build(BuildContext context) {
     final isAr = widget.app.isArabic;
     return Scaffold(
-      appBar: AppBar(title: Text(isAr ? 'المسافرون المحفوظون' : 'Saved Passengers')),
+      appBar: AppBar(
+        title: Text(isAr ? 'المسافرون المحفوظون' : 'Saved Passengers'),
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openEditor(),
         icon: const Icon(Icons.person_add_alt_1_rounded),
@@ -852,81 +977,103 @@ class _SavedPassengersScreenState extends State<SavedPassengersScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _items.isEmpty
-              ? EmptyStateView(
-                  icon: Icons.groups_outlined,
-                  title: isAr ? 'لا يوجد مسافرون محفوظون بعد' : 'No saved passengers yet',
-                  actionLabel: isAr ? 'إضافة مسافر' : 'Add Passenger',
-                  onAction: () => _openEditor(),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
-                  itemCount: _items.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 10),
-                  itemBuilder: (_, i) {
-                    final p = _items[i];
-                    return Card(
-                      child: ListTile(
-                        leading: const Icon(Icons.person_outline_rounded),
-                        title: Text(p.fullNameAr, style: const TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text('${p.phoneCountryCode} ${p.phone}'),
-                            if (p.displayPassport.isNotEmpty || p.hasPassportImage)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Wrap(
-                                  spacing: 6,
-                                  runSpacing: 4,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    if (p.displayPassport.isNotEmpty)
-                                      Text(
-                                        p.displayPassport,
-                                        textDirection: TextDirection.ltr,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                        ),
-                                      ),
-                                    if (p.hasPassportImage)
-                                      StatusBadge(
-                                        label: isAr ? 'صورة جواز' : 'Passport photo',
-                                        color: AppColors.success,
-                                      ),
-                                  ],
-                                ),
-                              ),
-                          ],
+          ? EmptyStateView(
+              icon: Icons.groups_outlined,
+              title: isAr
+                  ? 'لا يوجد مسافرون محفوظون بعد'
+                  : 'No saved passengers yet',
+              actionLabel: isAr ? 'إضافة مسافر' : 'Add Passenger',
+              onAction: () => _openEditor(),
+            )
+          : ListView.separated(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
+              itemCount: _items.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (_, i) {
+                final p = _items[i];
+                return Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.person_outline_rounded),
+                    title: Text(
+                      p.fullNameAr,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('${p.phoneCountryCode} ${p.phone}'),
+                        if (p.displayPassport.isNotEmpty || p.hasPassportImage)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (p.displayPassport.isNotEmpty)
+                                  Text(
+                                    p.displayPassport,
+                                    textDirection: TextDirection.ltr,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                    ),
+                                  ),
+                                if (p.hasPassportImage)
+                                  StatusBadge(
+                                    label: isAr
+                                        ? 'صورة جواز'
+                                        : 'Passport photo',
+                                    color: AppColors.success,
+                                  ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: isAr
+                              ? 'رفع صورة الجواز'
+                              : 'Upload passport photo',
+                          icon: const Icon(
+                            Icons.upload_file_outlined,
+                            color: AppColors.brandTurquoise,
+                          ),
+                          onPressed: () => _uploadPassportFor(p),
                         ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: isAr ? 'رفع صورة الجواز' : 'Upload passport photo',
-                              icon: const Icon(Icons.upload_file_outlined, color: AppColors.brandTurquoise),
-                              onPressed: () => _uploadPassportFor(p),
-                            ),
-                            IconButton(
-                              tooltip: isAr ? 'تعديل' : 'Edit',
-                              icon: const Icon(Icons.edit_outlined, color: AppColors.brandBlue),
-                              onPressed: () => _openEditor(p),
-                            ),
-                            IconButton(
-                              tooltip: isAr ? 'حذف' : 'Delete',
-                              icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error),
-                              onPressed: () async {
-                                await widget.app.repository.deleteSavedPassenger(p.id);
-                                await _load();
-                              },
-                            ),
-                          ],
+                        IconButton(
+                          tooltip: isAr ? 'تعديل' : 'Edit',
+                          icon: const Icon(
+                            Icons.edit_outlined,
+                            color: AppColors.brandBlue,
+                          ),
+                          onPressed: () => _openEditor(p),
                         ),
-                      ),
-                    );
-                  },
-                ),
+                        IconButton(
+                          tooltip: isAr ? 'حذف' : 'Delete',
+                          icon: const Icon(
+                            Icons.delete_outline_rounded,
+                            color: AppColors.error,
+                          ),
+                          onPressed: () async {
+                            await widget.app.repository.deleteSavedPassenger(
+                              p.id,
+                            );
+                            await _load();
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
     );
   }
 }
@@ -977,7 +1124,11 @@ class _SupportHelpScreenState extends State<SupportHelpScreen> {
     final trimmed = url?.trim() ?? '';
     if (trimmed.isEmpty) return;
     final uri = Uri.tryParse(trimmed);
-    if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http' || uri.scheme == 'mailto' || uri.scheme == 'tel')) {
+    if (uri != null &&
+        (uri.scheme == 'https' ||
+            uri.scheme == 'http' ||
+            uri.scheme == 'mailto' ||
+            uri.scheme == 'tel')) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
   }
@@ -986,14 +1137,19 @@ class _SupportHelpScreenState extends State<SupportHelpScreen> {
   Widget build(BuildContext context) {
     final isAr = widget.app.isArabic;
     final cfg = widget.app.appSettings;
-    final showSupport = cfg.showSupportContact &&
-        (cfg.supportEmail.trim().isNotEmpty || cfg.supportPhone.trim().isNotEmpty);
-    final hasLinks = (cfg.privacyUrl?.trim().isNotEmpty ?? false) ||
+    final showSupport =
+        cfg.showSupportContact &&
+        (cfg.supportEmail.trim().isNotEmpty ||
+            cfg.supportPhone.trim().isNotEmpty);
+    final hasLinks =
+        (cfg.privacyUrl?.trim().isNotEmpty ?? false) ||
         (cfg.termsUrl?.trim().isNotEmpty ?? false) ||
         (cfg.playStoreUrl?.trim().isNotEmpty ?? false);
 
     return Scaffold(
-      appBar: AppBar(title: Text(isAr ? 'الدعم والأسئلة الشائعة' : 'Support & FAQ')),
+      appBar: AppBar(
+        title: Text(isAr ? 'الدعم والأسئلة الشائعة' : 'Support & FAQ'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -1009,19 +1165,34 @@ class _SupportHelpScreenState extends State<SupportHelpScreen> {
                 children: [
                   if (cfg.supportPhone.trim().isNotEmpty)
                     ListTile(
-                      leading: const Icon(Icons.phone_outlined, color: AppColors.brandBlue),
+                      leading: const Icon(
+                        Icons.phone_outlined,
+                        color: AppColors.brandBlue,
+                      ),
                       title: Text(isAr ? 'هاتف الدعم' : 'Support Phone'),
-                      subtitle: Text(cfg.supportPhone.trim(), textDirection: TextDirection.ltr),
-                      onTap: () => _openExternal('tel:${cfg.supportPhone.trim()}'),
+                      subtitle: Text(
+                        cfg.supportPhone.trim(),
+                        textDirection: TextDirection.ltr,
+                      ),
+                      onTap: () =>
+                          _openExternal('tel:${cfg.supportPhone.trim()}'),
                     ),
-                  if (cfg.supportPhone.trim().isNotEmpty && cfg.supportEmail.trim().isNotEmpty)
+                  if (cfg.supportPhone.trim().isNotEmpty &&
+                      cfg.supportEmail.trim().isNotEmpty)
                     const Divider(height: 1),
                   if (cfg.supportEmail.trim().isNotEmpty)
                     ListTile(
-                      leading: const Icon(Icons.mail_outline_rounded, color: AppColors.brandBlue),
+                      leading: const Icon(
+                        Icons.mail_outline_rounded,
+                        color: AppColors.brandBlue,
+                      ),
                       title: Text(isAr ? 'بريد الدعم' : 'Support Email'),
-                      subtitle: Text(cfg.supportEmail.trim(), textDirection: TextDirection.ltr),
-                      onTap: () => _openExternal('mailto:${cfg.supportEmail.trim()}'),
+                      subtitle: Text(
+                        cfg.supportEmail.trim(),
+                        textDirection: TextDirection.ltr,
+                      ),
+                      onTap: () =>
+                          _openExternal('mailto:${cfg.supportEmail.trim()}'),
                     ),
                 ],
               ),
@@ -1039,22 +1210,37 @@ class _SupportHelpScreenState extends State<SupportHelpScreen> {
                 children: [
                   if (cfg.privacyUrl?.trim().isNotEmpty ?? false)
                     ListTile(
-                      leading: const Icon(Icons.privacy_tip_outlined, color: AppColors.brandTurquoise),
+                      leading: const Icon(
+                        Icons.privacy_tip_outlined,
+                        color: AppColors.brandTurquoise,
+                      ),
                       title: Text(isAr ? 'سياسة الخصوصية' : 'Privacy Policy'),
                       trailing: const Icon(Icons.open_in_new_rounded, size: 18),
                       onTap: () => _openExternal(cfg.privacyUrl),
                     ),
                   if (cfg.termsUrl?.trim().isNotEmpty ?? false)
                     ListTile(
-                      leading: const Icon(Icons.description_outlined, color: AppColors.brandTurquoise),
-                      title: Text(isAr ? 'الشروط والأحكام' : 'Terms & Conditions'),
+                      leading: const Icon(
+                        Icons.description_outlined,
+                        color: AppColors.brandTurquoise,
+                      ),
+                      title: Text(
+                        isAr ? 'الشروط والأحكام' : 'Terms & Conditions',
+                      ),
                       trailing: const Icon(Icons.open_in_new_rounded, size: 18),
                       onTap: () => _openExternal(cfg.termsUrl),
                     ),
                   if (cfg.playStoreUrl?.trim().isNotEmpty ?? false)
                     ListTile(
-                      leading: const Icon(Icons.shop_outlined, color: AppColors.brandTurquoise),
-                      title: Text(isAr ? 'تقييم التطبيق على Google Play' : 'Rate on Google Play'),
+                      leading: const Icon(
+                        Icons.shop_outlined,
+                        color: AppColors.brandTurquoise,
+                      ),
+                      title: Text(
+                        isAr
+                            ? 'تقييم التطبيق على Google Play'
+                            : 'Rate on Google Play',
+                      ),
                       trailing: const Icon(Icons.open_in_new_rounded, size: 18),
                       onTap: () => _openExternal(cfg.playStoreUrl),
                     ),
@@ -1072,12 +1258,18 @@ class _SupportHelpScreenState extends State<SupportHelpScreen> {
               (c) => Card(
                 margin: const EdgeInsets.only(bottom: 8),
                 child: ListTile(
-                  leading: const Icon(Icons.support_agent_rounded, color: AppColors.brandBlue),
+                  leading: const Icon(
+                    Icons.support_agent_rounded,
+                    color: AppColors.brandBlue,
+                  ),
                   title: Text(c.label.isNotEmpty ? c.label : c.type),
                   subtitle: Text(c.value),
                   onTap: () {
                     if (c.value.startsWith('https://')) {
-                      launchUrl(Uri.parse(c.value), mode: LaunchMode.externalApplication);
+                      launchUrl(
+                        Uri.parse(c.value),
+                        mode: LaunchMode.externalApplication,
+                      );
                     }
                   },
                 ),
@@ -1095,9 +1287,21 @@ class _SupportHelpScreenState extends State<SupportHelpScreen> {
               (br) => Card(
                 margin: const EdgeInsets.only(bottom: 8),
                 child: ListTile(
-                  leading: const Icon(Icons.location_on_outlined, color: AppColors.brandTurquoise),
-                  title: Text(br.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: Text([br.address, br.phone, br.workingHours].where((e) => e.isNotEmpty).join('\n')),
+                  leading: const Icon(
+                    Icons.location_on_outlined,
+                    color: AppColors.brandTurquoise,
+                  ),
+                  title: Text(
+                    br.name,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    [
+                      br.address,
+                      br.phone,
+                      br.workingHours,
+                    ].where((e) => e.isNotEmpty).join('\n'),
+                  ),
                 ),
               ),
             ),
@@ -1136,29 +1340,44 @@ class _SupportHelpScreenState extends State<SupportHelpScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  TextField(controller: _name, decoration: InputDecoration(labelText: isAr ? 'الاسم' : 'Name')),
+                  TextField(
+                    controller: _name,
+                    decoration: InputDecoration(
+                      labelText: isAr ? 'الاسم' : 'Name',
+                    ),
+                  ),
                   const SizedBox(height: 10),
-                  TextField(controller: _contact, decoration: InputDecoration(labelText: isAr ? 'البريد أو الهاتف' : 'Email or Phone')),
+                  TextField(
+                    controller: _contact,
+                    decoration: InputDecoration(
+                      labelText: isAr ? 'البريد أو الهاتف' : 'Email or Phone',
+                    ),
+                  ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: _msg,
                     maxLines: 3,
-                    decoration: InputDecoration(labelText: isAr ? 'رسالتك' : 'Message'),
+                    decoration: InputDecoration(
+                      labelText: isAr ? 'رسالتك' : 'Message',
+                    ),
                   ),
                   const SizedBox(height: 12),
                   ElevatedButton(
                     onPressed: () async {
-                      final res = await widget.app.repository.sendContactMessage(
-                        name: _name.text,
-                        contact: _contact.text,
-                        message: _msg.text,
-                      );
+                      final res = await widget.app.repository
+                          .sendContactMessage(
+                            name: _name.text,
+                            contact: _contact.text,
+                            message: _msg.text,
+                          );
                       if (!mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(
                             res.isSuccess
-                                ? (isAr ? 'تم إرسال رسالتك بنجاح' : 'Message sent')
+                                ? (isAr
+                                      ? 'تم إرسال رسالتك بنجاح'
+                                      : 'Message sent')
                                 : (res.error?.message ?? 'Error'),
                           ),
                         ),
@@ -1188,7 +1407,9 @@ class _SupportHelpScreenState extends State<SupportHelpScreen> {
                       );
                     },
                     icon: const Icon(Icons.bug_report_outlined),
-                    label: Text(isAr ? 'إبلاغ عن مشكلة تقنية' : 'Report Technical Issue'),
+                    label: Text(
+                      isAr ? 'إبلاغ عن مشكلة تقنية' : 'Report Technical Issue',
+                    ),
                   ),
                 ],
               ),

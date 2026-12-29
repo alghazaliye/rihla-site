@@ -78,12 +78,22 @@ void main() {
     });
 
     test('aspectRatioValue يفسّر الصيغ الصحيحة فقط', () {
-      expect(const VisualLayoutProps(aspectRatio: '16:9').aspectRatioValue,
-          closeTo(16 / 9, 0.0001));
-      expect(const VisualLayoutProps(aspectRatio: '4:3').aspectRatioValue,
-          closeTo(4 / 3, 0.0001));
-      expect(const VisualLayoutProps(aspectRatio: 'bad').aspectRatioValue, isNull);
-      expect(const VisualLayoutProps(aspectRatio: '0:9').aspectRatioValue, isNull);
+      expect(
+        const VisualLayoutProps(aspectRatio: '16:9').aspectRatioValue,
+        closeTo(16 / 9, 0.0001),
+      );
+      expect(
+        const VisualLayoutProps(aspectRatio: '4:3').aspectRatioValue,
+        closeTo(4 / 3, 0.0001),
+      );
+      expect(
+        const VisualLayoutProps(aspectRatio: 'bad').aspectRatioValue,
+        isNull,
+      );
+      expect(
+        const VisualLayoutProps(aspectRatio: '0:9').aspectRatioValue,
+        isNull,
+      );
     });
 
     test('localizedTitle/Body يعود للغة البديلة عند الفراغ', () {
@@ -114,8 +124,13 @@ void main() {
     });
 
     test('تسرد مصادر البيانات المسموح بها فقط', () {
-      expect(VisualDataSources.all,
-          {'static', 'upcoming_trips', 'companies', 'offers', 'destinations'});
+      expect(VisualDataSources.all, {
+        'static',
+        'upcoming_trips',
+        'companies',
+        'offers',
+        'destinations',
+      });
     });
   });
 
@@ -151,10 +166,31 @@ void main() {
         'version_number': 4,
         'status': 'published',
         'elements': <Map<String, dynamic>>[
-          <String, dynamic>{'id': 'c', 'type': 'text', 'sort_order': 3, 'props': <String, dynamic>{}},
-          <String, dynamic>{'id': 'a', 'type': 'banner', 'sort_order': 1, 'props': <String, dynamic>{}},
-          <String, dynamic>{'id': 'hidden', 'type': 'text', 'sort_order': 2, 'is_visible': false, 'props': <String, dynamic>{}},
-          <String, dynamic>{'id': 'b', 'type': 'button', 'sort_order': 2, 'props': <String, dynamic>{}},
+          <String, dynamic>{
+            'id': 'c',
+            'type': 'text',
+            'sort_order': 3,
+            'props': <String, dynamic>{},
+          },
+          <String, dynamic>{
+            'id': 'a',
+            'type': 'banner',
+            'sort_order': 1,
+            'props': <String, dynamic>{},
+          },
+          <String, dynamic>{
+            'id': 'hidden',
+            'type': 'text',
+            'sort_order': 2,
+            'is_visible': false,
+            'props': <String, dynamic>{},
+          },
+          <String, dynamic>{
+            'id': 'b',
+            'type': 'button',
+            'sort_order': 2,
+            'props': <String, dynamic>{},
+          },
         ],
       });
       final visible = screen.visibleElements();
@@ -175,7 +211,11 @@ void main() {
     test('يتجاهل عناصر غير صالحة النوع داخل المصفوفة', () {
       final screen = VisualLayoutScreen.fromJson(<String, dynamic>{
         'screen_key': 'home',
-        'elements': <dynamic>['junk', 42, <String, dynamic>{'id': 'ok', 'type': 'button'}],
+        'elements': <dynamic>[
+          'junk',
+          42,
+          <String, dynamic>{'id': 'ok', 'type': 'button'},
+        ],
       });
       expect(screen.elements.length, 1);
       expect(screen.elements.first.id, 'ok');
@@ -189,8 +229,16 @@ void main() {
         'up_to_date': false,
         'sync_interval_minutes': 30,
         'layouts': <Map<String, dynamic>>[
-          <String, dynamic>{'screen_key': 'home', 'version_number': 2, 'elements': <dynamic>[]},
-          <String, dynamic>{'screen_key': 'tickets', 'version_number': 1, 'elements': <dynamic>[]},
+          <String, dynamic>{
+            'screen_key': 'home',
+            'version_number': 2,
+            'elements': <dynamic>[],
+          },
+          <String, dynamic>{
+            'screen_key': 'tickets',
+            'version_number': 1,
+            'elements': <dynamic>[],
+          },
         ],
       });
       expect(bundle.configRevision, 42);
@@ -201,22 +249,28 @@ void main() {
       expect(bundle.screen('missing'), isNull);
     });
 
-    test('الحزمة الخفيفة (up_to_date=true) لا تحمل تصميمات فتُحافظ على المخزّن', () {
-      final bundle = AppLayoutBundle.fromJson(<String, dynamic>{
-        'config_revision': 42,
-        'up_to_date': true,
-        'sync_interval_minutes': 30,
-      });
-      expect(bundle.upToDate, isTrue);
-      expect(bundle.layouts, isEmpty);
-    });
+    test(
+      'الحزمة الخفيفة (up_to_date=true) لا تحمل تصميمات فتُحافظ على المخزّن',
+      () {
+        final bundle = AppLayoutBundle.fromJson(<String, dynamic>{
+          'config_revision': 42,
+          'up_to_date': true,
+          'sync_interval_minutes': 30,
+        });
+        expect(bundle.upToDate, isTrue);
+        expect(bundle.layouts, isEmpty);
+      },
+    );
 
     test('يدعم layouts المعاد كخريطة بمفاتيح الشاشات', () {
       final bundle = AppLayoutBundle.fromJson(<String, dynamic>{
         'config_revision': 5,
         'up_to_date': false,
         'layouts': <String, dynamic>{
-          'home': <String, dynamic>{'screen_key': 'home', 'elements': <dynamic>[]},
+          'home': <String, dynamic>{
+            'screen_key': 'home',
+            'elements': <dynamic>[],
+          },
         },
       });
       expect(bundle.layouts.containsKey('home'), isTrue);
@@ -236,7 +290,11 @@ void main() {
                 'type': 'button',
                 'sort_order': 0,
                 'is_visible': true,
-                'props': {'title_ar': 'احجز', 'action': 'search', 'bg_color': '#007BFF'},
+                'props': {
+                  'title_ar': 'احجز',
+                  'action': 'search',
+                  'bg_color': '#007BFF',
+                },
               },
             ],
           },

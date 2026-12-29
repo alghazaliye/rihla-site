@@ -54,10 +54,14 @@ void main() {
       expect(reg.usernameEnabled, isTrue);
       expect(reg.passwordMinLength, 10);
 
-      final clampedLow = RegistrationSettings.fromJson({'password_min_length': 2});
+      final clampedLow = RegistrationSettings.fromJson({
+        'password_min_length': 2,
+      });
       expect(clampedLow.passwordMinLength, 6);
 
-      final clampedHigh = RegistrationSettings.fromJson({'password_min_length': 64});
+      final clampedHigh = RegistrationSettings.fromJson({
+        'password_min_length': 64,
+      });
       expect(clampedHigh.passwordMinLength, 32);
     });
   });
@@ -148,33 +152,39 @@ void main() {
       expect(otp.channels['email'], isTrue);
     });
 
-    test('parses OtpChallenge expires_at and channelOptions objects and strings', () {
-      final ch = OtpChallenge.fromJson({
-        'challenge_id': 'chg_123',
-        'masked_destination': '+967****456',
-        'channel': 'whatsapp',
-        'expires_at': '2026-12-28 15:45:00',
-        'resend_after_seconds': 30,
-        'available_channels': [
-          {'channel': 'whatsapp', 'label_ar': 'واتساب'},
-          'sms',
-        ],
-      }, 'registration_identity');
-      expect(ch.challengeId, 'chg_123');
-      expect(ch.expiresAt, '2026-12-28 15:45:00');
-      expect(ch.resendAfterSeconds, 30);
-      expect(ch.availableChannels, ['whatsapp', 'sms']);
-      expect(ch.channelOptions.length, 2);
-      expect(ch.channelOptions[0].localizedLabel(true), 'واتساب');
-      expect(ch.channelOptions[1].localizedLabel(false), 'SMS');
-    });
+    test(
+      'parses OtpChallenge expires_at and channelOptions objects and strings',
+      () {
+        final ch = OtpChallenge.fromJson({
+          'challenge_id': 'chg_123',
+          'masked_destination': '+967****456',
+          'channel': 'whatsapp',
+          'expires_at': '2026-12-28 15:45:00',
+          'resend_after_seconds': 30,
+          'available_channels': [
+            {'channel': 'whatsapp', 'label_ar': 'واتساب'},
+            'sms',
+          ],
+        }, 'registration_identity');
+        expect(ch.challengeId, 'chg_123');
+        expect(ch.expiresAt, '2026-12-28 15:45:00');
+        expect(ch.resendAfterSeconds, 30);
+        expect(ch.availableChannels, ['whatsapp', 'sms']);
+        expect(ch.channelOptions.length, 2);
+        expect(ch.channelOptions[0].localizedLabel(true), 'واتساب');
+        expect(ch.channelOptions[1].localizedLabel(false), 'SMS');
+      },
+    );
   });
 
   group('Validators auth helpers', () {
     test('normalizeE164Phone handles +, 00, trunk 0, and formatting chars', () {
       expect(Validators.normalizeE164Phone('777 123-456'), '+967777123456');
       expect(Validators.normalizeE164Phone('0777123456'), '+967777123456');
-      expect(Validators.normalizeE164Phone('+966 50 123 4567'), '+966501234567');
+      expect(
+        Validators.normalizeE164Phone('+966 50 123 4567'),
+        '+966501234567',
+      );
       expect(Validators.normalizeE164Phone('00967777123456'), '+967777123456');
       expect(
         Validators.normalizeE164Phone('0501234567', countryCode: '966'),
@@ -189,7 +199,10 @@ void main() {
         code: 'DUPLICATE_ACCOUNT',
         message: 'raw',
       );
-      expect(Validators.formatAuthErrorMessage(dupErr, true), contains('مسجّل مسبقًا'));
+      expect(
+        Validators.formatAuthErrorMessage(dupErr, true),
+        contains('مسجّل مسبقًا'),
+      );
 
       const resendErr = ApiError(
         type: ApiErrorType.rateLimited,
@@ -197,23 +210,38 @@ void main() {
         message: 'raw',
         details: {'retry_after': 42},
       );
-      expect(Validators.formatAuthErrorMessage(resendErr, true), contains('42'));
-      expect(Validators.formatAuthErrorMessage(resendErr, false), contains('42s'));
+      expect(
+        Validators.formatAuthErrorMessage(resendErr, true),
+        contains('42'),
+      );
+      expect(
+        Validators.formatAuthErrorMessage(resendErr, false),
+        contains('42s'),
+      );
 
       const unlinkErr = ApiError(
         type: ApiErrorType.conflict,
         code: 'GOOGLE_UNLINK_BLOCKED',
         message: 'raw',
       );
-      expect(Validators.formatAuthErrorMessage(unlinkErr, true), contains('كلمة مرور'));
+      expect(
+        Validators.formatAuthErrorMessage(unlinkErr, true),
+        contains('كلمة مرور'),
+      );
 
       const mismatchErr = ApiError(
         type: ApiErrorType.validation,
         code: 'REGISTRATION_VERIFICATION_MISMATCH',
         message: 'raw',
       );
-      expect(Validators.formatAuthErrorMessage(mismatchErr, true), contains('لا تطابق'));
-      expect(Validators.formatAuthErrorMessage(mismatchErr, false), contains('does not match'));
+      expect(
+        Validators.formatAuthErrorMessage(mismatchErr, true),
+        contains('لا تطابق'),
+      );
+      expect(
+        Validators.formatAuthErrorMessage(mismatchErr, false),
+        contains('does not match'),
+      );
     });
   });
 

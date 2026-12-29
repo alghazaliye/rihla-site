@@ -28,10 +28,22 @@ class AppSideDrawer extends StatelessWidget {
       return fallback;
     }
 
-    final showSupport = app.appSettings.showSupportContact &&
-        showSection(const ['support', 'contact', 'faq', 'contact_us'], fallback: true);
-    final showTickets = showSection(const ['tickets', 'e_tickets'], fallback: true);
-    final showSaved = showSection(const ['saved_passengers', 'passengers'], fallback: true);
+    final showSupport =
+        app.appSettings.showSupportContact &&
+        showSection(const [
+          'support',
+          'contact',
+          'faq',
+          'contact_us',
+        ], fallback: true);
+    final showTickets = showSection(const [
+      'tickets',
+      'e_tickets',
+    ], fallback: true);
+    final showSaved = showSection(const [
+      'saved_passengers',
+      'passengers',
+    ], fallback: true);
 
     return Drawer(
       backgroundColor: isDark ? AppColors.darkBg : AppColors.lightBg,
@@ -52,7 +64,9 @@ class AppSideDrawer extends StatelessWidget {
                 color: isDark ? AppColors.darkSurface : Colors.white,
                 borderRadius: BorderRadius.circular(24),
                 border: Border.all(
-                  color: isDark ? AppColors.darkOutline : AppColors.lightSurfaceBorder,
+                  color: isDark
+                      ? AppColors.darkOutline
+                      : AppColors.lightSurfaceBorder,
                 ),
                 boxShadow: AppColors.softCardShadow(isDark),
               ),
@@ -94,7 +108,9 @@ class AppSideDrawer extends StatelessWidget {
                             Text(
                               user != null
                                   ? user.fullName
-                                  : (isAr ? 'أهلًا بك في هيا نسافر' : 'Welcome to HAYYA NSAFFER'),
+                                  : (isAr
+                                        ? 'أهلًا بك في هيا نسافر'
+                                        : 'Welcome to HAYYA NSAFFER'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -106,10 +122,12 @@ class AppSideDrawer extends StatelessWidget {
                             const SizedBox(height: 3),
                             Text(
                               user != null
-                                  ? (user.email.isNotEmpty ? user.email : user.phone)
+                                  ? (user.email.isNotEmpty
+                                        ? user.email
+                                        : user.phone)
                                   : (isAr
-                                      ? 'قارن شركات النقل واحجز مقعدك بسهولة'
-                                      : 'Compare carriers and book seats easily'),
+                                        ? 'قارن شركات النقل واحجز مقعدك بسهولة'
+                                        : 'Compare carriers and book seats easily'),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -140,7 +158,10 @@ class AppSideDrawer extends StatelessWidget {
                         Navigator.pop(context);
                         context.push('/register');
                       },
-                      icon: const Icon(Icons.person_add_alt_1_rounded, size: 19),
+                      icon: const Icon(
+                        Icons.person_add_alt_1_rounded,
+                        size: 19,
+                      ),
                       label: Text(isAr ? 'إنشاء حساب جديد' : 'Create Account'),
                     ),
                   ],
@@ -191,7 +212,10 @@ class AppSideDrawer extends StatelessWidget {
                   label: isAr ? 'الإشعارات' : 'Notifications',
                   trailing: app.unreadNotifications > 0
                       ? Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
                           decoration: BoxDecoration(
                             color: AppColors.error,
                             borderRadius: BorderRadius.circular(999),
@@ -237,7 +261,9 @@ class AppSideDrawer extends StatelessWidget {
                 ),
                 _DrawerNavTile(
                   icon: Icons.shield_rounded,
-                  label: isAr ? 'الأمان والأجهزة الموثوقة' : 'Security & Devices',
+                  label: isAr
+                      ? 'الأمان والأجهزة الموثوقة'
+                      : 'Security & Devices',
                   onTap: () {
                     Navigator.pop(context);
                     context.push('/security');
@@ -260,12 +286,12 @@ class AppSideDrawer extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: isDark ? AppColors.darkSurface : Colors.white,
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: AppColors.error.withOpacity(0.25),
-                  ),
+                  border: Border.all(color: AppColors.error.withOpacity(0.25)),
                 ),
                 child: ListTile(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
                   leading: Container(
                     width: 38,
                     height: 38,
@@ -273,7 +299,11 @@ class AppSideDrawer extends StatelessWidget {
                       color: AppColors.errorSoft,
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Icon(Icons.logout_rounded, color: AppColors.error, size: 20),
+                    child: const Icon(
+                      Icons.logout_rounded,
+                      color: AppColors.error,
+                      size: 20,
+                    ),
                   ),
                   title: Text(
                     isAr ? 'تسجيل الخروج' : 'Sign Out',
@@ -308,7 +338,9 @@ class _DrawerAvatar extends StatelessWidget {
       radius: 26,
       backgroundColor: AppColors.brandSkyTint,
       child: Text(
-        name.trim().isNotEmpty ? String.fromCharCode(name.trim().runes.first) : 'م',
+        name.trim().isNotEmpty
+            ? String.fromCharCode(name.trim().runes.first)
+            : 'م',
         style: const TextStyle(
           color: AppColors.brandNavy,
           fontSize: 20,
@@ -401,7 +433,8 @@ class _DrawerNavTile extends StatelessWidget {
         label,
         style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
       ),
-      trailing: trailing ??
+      trailing:
+          trailing ??
           Icon(
             Icons.chevron_right_rounded,
             size: 20,

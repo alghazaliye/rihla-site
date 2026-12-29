@@ -36,7 +36,8 @@ void main() {
           'latest_version': '2.1.0',
           'min_supported_version': '2.0.0',
           'update_message': 'يرجى التحديث للمتابعة',
-          'update_url': 'https://play.google.com/store/apps/details?id=com.example',
+          'update_url':
+              'https://play.google.com/store/apps/details?id=com.example',
           'force_update': true,
         },
       });
@@ -101,26 +102,29 @@ void main() {
   });
 
   group('BusSeat & TicketRecord & SavedPassenger', () {
-    test('BusSeat.fromJson supports official spec keys and column_code mapping', () {
-      final seat = BusSeat.fromJson({
-        'id': 11,
-        'seat_code': 'B2',
-        'seat_row': 2,
-        'column_code': 'B',
-        'seat_is_available': 1,
-        'is_booked': 0,
-        'seat_type': 'female_only',
-        'seat_gender': 'female',
-        'price': '150.5',
-      });
-      expect(seat.seatNumber, 'B2');
-      expect(seat.row, 2);
-      expect(seat.column, 1);
-      expect(seat.status, SeatStatus.available);
-      expect(seat.type, SeatType.ladies);
-      expect(seat.occupantGender, 'female');
-      expect(seat.priceAmount, 150.5);
-    });
+    test(
+      'BusSeat.fromJson supports official spec keys and column_code mapping',
+      () {
+        final seat = BusSeat.fromJson({
+          'id': 11,
+          'seat_code': 'B2',
+          'seat_row': 2,
+          'column_code': 'B',
+          'seat_is_available': 1,
+          'is_booked': 0,
+          'seat_type': 'female_only',
+          'seat_gender': 'female',
+          'price': '150.5',
+        });
+        expect(seat.seatNumber, 'B2');
+        expect(seat.row, 2);
+        expect(seat.column, 1);
+        expect(seat.status, SeatStatus.available);
+        expect(seat.type, SeatType.ladies);
+        expect(seat.occupantGender, 'female');
+        expect(seat.priceAmount, 150.5);
+      },
+    );
 
     test('BusSeat.fromJson marks booked and disabled seats properly', () {
       final booked = BusSeat.fromJson({
@@ -196,8 +200,18 @@ void main() {
         'rules': {
           'general': {'min_length': 6, 'max_length': 18},
           'by_country': [
-            {'country_code': 'YE', 'is_enabled': true, 'min_length': 8, 'max_length': 10},
-            {'country_code': 'SA', 'is_enabled': false, 'min_length': 9, 'max_length': 9},
+            {
+              'country_code': 'YE',
+              'is_enabled': true,
+              'min_length': 8,
+              'max_length': 10,
+            },
+            {
+              'country_code': 'SA',
+              'is_enabled': false,
+              'min_length': 9,
+              'max_length': 9,
+            },
           ],
         },
       });
@@ -209,24 +223,61 @@ void main() {
 
   group('BusSeatMap numbering helpers', () {
     final seats = const [
-      BusSeat(id: 's1', seatNumber: '1', row: 1, column: 0, status: SeatStatus.available, type: SeatType.standard),
-      BusSeat(id: 's2', seatNumber: '2', row: 1, column: 1, status: SeatStatus.available, type: SeatType.standard),
-      BusSeat(id: 's3', seatNumber: '3', row: 2, column: 0, status: SeatStatus.available, type: SeatType.standard),
-      BusSeat(id: 'aisle', seatNumber: '', row: 1, column: 2, status: SeatStatus.unavailable, type: SeatType.aisle),
+      BusSeat(
+        id: 's1',
+        seatNumber: '1',
+        row: 1,
+        column: 0,
+        status: SeatStatus.available,
+        type: SeatType.standard,
+      ),
+      BusSeat(
+        id: 's2',
+        seatNumber: '2',
+        row: 1,
+        column: 1,
+        status: SeatStatus.available,
+        type: SeatType.standard,
+      ),
+      BusSeat(
+        id: 's3',
+        seatNumber: '3',
+        row: 2,
+        column: 0,
+        status: SeatStatus.available,
+        type: SeatType.standard,
+      ),
+      BusSeat(
+        id: 'aisle',
+        seatNumber: '',
+        row: 1,
+        column: 2,
+        status: SeatStatus.unavailable,
+        type: SeatType.aisle,
+      ),
     ];
 
-    test('computes row_major and column_major order skipping structural cells', () {
-      final rowMajor = BusSeatMap.computeNumberingIndices(seats, order: 'row_major');
-      expect(rowMajor['s1'], 0);
-      expect(rowMajor['s2'], 1);
-      expect(rowMajor['s3'], 2);
-      expect(rowMajor.containsKey('aisle'), isFalse);
+    test(
+      'computes row_major and column_major order skipping structural cells',
+      () {
+        final rowMajor = BusSeatMap.computeNumberingIndices(
+          seats,
+          order: 'row_major',
+        );
+        expect(rowMajor['s1'], 0);
+        expect(rowMajor['s2'], 1);
+        expect(rowMajor['s3'], 2);
+        expect(rowMajor.containsKey('aisle'), isFalse);
 
-      final colMajor = BusSeatMap.computeNumberingIndices(seats, order: 'column_major');
-      expect(colMajor['s1'], 0);
-      expect(colMajor['s3'], 1);
-      expect(colMajor['s2'], 2);
-    });
+        final colMajor = BusSeatMap.computeNumberingIndices(
+          seats,
+          order: 'column_major',
+        );
+        expect(colMajor['s1'], 0);
+        expect(colMajor['s3'], 1);
+        expect(colMajor['s2'], 2);
+      },
+    );
 
     test('formats labels with prefix, row label, arabic-indic digits, and hidden flag', () {
       const cfg = AppRemoteSettings(
@@ -237,16 +288,28 @@ void main() {
         seatNumberingShowRowLabel: true,
       );
       expect(
-        BusSeatMap.formatSeatLabel(seat: seats[0], displayIndex: 0, settings: cfg),
+        BusSeatMap.formatSeatLabel(
+          seat: seats[0],
+          displayIndex: 0,
+          settings: cfg,
+        ),
         'R١-S١٠',
       );
       const hiddenCfg = AppRemoteSettings(seatNumberingVisible: false);
       expect(
-        BusSeatMap.formatSeatLabel(seat: seats[0], displayIndex: 0, settings: hiddenCfg),
+        BusSeatMap.formatSeatLabel(
+          seat: seats[0],
+          displayIndex: 0,
+          settings: hiddenCfg,
+        ),
         '',
       );
       expect(
-        BusSeatMap.formatSeatLabel(seat: seats[0], displayIndex: 0, settings: null),
+        BusSeatMap.formatSeatLabel(
+          seat: seats[0],
+          displayIndex: 0,
+          settings: null,
+        ),
         '1',
       );
     });

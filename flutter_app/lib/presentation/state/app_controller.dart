@@ -69,13 +69,15 @@ class AppController extends ChangeNotifier {
   /// صور شاشة البداية النشطة والمجدولة مرتبةً بـ sortOrder (مع دعم حقل splash_image_path القديم).
   List<HomeBannerItem> get activeSplashItems {
     final now = DateTime.now();
-    final items = homeBanners
-        .where((b) => b.isSplash && b.hasImage && b.isScheduleActive(now))
-        .toList()
-      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    final items =
+        homeBanners
+            .where((b) => b.isSplash && b.hasImage && b.isScheduleActive(now))
+            .toList()
+          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
     if (items.isNotEmpty) return items;
 
-    final legacyImg = splashPolicy.fallbackImagePath ?? appSettings.splashImagePath;
+    final legacyImg =
+        splashPolicy.fallbackImagePath ?? appSettings.splashImagePath;
     if (legacyImg != null && legacyImg.trim().isNotEmpty) {
       return [
         HomeBannerItem(
@@ -100,7 +102,8 @@ class AppController extends ChangeNotifier {
   }
 
   /// هل يجب عرض شاشة البداية الديناميكية في هذا الإقلاع حسب السياسة المضبوطة من الإدارة؟
-  bool get shouldPlayDynamicSplash => SplashPolicyEvaluator.shouldShowDynamicSlides(
+  bool get shouldPlayDynamicSplash =>
+      SplashPolicyEvaluator.shouldShowDynamicSlides(
         policy: splashPolicy,
         hasActiveSlides: activeSplashItems.isNotEmpty,
         shownInCurrentSession: _splashShownThisSession,
@@ -121,7 +124,10 @@ class AppController extends ChangeNotifier {
   List<HomeBannerItem> homeAdsFor(String placement) {
     final now = DateTime.now();
     return homeBanners
-        .where((b) => b.isHomeAd && b.placement == placement && b.isScheduleActive(now))
+        .where(
+          (b) =>
+              b.isHomeAd && b.placement == placement && b.isScheduleActive(now),
+        )
         .toList()
       ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
   }
@@ -206,7 +212,8 @@ class AppController extends ChangeNotifier {
     // كان التطبيق يبدو مسجَّلًا خروجه عند إعادة التشغيل.
     final existingToken = await storage.getBearerToken();
     final existingCookie = await storage.getCookieHeader();
-    final hasStoredSession = (existingToken != null && existingToken.isNotEmpty) ||
+    final hasStoredSession =
+        (existingToken != null && existingToken.isNotEmpty) ||
         (existingCookie != null && existingCookie.isNotEmpty);
     if (hasStoredSession) {
       final meRes = await repository.getCurrentUser();
@@ -287,7 +294,9 @@ class AppController extends ChangeNotifier {
 
   Future<void> checkCurrentDeviceStatus({String? deviceIdentifier}) async {
     if (!isAuthenticated) return;
-    final res = await repository.getDeviceStatus(deviceIdentifier: deviceIdentifier);
+    final res = await repository.getDeviceStatus(
+      deviceIdentifier: deviceIdentifier,
+    );
     if (res.isSuccess) {
       currentDeviceStatus = res.data;
       notifyListeners();
@@ -411,11 +420,12 @@ class AppController extends ChangeNotifier {
       if (decoded is Map<String, dynamic>) {
         final rawItems = decoded['home_elements'];
         if (rawItems is List) {
-          homeBanners = rawItems
-              .whereType<Map<String, dynamic>>()
-              .map(HomeBannerItem.fromJson)
-              .toList()
-            ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+          homeBanners =
+              rawItems
+                  .whereType<Map<String, dynamic>>()
+                  .map(HomeBannerItem.fromJson)
+                  .toList()
+                ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
         }
         final rawPolicy = decoded['splash_policy'];
         if (rawPolicy is Map<String, dynamic>) {

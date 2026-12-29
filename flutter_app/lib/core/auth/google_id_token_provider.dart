@@ -80,13 +80,13 @@ class GoogleIdTokenProvider {
           code: cancelled ? 'GOOGLE_SIGN_IN_CANCELLED' : 'GOOGLE_TOKEN_INVALID',
           message: cancelled
               ? (isArabic
-                  ? 'أُلغيت عملية تسجيل الدخول باستخدام Google.'
-                  : 'Google sign-in was cancelled.')
+                    ? 'أُلغيت عملية تسجيل الدخول باستخدام Google.'
+                    : 'Google sign-in was cancelled.')
               : ((e.message ?? '').trim().isNotEmpty
-                  ? e.message!.trim()
-                  : (isArabic
-                      ? 'تعذّر تسجيل الدخول باستخدام Google.'
-                      : 'Google sign-in failed.')),
+                    ? e.message!.trim()
+                    : (isArabic
+                          ? 'تعذّر تسجيل الدخول باستخدام Google.'
+                          : 'Google sign-in failed.')),
         ),
       );
     } catch (_) {

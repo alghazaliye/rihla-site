@@ -18,8 +18,10 @@ class NetworkConfig {
   ];
 
   /// Optional compile-time override via `--dart-define=HAYYA_API_BASE_URL=https://...`
-  static const String _envBaseUrl =
-      String.fromEnvironment('HAYYA_API_BASE_URL', defaultValue: '');
+  static const String _envBaseUrl = String.fromEnvironment(
+    'HAYYA_API_BASE_URL',
+    defaultValue: '',
+  );
 
   static String get baseUrl => sanitizeBaseUrl(_envBaseUrl);
 
@@ -74,7 +76,10 @@ class NetworkConfig {
       final candidate = Uri.tryParse(cleaned);
       if (candidate == null) return null;
       final h = candidate.host.toLowerCase();
-      if (h == 'localhost' || h == '127.0.0.1' || h == '0.0.0.0' || h == '::1') {
+      if (h == 'localhost' ||
+          h == '127.0.0.1' ||
+          h == '0.0.0.0' ||
+          h == '::1') {
         final rel = candidate.path.replaceFirst(RegExp('^/+'), '');
         return '$siteRoot$rel'.replaceAll(' ', '%20');
       }

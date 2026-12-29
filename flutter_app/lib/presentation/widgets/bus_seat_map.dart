@@ -96,9 +96,7 @@ class BusSeatMap extends StatelessWidget {
       final rowCmp = a.row.compareTo(b.row);
       return rowCmp != 0 ? rowCmp : a.column.compareTo(b.column);
     });
-    return {
-      for (var i = 0; i < passengers.length; i++) passengers[i].id: i,
-    };
+    return {for (var i = 0; i < passengers.length; i++) passengers[i].id: i};
   }
 
   /// Formats the visible label of a single seat using remote `seat_numbering_*` rules.
@@ -110,7 +108,9 @@ class BusSeatMap extends StatelessWidget {
     final s = settings;
     if (s == null) return seat.seatNumber;
     if (!s.seatNumberingVisible) return '';
-    final rowPart = s.seatNumberingShowRowLabel && seat.row > 0 ? 'R${seat.row}-' : '';
+    final rowPart = s.seatNumberingShowRowLabel && seat.row > 0
+        ? 'R${seat.row}-'
+        : '';
     final prefix = s.seatNumberingPrefix;
     final numValue = '${s.seatNumberingStart + displayIndex}';
     final raw = '$rowPart$prefix$numValue';
@@ -138,14 +138,17 @@ class BusSeatMap extends StatelessWidget {
     final showGender = cfg?.seatMapShowGender ?? true;
     final isLandscape = (cfg?.seatMapOrientation ?? 'portrait') == 'landscape';
     final numberingOrder = cfg?.seatNumberingOrder ?? 'row_major';
-    final seqMap = computeNumberingIndices(seatMap.seats, order: numberingOrder);
+    final seqMap = computeNumberingIndices(
+      seatMap.seats,
+      order: numberingOrder,
+    );
 
     final passengerSeats = _sortedPassengerSeats();
     final template = passengerSeats.length == 32
         ? _layout32
         : passengerSeats.length == 52
-            ? _layout52
-            : null;
+        ? _layout52
+        : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -156,14 +159,27 @@ class BusSeatMap extends StatelessWidget {
             runSpacing: 8,
             alignment: WrapAlignment.center,
             children: [
-              _legendItem(_trsAvailable, isArabic ? 'متاح' : 'Available', scheme, bordered: true),
+              _legendItem(
+                _trsAvailable,
+                isArabic ? 'متاح' : 'Available',
+                scheme,
+                bordered: true,
+              ),
               if (showGender) ...[
                 _legendItem(_trsMale, isArabic ? 'ذكر' : 'Male', scheme),
                 _legendItem(_trsFemale, isArabic ? 'أنثى' : 'Female', scheme),
               ],
               _legendItem(_trsBusy, isArabic ? 'محجوز' : 'Booked', scheme),
-              _legendItem(_trsUnavailable, isArabic ? 'غير متاح' : 'Unavailable', scheme),
-              _legendItem(_trsSelected, isArabic ? 'اختيارك' : 'Selected', scheme),
+              _legendItem(
+                _trsUnavailable,
+                isArabic ? 'غير متاح' : 'Unavailable',
+                scheme,
+              ),
+              _legendItem(
+                _trsSelected,
+                isArabic ? 'اختيارك' : 'Selected',
+                scheme,
+              ),
             ],
           ),
           const SizedBox(height: 16),
@@ -202,7 +218,10 @@ class BusSeatMap extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
                         decoration: BoxDecoration(
                           color: isDark
                               ? const Color(0xFF1A253B)
@@ -223,7 +242,9 @@ class BusSeatMap extends StatelessWidget {
                           const SizedBox(
                             width: 44,
                             height: 44,
-                            child: CustomPaint(painter: _SteeringWheelPainter()),
+                            child: CustomPaint(
+                              painter: _SteeringWheelPainter(),
+                            ),
                           ),
                           const SizedBox(height: 2),
                           Text(
@@ -261,8 +282,10 @@ class BusSeatMap extends StatelessWidget {
                             maxCols: (cfg?.seatMapMaxColumns ?? 6).clamp(2, 6),
                           );
 
-                    final needsHorizontalScroll = isLandscape ||
-                        (template == null && seatMap.columns * 56.0 > maxInnerWidth);
+                    final needsHorizontalScroll =
+                        isLandscape ||
+                        (template == null &&
+                            seatMap.columns * 56.0 > maxInnerWidth);
                     if (needsHorizontalScroll) {
                       return SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
@@ -300,7 +323,8 @@ class BusSeatMap extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: row.center!.map((idx) {
-                if (idx >= seats.length) return SizedBox(width: tileSize, height: tileSize);
+                if (idx >= seats.length)
+                  return SizedBox(width: tileSize, height: tileSize);
                 return Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 2),
                   child: _buildTrsSeatTile(
@@ -332,7 +356,8 @@ class BusSeatMap extends StatelessWidget {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: leftIndices.map((idx) {
-                    if (idx >= seats.length) return SizedBox(width: tileSize, height: tileSize);
+                    if (idx >= seats.length)
+                      return SizedBox(width: tileSize, height: tileSize);
                     return Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 1.5),
                       child: _buildTrsSeatTile(
@@ -349,7 +374,9 @@ class BusSeatMap extends StatelessWidget {
               SizedBox(width: aisleWidth),
               // Right bank (keep spacer width when middle-door rows have no right seat).
               SizedBox(
-                width: tileSize * rightTargetCount + (rightTargetCount > 1 ? 6 : 2),
+                width:
+                    tileSize * rightTargetCount +
+                    (rightTargetCount > 1 ? 6 : 2),
                 child: isMiddleDoorRow
                     ? Center(
                         child: Text(
@@ -368,7 +395,9 @@ class BusSeatMap extends StatelessWidget {
                             return SizedBox(width: tileSize, height: tileSize);
                           }
                           return Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 1.5),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 1.5,
+                            ),
                             child: _buildTrsSeatTile(
                               seat: seats[idx],
                               size: tileSize,
@@ -427,7 +456,11 @@ class BusSeatMap extends StatelessWidget {
                   width: tileSize,
                   height: tileSize,
                   child: const Center(
-                    child: Icon(Icons.sensor_door_outlined, size: 22, color: Color(0xFF94A3B8)),
+                    child: Icon(
+                      Icons.sensor_door_outlined,
+                      size: 22,
+                      color: Color(0xFF94A3B8),
+                    ),
                   ),
                 );
               }
@@ -504,8 +537,14 @@ class BusSeatMap extends StatelessWidget {
                         ),
                       )
                     else
-                      Icon(Icons.event_seat_rounded, size: 16, color: colors.text),
-                    if (showPrices && seat.priceAmount != null && seat.priceAmount! > 0)
+                      Icon(
+                        Icons.event_seat_rounded,
+                        size: 16,
+                        color: colors.text,
+                      ),
+                    if (showPrices &&
+                        seat.priceAmount != null &&
+                        seat.priceAmount! > 0)
                       Padding(
                         padding: const EdgeInsets.only(top: 1),
                         child: Text(
@@ -726,7 +765,11 @@ class _SteeringWheelPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round;
 
     // Horizontal crossbar & lower vertical spoke.
-    canvas.drawLine(Offset(cx - r * 0.78, cy), Offset(cx + r * 0.78, cy), spokePaint);
+    canvas.drawLine(
+      Offset(cx - r * 0.78, cy),
+      Offset(cx + r * 0.78, cy),
+      spokePaint,
+    );
     canvas.drawLine(Offset(cx, cy), Offset(cx, cy + r * 0.78), spokePaint);
 
     final hubPaint = Paint()..color = const Color(0xFF647A97);

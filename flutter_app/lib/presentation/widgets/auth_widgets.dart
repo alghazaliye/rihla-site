@@ -63,7 +63,9 @@ class PhoneWithCountryField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final effectiveList = countries.isNotEmpty ? countries : const [kDefaultPhoneCountry];
+    final effectiveList = countries.isNotEmpty
+        ? countries
+        : const [kDefaultPhoneCountry];
     final activeOption = effectiveList.firstWhere(
       (c) => c.code == selectedCode,
       orElse: () => effectiveList.first,
@@ -78,7 +80,11 @@ class PhoneWithCountryField extends StatelessWidget {
           label: isArabic ? 'اختيار رمز الدولة' : 'Select country code',
           child: InkWell(
             onTap: enabled
-                ? () => _openCountryPicker(context, effectiveList, activeOption.code)
+                ? () => _openCountryPicker(
+                    context,
+                    effectiveList,
+                    activeOption.code,
+                  )
                 : null,
             borderRadius: BorderRadius.circular(14),
             child: Container(
@@ -88,7 +94,9 @@ class PhoneWithCountryField extends StatelessWidget {
                 color: isDark ? AppColors.darkSurface : Colors.white,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: isDark ? AppColors.darkOutline : AppColors.lightSurfaceBorder,
+                  color: isDark
+                      ? AppColors.darkOutline
+                      : AppColors.lightSurfaceBorder,
                 ),
               ),
               child: Row(
@@ -96,7 +104,10 @@ class PhoneWithCountryField extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   if (activeOption.flag.trim().isNotEmpty) ...[
-                    Text(activeOption.flag.trim(), style: const TextStyle(fontSize: 18)),
+                    Text(
+                      activeOption.flag.trim(),
+                      style: const TextStyle(fontSize: 18),
+                    ),
                     const SizedBox(width: 6),
                   ],
                   Directionality(
@@ -106,7 +117,9 @@ class PhoneWithCountryField extends StatelessWidget {
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 14,
-                        color: isDark ? AppColors.darkText : AppColors.brandNavy,
+                        color: isDark
+                            ? AppColors.darkText
+                            : AppColors.brandNavy,
                       ),
                     ),
                   ),
@@ -126,7 +139,8 @@ class PhoneWithCountryField extends StatelessWidget {
             keyboardType: TextInputType.phone,
             textDirection: TextDirection.ltr,
             decoration: InputDecoration(
-              labelText: labelText ?? (isArabic ? 'رقم الهاتف' : 'Phone Number'),
+              labelText:
+                  labelText ?? (isArabic ? 'رقم الهاتف' : 'Phone Number'),
               hintText: '777000000',
               prefixIcon: const Icon(Icons.phone_outlined),
             ),
@@ -199,8 +213,11 @@ class _CountryPickerSheetState extends State<_CountryPickerSheet> {
             ),
             const SizedBox(height: 12),
             Text(
-              widget.isArabic ? 'اختر الدولة ورمز الاتصال' : 'Select Country & Dial Code',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+              widget.isArabic
+                  ? 'اختر الدولة ورمز الاتصال'
+                  : 'Select Country & Dial Code',
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -228,8 +245,12 @@ class _CountryPickerSheetState extends State<_CountryPickerSheet> {
               child: filtered.isEmpty
                   ? Center(
                       child: Text(
-                        widget.isArabic ? 'لا توجد دولة مطابقة للبحث.' : 'No matching country found.',
-                        style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                        widget.isArabic
+                            ? 'لا توجد دولة مطابقة للبحث.'
+                            : 'No matching country found.',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     )
                   : ListView.separated(
@@ -242,13 +263,17 @@ class _CountryPickerSheetState extends State<_CountryPickerSheet> {
                         return ListTile(
                           minVerticalPadding: 12,
                           leading: Text(
-                            item.flag.trim().isNotEmpty ? item.flag.trim() : '🌍',
+                            item.flag.trim().isNotEmpty
+                                ? item.flag.trim()
+                                : '🌍',
                             style: const TextStyle(fontSize: 22),
                           ),
                           title: Text(
                             item.localizedName(widget.isArabic),
                             style: TextStyle(
-                              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                              fontWeight: selected
+                                  ? FontWeight.w800
+                                  : FontWeight.w600,
                             ),
                           ),
                           trailing: Row(
@@ -258,12 +283,17 @@ class _CountryPickerSheetState extends State<_CountryPickerSheet> {
                                 textDirection: TextDirection.ltr,
                                 child: Text(
                                   item.code,
-                                  style: const TextStyle(fontWeight: FontWeight.w700),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
                               if (selected) ...[
                                 const SizedBox(width: 8),
-                                const Icon(Icons.check_circle_rounded, color: AppColors.brandBlue),
+                                const Icon(
+                                  Icons.check_circle_rounded,
+                                  color: AppColors.brandBlue,
+                                ),
                               ],
                             ],
                           ),
@@ -356,7 +386,10 @@ class _OtpPinBoxesState extends State<OtpPinBoxes> {
                 autofillHints: const [AutofillHints.oneTimeCode],
                 maxLength: len,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: const InputDecoration(counterText: '', border: InputBorder.none),
+                decoration: const InputDecoration(
+                  counterText: '',
+                  border: InputBorder.none,
+                ),
               ),
             ),
           ),
@@ -370,7 +403,9 @@ class _OtpPinBoxesState extends State<OtpPinBoxes> {
                 return Expanded(
                   child: Container(
                     height: 56,
-                    margin: EdgeInsets.symmetric(horizontal: index == 0 || index == len - 1 ? 2 : 4),
+                    margin: EdgeInsets.symmetric(
+                      horizontal: index == 0 || index == len - 1 ? 2 : 4,
+                    ),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: isDark ? AppColors.darkSurface : Colors.white,
@@ -379,8 +414,10 @@ class _OtpPinBoxesState extends State<OtpPinBoxes> {
                         color: isActive
                             ? AppColors.brandBlue
                             : char.isNotEmpty
-                                ? AppColors.brandBlue.withValues(alpha: 0.55)
-                                : (isDark ? AppColors.darkOutline : AppColors.lightSurfaceBorder),
+                            ? AppColors.brandBlue.withValues(alpha: 0.55)
+                            : (isDark
+                                  ? AppColors.darkOutline
+                                  : AppColors.lightSurfaceBorder),
                         width: isActive ? 2.0 : 1.2,
                       ),
                     ),
@@ -389,7 +426,9 @@ class _OtpPinBoxesState extends State<OtpPinBoxes> {
                       style: TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.w800,
-                        color: isDark ? AppColors.darkText : AppColors.brandNavy,
+                        color: isDark
+                            ? AppColors.darkText
+                            : AppColors.brandNavy,
                       ),
                     ),
                   ),
@@ -425,10 +464,14 @@ class GoogleContinueButton extends StatelessWidget {
         onPressed: loading ? null : onPressed,
         style: OutlinedButton.styleFrom(
           side: BorderSide(
-            color: isDark ? AppColors.darkOutline : AppColors.lightSurfaceBorder,
+            color: isDark
+                ? AppColors.darkOutline
+                : AppColors.lightSurfaceBorder,
             width: 1.2,
           ),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
           backgroundColor: isDark ? AppColors.darkSurface : Colors.white,
         ),
         child: loading
@@ -464,7 +507,9 @@ class GoogleContinueButton extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: isDark ? AppColors.darkText : AppColors.brandNavy,
+                        color: isDark
+                            ? AppColors.darkText
+                            : AppColors.brandNavy,
                         fontWeight: FontWeight.w700,
                         fontSize: 14.5,
                       ),

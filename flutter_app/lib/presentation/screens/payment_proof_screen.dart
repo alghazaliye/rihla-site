@@ -63,7 +63,10 @@ class _PaymentProofScreenState extends State<PaymentProofScreen> {
   }
 
   Future<void> _pickReceipt() async {
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85);
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+    );
     if (picked != null && mounted) {
       setState(() {
         _filePath = picked.path;
@@ -77,7 +80,11 @@ class _PaymentProofScreenState extends State<PaymentProofScreen> {
     if (_filePath == null || _fileName == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(isAr ? 'اختر صورة إشعار التحويل أولًا.' : 'Pick a receipt image first.'),
+          content: Text(
+            isAr
+                ? 'اختر صورة إشعار التحويل أولًا.'
+                : 'Pick a receipt image first.',
+          ),
         ),
       );
       return;
@@ -97,7 +104,9 @@ class _PaymentProofScreenState extends State<PaymentProofScreen> {
       SnackBar(
         content: Text(
           res.isSuccess
-              ? (isAr ? 'تم رفع الإيصال بنجاح وهو قيد المراجعة.' : 'Receipt uploaded for review.')
+              ? (isAr
+                    ? 'تم رفع الإيصال بنجاح وهو قيد المراجعة.'
+                    : 'Receipt uploaded for review.')
               : (res.error?.message ?? 'Error'),
         ),
       ),
@@ -106,7 +115,9 @@ class _PaymentProofScreenState extends State<PaymentProofScreen> {
 
   Future<void> _startHosted() async {
     setState(() => _submitting = true);
-    final res = await widget.app.repository.startHostedPayment(widget.bookingId);
+    final res = await widget.app.repository.startHostedPayment(
+      widget.bookingId,
+    );
     if (!mounted) return;
     setState(() => _submitting = false);
     if (res.isSuccess && res.data != null) {
@@ -117,9 +128,8 @@ class _PaymentProofScreenState extends State<PaymentProofScreen> {
         await launchUrl(Uri.parse(raw), mode: LaunchMode.externalApplication);
       }
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(res.error?.message ?? '')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(res.error?.message ?? '')));
     }
   }
 
@@ -134,7 +144,9 @@ class _PaymentProofScreenState extends State<PaymentProofScreen> {
         SnackBar(
           content: Text(
             res.data!.isPaid
-                ? (widget.app.isArabic ? 'تم تأكيد الدفع بنجاح.' : 'Payment confirmed.')
+                ? (widget.app.isArabic
+                      ? 'تم تأكيد الدفع بنجاح.'
+                      : 'Payment confirmed.')
                 : '${widget.app.isArabic ? 'الحالة' : 'Status'}: ${res.data!.state}',
           ),
         ),
@@ -146,7 +158,9 @@ class _PaymentProofScreenState extends State<PaymentProofScreen> {
   Widget build(BuildContext context) {
     final isAr = widget.app.isArabic;
     return Scaffold(
-      appBar: AppBar(title: Text(isAr ? 'إثبات الدفع ورفع الإيصال' : 'Payment Proof')),
+      appBar: AppBar(
+        title: Text(isAr ? 'إثبات الدفع ورفع الإيصال' : 'Payment Proof'),
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
@@ -155,7 +169,10 @@ class _PaymentProofScreenState extends State<PaymentProofScreen> {
                 if (_channels.isNotEmpty) ...[
                   Text(
                     isAr ? 'اختر قناة الدفع' : 'Select Payment Channel',
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   ..._channels.map(
@@ -166,7 +183,9 @@ class _PaymentProofScreenState extends State<PaymentProofScreen> {
                         groupValue: _channel?.code,
                         onChanged: (_) => setState(() {
                           _channel = c;
-                          _bank = c.bankAccounts.isNotEmpty ? c.bankAccounts.first : null;
+                          _bank = c.bankAccounts.isNotEmpty
+                              ? c.bankAccounts.first
+                              : null;
                         }),
                         title: Text(c.name),
                       ),
@@ -183,7 +202,9 @@ class _PaymentProofScreenState extends State<PaymentProofScreen> {
                         groupValue: _bank?.id,
                         onChanged: (_) => setState(() => _bank = b),
                         title: Text(b.bankName),
-                        subtitle: Text('${b.accountHolder}\n${b.accountNumber}'),
+                        subtitle: Text(
+                          '${b.accountHolder}\n${b.accountNumber}',
+                        ),
                       ),
                     ),
                   ),
@@ -192,20 +213,29 @@ class _PaymentProofScreenState extends State<PaymentProofScreen> {
                 TextField(
                   controller: _refCtrl,
                   decoration: InputDecoration(
-                    labelText: isAr ? 'رقم الحوالة / المرجع' : 'Transfer Reference',
+                    labelText: isAr
+                        ? 'رقم الحوالة / المرجع'
+                        : 'Transfer Reference',
                   ),
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   onPressed: _pickReceipt,
                   icon: const Icon(Icons.photo_library_outlined),
-                  label: Text(_fileName ?? (isAr ? 'اختيار صورة الإيصال' : 'Choose Receipt Image')),
+                  label: Text(
+                    _fileName ??
+                        (isAr ? 'اختيار صورة الإيصال' : 'Choose Receipt Image'),
+                  ),
                 ),
                 if (_filePath != null) ...[
                   const SizedBox(height: 12),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(14),
-                    child: Image.file(File(_filePath!), height: 190, fit: BoxFit.cover),
+                    child: Image.file(
+                      File(_filePath!),
+                      height: 190,
+                      fit: BoxFit.cover,
+                    ),
                   ),
                 ],
                 const SizedBox(height: 16),
@@ -216,14 +246,21 @@ class _PaymentProofScreenState extends State<PaymentProofScreen> {
                 const Divider(height: 32),
                 OutlinedButton.icon(
                   onPressed: _submitting ? null : _startHosted,
-                  icon: const Icon(Icons.credit_card_rounded, color: AppColors.brandBlue),
-                  label: Text(isAr ? 'بدء الدفع الإلكتروني' : 'Start Online Payment'),
+                  icon: const Icon(
+                    Icons.credit_card_rounded,
+                    color: AppColors.brandBlue,
+                  ),
+                  label: Text(
+                    isAr ? 'بدء الدفع الإلكتروني' : 'Start Online Payment',
+                  ),
                 ),
                 if (_attempt != null) ...[
                   const SizedBox(height: 10),
                   Card(
                     child: ListTile(
-                      title: Text('${isAr ? 'حالة الدفع' : 'Payment State'}: ${_attempt!.state}'),
+                      title: Text(
+                        '${isAr ? 'حالة الدفع' : 'Payment State'}: ${_attempt!.state}',
+                      ),
                       trailing: IconButton(
                         tooltip: isAr ? 'تحديث الحالة' : 'Refresh status',
                         icon: const Icon(Icons.refresh_rounded),

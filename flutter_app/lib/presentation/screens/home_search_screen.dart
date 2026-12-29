@@ -18,11 +18,7 @@ import '../widgets/trip_card.dart';
 import '../widgets/visual_layout_section.dart';
 
 class HomeSearchScreen extends StatefulWidget {
-  const HomeSearchScreen({
-    super.key,
-    required this.app,
-    required this.flow,
-  });
+  const HomeSearchScreen({super.key, required this.app, required this.flow});
 
   final AppController app;
   final BookingFlowController flow;
@@ -73,8 +69,8 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
           ver.updateMessage.isNotEmpty
               ? ver.updateMessage
               : (isAr
-                  ? 'يتوفر إصدار أحدث (${ver.latestVersion}) من تطبيق هيا نسافر.'
-                  : 'A newer version (${ver.latestVersion}) is available.'),
+                    ? 'يتوفر إصدار أحدث (${ver.latestVersion}) من تطبيق هيا نسافر.'
+                    : 'A newer version (${ver.latestVersion}) is available.'),
         ),
         actions: [
           TextButton(
@@ -115,7 +111,9 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
   Future<void> _pickDate() async {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final initial = widget.flow.travelDate.isBefore(today) ? today : widget.flow.travelDate;
+    final initial = widget.flow.travelDate.isBefore(today)
+        ? today
+        : widget.flow.travelDate;
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
@@ -245,7 +243,9 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
         final flow = widget.flow;
         final heroBanners = widget.app.activeHeroBanners;
         final homeAdsAfterSearch = widget.app.homeAdsFor('home_after_search');
-        final homeAdsAfterCarriers = widget.app.homeAdsFor('home_after_carriers');
+        final homeAdsAfterCarriers = widget.app.homeAdsFor(
+          'home_after_carriers',
+        );
         final homeAdsBeforeTrips = widget.app.homeAdsFor('home_before_trips');
         final activeOffers = widget.app.activeOffers;
         final totalHeroSlides = 1 + heroBanners.length;
@@ -258,7 +258,9 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
           body: Container(
             decoration: isDark
                 ? null
-                : const BoxDecoration(gradient: AppColors.lightScaffoldGradient),
+                : const BoxDecoration(
+                    gradient: AppColors.lightScaffoldGradient,
+                  ),
             child: Column(
               children: [
                 _HomeTopHeader(
@@ -334,7 +336,9 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
                         if (homeAdsAfterCarriers.isNotEmpty) ...[
                           const SizedBox(height: 18),
                           _PromoMediaStrip(
-                            key: const ValueKey('home_ads_after_carriers_strip'),
+                            key: const ValueKey(
+                              'home_ads_after_carriers_strip',
+                            ),
                             items: homeAdsAfterCarriers,
                             isArabic: isAr,
                             isDark: isDark,
@@ -410,7 +414,8 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
                             const SizedBox(width: 8),
                             Text(
                               isAr ? 'الرحلات القادمة' : 'Upcoming Trips',
-                              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(
                                     fontWeight: FontWeight.w800,
                                     color: isDark
                                         ? AppColors.darkText
@@ -422,7 +427,8 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
                         const SizedBox(height: 12),
                         if (flow.upcomingLoading && flow.upcomingTrips.isEmpty)
                           const TripCardSkeletonList(count: 2)
-                        else if (flow.upcomingError != null && flow.upcomingTrips.isEmpty)
+                        else if (flow.upcomingError != null &&
+                            flow.upcomingTrips.isEmpty)
                           ErrorStateView(
                             message: flow.upcomingError!,
                             retryLabel: isAr ? 'إعادة المحاولة' : 'Retry',
@@ -482,7 +488,9 @@ class _HomeTopHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final buttonBg = isDark ? AppColors.darkSurface : Colors.white.withOpacity(0.92);
+    final buttonBg = isDark
+        ? AppColors.darkSurface
+        : Colors.white.withOpacity(0.92);
     final iconColor = isDark ? AppColors.darkText : AppColors.brandNavy;
 
     return SafeArea(
@@ -537,7 +545,9 @@ class _HomeTopHeader extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: isDark ? AppColors.darkText : AppColors.brandNavy,
+                            color: isDark
+                                ? AppColors.darkText
+                                : AppColors.brandNavy,
                             fontSize: 18,
                             fontWeight: FontWeight.w900,
                             height: 1.05,
@@ -567,8 +577,9 @@ class _HomeTopHeader extends StatelessWidget {
             _HeaderCircleButton(
               key: const ValueKey('home_notifications_button'),
               tooltip: isArabic ? 'الإشعارات' : 'Notifications',
-              backgroundColor:
-                  isDark ? AppColors.darkSurface : AppColors.brandSkyTint.withOpacity(0.88),
+              backgroundColor: isDark
+                  ? AppColors.darkSurface
+                  : AppColors.brandSkyTint.withOpacity(0.88),
               isDark: isDark,
               onTap: onNotificationsTap,
               child: Stack(
@@ -576,7 +587,9 @@ class _HomeTopHeader extends StatelessWidget {
                 children: [
                   Icon(
                     Icons.notifications_rounded,
-                    color: isDark ? const Color(0xFF5CADFF) : AppColors.brandNavy,
+                    color: isDark
+                        ? const Color(0xFF5CADFF)
+                        : AppColors.brandNavy,
                     size: 23,
                   ),
                   if (unreadNotifications > 0)
@@ -590,7 +603,9 @@ class _HomeTopHeader extends StatelessWidget {
                           color: AppColors.error,
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: isDark ? AppColors.darkSurface : Colors.white,
+                            color: isDark
+                                ? AppColors.darkSurface
+                                : Colors.white,
                             width: 1.6,
                           ),
                         ),
@@ -717,7 +732,10 @@ class _HeroBannerCarousel extends StatelessWidget {
                 }
                 final b = banners[index - 1];
                 final linkUrl = NetworkConfig.resolveLinkUrl(b.linkUrl);
-                final textColor = AppMediaCache.parseHexColor(b.textColor, Colors.white);
+                final textColor = AppMediaCache.parseHexColor(
+                  b.textColor,
+                  Colors.white,
+                );
                 final overlayAlpha = (b.overlayOpacity.clamp(0, 90) / 100.0);
                 final ctaLabel = b.localizedCta(isArabic);
                 final title = b.localizedTitle(isArabic);
@@ -732,7 +750,10 @@ class _HeroBannerCarousel extends StatelessWidget {
                     if (linkUrl != null) {
                       final uri = Uri.tryParse(linkUrl);
                       if (uri != null && uri.scheme == 'https') {
-                        await launchUrl(uri, mode: LaunchMode.externalApplication);
+                        await launchUrl(
+                          uri,
+                          mode: LaunchMode.externalApplication,
+                        );
                         return;
                       }
                     }
@@ -745,7 +766,9 @@ class _HeroBannerCarousel extends StatelessWidget {
                         CachedMediaImage(
                           rawUrl: b.imageUrl,
                           fit: AppMediaCache.parseBoxFit(b.scaleMode),
-                          alignment: AppMediaCache.parseFocalAlignment(b.focalPoint),
+                          alignment: AppMediaCache.parseFocalAlignment(
+                            b.focalPoint,
+                          ),
                           fallback: fallbackBg,
                         )
                       else
@@ -757,13 +780,20 @@ class _HeroBannerCarousel extends StatelessWidget {
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
                               colors: [
-                                AppColors.brandNavy.withOpacity((overlayAlpha * 0.45).clamp(0.0, 0.9)),
-                                AppColors.brandNavy.withOpacity(overlayAlpha.clamp(0.0, 0.92)),
+                                AppColors.brandNavy.withOpacity(
+                                  (overlayAlpha * 0.45).clamp(0.0, 0.9),
+                                ),
+                                AppColors.brandNavy.withOpacity(
+                                  overlayAlpha.clamp(0.0, 0.92),
+                                ),
                               ],
                             ),
                           ),
                         ),
-                      if (b.showText && (title.isNotEmpty || body.isNotEmpty || ctaLabel.isNotEmpty))
+                      if (b.showText &&
+                          (title.isNotEmpty ||
+                              body.isNotEmpty ||
+                              ctaLabel.isNotEmpty))
                         Padding(
                           padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
                           child: Column(
@@ -884,8 +914,8 @@ class _PrimaryHeroSlide extends StatelessWidget {
     final subtitle = introText.trim().isNotEmpty
         ? introText.trim()
         : (isArabic
-            ? 'لتطبيق هيا نسافر لحجز تذاكر الحافلات\nوالتنقل البري'
-            : 'Compare intercity bus carriers and\nbook your seat effortlessly');
+              ? 'لتطبيق هيا نسافر لحجز تذاكر الحافلات\nوالتنقل البري'
+              : 'Compare intercity bus carriers and\nbook your seat effortlessly');
 
     return Stack(
       fit: StackFit.expand,
@@ -1021,10 +1051,16 @@ class _SearchEngineCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cardBg = isDark ? AppColors.darkSurface : Colors.white;
-    final tileBg = isDark ? AppColors.darkSurfaceAlt : AppColors.lightSurfaceAlt;
-    final borderColor = isDark ? AppColors.darkOutline : AppColors.lightSurfaceBorder;
+    final tileBg = isDark
+        ? AppColors.darkSurfaceAlt
+        : AppColors.lightSurfaceAlt;
+    final borderColor = isDark
+        ? AppColors.darkOutline
+        : AppColors.lightSurfaceBorder;
     final titleColor = isDark ? AppColors.darkText : AppColors.brandNavy;
-    final mutedColor = isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted;
+    final mutedColor = isDark
+        ? AppColors.darkTextMuted
+        : AppColors.lightTextMuted;
     final badgeBg = isDark ? const Color(0xFF1D3252) : AppColors.brandSkyTint;
     final badgeFg = isDark ? const Color(0xFF5CADFF) : AppColors.brandBlue;
 
@@ -1034,8 +1070,10 @@ class _SearchEngineCard extends StatelessWidget {
     final destText = flow.destinationCity != null
         ? flow.destinationCity!.localizedName(isArabic)
         : (isArabic ? 'اختر المدينة' : 'Select city');
-    final busTypeText =
-        BookingFlowController.formatBusTypeLabel(flow.selectedBusType, isArabic);
+    final busTypeText = BookingFlowController.formatBusTypeLabel(
+      flow.selectedBusType,
+      isArabic,
+    );
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1051,11 +1089,7 @@ class _SearchEngineCard extends StatelessWidget {
           // Section Heading («ابحث عن رحلتك» + pin icon)
           Row(
             children: [
-              Icon(
-                Icons.location_on_rounded,
-                color: badgeFg,
-                size: 24,
-              ),
+              Icon(Icons.location_on_rounded, color: badgeFg, size: 24),
               const SizedBox(width: 6),
               Text(
                 isArabic ? 'ابحث عن رحلتك' : 'Search Your Trip',
@@ -1086,7 +1120,9 @@ class _SearchEngineCard extends StatelessWidget {
                     label: isArabic ? 'مدينة الانطلاق' : 'Origin City',
                     value: originText,
                     labelColor: mutedColor,
-                    valueColor: flow.originCity != null ? titleColor : titleColor.withOpacity(0.82),
+                    valueColor: flow.originCity != null
+                        ? titleColor
+                        : titleColor.withOpacity(0.82),
                     endReservedWidth: 56,
                     onTap: onPickOrigin,
                   ),
@@ -1101,8 +1137,9 @@ class _SearchEngineCard extends StatelessWidget {
                     label: isArabic ? 'مدينة الوصول' : 'Destination City',
                     value: destText,
                     labelColor: mutedColor,
-                    valueColor:
-                        flow.destinationCity != null ? titleColor : titleColor.withOpacity(0.82),
+                    valueColor: flow.destinationCity != null
+                        ? titleColor
+                        : titleColor.withOpacity(0.82),
                     endReservedWidth: 56,
                     onTap: onPickDestination,
                   ),
@@ -1126,9 +1163,14 @@ class _SearchEngineCard extends StatelessWidget {
                             width: 42,
                             height: 42,
                             decoration: BoxDecoration(
-                              color: isDark ? AppColors.darkSurface : Colors.white,
+                              color: isDark
+                                  ? AppColors.darkSurface
+                                  : Colors.white,
                               shape: BoxShape.circle,
-                              border: Border.all(color: borderColor, width: 1.2),
+                              border: Border.all(
+                                color: borderColor,
+                                width: 1.2,
+                              ),
                               boxShadow: AppColors.softCardShadow(isDark),
                             ),
                             child: AnimatedRotation(
@@ -1137,7 +1179,9 @@ class _SearchEngineCard extends StatelessWidget {
                               curve: Curves.easeOutCubic,
                               child: Icon(
                                 Icons.swap_vert_rounded,
-                                color: isDark ? const Color(0xFF5CADFF) : AppColors.brandNavy,
+                                color: isDark
+                                    ? const Color(0xFF5CADFF)
+                                    : AppColors.brandNavy,
                                 size: 22,
                               ),
                             ),
@@ -1200,7 +1244,10 @@ class _SearchEngineCard extends StatelessWidget {
                 Expanded(
                   child: Container(
                     constraints: const BoxConstraints(minHeight: 78),
-                    padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 2,
+                      vertical: 6,
+                    ),
                     decoration: BoxDecoration(
                       color: tileBg,
                       borderRadius: BorderRadius.circular(18),
@@ -1228,9 +1275,13 @@ class _SearchEngineCard extends StatelessWidget {
                               child: IconButton(
                                 key: const ValueKey('passengers_increment'),
                                 padding: EdgeInsets.zero,
-                                tooltip: isArabic ? 'زيادة الركاب' : 'Increase passengers',
+                                tooltip: isArabic
+                                    ? 'زيادة الركاب'
+                                    : 'Increase passengers',
                                 onPressed: flow.passengersCount < 8
-                                    ? () => flow.setPassengersCount(flow.passengersCount + 1)
+                                    ? () => flow.setPassengersCount(
+                                        flow.passengersCount + 1,
+                                      )
                                     : null,
                                 icon: Icon(
                                   Icons.add_rounded,
@@ -1258,9 +1309,13 @@ class _SearchEngineCard extends StatelessWidget {
                               child: IconButton(
                                 key: const ValueKey('passengers_decrement'),
                                 padding: EdgeInsets.zero,
-                                tooltip: isArabic ? 'تقليل الركاب' : 'Decrease passengers',
+                                tooltip: isArabic
+                                    ? 'تقليل الركاب'
+                                    : 'Decrease passengers',
                                 onPressed: flow.passengersCount > 1
-                                    ? () => flow.setPassengersCount(flow.passengersCount - 1)
+                                    ? () => flow.setPassengersCount(
+                                        flow.passengersCount - 1,
+                                      )
                                     : null,
                                 icon: Icon(
                                   Icons.remove_rounded,
@@ -1291,7 +1346,11 @@ class _SearchEngineCard extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.error_outline_rounded, color: AppColors.error, size: 18),
+                  const Icon(
+                    Icons.error_outline_rounded,
+                    color: AppColors.error,
+                    size: 18,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -1316,7 +1375,9 @@ class _SearchEngineCard extends StatelessWidget {
               key: const ValueKey('search_trips_button'),
               onPressed: flow.searchLoading ? null : onSearch,
               style: ElevatedButton.styleFrom(
-                backgroundColor: isDark ? const Color(0xFF157DFB) : AppColors.brandNavy,
+                backgroundColor: isDark
+                    ? const Color(0xFF157DFB)
+                    : AppColors.brandNavy,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
@@ -1419,7 +1480,11 @@ class _SelectorTile extends StatelessWidget {
                   color: badgeBg,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(badgeIcon, color: badgeColor, size: compact ? 20 : 22),
+                child: Icon(
+                  badgeIcon,
+                  color: badgeColor,
+                  size: compact ? 20 : 22,
+                ),
               ),
               SizedBox(width: compact ? 8 : 12),
               Expanded(
@@ -1483,18 +1548,16 @@ class _CarriersSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final titleColor = isDark ? AppColors.darkText : AppColors.brandNavy;
     final cardBg = isDark ? AppColors.darkSurface : Colors.white;
-    final borderColor = isDark ? AppColors.darkOutline : AppColors.lightSurfaceBorder;
+    final borderColor = isDark
+        ? AppColors.darkOutline
+        : AppColors.lightSurfaceBorder;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            Icon(
-              Icons.apartment_rounded,
-              color: titleColor,
-              size: 20,
-            ),
+            Icon(Icons.apartment_rounded, color: titleColor, size: 20),
             const SizedBox(width: 6),
             Text(
               isArabic ? 'شركات النقل المتاحة' : 'Available Carriers',
@@ -1541,7 +1604,11 @@ class _CarriersSection extends StatelessWidget {
             ),
             child: Row(
               children: [
-                const Icon(Icons.cloud_off_rounded, color: AppColors.error, size: 20),
+                const Icon(
+                  Icons.cloud_off_rounded,
+                  color: AppColors.error,
+                  size: 20,
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -1572,7 +1639,9 @@ class _CarriersSection extends StatelessWidget {
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 13,
-                color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                color: isDark
+                    ? AppColors.darkTextMuted
+                    : AppColors.lightTextMuted,
               ),
             ),
           )
@@ -1596,7 +1665,10 @@ class _CarriersSection extends StatelessWidget {
                     borderRadius: BorderRadius.circular(18),
                     child: Container(
                       width: 104,
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 10,
+                      ),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(18),
                         border: Border.all(color: borderColor),
@@ -1689,7 +1761,8 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
     final q = _query.trim().toLowerCase();
     final filtered = widget.cities.where((c) {
       if (q.isEmpty) return true;
-      return c.name.toLowerCase().contains(q) || c.nameEn.toLowerCase().contains(q);
+      return c.name.toLowerCase().contains(q) ||
+          c.nameEn.toLowerCase().contains(q);
     }).toList();
 
     return SafeArea(
@@ -1706,7 +1779,10 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
                 child: Text(
                   widget.title,
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
               Padding(
@@ -1715,7 +1791,9 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
                   autofocus: false,
                   onChanged: (v) => setState(() => _query = v),
                   decoration: InputDecoration(
-                    hintText: widget.isArabic ? 'ابحث باسم المدينة...' : 'Search city...',
+                    hintText: widget.isArabic
+                        ? 'ابحث باسم المدينة...'
+                        : 'Search city...',
                     prefixIcon: const Icon(Icons.search_rounded),
                   ),
                 ),
@@ -1725,51 +1803,63 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
                 child: widget.isLoading && widget.cities.isEmpty
                     ? const Center(child: CircularProgressIndicator())
                     : widget.errorMessage != null && widget.cities.isEmpty
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Text(widget.errorMessage!, textAlign: TextAlign.center),
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            widget.errorMessage!,
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      )
+                    : filtered.isEmpty
+                    ? Center(
+                        child: Text(
+                          widget.isArabic
+                              ? 'لا توجد مدن مطابقة للبحث'
+                              : 'No matching cities',
+                        ),
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (_, i) {
+                          final c = filtered[i];
+                          final selected = c.id == widget.selectedId;
+                          return ListTile(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
                             ),
-                          )
-                        : filtered.isEmpty
-                            ? Center(
-                                child: Text(
-                                  widget.isArabic
-                                      ? 'لا توجد مدن مطابقة للبحث'
-                                      : 'No matching cities',
-                                ),
-                              )
-                            : ListView.separated(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                itemCount: filtered.length,
-                                separatorBuilder: (_, __) => const Divider(height: 1),
-                                itemBuilder: (_, i) {
-                                  final c = filtered[i];
-                                  final selected = c.id == widget.selectedId;
-                                  return ListTile(
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(14),
-                                    ),
-                                    leading: Icon(
-                                      Icons.location_city_rounded,
-                                      color: selected
-                                          ? AppColors.brandBlue
-                                          : Theme.of(context).colorScheme.onSurfaceVariant,
-                                    ),
-                                    title: Text(
-                                      c.localizedName(widget.isArabic),
-                                      style: TextStyle(
-                                        fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                                      ),
-                                    ),
-                                    trailing: selected
-                                        ? const Icon(Icons.check_circle_rounded,
-                                            color: AppColors.brandBlue)
-                                        : null,
-                                    onTap: () => Navigator.pop(context, c),
-                                  );
-                                },
+                            leading: Icon(
+                              Icons.location_city_rounded,
+                              color: selected
+                                  ? AppColors.brandBlue
+                                  : Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                            ),
+                            title: Text(
+                              c.localizedName(widget.isArabic),
+                              style: TextStyle(
+                                fontWeight: selected
+                                    ? FontWeight.w800
+                                    : FontWeight.w600,
                               ),
+                            ),
+                            trailing: selected
+                                ? const Icon(
+                                    Icons.check_circle_rounded,
+                                    color: AppColors.brandBlue,
+                                  )
+                                : null,
+                            onTap: () => Navigator.pop(context, c),
+                          );
+                        },
+                      ),
               ),
             ],
           ),
@@ -1794,7 +1884,8 @@ class _BusTypePickerSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final allSelected = selectedBusType == null || selectedBusType!.trim().isEmpty;
+    final allSelected =
+        selectedBusType == null || selectedBusType!.trim().isEmpty;
 
     return SafeArea(
       child: Padding(
@@ -1807,14 +1898,22 @@ class _BusTypePickerSheet extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
               child: Text(
                 isArabic ? 'اختر نوع الباص' : 'Select Bus Type',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
             const SizedBox(height: 6),
             ListTile(
               key: const ValueKey('bus_type_option_all'),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              leading: const Icon(Icons.directions_bus_rounded, color: AppColors.brandBlue),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+              leading: const Icon(
+                Icons.directions_bus_rounded,
+                color: AppColors.brandBlue,
+              ),
               title: Text(
                 isArabic ? 'جميع الأنواع' : 'All Types',
                 style: TextStyle(
@@ -1822,7 +1921,10 @@ class _BusTypePickerSheet extends StatelessWidget {
                 ),
               ),
               trailing: allSelected
-                  ? const Icon(Icons.check_circle_rounded, color: AppColors.brandBlue)
+                  ? const Icon(
+                      Icons.check_circle_rounded,
+                      color: AppColors.brandBlue,
+                    )
                   : null,
               onTap: () => Navigator.pop(context, ''),
             ),
@@ -1851,10 +1953,13 @@ class _BusTypePickerSheet extends StatelessWidget {
                   itemCount: availableBusTypes.length,
                   itemBuilder: (_, i) {
                     final raw = availableBusTypes[i];
-                    final selected = selectedBusType?.toLowerCase() == raw.toLowerCase();
+                    final selected =
+                        selectedBusType?.toLowerCase() == raw.toLowerCase();
                     return ListTile(
                       key: ValueKey('bus_type_option_$raw'),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
                       leading: Icon(
                         Icons.airline_seat_recline_extra_rounded,
                         color: selected
@@ -1864,11 +1969,16 @@ class _BusTypePickerSheet extends StatelessWidget {
                       title: Text(
                         BookingFlowController.formatBusTypeLabel(raw, isArabic),
                         style: TextStyle(
-                          fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                          fontWeight: selected
+                              ? FontWeight.w800
+                              : FontWeight.w600,
                         ),
                       ),
                       trailing: selected
-                          ? const Icon(Icons.check_circle_rounded, color: AppColors.brandBlue)
+                          ? const Icon(
+                              Icons.check_circle_rounded,
+                              color: AppColors.brandBlue,
+                            )
                           : null,
                       onTap: () => Navigator.pop(context, raw),
                     );
@@ -1946,13 +2056,19 @@ class _CompanyDetailsSheet extends StatelessWidget {
                       children: [
                         Text(
                           company.displayName,
-                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                         if (company.rating != null && company.rating! > 0)
                           Row(
                             children: [
-                              const Icon(Icons.star_rounded,
-                                  size: 16, color: AppColors.brandGold),
+                              const Icon(
+                                Icons.star_rounded,
+                                size: 16,
+                                color: AppColors.brandGold,
+                              ),
                               const SizedBox(width: 4),
                               Text(
                                 '${company.rating!.toStringAsFixed(1)} (${company.ratingCount})',
@@ -1976,10 +2092,19 @@ class _CompanyDetailsSheet extends StatelessWidget {
                   children: company.busTypes
                       .map(
                         (bt) => Chip(
-                          avatar: const Icon(Icons.directions_bus_rounded, size: 16),
+                          avatar: const Icon(
+                            Icons.directions_bus_rounded,
+                            size: 16,
+                          ),
                           label: Text(
-                            BookingFlowController.formatBusTypeLabel(bt, isArabic),
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                            BookingFlowController.formatBusTypeLabel(
+                              bt,
+                              isArabic,
+                            ),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       )
@@ -1988,17 +2113,20 @@ class _CompanyDetailsSheet extends StatelessWidget {
               ],
               const SizedBox(height: 14),
               Text(
-                isArabic ? 'الرحلات القادمة للشركة' : 'Upcoming Trips from Carrier',
-                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                isArabic
+                    ? 'الرحلات القادمة للشركة'
+                    : 'Upcoming Trips from Carrier',
+                style: const TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
               const SizedBox(height: 8),
               if (trips.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 20),
                   child: Text(
-                    isArabic
-                        ? 'لا توجد رحلات قادمة مدرجة لهذه الشركة حاليًا.'
-                        : 'No upcoming trips listed for this carrier right now.',
+                    isArabic ? 'لا توجد رحلات قادمة مدرجة لهذه الشركة حاليًا.' : 'No upcoming trips listed for this carrier right now.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -2058,14 +2186,19 @@ class _PromoMediaStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (items.isEmpty) return const SizedBox.shrink();
-    final borderColor = isDark ? AppColors.darkOutline : AppColors.lightSurfaceBorder;
+    final borderColor = isDark
+        ? AppColors.darkOutline
+        : AppColors.lightSurfaceBorder;
 
     return Column(
       children: items.map((item) {
         final title = item.localizedTitle(isArabic);
         final body = item.localizedBody(isArabic);
         final cta = item.localizedCta(isArabic);
-        final textColor = AppMediaCache.parseHexColor(item.textColor, Colors.white);
+        final textColor = AppMediaCache.parseHexColor(
+          item.textColor,
+          Colors.white,
+        );
         final overlayAlpha = (item.overlayOpacity.clamp(0, 90) / 100.0);
 
         return Padding(
@@ -2091,7 +2224,9 @@ class _PromoMediaStrip extends StatelessWidget {
                       CachedMediaImage(
                         rawUrl: item.imageUrl,
                         fit: AppMediaCache.parseBoxFit(item.scaleMode),
-                        alignment: AppMediaCache.parseFocalAlignment(item.focalPoint),
+                        alignment: AppMediaCache.parseFocalAlignment(
+                          item.focalPoint,
+                        ),
                         fallback: Container(
                           decoration: const BoxDecoration(
                             gradient: AppColors.heroGradient,
@@ -2111,15 +2246,23 @@ class _PromoMediaStrip extends StatelessWidget {
                             begin: AlignmentDirectional.centerStart,
                             end: AlignmentDirectional.centerEnd,
                             colors: [
-                              AppColors.brandNavy.withOpacity(overlayAlpha.clamp(0.0, 0.92)),
-                              AppColors.brandNavy.withOpacity((overlayAlpha * 0.45).clamp(0.0, 0.85)),
+                              AppColors.brandNavy.withOpacity(
+                                overlayAlpha.clamp(0.0, 0.92),
+                              ),
+                              AppColors.brandNavy.withOpacity(
+                                (overlayAlpha * 0.45).clamp(0.0, 0.85),
+                              ),
                             ],
                           ),
                         ),
                       ),
-                    if (item.showText && (title.isNotEmpty || body.isNotEmpty || cta.isNotEmpty))
+                    if (item.showText &&
+                        (title.isNotEmpty || body.isNotEmpty || cta.isNotEmpty))
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
                         child: Row(
                           children: [
                             Expanded(
@@ -2221,7 +2364,9 @@ class _OfferCampaignStrip extends StatelessWidget {
     if (items.isEmpty) return const SizedBox.shrink();
     final titleColor = isDark ? AppColors.darkText : AppColors.brandNavy;
     final cardBg = isDark ? AppColors.darkSurface : Colors.white;
-    final borderColor = isDark ? AppColors.darkOutline : AppColors.lightSurfaceBorder;
+    final borderColor = isDark
+        ? AppColors.darkOutline
+        : AppColors.lightSurfaceBorder;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2257,7 +2402,10 @@ class _OfferCampaignStrip extends StatelessWidget {
               final title = item.localizedTitle(isArabic);
               final body = item.localizedBody(isArabic);
               final cta = item.localizedCta(isArabic);
-              final textColor = AppMediaCache.parseHexColor(item.textColor, Colors.white);
+              final textColor = AppMediaCache.parseHexColor(
+                item.textColor,
+                Colors.white,
+              );
               final overlayAlpha = (item.overlayOpacity.clamp(0, 90) / 100.0);
 
               return Material(
@@ -2281,7 +2429,9 @@ class _OfferCampaignStrip extends StatelessWidget {
                           CachedMediaImage(
                             rawUrl: item.imageUrl,
                             fit: AppMediaCache.parseBoxFit(item.scaleMode),
-                            alignment: AppMediaCache.parseFocalAlignment(item.focalPoint),
+                            alignment: AppMediaCache.parseFocalAlignment(
+                              item.focalPoint,
+                            ),
                             fallback: Container(
                               decoration: const BoxDecoration(
                                 gradient: AppColors.heroGradient,
@@ -2301,13 +2451,20 @@ class _OfferCampaignStrip extends StatelessWidget {
                                 begin: Alignment.topCenter,
                                 end: Alignment.bottomCenter,
                                 colors: [
-                                  AppColors.brandNavy.withOpacity((overlayAlpha * 0.35).clamp(0.0, 0.88)),
-                                  AppColors.brandNavy.withOpacity(overlayAlpha.clamp(0.0, 0.94)),
+                                  AppColors.brandNavy.withOpacity(
+                                    (overlayAlpha * 0.35).clamp(0.0, 0.88),
+                                  ),
+                                  AppColors.brandNavy.withOpacity(
+                                    overlayAlpha.clamp(0.0, 0.94),
+                                  ),
                                 ],
                               ),
                             ),
                           ),
-                        if (item.showText && (title.isNotEmpty || body.isNotEmpty || cta.isNotEmpty))
+                        if (item.showText &&
+                            (title.isNotEmpty ||
+                                body.isNotEmpty ||
+                                cta.isNotEmpty))
                           Padding(
                             padding: const EdgeInsets.all(14),
                             child: Column(

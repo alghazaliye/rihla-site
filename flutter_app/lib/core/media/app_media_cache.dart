@@ -43,8 +43,8 @@ class AppMediaCache {
     final ext = path.endsWith('.png')
         ? 'png'
         : path.endsWith('.webp')
-            ? 'webp'
-            : 'jpg';
+        ? 'webp'
+        : 'jpg';
     final part1 = h1.toUnsigned(32).toRadixString(16).padLeft(8, '0');
     final part2 = h2.toUnsigned(32).toRadixString(16).padLeft(8, '0');
     return '$part1$part2.$ext';
@@ -143,7 +143,11 @@ class AppMediaCache {
 
   static Future<void> _pruneOldFiles(Directory dir) async {
     try {
-      final entries = await dir.list().where((e) => e is File).cast<File>().toList();
+      final entries = await dir
+          .list()
+          .where((e) => e is File)
+          .cast<File>()
+          .toList();
       if (entries.length <= _maxCachedFiles) return;
       final dated = <MapEntry<File, DateTime>>[];
       for (final f in entries) {

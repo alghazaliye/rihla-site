@@ -41,7 +41,9 @@ class NotificationsScreen extends StatelessWidget {
                       const SizedBox(height: 80),
                       EmptyStateView(
                         icon: Icons.notifications_none_rounded,
-                        title: isAr ? 'لا توجد إشعارات حاليًا' : 'No notifications yet',
+                        title: isAr
+                            ? 'لا توجد إشعارات حاليًا'
+                            : 'No notifications yet',
                       ),
                     ],
                   )
@@ -62,7 +64,9 @@ class NotificationsScreen extends StatelessWidget {
                           title: Text(
                             n.title,
                             style: TextStyle(
-                              fontWeight: n.isRead ? FontWeight.w600 : FontWeight.w800,
+                              fontWeight: n.isRead
+                                  ? FontWeight.w600
+                                  : FontWeight.w800,
                             ),
                           ),
                           subtitle: Text(n.body),
@@ -149,7 +153,11 @@ class AccountScreen extends StatelessWidget {
                                   color: Colors.white,
                                 ),
                               )
-                            : const Icon(Icons.person_rounded, size: 32, color: Colors.white),
+                            : const Icon(
+                                Icons.person_rounded,
+                                size: 32,
+                                color: Colors.white,
+                              ),
                       ),
                       const SizedBox(width: 14),
                       Expanded(
@@ -167,7 +175,9 @@ class AccountScreen extends StatelessWidget {
                                   Text(
                                     user.email,
                                     style: TextStyle(
-                                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
                                     ),
                                   ),
                                 ],
@@ -177,7 +187,9 @@ class AccountScreen extends StatelessWidget {
                                 children: [
                                   Text(
                                     isAr ? 'زائر' : 'Guest',
-                                    style: const TextStyle(fontWeight: FontWeight.w800),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                    ),
                                   ),
                                   Text(
                                     isAr
@@ -195,21 +207,62 @@ class AccountScreen extends StatelessWidget {
               if (!app.isAuthenticated)
                 ElevatedButton(
                   onPressed: () => context.push('/login'),
-                  child: Text(isAr ? 'تسجيل الدخول / إنشاء حساب' : 'Sign In / Register'),
+                  child: Text(
+                    isAr ? 'تسجيل الدخول / إنشاء حساب' : 'Sign In / Register',
+                  ),
                 )
               else ...[
-                _tile(context, isAr, Icons.edit_rounded, isAr ? 'تعديل بيانات الحساب' : 'Edit Profile', '/edit-profile'),
-                _tile(context, isAr, Icons.groups_rounded, isAr ? 'المسافرون المحفوظون' : 'Saved Passengers', '/saved-passengers'),
-                _tile(context, isAr, Icons.qr_code_2_rounded, isAr ? 'تذاكري الإلكترونية' : 'E-Tickets', '/tickets'),
-                _tile(context, isAr, Icons.shield_rounded, isAr ? 'الأمان والجلسات' : 'Security & Sessions', '/security'),
+                _tile(
+                  context,
+                  isAr,
+                  Icons.edit_rounded,
+                  isAr ? 'تعديل بيانات الحساب' : 'Edit Profile',
+                  '/edit-profile',
+                ),
+                _tile(
+                  context,
+                  isAr,
+                  Icons.groups_rounded,
+                  isAr ? 'المسافرون المحفوظون' : 'Saved Passengers',
+                  '/saved-passengers',
+                ),
+                _tile(
+                  context,
+                  isAr,
+                  Icons.qr_code_2_rounded,
+                  isAr ? 'تذاكري الإلكترونية' : 'E-Tickets',
+                  '/tickets',
+                ),
+                _tile(
+                  context,
+                  isAr,
+                  Icons.shield_rounded,
+                  isAr ? 'الأمان والجلسات' : 'Security & Sessions',
+                  '/security',
+                ),
               ],
-              _tile(context, isAr, Icons.settings_rounded, isAr ? 'الإعدادات' : 'Settings', '/settings'),
-              _tile(context, isAr, Icons.support_agent_rounded, isAr ? 'الدعم والمساعدة' : 'Support & Help', '/support'),
+              _tile(
+                context,
+                isAr,
+                Icons.settings_rounded,
+                isAr ? 'الإعدادات' : 'Settings',
+                '/settings',
+              ),
+              _tile(
+                context,
+                isAr,
+                Icons.support_agent_rounded,
+                isAr ? 'الدعم والمساعدة' : 'Support & Help',
+                '/support',
+              ),
               if (app.isAuthenticated) ...[
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   onPressed: () => _confirmLogout(context, isAr),
-                  icon: const Icon(Icons.logout_rounded, color: AppColors.error),
+                  icon: const Icon(
+                    Icons.logout_rounded,
+                    color: AppColors.error,
+                  ),
                   label: Text(
                     isAr ? 'تسجيل الخروج' : 'Sign Out',
                     style: const TextStyle(color: AppColors.error),
@@ -223,13 +276,21 @@ class AccountScreen extends StatelessWidget {
     );
   }
 
-  Widget _tile(BuildContext context, bool isAr, IconData icon, String title, String route) {
+  Widget _tile(
+    BuildContext context,
+    bool isAr,
+    IconData icon,
+    String title,
+    String route,
+  ) {
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         leading: Icon(icon, color: AppColors.brandBlue),
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        trailing: Icon(isAr ? Icons.chevron_left_rounded : Icons.chevron_right_rounded),
+        trailing: Icon(
+          isAr ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+        ),
         onTap: () => context.push(route),
       ),
     );
@@ -245,12 +306,15 @@ class EditProfileScreen extends StatefulWidget {
 }
 
 class _EditProfileScreenState extends State<EditProfileScreen> {
-  late final TextEditingController _name =
-      TextEditingController(text: widget.app.currentUser?.fullName ?? '');
-  late final TextEditingController _email =
-      TextEditingController(text: widget.app.currentUser?.email ?? '');
-  late final TextEditingController _phone =
-      TextEditingController(text: widget.app.currentUser?.phone ?? '');
+  late final TextEditingController _name = TextEditingController(
+    text: widget.app.currentUser?.fullName ?? '',
+  );
+  late final TextEditingController _email = TextEditingController(
+    text: widget.app.currentUser?.email ?? '',
+  );
+  late final TextEditingController _phone = TextEditingController(
+    text: widget.app.currentUser?.phone ?? '',
+  );
   final TextEditingController _savedNameAr = TextEditingController();
   final TextEditingController _savedNameEn = TextEditingController();
   final TextEditingController _passport = TextEditingController();
@@ -301,7 +365,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   Future<void> _pickPhoto() async {
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85);
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+    );
     if (picked != null) {
       setState(() {
         _previewPath = picked.path;
@@ -313,7 +380,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   Future<void> _save() async {
     setState(() => _saving = true);
     if (_previewPath != null && _previewName != null) {
-      await widget.app.repository.uploadProfileImage(_previewPath!, _previewName!);
+      await widget.app.repository.uploadProfileImage(
+        _previewPath!,
+        _previewName!,
+      );
     }
     final res = await widget.app.repository.updateProfile(
       fullName: _name.text,
@@ -323,7 +393,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     );
     await widget.app.repository.updateCustomerProfile(
       CustomerSavedProfile(
-        fullNameAr: _savedNameAr.text.trim().isNotEmpty ? _savedNameAr.text.trim() : _name.text.trim(),
+        fullNameAr: _savedNameAr.text.trim().isNotEmpty
+            ? _savedNameAr.text.trim()
+            : _name.text.trim(),
         fullNameEn: _savedNameEn.text.trim(),
         gender: _gender,
         phoneCountryCode: widget.app.currentUser?.phoneCountryCode ?? '+967',
@@ -339,12 +411,17 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       onSuccess: (user) {
         widget.app.onAuthenticated(user);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(widget.app.isArabic ? 'تم حفظ التغييرات' : 'Profile updated')),
+          SnackBar(
+            content: Text(
+              widget.app.isArabic ? 'تم حفظ التغييرات' : 'Profile updated',
+            ),
+          ),
         );
         context.pop();
       },
       onFailure: (e) =>
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message))),
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(e.message))),
     );
   }
 
@@ -352,7 +429,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   Widget build(BuildContext context) {
     final isAr = widget.app.isArabic;
     return Scaffold(
-      appBar: AppBar(title: Text(isAr ? 'تعديل بيانات الحساب' : 'Edit Profile')),
+      appBar: AppBar(
+        title: Text(isAr ? 'تعديل بيانات الحساب' : 'Edit Profile'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
@@ -365,7 +444,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     border: Border.all(color: AppColors.brandBlue, width: 2.5),
-                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                    color: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest,
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: _previewPath != null
@@ -386,19 +467,25 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           const SizedBox(height: 16),
           TextField(
             controller: _name,
-            decoration: InputDecoration(labelText: isAr ? 'الاسم الكامل' : 'Full Name'),
+            decoration: InputDecoration(
+              labelText: isAr ? 'الاسم الكامل' : 'Full Name',
+            ),
           ),
           const SizedBox(height: 12),
           TextField(
             controller: _email,
             keyboardType: TextInputType.emailAddress,
-            decoration: InputDecoration(labelText: isAr ? 'البريد الإلكتروني' : 'Email'),
+            decoration: InputDecoration(
+              labelText: isAr ? 'البريد الإلكتروني' : 'Email',
+            ),
           ),
           const SizedBox(height: 12),
           TextField(
             controller: _phone,
             keyboardType: TextInputType.phone,
-            decoration: InputDecoration(labelText: isAr ? 'رقم الهاتف' : 'Phone'),
+            decoration: InputDecoration(
+              labelText: isAr ? 'رقم الهاتف' : 'Phone',
+            ),
           ),
           const SizedBox(height: 20),
           Card(
@@ -409,11 +496,16 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.badge_outlined, color: AppColors.brandBlue),
+                      const Icon(
+                        Icons.badge_outlined,
+                        color: AppColors.brandBlue,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          isAr ? 'بيانات المسافر الافتراضية' : 'Saved Traveler Profile',
+                          isAr
+                              ? 'بيانات المسافر الافتراضية'
+                              : 'Saved Traveler Profile',
                           style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                       ),
@@ -428,22 +520,34 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   const SizedBox(height: 12),
                   TextField(
                     controller: _savedNameAr,
-                    decoration: InputDecoration(labelText: isAr ? 'الاسم بالعربية' : 'Name (Arabic)'),
+                    decoration: InputDecoration(
+                      labelText: isAr ? 'الاسم بالعربية' : 'Name (Arabic)',
+                    ),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: _savedNameEn,
                     decoration: InputDecoration(
-                      labelText: isAr ? 'الاسم بالإنجليزية (للجواز)' : 'Name (English)',
+                      labelText: isAr
+                          ? 'الاسم بالإنجليزية (للجواز)'
+                          : 'Name (English)',
                     ),
                   ),
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
                     value: _gender,
-                    decoration: InputDecoration(labelText: isAr ? 'الجنس' : 'Gender'),
+                    decoration: InputDecoration(
+                      labelText: isAr ? 'الجنس' : 'Gender',
+                    ),
                     items: [
-                      DropdownMenuItem(value: 'male', child: Text(isAr ? 'ذكر' : 'Male')),
-                      DropdownMenuItem(value: 'female', child: Text(isAr ? 'أنثى' : 'Female')),
+                      DropdownMenuItem(
+                        value: 'male',
+                        child: Text(isAr ? 'ذكر' : 'Male'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'female',
+                        child: Text(isAr ? 'أنثى' : 'Female'),
+                      ),
                     ],
                     onChanged: (v) {
                       if (v != null) setState(() => _gender = v);
@@ -452,20 +556,26 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   const SizedBox(height: 10),
                   TextField(
                     controller: _passport,
-                    decoration: InputDecoration(labelText: isAr ? 'رقم الجواز' : 'Passport Number'),
+                    decoration: InputDecoration(
+                      labelText: isAr ? 'رقم الجواز' : 'Passport Number',
+                    ),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: _nationality,
                     decoration: InputDecoration(
-                      labelText: isAr ? 'رمز الجنسية (مثال: YE)' : 'Nationality Code (e.g. YE)',
+                      labelText: isAr
+                          ? 'رمز الجنسية (مثال: YE)'
+                          : 'Nationality Code (e.g. YE)',
                     ),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: _birthDate,
                     decoration: InputDecoration(
-                      labelText: isAr ? 'تاريخ الميلاد (YYYY-MM-DD)' : 'Birth Date (YYYY-MM-DD)',
+                      labelText: isAr
+                          ? 'تاريخ الميلاد (YYYY-MM-DD)'
+                          : 'Birth Date (YYYY-MM-DD)',
                     ),
                   ),
                 ],
@@ -493,8 +603,16 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   List<TimezoneOption> _timezones = const [
-    TimezoneOption(id: 'Asia/Riyadh', labelAr: 'الرياض (توقيت السعودية)', labelEn: 'Riyadh (KSA)'),
-    TimezoneOption(id: 'Asia/Aden', labelAr: 'عدن / صنعاء (توقيت اليمن)', labelEn: 'Aden / Sanaa (Yemen)'),
+    TimezoneOption(
+      id: 'Asia/Riyadh',
+      labelAr: 'الرياض (توقيت السعودية)',
+      labelEn: 'Riyadh (KSA)',
+    ),
+    TimezoneOption(
+      id: 'Asia/Aden',
+      labelAr: 'عدن / صنعاء (توقيت اليمن)',
+      labelEn: 'Aden / Sanaa (Yemen)',
+    ),
   ];
 
   @override
@@ -526,24 +644,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(isAr ? 'مظهر التطبيق' : 'Appearance', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  Text(
+                    isAr ? 'مظهر التطبيق' : 'Appearance',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                   const SizedBox(height: 10),
                   SegmentedButton<AppThemeSetting>(
                     segments: [
-                      ButtonSegment(value: AppThemeSetting.system, label: Text(isAr ? 'تلقائي' : 'System')),
-                      ButtonSegment(value: AppThemeSetting.light, label: Text(isAr ? 'فاتح' : 'Light')),
-                      ButtonSegment(value: AppThemeSetting.dark, label: Text(isAr ? 'داكن' : 'Dark')),
+                      ButtonSegment(
+                        value: AppThemeSetting.system,
+                        label: Text(isAr ? 'تلقائي' : 'System'),
+                      ),
+                      ButtonSegment(
+                        value: AppThemeSetting.light,
+                        label: Text(isAr ? 'فاتح' : 'Light'),
+                      ),
+                      ButtonSegment(
+                        value: AppThemeSetting.dark,
+                        label: Text(isAr ? 'داكن' : 'Dark'),
+                      ),
                     ],
                     selected: {app.themeSetting},
                     onSelectionChanged: (s) => app.setTheme(s.first),
                   ),
                   const SizedBox(height: 20),
-                  Text(isAr ? 'لغة التطبيق' : 'Language', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  Text(
+                    isAr ? 'لغة التطبيق' : 'Language',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                   const SizedBox(height: 10),
                   SegmentedButton<AppLanguage>(
                     segments: const [
-                      ButtonSegment(value: AppLanguage.arabic, label: Text('العربية')),
-                      ButtonSegment(value: AppLanguage.english, label: Text('English')),
+                      ButtonSegment(
+                        value: AppLanguage.arabic,
+                        label: Text('العربية'),
+                      ),
+                      ButtonSegment(
+                        value: AppLanguage.english,
+                        label: Text('English'),
+                      ),
                     ],
                     selected: {app.language},
                     onSelectionChanged: (s) => app.setLanguage(s.first),
@@ -557,7 +696,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       labelText: isAr ? 'المنطقة الزمنية' : 'Timezone',
                     ),
                     items: _timezones
-                        .map((t) => DropdownMenuItem(value: t.id, child: Text(t.localizedLabel(isAr))))
+                        .map(
+                          (t) => DropdownMenuItem(
+                            value: t.id,
+                            child: Text(t.localizedLabel(isAr)),
+                          ),
+                        )
                         .toList(),
                     onChanged: (v) {
                       if (v != null) app.setTimezone(v);

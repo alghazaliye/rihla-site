@@ -56,39 +56,42 @@ void main() {
       expect(roundTrip.imageUrl, 'uploads/android/splash/welcome.webp');
     });
 
-    test('clamps durationMs & overlayOpacity and falls back on invalid values', () {
-      final low = HomeBannerItem.fromJson(<String, dynamic>{
-        'id': '1',
-        'element_type': 'banner',
-        'duration_ms': 100,
-        'overlay_opacity': -20,
-        'text_color': 'javascript:alert(1)',
-        'scale_mode': 'stretched',
-        'focal_point': 'nowhere',
-        'transition_type': 'explode',
-      });
+    test(
+      'clamps durationMs & overlayOpacity and falls back on invalid values',
+      () {
+        final low = HomeBannerItem.fromJson(<String, dynamic>{
+          'id': '1',
+          'element_type': 'banner',
+          'duration_ms': 100,
+          'overlay_opacity': -20,
+          'text_color': 'javascript:alert(1)',
+          'scale_mode': 'stretched',
+          'focal_point': 'nowhere',
+          'transition_type': 'explode',
+        });
 
-      expect(low.category, 'hero_banner');
-      expect(low.placement, 'home_hero');
-      expect(low.durationMs, 1000);
-      expect(low.overlayOpacity, 0);
-      expect(low.textColor, '#FFFFFF');
-      expect(low.scaleMode, 'cover');
-      expect(low.focalPoint, 'center');
-      expect(low.transitionType, 'fade');
+        expect(low.category, 'hero_banner');
+        expect(low.placement, 'home_hero');
+        expect(low.durationMs, 1000);
+        expect(low.overlayOpacity, 0);
+        expect(low.textColor, '#FFFFFF');
+        expect(low.scaleMode, 'cover');
+        expect(low.focalPoint, 'center');
+        expect(low.transitionType, 'fade');
 
-      final high = HomeBannerItem.fromJson(<String, dynamic>{
-        'id': '2',
-        'element_type': 'text',
-        'duration_ms': 99999,
-        'overlay_opacity': 140,
-      });
+        final high = HomeBannerItem.fromJson(<String, dynamic>{
+          'id': '2',
+          'element_type': 'text',
+          'duration_ms': 99999,
+          'overlay_opacity': 140,
+        });
 
-      expect(high.category, 'extra');
-      expect(high.placement, 'general');
-      expect(high.durationMs, 15000);
-      expect(high.overlayOpacity, 90);
-    });
+        expect(high.category, 'extra');
+        expect(high.placement, 'general');
+        expect(high.durationMs, 15000);
+        expect(high.overlayOpacity, 90);
+      },
+    );
 
     test('isScheduleActive checks visibility and start/end windows', () {
       final now = DateTime(2026, 12, 28, 12, 0);
@@ -152,7 +155,9 @@ void main() {
 
       expect(
         SplashPolicyEvaluator.shouldShowDynamicSlides(
-          policy: const SplashDisplaySettings(displayPolicy: 'once_per_session'),
+          policy: const SplashDisplaySettings(
+            displayPolicy: 'once_per_session',
+          ),
           hasActiveSlides: true,
           shownInCurrentSession: true,
           lastShownAt: now,
@@ -162,7 +167,9 @@ void main() {
       );
       expect(
         SplashPolicyEvaluator.shouldShowDynamicSlides(
-          policy: const SplashDisplaySettings(displayPolicy: 'once_per_session'),
+          policy: const SplashDisplaySettings(
+            displayPolicy: 'once_per_session',
+          ),
           hasActiveSlides: true,
           shownInCurrentSession: false,
           lastShownAt: now,
@@ -227,45 +234,60 @@ void main() {
   });
 
   group('AppLayoutBundle media & splash policy parsing', () {
-    test('reads config_revision, home_elements, and top-level splash_policy', () {
-      final bundle = AppLayoutBundle.fromJson(<String, dynamic>{
-        'config_revision': 17,
-        'up_to_date': false,
-        'layouts': <String, dynamic>{},
-        'home_elements': [
-          {
-            'id': '10',
-            'category': 'hero_banner',
-            'title_ar': 'عرض خاص',
-            'image_path': 'uploads/android/home/hero1.jpg',
+    test(
+      'reads config_revision, home_elements, and top-level splash_policy',
+      () {
+        final bundle = AppLayoutBundle.fromJson(<String, dynamic>{
+          'config_revision': 17,
+          'up_to_date': false,
+          'layouts': <String, dynamic>{},
+          'home_elements': [
+            {
+              'id': '10',
+              'category': 'hero_banner',
+              'title_ar': 'عرض خاص',
+              'image_path': 'uploads/android/home/hero1.jpg',
+            },
+          ],
+          'splash_policy': {
+            'display_policy': 'daily',
+            'max_total_ms': 6000,
+            'allow_skip': false,
           },
-        ],
-        'splash_policy': {
-          'display_policy': 'daily',
-          'max_total_ms': 6000,
-          'allow_skip': false,
-        },
-      });
+        });
 
-      expect(bundle.configRevision, 17);
-      expect(bundle.upToDate, isFalse);
-      expect(bundle.homeElements?.length, 1);
-      expect(bundle.homeElements!.first.category, 'hero_banner');
-      expect(bundle.splashPolicy?.displayPolicy, 'daily');
-      expect(bundle.splashPolicy?.maxTotalMs, 6000);
-      expect(bundle.splashPolicy?.allowSkip, isFalse);
-    });
+        expect(bundle.configRevision, 17);
+        expect(bundle.upToDate, isFalse);
+        expect(bundle.homeElements?.length, 1);
+        expect(bundle.homeElements!.first.category, 'hero_banner');
+        expect(bundle.splashPolicy?.displayPolicy, 'daily');
+        expect(bundle.splashPolicy?.maxTotalMs, 6000);
+        expect(bundle.splashPolicy?.allowSkip, isFalse);
+      },
+    );
   });
 
   group('NetworkConfig media & link URL safety', () {
-    test('rejects unsafe javascript/data schemes and resolves safe uploads paths', () {
-      expect(NetworkConfig.resolveLinkUrl('javascript:alert(1)'), isNull);
-      expect(NetworkConfig.resolveLinkUrl('data:text/html,<script>'), isNull);
-      expect(NetworkConfig.resolveLinkUrl('http://insecure.example.com'), isNull);
-      expect(NetworkConfig.resolveLinkUrl('https://hayya.example/offer'), 'https://hayya.example/offer');
+    test(
+      'rejects unsafe javascript/data schemes and resolves safe uploads paths',
+      () {
+        expect(NetworkConfig.resolveLinkUrl('javascript:alert(1)'), isNull);
+        expect(NetworkConfig.resolveLinkUrl('data:text/html,<script>'), isNull);
+        expect(
+          NetworkConfig.resolveLinkUrl('http://insecure.example.com'),
+          isNull,
+        );
+        expect(
+          NetworkConfig.resolveLinkUrl('https://hayya.example/offer'),
+          'https://hayya.example/offer',
+        );
 
-      expect(NetworkConfig.resolveMediaUrl('javascript:alert(1)'), isNull);
-      expect(NetworkConfig.resolveMediaUrl('uploads/android/splash/a.png'), isNotNull);
-    });
+        expect(NetworkConfig.resolveMediaUrl('javascript:alert(1)'), isNull);
+        expect(
+          NetworkConfig.resolveMediaUrl('uploads/android/splash/a.png'),
+          isNotNull,
+        );
+      },
+    );
   });
 }
