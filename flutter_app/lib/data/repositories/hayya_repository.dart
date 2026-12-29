@@ -11,10 +11,7 @@ import '../../domain/models/visual_layout_models.dart';
 /// Unified repository speaking directly to the production PHP API
 /// (`https://hayyansaffer.mihosting.site/api/v1/index.php?route=...`).
 class HayyaRepository {
-  HayyaRepository({
-    required this.api,
-    required this.storage,
-  });
+  HayyaRepository({required this.api, required this.storage});
 
   final ApiClient api;
   final SessionStorage storage;
@@ -47,15 +44,22 @@ class HayyaRepository {
     );
   }
 
-  Future<ApiResult<AppVersionInfo>> checkAppVersion(String currentVersion) async {
-    final res = await api.getRoute('app/version', query: {'current': currentVersion});
+  Future<ApiResult<AppVersionInfo>> checkAppVersion(
+    String currentVersion,
+  ) async {
+    final res = await api.getRoute(
+      'app/version',
+      query: {'current': currentVersion},
+    );
     return res.fold(
       onSuccess: (data) => ApiResult.success(AppVersionInfo.fromJson(data)),
       onFailure: ApiResult.failure,
     );
   }
 
-  Future<ApiResult<List<HomeBannerItem>>> getHomeBanners({String? category}) async {
+  Future<ApiResult<List<HomeBannerItem>>> getHomeBanners({
+    String? category,
+  }) async {
     final res = await api.getRoute(
       'settings/android-app/home',
       query: {
@@ -64,17 +68,22 @@ class HayyaRepository {
     );
     return res.fold(
       onSuccess: (data) {
-        final items = _extractList(data, ['items', 'elements', 'banners'])
-            .map(HomeBannerItem.fromJson)
-            .toList()
-          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+        final items =
+            _extractList(data, [
+                'items',
+                'elements',
+                'banners',
+              ]).map(HomeBannerItem.fromJson).toList()
+              ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
         return ApiResult.success(items);
       },
       onFailure: ApiResult.failure,
     );
   }
 
-  Future<ApiResult<List<HomeBannerItem>>> getAppMedia({String? category}) async {
+  Future<ApiResult<List<HomeBannerItem>>> getAppMedia({
+    String? category,
+  }) async {
     final res = await api.getRoute(
       'settings/android-app/media',
       query: {
@@ -83,10 +92,13 @@ class HayyaRepository {
     );
     return res.fold(
       onSuccess: (data) {
-        final items = _extractList(data, ['items', 'elements', 'banners'])
-            .map(HomeBannerItem.fromJson)
-            .toList()
-          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+        final items =
+            _extractList(data, [
+                'items',
+                'elements',
+                'banners',
+              ]).map(HomeBannerItem.fromJson).toList()
+              ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
         return ApiResult.success(items);
       },
       onFailure: ApiResult.failure,
@@ -109,7 +121,8 @@ class HayyaRepository {
       'settings/android-app/sync',
       query: {
         'since_revision': force ? 0 : sinceRevision,
-        if (currentVersion != null && currentVersion.isNotEmpty) 'current': currentVersion,
+        if (currentVersion != null && currentVersion.isNotEmpty)
+          'current': currentVersion,
       },
     );
     return res.fold(
@@ -119,7 +132,9 @@ class HayyaRepository {
   }
 
   /// يجلب تصاميم مصمم التطبيق المرئي المنشورة فقط (يتجاهل المسودات).
-  Future<ApiResult<List<VisualLayoutScreen>>> getPublishedLayouts({String? screenKey}) async {
+  Future<ApiResult<List<VisualLayoutScreen>>> getPublishedLayouts({
+    String? screenKey,
+  }) async {
     final res = await api.getRoute(
       'settings/android-app/layouts',
       query: {
@@ -208,10 +223,7 @@ class HayyaRepository {
   }) async {
     final res = await api.postRoute(
       'auth/google/login',
-      body: {
-        'id_token': idToken.trim(),
-        'channel': channel,
-      },
+      body: {'id_token': idToken.trim(), 'channel': channel},
     );
     if (res.isFailure) return ApiResult.failure(res.error!);
     return _parseLoginOutcome(res.data!, defaultPurpose: 'login');
@@ -231,7 +243,9 @@ class HayyaRepository {
     }
     final status = int.tryParse((data['_http_status'] ?? '').toString()) ?? 200;
     final challengeId = (data['challenge_id'] ?? '').toString().trim();
-    if (_toBool(data['otp_required']) || (status == 202 && challengeId.isNotEmpty) || challengeId.isNotEmpty) {
+    if (_toBool(data['otp_required']) ||
+        (status == 202 && challengeId.isNotEmpty) ||
+        challengeId.isNotEmpty) {
       return ApiResult.success(
         LoginOutcome.otpRequired(OtpChallenge.fromJson(data, defaultPurpose)),
       );
@@ -239,7 +253,9 @@ class HayyaRepository {
     final userMap = data['user'] is Map<String, dynamic>
         ? data['user'] as Map<String, dynamic>
         : data;
-    return ApiResult.success(LoginOutcome.authenticated(UserProfile.fromJson(userMap)));
+    return ApiResult.success(
+      LoginOutcome.authenticated(UserProfile.fromJson(userMap)),
+    );
   }
 
   /// Step B of progressive registration: verify ownership of email or E.164 phone via OTP.
@@ -249,17 +265,21 @@ class HayyaRepository {
     String? phone,
     String? channel,
   }) async {
-    final normalizedMethod = method.trim().toLowerCase() == 'phone' ? 'phone' : 'email';
+    final normalizedMethod = method.trim().toLowerCase() == 'phone'
+        ? 'phone'
+        : 'email';
     final body = <String, dynamic>{
       'method': normalizedMethod,
       if (normalizedMethod == 'email') 'email': (email ?? '').trim(),
       if (normalizedMethod == 'phone') 'phone': (phone ?? '').trim(),
-      if (channel != null && channel.trim().isNotEmpty) 'channel': channel.trim().toLowerCase(),
+      if (channel != null && channel.trim().isNotEmpty)
+        'channel': channel.trim().toLowerCase(),
     };
     final res = await api.postRoute('auth/registration/identity', body: body);
     return res.fold(
-      onSuccess: (data) =>
-          ApiResult.success(OtpChallenge.fromJson(data, 'registration_identity')),
+      onSuccess: (data) => ApiResult.success(
+        OtpChallenge.fromJson(data, 'registration_identity'),
+      ),
       onFailure: ApiResult.failure,
     );
   }
@@ -273,10 +293,7 @@ class HayyaRepository {
   }) async {
     final res = await api.postRoute(
       'auth/google/register',
-      body: {
-        'id_token': idToken.trim(),
-        'channel': channel,
-      },
+      body: {'id_token': idToken.trim(), 'channel': channel},
     );
     if (res.isFailure) return ApiResult.failure(res.error!);
     final data = res.data!;
@@ -298,11 +315,14 @@ class HayyaRepository {
           emailVerified: _toBool(data['email_verified']),
           fullName: (data['full_name'] ?? '').toString().trim(),
           pictureUrl: (data['picture'] ?? '').toString().trim(),
-          expiresIn: int.tryParse((data['expires_in'] ?? '1800').toString()) ?? 1800,
+          expiresIn:
+              int.tryParse((data['expires_in'] ?? '1800').toString()) ?? 1800,
         ),
       );
     }
-    if (mode == 'otp_required' || _toBool(data['otp_required']) || (status == 202 && challengeId.isNotEmpty)) {
+    if (mode == 'otp_required' ||
+        _toBool(data['otp_required']) ||
+        (status == 202 && challengeId.isNotEmpty)) {
       return ApiResult.success(
         GoogleRegisterOutcome.otpRequired(OtpChallenge.fromJson(data, 'login')),
       );
@@ -333,7 +353,8 @@ class HayyaRepository {
       'email': normalizedMethod == 'phone' ? '' : email.trim(),
       'phone': phone.trim(),
       'password': password,
-      if (passwordConfirmation != null) 'password_confirmation': passwordConfirmation,
+      if (passwordConfirmation != null)
+        'password_confirmation': passwordConfirmation,
       if (normalizedMethod.isNotEmpty) 'method': normalizedMethod,
       if (countryId != null && countryId.trim().isNotEmpty)
         'country_id': int.tryParse(countryId.trim()) ?? countryId.trim(),
@@ -424,7 +445,8 @@ class HayyaRepository {
   }) async {
     final res = await api.postRoute(route, body: body);
     return res.fold(
-      onSuccess: (data) => ApiResult.success(OtpChallenge.fromJson(data, purpose)),
+      onSuccess: (data) =>
+          ApiResult.success(OtpChallenge.fromJson(data, purpose)),
       onFailure: ApiResult.failure,
     );
   }
@@ -491,11 +513,18 @@ class HayyaRepository {
     );
   }
 
-  Future<ApiResult<UserProfile>> uploadProfileImage(String filePath, String fileName) async {
+  Future<ApiResult<UserProfile>> uploadProfileImage(
+    String filePath,
+    String fileName,
+  ) async {
     final form = FormData.fromMap({
       'file': await MultipartFile.fromFile(filePath, filename: fileName),
     });
-    final res = await api.postRoute('auth/me/profile-image', body: form, isMultipart: true);
+    final res = await api.postRoute(
+      'auth/me/profile-image',
+      body: form,
+      isMultipart: true,
+    );
     return res.fold(
       onSuccess: (data) {
         final userMap = data['user'] is Map<String, dynamic>
@@ -520,7 +549,10 @@ class HayyaRepository {
 
   Future<ApiResult<List<CityOption>>> getCities({String? countryId}) async {
     if (countryId != null && countryId.isNotEmpty) {
-      final res = await api.getRoute('cities', query: {'country_id': countryId});
+      final res = await api.getRoute(
+        'cities',
+        query: {'country_id': countryId},
+      );
       return res.fold(
         onSuccess: (data) => ApiResult.success(
           _extractList(data, ['items']).map(CityOption.fromJson).toList(),
@@ -531,9 +563,21 @@ class HayyaRepository {
     final countriesRes = await getCountries();
     if (countriesRes.isFailure) return ApiResult.failure(countriesRes.error!);
     final all = <CityOption>[];
+    ApiError? firstError;
+    var successfulCountryRequests = 0;
     for (final c in countriesRes.data!) {
       final r = await getCities(countryId: c.id);
-      if (r.isSuccess) all.addAll(r.data ?? const []);
+      if (r.isSuccess) {
+        successfulCountryRequests++;
+        all.addAll(r.data ?? const []);
+      } else {
+        firstError ??= r.error;
+      }
+    }
+    if (countriesRes.data!.isNotEmpty &&
+        successfulCountryRequests == 0 &&
+        firstError != null) {
+      return ApiResult.failure(firstError);
     }
     return ApiResult.success(all);
   }
@@ -552,7 +596,9 @@ class HayyaRepository {
     );
   }
 
-  Future<ApiResult<List<TripSummary>>> getUpcomingTrips({int limit = 20}) async {
+  Future<ApiResult<List<TripSummary>>> getUpcomingTrips({
+    int limit = 20,
+  }) async {
     final res = await api.getRoute('trips/upcoming', query: {'limit': limit});
     return res.fold(
       onSuccess: (data) => ApiResult.success(
@@ -592,20 +638,29 @@ class HayyaRepository {
         final item = data['item'] is Map<String, dynamic>
             ? data['item'] as Map<String, dynamic>
             : data;
-        final stops = _extractList(item, ['stops']).map(TripStop.fromJson).toList();
-        final segments = _extractList(item, ['segments']).map(TripSegment.fromJson).toList();
+        final stops = _extractList(item, [
+          'stops',
+        ]).map(TripStop.fromJson).toList();
+        final segments = _extractList(item, [
+          'segments',
+        ]).map(TripSegment.fromJson).toList();
         final amenities = <String>[];
         final rawFeatures = item['features'] ?? item['amenities'];
         if (rawFeatures is List) {
           for (final f in rawFeatures) {
-            amenities.add(f is Map ? (f['name_ar'] ?? f['name'] ?? '').toString() : f.toString());
+            amenities.add(
+              f is Map
+                  ? (f['name_ar'] ?? f['name'] ?? '').toString()
+                  : f.toString(),
+            );
           }
         }
         final summary = TripSummary.fromJson({
           ...item,
           if (segments.isNotEmpty && item['default_segment_id'] == null)
             'default_segment_id': segments.first.id,
-          if (segments.isNotEmpty && (item['min_price'] == null || item['min_price'] == 0))
+          if (segments.isNotEmpty &&
+              (item['min_price'] == null || item['min_price'] == 0))
             'min_price': segments.first.priceAmount,
         });
         return ApiResult.success(
@@ -631,7 +686,8 @@ class HayyaRepository {
       final detailRes = await getTripDetail(tripId);
       if (detailRes.isSuccess) {
         final d = detailRes.data!;
-        resolvedSegment = d.summary.defaultSegmentId ??
+        resolvedSegment =
+            d.summary.defaultSegmentId ??
             (d.segments.isNotEmpty ? d.segments.first.id : null);
       }
     }
@@ -644,9 +700,10 @@ class HayyaRepository {
     );
     return res.fold(
       onSuccess: (data) {
-        final seats = _extractList(data, ['seats', 'items'])
-            .map(BusSeat.fromJson)
-            .toList();
+        final seats = _extractList(data, [
+          'seats',
+          'items',
+        ]).map(BusSeat.fromJson).toList();
         return ApiResult.success(
           SeatMapData(
             tripId: tripId,
@@ -666,14 +723,24 @@ class HayyaRepository {
     final res = await api.getRoute('payment-options');
     return res.fold(
       onSuccess: (data) {
-        final rawChannels = _extractList(data, ['channels', 'items', 'payment_options']);
+        final rawChannels = _extractList(data, [
+          'channels',
+          'items',
+          'payment_options',
+        ]);
         final bankRaw = _extractList(data, ['banks', 'bank_accounts']);
         final banks = bankRaw
             .map(
               (b) => BankAccountOption(
                 id: (b['id'] ?? '').toString(),
-                bankName: (b['name_ar'] ?? b['bank_name'] ?? b['name'] ?? '').toString(),
-                accountHolder: (b['account_name_ar'] ?? b['account_holder'] ?? b['account_name'] ?? '').toString(),
+                bankName: (b['name_ar'] ?? b['bank_name'] ?? b['name'] ?? '')
+                    .toString(),
+                accountHolder:
+                    (b['account_name_ar'] ??
+                            b['account_holder'] ??
+                            b['account_name'] ??
+                            '')
+                        .toString(),
                 accountNumber: (b['account_number'] ?? '').toString(),
                 iban: b['iban']?.toString(),
               ),
@@ -681,15 +748,20 @@ class HayyaRepository {
             .toList();
         if (rawChannels.isNotEmpty) {
           final list = rawChannels.map((c) {
-            final code = (c['code'] ?? c['channel'] ?? 'bank_transfer').toString();
+            final code = (c['code'] ?? c['channel'] ?? 'bank_transfer')
+                .toString();
             return PaymentChannelOption(
               code: code,
               name: (c['name_ar'] ?? c['name'] ?? code).toString(),
-              requiresReceiptUpload: _toBool(c['requires_receipt_upload']) ||
+              requiresReceiptUpload:
+                  _toBool(c['requires_receipt_upload']) ||
                   code.toLowerCase().contains('bank'),
-              requiresTransferReference: _toBool(c['requires_transfer_reference']) ||
+              requiresTransferReference:
+                  _toBool(c['requires_transfer_reference']) ||
                   code.toLowerCase().contains('bank'),
-              bankAccounts: code.toLowerCase().contains('bank') ? banks : const [],
+              bankAccounts: code.toLowerCase().contains('bank')
+                  ? banks
+                  : const [],
             );
           }).toList();
           return ApiResult.success(list);
@@ -709,8 +781,11 @@ class HayyaRepository {
           synthesized.add(
             PaymentChannelOption(
               code: 'gateway',
-              name: (first['display_name_ar'] ?? first['provider_name'] ?? 'الدفع الإلكتروني')
-                  .toString(),
+              name:
+                  (first['display_name_ar'] ??
+                          first['provider_name'] ??
+                          'الدفع الإلكتروني')
+                      .toString(),
             ),
           );
         }
@@ -735,10 +810,7 @@ class HayyaRepository {
         }
         if (_toBool(settings['allow_agent_payment'])) {
           synthesized.add(
-            const PaymentChannelOption(
-              code: 'agent',
-              name: 'الدفع عبر الوكيل',
-            ),
+            const PaymentChannelOption(code: 'agent', name: 'الدفع عبر الوكيل'),
           );
         }
         return ApiResult.success(synthesized);
@@ -764,7 +836,8 @@ class HayyaRepository {
         'seats': seatIds,
         'passengers': passengers.map((p) => p.toApiJson()).toList(),
         'payment_channel': paymentChannel,
-        if (bankId != null && bankId.isNotEmpty) 'bank_id': int.tryParse(bankId) ?? bankId,
+        if (bankId != null && bankId.isNotEmpty)
+          'bank_id': int.tryParse(bankId) ?? bankId,
         if (referenceNumber != null && referenceNumber.trim().isNotEmpty)
           'reference_number': referenceNumber.trim(),
       },
@@ -806,7 +879,9 @@ class HayyaRepository {
     );
   }
 
-  Future<ApiResult<HostedPaymentAttempt>> startHostedPayment(String bookingId) async {
+  Future<ApiResult<HostedPaymentAttempt>> startHostedPayment(
+    String bookingId,
+  ) async {
     final res = await api.postRoute('bookings/$bookingId/payments/hosted');
     return res.fold(
       onSuccess: (data) {
@@ -886,7 +961,9 @@ class HayyaRepository {
   }
 
   Future<ApiResult<TicketRecord>> verifyTicketQr(String qrToken) async {
-    final res = await api.getRoute('tickets/verify/${Uri.encodeComponent(qrToken.trim())}');
+    final res = await api.getRoute(
+      'tickets/verify/${Uri.encodeComponent(qrToken.trim())}',
+    );
     return res.fold(
       onSuccess: (data) {
         final t = data['ticket'] is Map<String, dynamic>
@@ -921,13 +998,18 @@ class HayyaRepository {
     final res = await api.getRoute('me/passengers');
     return res.fold(
       onSuccess: (data) => ApiResult.success(
-        _extractList(data, ['items', 'passengers']).map(SavedPassenger.fromJson).toList(),
+        _extractList(data, [
+          'items',
+          'passengers',
+        ]).map(SavedPassenger.fromJson).toList(),
       ),
       onFailure: ApiResult.failure,
     );
   }
 
-  Future<ApiResult<bool>> createSavedPassenger(Map<String, dynamic> payload) async {
+  Future<ApiResult<bool>> createSavedPassenger(
+    Map<String, dynamic> payload,
+  ) async {
     final res = await api.postRoute('me/passengers', body: payload);
     return res.fold(
       onSuccess: (_) => ApiResult.success(true),
@@ -965,7 +1047,10 @@ class HayyaRepository {
     final res = await api.getRoute('me/devices');
     return res.fold(
       onSuccess: (data) => ApiResult.success(
-        _extractList(data, ['items', 'devices']).map(TrustedDeviceItem.fromJson).toList(),
+        _extractList(data, [
+          'items',
+          'devices',
+        ]).map(TrustedDeviceItem.fromJson).toList(),
       ),
       onFailure: ApiResult.failure,
     );
@@ -1011,7 +1096,11 @@ class HayyaRepository {
   }) async {
     final res = await api.postRoute(
       'contact-messages',
-      body: {'name': name.trim(), 'email': contact.trim(), 'message': message.trim()},
+      body: {
+        'name': name.trim(),
+        'email': contact.trim(),
+        'message': message.trim(),
+      },
     );
     return res.fold(
       onSuccess: (_) => ApiResult.success(true),
@@ -1028,9 +1117,12 @@ class HayyaRepository {
           items
               .map(
                 (t) => TimezoneOption(
-                  id: (t['id'] ?? t['name'] ?? t['timezone'] ?? 'Asia/Riyadh').toString(),
-                  labelAr: (t['label_ar'] ?? t['name_ar'] ?? t['id'] ?? '').toString(),
-                  labelEn: (t['label_en'] ?? t['name_en'] ?? t['id'] ?? '').toString(),
+                  id: (t['id'] ?? t['name'] ?? t['timezone'] ?? 'Asia/Riyadh')
+                      .toString(),
+                  labelAr: (t['label_ar'] ?? t['name_ar'] ?? t['id'] ?? '')
+                      .toString(),
+                  labelEn: (t['label_en'] ?? t['name_en'] ?? t['id'] ?? '')
+                      .toString(),
                 ),
               )
               .toList(),
@@ -1066,7 +1158,10 @@ class HayyaRepository {
   }
 
   Future<ApiResult<List<PassengerFieldRule>>> getPassengerFields() async {
-    final res = await api.getRoute('settings/passenger-fields', query: {'channel': 'app'});
+    final res = await api.getRoute(
+      'settings/passenger-fields',
+      query: {'channel': 'app'},
+    );
     if (res.isFailure) return ApiResult.failure(res.error!);
     final list = _extractList(res.data!, ['fields', 'items']);
     return ApiResult.success(list.map(PassengerFieldRule.fromJson).toList());
@@ -1075,7 +1170,9 @@ class HayyaRepository {
   Future<ApiResult<FeePolicy>> getFeePolicy({String? companyId}) async {
     final res = await api.getRoute(
       'fee-policy',
-      query: {if (companyId != null && companyId.isNotEmpty) 'company_id': companyId},
+      query: {
+        if (companyId != null && companyId.isNotEmpty) 'company_id': companyId,
+      },
     );
     if (res.isFailure) return ApiResult.failure(res.error!);
     final d = res.data!['policy'] is Map<String, dynamic>
@@ -1088,7 +1185,10 @@ class HayyaRepository {
     final res = await api.getRoute('booking-requests');
     if (res.isFailure) return ApiResult.failure(res.error!);
     return ApiResult.success(
-      _extractList(res.data!, ['items', 'requests']).map(BookingRequestRecord.fromJson).toList(),
+      _extractList(res.data!, [
+        'items',
+        'requests',
+      ]).map(BookingRequestRecord.fromJson).toList(),
     );
   }
 
@@ -1109,7 +1209,9 @@ class HayyaRepository {
     return ApiResult.success(true);
   }
 
-  Future<ApiResult<HostedPaymentAttempt>> getPaymentAttempt(String attemptId) async {
+  Future<ApiResult<HostedPaymentAttempt>> getPaymentAttempt(
+    String attemptId,
+  ) async {
     final res = await api.getRoute('payments/attempts/$attemptId');
     if (res.isFailure) return ApiResult.failure(res.error!);
     final p = res.data!['attempt'] is Map<String, dynamic>
@@ -1133,16 +1235,24 @@ class HayyaRepository {
   }) async {
     final form = FormData.fromMap({
       'file': await MultipartFile.fromFile(filePath, filename: fileName),
-      if (passengerId != null && passengerId.isNotEmpty) 'passenger_id': passengerId,
+      if (passengerId != null && passengerId.isNotEmpty)
+        'passenger_id': passengerId,
       if (bookingId != null && bookingId.isNotEmpty) 'booking_id': bookingId,
     });
-    final res = await api.postRoute('documents/passport', body: form, isMultipart: true);
+    final res = await api.postRoute(
+      'documents/passport',
+      body: form,
+      isMultipart: true,
+    );
     if (res.isFailure) return ApiResult.failure(res.error!);
     final path = (res.data!['path'] ?? res.data!['file_path'] ?? '').toString();
     return ApiResult.success(path);
   }
 
-  Future<ApiResult<bool>> updateSavedPassenger(String id, Map<String, dynamic> payload) async {
+  Future<ApiResult<bool>> updateSavedPassenger(
+    String id,
+    Map<String, dynamic> payload,
+  ) async {
     final res = await api.putRoute('me/passengers/$id', body: payload);
     if (res.isFailure) return ApiResult.failure(res.error!);
     return ApiResult.success(true);
@@ -1169,23 +1279,35 @@ class HayyaRepository {
     final out = <OtpChannelOption>[];
     if (raw is List) {
       for (final item in raw) {
-        if (item is Map && item['enabled'] != null && !_toBool(item['enabled'])) {
+        if (item is Map &&
+            item['enabled'] != null &&
+            !_toBool(item['enabled'])) {
           continue;
         }
         final opt = OtpChannelOption.fromJson(item);
         if (opt.channel.isNotEmpty) out.add(opt);
       }
     }
-    return ApiResult.success(OtpChannelsBundle(settings: settings, channels: out));
+    return ApiResult.success(
+      OtpChannelsBundle(settings: settings, channels: out),
+    );
   }
 
-  Future<ApiResult<List<String>>> getOtpChannels({String? email, String? phone}) async {
+  Future<ApiResult<List<String>>> getOtpChannels({
+    String? email,
+    String? phone,
+  }) async {
     final bundle = await getOtpChannelsBundle(email: email, phone: phone);
     if (bundle.isFailure) return ApiResult.failure(bundle.error!);
-    return ApiResult.success(bundle.data!.channels.map((e) => e.channel).toList());
+    return ApiResult.success(
+      bundle.data!.channels.map((e) => e.channel).toList(),
+    );
   }
 
-  Future<ApiResult<OtpChallenge>> resendOtp(String challengeId, {String? channel}) async {
+  Future<ApiResult<OtpChallenge>> resendOtp(
+    String challengeId, {
+    String? channel,
+  }) async {
     final res = await api.postRoute(
       'auth/otp/resend',
       body: {
@@ -1227,8 +1349,13 @@ class HayyaRepository {
     return ApiResult.success(CustomerSavedProfile.fromJson(p));
   }
 
-  Future<ApiResult<bool>> updateCustomerProfile(CustomerSavedProfile profile) async {
-    final res = await api.putRoute('auth/me/customer-profile', body: profile.toJson());
+  Future<ApiResult<bool>> updateCustomerProfile(
+    CustomerSavedProfile profile,
+  ) async {
+    final res = await api.putRoute(
+      'auth/me/customer-profile',
+      body: profile.toJson(),
+    );
     if (res.isFailure) return ApiResult.failure(res.error!);
     return ApiResult.success(true);
   }
@@ -1237,7 +1364,10 @@ class HayyaRepository {
     final res = await api.getRoute('auth/me/activity');
     if (res.isFailure) return ApiResult.failure(res.error!);
     return ApiResult.success(
-      _extractList(res.data!, ['items', 'activity']).map(UserActivityItem.fromJson).toList(),
+      _extractList(res.data!, [
+        'items',
+        'activity',
+      ]).map(UserActivityItem.fromJson).toList(),
     );
   }
 
@@ -1247,7 +1377,9 @@ class HayyaRepository {
     return ApiResult.success(true);
   }
 
-  Future<ApiResult<DeviceStatusResult>> getDeviceStatus({String? deviceIdentifier}) async {
+  Future<ApiResult<DeviceStatusResult>> getDeviceStatus({
+    String? deviceIdentifier,
+  }) async {
     final id = (deviceIdentifier != null && deviceIdentifier.trim().isNotEmpty)
         ? deviceIdentifier.trim()
         : await storage.getDeviceIdentifier();
@@ -1301,12 +1433,19 @@ class HayyaRepository {
   }
 
   // --- Auth Tokens, Session Refresh & OTP Status (§3.8, §3.19, §3.20) ---
-  Future<ApiResult<Map<String, dynamic>>> getOtpStatus(String challengeId) async {
-    final res = await api.getRoute('auth/otp/status', query: {'challenge_id': challengeId.trim()});
+  Future<ApiResult<Map<String, dynamic>>> getOtpStatus(
+    String challengeId,
+  ) async {
+    final res = await api.getRoute(
+      'auth/otp/status',
+      query: {'challenge_id': challengeId.trim()},
+    );
     return res.fold(onSuccess: ApiResult.success, onFailure: ApiResult.failure);
   }
 
-  Future<ApiResult<String>> createApiToken({String name = 'Hayya Android App'}) async {
+  Future<ApiResult<String>> createApiToken({
+    String name = 'Hayya Android App',
+  }) async {
     final res = await api.postRoute('auth/token', body: {'name': name.trim()});
     if (res.isFailure) return ApiResult.failure(res.error!);
     final token = (res.data!['token'] ?? '').toString();
@@ -1344,13 +1483,19 @@ class HayyaRepository {
   Future<ApiResult<PassportRulesBundle>> getPassportRules() async {
     final res = await api.getRoute('settings/passport-rules');
     return res.fold(
-      onSuccess: (data) => ApiResult.success(PassportRulesBundle.fromJson(data)),
+      onSuccess: (data) =>
+          ApiResult.success(PassportRulesBundle.fromJson(data)),
       onFailure: ApiResult.failure,
     );
   }
 
-  Future<ApiResult<Map<String, dynamic>>> getTicketTemplate({String channel = 'app'}) async {
-    final res = await api.getRoute('settings/ticket-template', query: {'channel': channel});
+  Future<ApiResult<Map<String, dynamic>>> getTicketTemplate({
+    String channel = 'app',
+  }) async {
+    final res = await api.getRoute(
+      'settings/ticket-template',
+      query: {'channel': channel},
+    );
     return res.fold(
       onSuccess: (data) => ApiResult.success(
         data['template'] is Map<String, dynamic>
@@ -1361,8 +1506,13 @@ class HayyaRepository {
     );
   }
 
-  Future<ApiResult<HostedPaymentAttempt>> getPaymentReturn(String idempotencyKey) async {
-    final res = await api.getRoute('payments/return', query: {'key': idempotencyKey.trim()});
+  Future<ApiResult<HostedPaymentAttempt>> getPaymentReturn(
+    String idempotencyKey,
+  ) async {
+    final res = await api.getRoute(
+      'payments/return',
+      query: {'key': idempotencyKey.trim()},
+    );
     return res.fold(
       onSuccess: (data) {
         final p = data['attempt'] is Map<String, dynamic>
@@ -1392,7 +1542,10 @@ class HayyaRepository {
   }
 
   Future<ApiResult<List<StationOption>>> getStations(String cityId) async {
-    final res = await api.getRoute('stations', query: {'city_id': cityId.trim()});
+    final res = await api.getRoute(
+      'stations',
+      query: {'city_id': cityId.trim()},
+    );
     return res.fold(
       onSuccess: (data) => ApiResult.success(
         _extractList(data, ['items']).map(StationOption.fromJson).toList(),
@@ -1425,17 +1578,25 @@ class HayyaRepository {
     final res = await api.getRoute('cms/contact-branches');
     if (res.isFailure) return ApiResult.failure(res.error!);
     return ApiResult.success(
-      _extractList(res.data!, ['items', 'branches']).map(ContactBranchItem.fromJson).toList(),
+      _extractList(res.data!, [
+        'items',
+        'branches',
+      ]).map(ContactBranchItem.fromJson).toList(),
     );
   }
 
-  Future<ApiResult<bool>> submitErrorReport(Map<String, dynamic> payload) async {
+  Future<ApiResult<bool>> submitErrorReport(
+    Map<String, dynamic> payload,
+  ) async {
     final res = await api.postRoute('app/error-reports', body: payload);
     if (res.isFailure) return ApiResult.failure(res.error!);
     return ApiResult.success(true);
   }
 
-  List<Map<String, dynamic>> _extractList(Map<String, dynamic> map, List<String> keys) {
+  List<Map<String, dynamic>> _extractList(
+    Map<String, dynamic> map,
+    List<String> keys,
+  ) {
     for (final k in keys) {
       final v = map[k];
       if (v is List) {
@@ -1454,10 +1615,7 @@ class HayyaRepository {
 }
 
 class OtpChannelsBundle {
-  const OtpChannelsBundle({
-    required this.settings,
-    required this.channels,
-  });
+  const OtpChannelsBundle({required this.settings, required this.channels});
 
   final OtpPublicSettings settings;
   final List<OtpChannelOption> channels;

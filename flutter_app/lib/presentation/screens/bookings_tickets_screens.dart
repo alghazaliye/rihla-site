@@ -18,7 +18,8 @@ class BookingsScreen extends StatefulWidget {
   State<BookingsScreen> createState() => _BookingsScreenState();
 }
 
-class _BookingsScreenState extends State<BookingsScreen> with SingleTickerProviderStateMixin {
+class _BookingsScreenState extends State<BookingsScreen>
+    with SingleTickerProviderStateMixin {
   late final TabController _tabs = TabController(length: 2, vsync: this);
   List<BookingRecord> _items = const [];
   bool _loading = false;
@@ -60,8 +61,11 @@ class _BookingsScreenState extends State<BookingsScreen> with SingleTickerProvid
   Widget build(BuildContext context) {
     final isAr = widget.app.isArabic;
     final upcoming = _items
-        .where((b) =>
-            b.status == BookingStatus.pending || b.status == BookingStatus.confirmed)
+        .where(
+          (b) =>
+              b.status == BookingStatus.pending ||
+              b.status == BookingStatus.confirmed,
+        )
         .toList();
     final past = _items.where((b) => !upcoming.contains(b)).toList();
 
@@ -80,25 +84,24 @@ class _BookingsScreenState extends State<BookingsScreen> with SingleTickerProvid
       body: !widget.app.isAuthenticated
           ? EmptyStateView(
               icon: Icons.lock_outline_rounded,
-              title: isAr ? 'سجّل دخولك لعرض حجوزاتك' : 'Sign in to view your bookings',
+              title: isAr
+                  ? 'سجّل دخولك لعرض حجوزاتك'
+                  : 'Sign in to view your bookings',
               actionLabel: isAr ? 'تسجيل الدخول' : 'Sign In',
               onAction: () => context.push('/login'),
             )
           : _loading
-              ? const BookingCardSkeletonList()
-              : _error != null
-                  ? ErrorStateView(
-                      message: _error!,
-                      retryLabel: isAr ? 'إعادة المحاولة' : 'Retry',
-                      onRetry: _load,
-                    )
-                  : TabBarView(
-                      controller: _tabs,
-                      children: [
-                        _buildList(upcoming, isAr),
-                        _buildList(past, isAr),
-                      ],
-                    ),
+          ? const BookingCardSkeletonList()
+          : _error != null
+          ? ErrorStateView(
+              message: _error!,
+              retryLabel: isAr ? 'إعادة المحاولة' : 'Retry',
+              onRetry: _load,
+            )
+          : TabBarView(
+              controller: _tabs,
+              children: [_buildList(upcoming, isAr), _buildList(past, isAr)],
+            ),
     );
   }
 
@@ -136,11 +139,18 @@ class _BookingsScreenState extends State<BookingsScreen> with SingleTickerProvid
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         StatusBadge(
-                          label: BookingFormatters.bookingStatusLabel(b.status, isAr),
+                          label: BookingFormatters.bookingStatusLabel(
+                            b.status,
+                            isAr,
+                          ),
                           color: _statusColor(b.status),
                         ),
                         Text(
-                          BookingFormatters.formatPrice(b.totalAmount, b.currencyCode, isAr),
+                          BookingFormatters.formatPrice(
+                            b.totalAmount,
+                            b.currencyCode,
+                            isAr,
+                          ),
                           style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                       ],
@@ -156,12 +166,13 @@ class _BookingsScreenState extends State<BookingsScreen> with SingleTickerProvid
   }
 
   Color _statusColor(BookingStatus s) => switch (s) {
-        BookingStatus.confirmed || BookingStatus.completed => AppColors.success,
-        BookingStatus.pending => AppColors.warning,
-        BookingStatus.cancelled || BookingStatus.rejected || BookingStatus.expired =>
-          AppColors.error,
-        _ => AppColors.brandBlue,
-      };
+    BookingStatus.confirmed || BookingStatus.completed => AppColors.success,
+    BookingStatus.pending => AppColors.warning,
+    BookingStatus.cancelled ||
+    BookingStatus.rejected ||
+    BookingStatus.expired => AppColors.error,
+    _ => AppColors.brandBlue,
+  };
 }
 
 class BookingDetailScreen extends StatefulWidget {
@@ -226,10 +237,18 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
             children: [
               DropdownButtonFormField<String>(
                 value: reqType,
-                decoration: InputDecoration(labelText: isAr ? 'نوع الطلب' : 'Request Type'),
+                decoration: InputDecoration(
+                  labelText: isAr ? 'نوع الطلب' : 'Request Type',
+                ),
                 items: [
-                  DropdownMenuItem(value: 'cancel', child: Text(isAr ? 'طلب إلغاء' : 'Cancel')),
-                  DropdownMenuItem(value: 'modify', child: Text(isAr ? 'طلب تعديل' : 'Modify')),
+                  DropdownMenuItem(
+                    value: 'cancel',
+                    child: Text(isAr ? 'طلب إلغاء' : 'Cancel'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'modify',
+                    child: Text(isAr ? 'طلب تعديل' : 'Modify'),
+                  ),
                   DropdownMenuItem(
                     value: 'seat_change',
                     child: Text(isAr ? 'تغيير المقعد' : 'Seat Change'),
@@ -244,13 +263,18 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
                 controller: reasonCtrl,
                 maxLines: 3,
                 decoration: InputDecoration(
-                  labelText: isAr ? 'سبب الطلب أو التفاصيل' : 'Reason / Details',
+                  labelText: isAr
+                      ? 'سبب الطلب أو التفاصيل'
+                      : 'Reason / Details',
                 ),
               ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(isAr ? 'إلغاء' : 'Cancel')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(isAr ? 'إلغاء' : 'Cancel'),
+            ),
             ElevatedButton(
               onPressed: () => Navigator.pop(ctx, true),
               child: Text(isAr ? 'إرسال' : 'Submit'),
@@ -303,7 +327,9 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
                   final star = i + 1;
                   return IconButton(
                     icon: Icon(
-                      star <= rating ? Icons.star_rounded : Icons.star_outline_rounded,
+                      star <= rating
+                          ? Icons.star_rounded
+                          : Icons.star_outline_rounded,
                       color: AppColors.warning,
                     ),
                     onPressed: () => setDlgState(() => rating = star),
@@ -320,7 +346,10 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(isAr ? 'إلغاء' : 'Cancel')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(isAr ? 'إلغاء' : 'Cancel'),
+            ),
             ElevatedButton(
               onPressed: () => Navigator.pop(ctx, true),
               child: Text(isAr ? 'إرسال التقييم' : 'Submit'),
@@ -380,7 +409,10 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
     );
     if (confirmed != true || !mounted) return;
 
-    final res = await widget.app.repository.cancelBooking(widget.bookingId, 'Customer request');
+    final res = await widget.app.repository.cancelBooking(
+      widget.bookingId,
+      'Customer request',
+    );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -413,7 +445,10 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
                 text: buildBookingShareText(
                   isArabic: isAr,
                   bookingNumber: b.bookingNumber,
-                  statusLabel: BookingFormatters.bookingStatusLabel(b.status, isAr),
+                  statusLabel: BookingFormatters.bookingStatusLabel(
+                    b.status,
+                    isAr,
+                  ),
                   routeSummary: b.routeSummary,
                   carrierName: b.carrierName,
                   departure:
@@ -426,143 +461,176 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
       body: _loading && b == null
           ? const Center(child: CircularProgressIndicator())
           : b == null
-              ? EmptyStateView(
-                  icon: Icons.error_outline_rounded,
-                  title: isAr ? 'تعذر تحميل الحجز' : 'Booking unavailable',
-                )
-              : ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _row(isAr ? 'رقم الحجز' : 'Booking #', b.bookingNumber),
-                            _row(
-                              isAr ? 'الحالة' : 'Status',
-                              BookingFormatters.bookingStatusLabel(b.status, isAr),
-                            ),
-                            _row(isAr ? 'الشركة' : 'Carrier', b.carrierName),
-                            _row(isAr ? 'المسار' : 'Route', b.routeSummary),
-                            _row(
-                              isAr ? 'الموعد' : 'Departure',
-                              '${BookingFormatters.formatShortDate(b.departureTime)} ${BookingFormatters.formatTime12Hour(b.departureTime, isAr)}',
-                            ),
-                            _row(isAr ? 'المقاعد' : 'Seats', b.seatNumbers.join(', ')),
-                            _row(
-                              isAr ? 'حالة الدفع' : 'Payment Status',
-                              BookingFormatters.paymentStatusLabel(b.paymentStatus, isAr),
-                            ),
-                            _row(
-                              isAr ? 'طريقة الدفع' : 'Payment Method',
-                              BookingFormatters.paymentChannelLabel(b.paymentChannel, isAr),
-                            ),
-                            const Divider(height: 20),
-                            _row(
-                              isAr ? 'الإجمالي' : 'Total',
-                              BookingFormatters.formatPrice(b.totalAmount, b.currencyCode, isAr),
-                            ),
-                          ],
+          ? EmptyStateView(
+              icon: Icons.error_outline_rounded,
+              title: isAr ? 'تعذر تحميل الحجز' : 'Booking unavailable',
+            )
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _row(isAr ? 'رقم الحجز' : 'Booking #', b.bookingNumber),
+                        _row(
+                          isAr ? 'الحالة' : 'Status',
+                          BookingFormatters.bookingStatusLabel(b.status, isAr),
                         ),
+                        _row(isAr ? 'الشركة' : 'Carrier', b.carrierName),
+                        _row(isAr ? 'المسار' : 'Route', b.routeSummary),
+                        _row(
+                          isAr ? 'الموعد' : 'Departure',
+                          '${BookingFormatters.formatShortDate(b.departureTime)} ${BookingFormatters.formatTime12Hour(b.departureTime, isAr)}',
+                        ),
+                        _row(
+                          isAr ? 'المقاعد' : 'Seats',
+                          b.seatNumbers.join(', '),
+                        ),
+                        _row(
+                          isAr ? 'حالة الدفع' : 'Payment Status',
+                          BookingFormatters.paymentStatusLabel(
+                            b.paymentStatus,
+                            isAr,
+                          ),
+                        ),
+                        _row(
+                          isAr ? 'طريقة الدفع' : 'Payment Method',
+                          BookingFormatters.paymentChannelLabel(
+                            b.paymentChannel,
+                            isAr,
+                          ),
+                        ),
+                        const Divider(height: 20),
+                        _row(
+                          isAr ? 'الإجمالي' : 'Total',
+                          BookingFormatters.formatPrice(
+                            b.totalAmount,
+                            b.currencyCode,
+                            isAr,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (_feePolicy != null) ...[
+                  const SizedBox(height: 12),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isAr
+                                ? 'سياسة الرسوم والإلغاء'
+                                : 'Cancellation & Fee Policy',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            isAr
+                                ? 'إلغاء مجاني قبل ${_feePolicy!.cancellationFreeHours} ساعة • رسوم الإلغاء: ${_feePolicy!.cancellationFeePercent}% • رسوم التعديل: ${_feePolicy!.changeFeePercent}%'
+                                : 'Free cancel within ${_feePolicy!.cancellationFreeHours}h • Cancel fee: ${_feePolicy!.cancellationFeePercent}% • Change fee: ${_feePolicy!.changeFeePercent}%',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    if (_feePolicy != null) ...[
-                      const SizedBox(height: 12),
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                isAr ? 'سياسة الرسوم والإلغاء' : 'Cancellation & Fee Policy',
-                                style: const TextStyle(fontWeight: FontWeight.w700),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                isAr
-                                    ? 'إلغاء مجاني قبل ${_feePolicy!.cancellationFreeHours} ساعة • رسوم الإلغاء: ${_feePolicy!.cancellationFeePercent}% • رسوم التعديل: ${_feePolicy!.changeFeePercent}%'
-                                    : 'Free cancel within ${_feePolicy!.cancellationFreeHours}h • Cancel fee: ${_feePolicy!.cancellationFeePercent}% • Change fee: ${_feePolicy!.changeFeePercent}%',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
+                  ),
+                ],
+                if (b.tickets.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  ...b.tickets.map(
+                    (t) => Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: ListTile(
+                        leading: const Icon(
+                          Icons.qr_code_2_rounded,
+                          color: AppColors.brandBlue,
                         ),
-                      ),
-                    ],
-                    if (b.tickets.isNotEmpty) ...[
-                      const SizedBox(height: 16),
-                      ...b.tickets.map(
-                        (t) => Card(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          child: ListTile(
-                            leading: const Icon(Icons.qr_code_2_rounded, color: AppColors.brandBlue),
-                            title: Text('${t.passengerName} — ${t.seatNumber}'),
-                            subtitle: Text(BookingFormatters.ticketStatusLabel(t.status, isAr)),
-                            onTap: () => context.push('/tickets/${t.id}', extra: t),
-                          ),
+                        title: Text('${t.passengerName} — ${t.seatNumber}'),
+                        subtitle: Text(
+                          BookingFormatters.ticketStatusLabel(t.status, isAr),
                         ),
+                        onTap: () => context.push('/tickets/${t.id}', extra: t),
                       ),
-                    ],
-                    if (_requests.isNotEmpty) ...[
-                      const SizedBox(height: 16),
-                      Text(
-                        isAr ? 'طلبات التعديل والإلغاء' : 'Modification Requests',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+                if (_requests.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    isAr ? 'طلبات التعديل والإلغاء' : 'Modification Requests',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 8),
+                  ..._requests.map(
+                    (r) => Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: ListTile(
+                        title: Text('${r.requestType} — ${r.status}'),
+                        subtitle: Text(r.reason),
                       ),
-                      const SizedBox(height: 8),
-                      ..._requests.map(
-                        (r) => Card(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          child: ListTile(
-                            title: Text('${r.requestType} — ${r.status}'),
-                            subtitle: Text(r.reason),
-                          ),
-                        ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                if (b.status == BookingStatus.pending)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: ElevatedButton.icon(
+                      onPressed: () => context.push('/payment-proof/${b.id}'),
+                      icon: const Icon(Icons.upload_file_rounded),
+                      label: Text(
+                        isAr
+                            ? 'إثبات الدفع / رفع الإيصال'
+                            : 'Upload Payment Proof',
                       ),
-                    ],
-                    const SizedBox(height: 16),
-                    if (b.status == BookingStatus.pending)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: ElevatedButton.icon(
-                          onPressed: () => context.push('/payment-proof/${b.id}'),
-                          icon: const Icon(Icons.upload_file_rounded),
-                          label: Text(isAr ? 'إثبات الدفع / رفع الإيصال' : 'Upload Payment Proof'),
-                        ),
-                      ),
-                    if (b.status == BookingStatus.pending || b.status == BookingStatus.confirmed) ...[
-                      OutlinedButton.icon(
-                        onPressed: () => _openModificationRequestDialog('modify'),
-                        icon: const Icon(Icons.edit_calendar_rounded),
-                        label: Text(isAr ? 'طلب تعديل الحجز' : 'Request Modification'),
-                      ),
-                      const SizedBox(height: 10),
-                      OutlinedButton.icon(
-                        onPressed: _cancelDirectly,
-                        icon: const Icon(Icons.cancel_outlined, color: AppColors.error),
-                        label: Text(
-                          isAr ? 'إلغاء الحجز' : 'Cancel Booking',
-                          style: const TextStyle(color: AppColors.error),
-                        ),
-                      ),
-                    ],
-                    if ((b.status == BookingStatus.confirmed || b.status == BookingStatus.completed) &&
-                        !b.reviewSubmitted) ...[
-                      const SizedBox(height: 10),
-                      ElevatedButton.icon(
-                        onPressed: _openReviewDialog,
-                        icon: const Icon(Icons.star_rounded),
-                        label: Text(isAr ? 'تقييم الرحلة' : 'Rate Trip'),
-                      ),
-                    ],
-                  ],
-                ),
+                    ),
+                  ),
+                if (b.status == BookingStatus.pending ||
+                    b.status == BookingStatus.confirmed) ...[
+                  OutlinedButton.icon(
+                    onPressed: () => _openModificationRequestDialog('modify'),
+                    icon: const Icon(Icons.edit_calendar_rounded),
+                    label: Text(
+                      isAr ? 'طلب تعديل الحجز' : 'Request Modification',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: _cancelDirectly,
+                    icon: const Icon(
+                      Icons.cancel_outlined,
+                      color: AppColors.error,
+                    ),
+                    label: Text(
+                      isAr ? 'إلغاء الحجز' : 'Cancel Booking',
+                      style: const TextStyle(color: AppColors.error),
+                    ),
+                  ),
+                ],
+                if ((b.status == BookingStatus.confirmed ||
+                        b.status == BookingStatus.completed) &&
+                    !b.reviewSubmitted) ...[
+                  const SizedBox(height: 10),
+                  ElevatedButton.icon(
+                    onPressed: _openReviewDialog,
+                    icon: const Icon(Icons.star_rounded),
+                    label: Text(isAr ? 'تقييم الرحلة' : 'Rate Trip'),
+                  ),
+                ],
+              ],
+            ),
     );
   }
 
@@ -573,7 +641,12 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(k, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          Text(
+            k,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
           Flexible(
             child: Text(
               v,
@@ -632,8 +705,8 @@ class _TicketsScreenState extends State<TicketsScreen> {
     setState(() {
       _verifyResult = res.isSuccess
           ? (isAr
-              ? 'تذكرة صالحة: ${res.data!.ticketNumber} — ${res.data!.passengerName}'
-              : 'Valid ticket: ${res.data!.ticketNumber} — ${res.data!.passengerName}')
+                ? 'تذكرة صالحة: ${res.data!.ticketNumber} — ${res.data!.passengerName}'
+                : 'Valid ticket: ${res.data!.ticketNumber} — ${res.data!.passengerName}')
           : (res.error?.message ?? 'Invalid QR token');
     });
   }
@@ -647,69 +720,95 @@ class _TicketsScreenState extends State<TicketsScreen> {
         onRefresh: _load,
         child: ListView(
           padding: const EdgeInsets.all(16),
-        children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    isAr ? 'التحقق من رمز التذكرة (QR)' : 'Verify Ticket QR Token',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _qrInput,
-                          decoration: InputDecoration(
-                            hintText: isAr ? 'الصق رمز QR هنا' : 'Paste QR token',
+          children: [
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      isAr
+                          ? 'التحقق من رمز التذكرة (QR)'
+                          : 'Verify Ticket QR Token',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _qrInput,
+                            decoration: InputDecoration(
+                              hintText: isAr
+                                  ? 'الصق رمز QR هنا'
+                                  : 'Paste QR token',
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      ElevatedButton(
-                        onPressed: _verifyQr,
-                        style: ElevatedButton.styleFrom(minimumSize: const Size(84, 50)),
-                        child: Text(isAr ? 'تحقق' : 'Check'),
+                        const SizedBox(width: 8),
+                        ElevatedButton(
+                          onPressed: _verifyQr,
+                          style: ElevatedButton.styleFrom(
+                            minimumSize: const Size(84, 50),
+                          ),
+                          child: Text(isAr ? 'تحقق' : 'Check'),
+                        ),
+                      ],
+                    ),
+                    if (_verifyResult != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        _verifyResult!,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ],
-                  ),
-                  if (_verifyResult != null) ...[
-                    const SizedBox(height: 8),
-                    Text(_verifyResult!, style: const TextStyle(fontWeight: FontWeight.w600)),
                   ],
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          if (_loading)
-            const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
-          else if (_tickets.isEmpty)
-            EmptyStateView(
-              icon: Icons.qr_code_2_rounded,
-              title: isAr ? 'لا توجد تذاكر صادرة بعد' : 'No issued tickets yet',
-            )
-          else
-            ..._tickets.map(
-              (t) => Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.qr_code_2_rounded, color: AppColors.brandBlue),
-                    title: Text(t.passengerName.isNotEmpty ? t.passengerName : t.ticketNumber),
-                    subtitle: Text('${t.routeSummary} • ${t.seatNumber}'),
-                    trailing: StatusBadge(
-                      label: BookingFormatters.ticketStatusLabel(t.status, isAr),
-                      color: AppColors.success,
-                    ),
-                    onTap: () => context.push('/tickets/${t.id}', extra: t),
-                  ),
                 ),
               ),
+            ),
+            const SizedBox(height: 16),
+            if (_loading)
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: CircularProgressIndicator(),
+                ),
+              )
+            else if (_tickets.isEmpty)
+              EmptyStateView(
+                icon: Icons.qr_code_2_rounded,
+                title: isAr
+                    ? 'لا توجد تذاكر صادرة بعد'
+                    : 'No issued tickets yet',
+              )
+            else
+              ..._tickets.map(
+                (t) => Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Card(
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.qr_code_2_rounded,
+                        color: AppColors.brandBlue,
+                      ),
+                      title: Text(
+                        t.passengerName.isNotEmpty
+                            ? t.passengerName
+                            : t.ticketNumber,
+                      ),
+                      subtitle: Text('${t.routeSummary} • ${t.seatNumber}'),
+                      trailing: StatusBadge(
+                        label: BookingFormatters.ticketStatusLabel(
+                          t.status,
+                          isAr,
+                        ),
+                        color: AppColors.success,
+                      ),
+                      onTap: () => context.push('/tickets/${t.id}', extra: t),
+                    ),
+                  ),
+                ),
               ),
           ],
         ),
@@ -767,8 +866,13 @@ class TicketDetailScreen extends StatelessWidget {
               child: Column(
                 children: [
                   Text(
-                    ticket.companyName.isNotEmpty ? ticket.companyName : app.appSettings.appName,
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+                    ticket.companyName.isNotEmpty
+                        ? ticket.companyName
+                        : app.appSettings.appName,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 18,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Text(ticket.routeSummary),
@@ -794,9 +898,13 @@ class TicketDetailScreen extends StatelessWidget {
                       textAlign: TextAlign.center,
                     ),
                   const SizedBox(height: 20),
-                  Text('${isAr ? 'المسافر' : 'Passenger'}: ${ticket.passengerName}'),
+                  Text(
+                    '${isAr ? 'المسافر' : 'Passenger'}: ${ticket.passengerName}',
+                  ),
                   Text('${isAr ? 'المقعد' : 'Seat'}: ${ticket.seatNumber}'),
-                  Text('${isAr ? 'رقم التذكرة' : 'Ticket #'}: ${ticket.ticketNumber}'),
+                  Text(
+                    '${isAr ? 'رقم التذكرة' : 'Ticket #'}: ${ticket.ticketNumber}',
+                  ),
                   if (ticket.departureTime.trim().isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Text(

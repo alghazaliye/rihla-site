@@ -28,11 +28,17 @@ Page<dynamic> _smoothPage(GoRouterState state, Widget child) {
     transitionsBuilder: (context, animation, secondaryAnimation, pageChild) {
       final isRtl = Directionality.of(context) == TextDirection.rtl;
       final beginOffset = Offset(isRtl ? -0.06 : 0.06, 0.0);
-      final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+      );
       return FadeTransition(
         opacity: curved,
         child: SlideTransition(
-          position: Tween<Offset>(begin: beginOffset, end: Offset.zero).animate(curved),
+          position: Tween<Offset>(
+            begin: beginOffset,
+            end: Offset.zero,
+          ).animate(curved),
           child: pageChild,
         ),
       );
@@ -44,10 +50,14 @@ GoRouter buildAppRouter(AppController app, BookingFlowController flow) {
   return GoRouter(
     initialLocation: '/splash',
     routes: [
-      GoRoute(path: '/splash', builder: (_, __) => SplashScreen(app: app)),
+      GoRoute(
+        path: '/splash',
+        builder: (_, __) => SplashScreen(app: app),
+      ),
       GoRoute(
         path: '/onboarding',
-        pageBuilder: (_, state) => _smoothPage(state, OnboardingScreen(app: app)),
+        pageBuilder: (_, state) =>
+            _smoothPage(state, OnboardingScreen(app: app)),
       ),
       GoRoute(
         path: '/login',
@@ -59,7 +69,8 @@ GoRouter buildAppRouter(AppController app, BookingFlowController flow) {
       ),
       GoRoute(
         path: '/forgot-password',
-        pageBuilder: (_, state) => _smoothPage(state, ForgotPasswordScreen(app: app)),
+        pageBuilder: (_, state) =>
+            _smoothPage(state, ForgotPasswordScreen(app: app)),
       ),
       GoRoute(
         path: '/otp',
@@ -74,10 +85,14 @@ GoRouter buildAppRouter(AppController app, BookingFlowController flow) {
             state,
             OtpVerificationScreen(
               app: app,
-              purpose: (map['purpose'] ?? challenge?.purpose ?? 'login').toString(),
-              challengeId: (map['challengeId'] ?? challenge?.challengeId ?? '').toString(),
+              purpose: (map['purpose'] ?? challenge?.purpose ?? 'login')
+                  .toString(),
+              challengeId: (map['challengeId'] ?? challenge?.challengeId ?? '')
+                  .toString(),
               initialChallenge: challenge,
-              initialCodeLength: map['codeLength'] is int ? map['codeLength'] as int : null,
+              initialCodeLength: map['codeLength'] is int
+                  ? map['codeLength'] as int
+                  : null,
             ),
           );
         },
@@ -144,7 +159,8 @@ GoRouter buildAppRouter(AppController app, BookingFlowController flow) {
       ),
       GoRoute(
         path: '/results',
-        pageBuilder: (_, state) => _smoothPage(state, TripResultsScreen(app: app, flow: flow)),
+        pageBuilder: (_, state) =>
+            _smoothPage(state, TripResultsScreen(app: app, flow: flow)),
       ),
       GoRoute(
         path: '/trips/:id',
@@ -159,11 +175,13 @@ GoRouter buildAppRouter(AppController app, BookingFlowController flow) {
       ),
       GoRoute(
         path: '/seats',
-        pageBuilder: (_, state) => _smoothPage(state, SeatSelectionScreen(app: app, flow: flow)),
+        pageBuilder: (_, state) =>
+            _smoothPage(state, SeatSelectionScreen(app: app, flow: flow)),
       ),
       GoRoute(
         path: '/passengers',
-        pageBuilder: (_, state) => _smoothPage(state, PassengersScreen(app: app, flow: flow)),
+        pageBuilder: (_, state) =>
+            _smoothPage(state, PassengersScreen(app: app, flow: flow)),
       ),
       GoRoute(
         path: '/review-payment',
@@ -179,7 +197,9 @@ GoRouter buildAppRouter(AppController app, BookingFlowController flow) {
           BookingDetailScreen(
             app: app,
             bookingId: state.pathParameters['id'] ?? '',
-            initial: state.extra is BookingRecord ? state.extra as BookingRecord : null,
+            initial: state.extra is BookingRecord
+                ? state.extra as BookingRecord
+                : null,
           ),
         ),
       ),
@@ -201,19 +221,18 @@ GoRouter buildAppRouter(AppController app, BookingFlowController flow) {
         path: '/tickets/:id',
         pageBuilder: (_, state) => _smoothPage(
           state,
-          TicketDetailScreen(
-            app: app,
-            ticket: state.extra as TicketRecord,
-          ),
+          TicketDetailScreen(app: app, ticket: state.extra as TicketRecord),
         ),
       ),
       GoRoute(
         path: '/notifications',
-        pageBuilder: (_, state) => _smoothPage(state, NotificationsScreen(app: app)),
+        pageBuilder: (_, state) =>
+            _smoothPage(state, NotificationsScreen(app: app)),
       ),
       GoRoute(
         path: '/edit-profile',
-        pageBuilder: (_, state) => _smoothPage(state, EditProfileScreen(app: app)),
+        pageBuilder: (_, state) =>
+            _smoothPage(state, EditProfileScreen(app: app)),
       ),
       GoRoute(
         path: '/settings',
@@ -221,15 +240,18 @@ GoRouter buildAppRouter(AppController app, BookingFlowController flow) {
       ),
       GoRoute(
         path: '/security',
-        pageBuilder: (_, state) => _smoothPage(state, CustomerSecurityScreen(app: app)),
+        pageBuilder: (_, state) =>
+            _smoothPage(state, CustomerSecurityScreen(app: app)),
       ),
       GoRoute(
         path: '/saved-passengers',
-        pageBuilder: (_, state) => _smoothPage(state, SavedPassengersScreen(app: app)),
+        pageBuilder: (_, state) =>
+            _smoothPage(state, SavedPassengersScreen(app: app)),
       ),
       GoRoute(
         path: '/support',
-        pageBuilder: (_, state) => _smoothPage(state, SupportHelpScreen(app: app)),
+        pageBuilder: (_, state) =>
+            _smoothPage(state, SupportHelpScreen(app: app)),
       ),
     ],
   );

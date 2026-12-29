@@ -67,7 +67,12 @@ class BookingFlowController extends ChangeNotifier {
   }
 
   List<String> get availableCarriers =>
-      searchResults.map((t) => t.carrierName).where((n) => n.isNotEmpty).toSet().toList()..sort();
+      searchResults
+          .map((t) => t.carrierName)
+          .where((n) => n.isNotEmpty)
+          .toSet()
+          .toList()
+        ..sort();
 
   List<TripSummary> get filteredSortedResults {
     var list = List<TripSummary>.from(searchResults);
@@ -78,25 +83,45 @@ class BookingFlowController extends ChangeNotifier {
       case TripSortMode.departureAsc:
         list.sort((a, b) => a.departureTime.compareTo(b.departureTime));
       case TripSortMode.priceAsc:
-        list.sort((a, b) => a.priceAmount.compareTo(b.priceAmount));
+        list.sort((a, b) => _comparePrices(a, b, descending: false));
       case TripSortMode.priceDesc:
-        list.sort((a, b) => b.priceAmount.compareTo(a.priceAmount));
+        list.sort((a, b) => _comparePrices(a, b, descending: true));
       case TripSortMode.seatsDesc:
         list.sort((a, b) => b.availableSeats.compareTo(a.availableSeats));
     }
     return list;
   }
 
+  int _comparePrices(TripSummary a, TripSummary b, {required bool descending}) {
+    final aCurrency = a.currencyCode.trim().toUpperCase();
+    final bCurrency = b.currencyCode.trim().toUpperCase();
+    final currencyComparison = aCurrency.compareTo(bCurrency);
+    if (currencyComparison != 0) return currencyComparison;
+
+    final priceComparison = a.priceAmount.compareTo(b.priceAmount);
+    if (priceComparison != 0) {
+      return descending ? -priceComparison : priceComparison;
+    }
+    return a.id.compareTo(b.id);
+  }
+
   double get estimatedTotal {
-    final unit = selectedSegment?.priceAmount ?? tripDetail?.summary.priceAmount ?? 0.0;
+    final unit =
+        selectedSegment?.priceAmount ?? tripDetail?.summary.priceAmount ?? 0.0;
     return selectedSeats.fold<double>(
       0.0,
-      (sum, seat) => sum + (seat.priceAmount != null && seat.priceAmount! > 0 ? seat.priceAmount! : unit),
+      (sum, seat) =>
+          sum +
+          (seat.priceAmount != null && seat.priceAmount! > 0
+              ? seat.priceAmount!
+              : unit),
     );
   }
 
   String get currencyCode =>
-      selectedSegment?.currencyCode ?? tripDetail?.summary.currencyCode ?? 'SAR';
+      selectedSegment?.currencyCode ??
+      tripDetail?.summary.currencyCode ??
+      'SAR';
 
   /// Dynamically collects unique bus types strictly from real backend data
   /// (`GET companies` `bus_types` and `GET trips/upcoming` `bus_type`).
@@ -150,7 +175,9 @@ class BookingFlowController extends ChangeNotifier {
   /// Returns real upcoming trips belonging to the given carrier (matched by companyId or name).
   List<TripSummary> upcomingTripsForCompany(CompanyItem company) {
     return upcomingTrips.where((t) {
-      if (company.id.isNotEmpty && t.companyId != null && t.companyId!.isNotEmpty) {
+      if (company.id.isNotEmpty &&
+          t.companyId != null &&
+          t.companyId!.isNotEmpty) {
         return t.companyId == company.id;
       }
       return t.carrierName.trim() == company.displayName;
@@ -173,8 +200,9 @@ class BookingFlowController extends ChangeNotifier {
         // Clear selection if the server no longer lists that bus type once loaded.
         if (selectedBusType != null &&
             availableBusTypes.isNotEmpty &&
-            !availableBusTypes
-                .any((t) => t.toLowerCase() == selectedBusType!.toLowerCase())) {
+            !availableBusTypes.any(
+              (t) => t.toLowerCase() == selectedBusType!.toLowerCase(),
+            )) {
           selectedBusType = null;
         }
       },
@@ -303,7 +331,9 @@ class BookingFlowController extends ChangeNotifier {
     res.fold(
       onSuccess: (detail) {
         tripDetail = detail;
-        selectedSegment = detail.segments.isNotEmpty ? detail.segments.first : null;
+        selectedSegment = detail.segments.isNotEmpty
+            ? detail.segments.first
+            : null;
       },
       onFailure: (e) => detailError = e.message,
     );
@@ -376,7 +406,9 @@ class BookingFlowController extends ChangeNotifier {
       ..phone = saved.phone
       ..passportNumber = saved.passportNumber
       ..birthDate = saved.birthDate
-      ..nationalityCode = saved.nationalityCode.isNotEmpty ? saved.nationalityCode : 'YE';
+      ..nationalityCode = saved.nationalityCode.isNotEmpty
+          ? saved.nationalityCode
+          : 'YE';
     notifyListeners();
   }
 
@@ -396,7 +428,9 @@ class BookingFlowController extends ChangeNotifier {
 
   void selectPaymentChannel(PaymentChannelOption channel) {
     selectedChannel = channel;
-    selectedBank = channel.bankAccounts.isNotEmpty ? channel.bankAccounts.first : null;
+    selectedBank = channel.bankAccounts.isNotEmpty
+        ? channel.bankAccounts.first
+        : null;
     notifyListeners();
   }
 
@@ -425,7 +459,8 @@ class BookingFlowController extends ChangeNotifier {
       return ApiResult.success(createdBooking!);
     }
     final tripId = tripDetail?.summary.id ?? '';
-    final segmentId = selectedSegment?.id ?? tripDetail?.summary.defaultSegmentId ?? '';
+    final segmentId =
+        selectedSegment?.id ?? tripDetail?.summary.defaultSegmentId ?? '';
     if (tripId.isEmpty || segmentId.isEmpty || selectedSeats.isEmpty) {
       return ApiResult.failure(
         const ApiError(

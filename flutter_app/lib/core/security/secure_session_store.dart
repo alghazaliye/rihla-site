@@ -44,15 +44,15 @@ abstract class SessionStorage {
 }
 
 class SecureSessionStore implements SessionStorage {
-  SecureSessionStore({
-    FlutterSecureStorage? secureStorage,
-  }) : _secure = secureStorage ??
-            const FlutterSecureStorage(
-              aOptions: AndroidOptions(encryptedSharedPreferences: true),
-              iOptions: IOSOptions(
-                accessibility: KeychainAccessibility.first_unlock_this_device,
-              ),
-            );
+  SecureSessionStore({FlutterSecureStorage? secureStorage})
+    : _secure =
+          secureStorage ??
+          const FlutterSecureStorage(
+            aOptions: AndroidOptions(encryptedSharedPreferences: true),
+            iOptions: IOSOptions(
+              accessibility: KeychainAccessibility.first_unlock_this_device,
+            ),
+          );
 
   final FlutterSecureStorage _secure;
 
@@ -85,7 +85,8 @@ class SecureSessionStore implements SessionStorage {
   Future<String?> getBearerToken() => _secure.read(key: _kBearer);
 
   @override
-  Future<void> saveBearerToken(String? token) => _writeOrDelete(_kBearer, token);
+  Future<void> saveBearerToken(String? token) =>
+      _writeOrDelete(_kBearer, token);
 
   @override
   Future<String?> getCsrfToken() => _secure.read(key: _kCsrf);

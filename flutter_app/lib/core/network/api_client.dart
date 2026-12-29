@@ -11,23 +11,21 @@ import 'api_error.dart';
 /// preserving Bearer auth, encrypted cookies, CSRF capture/retry (never replaying
 /// booking/payment writes), and shared-hosting WAF HTML challenge detection.
 class ApiClient {
-  ApiClient({
-    required this.storage,
-    Dio? dio,
-    String? baseUrlOverride,
-  })  : _baseUrl = NetworkConfig.sanitizeBaseUrl(baseUrlOverride),
-        _dio = dio ??
-            Dio(
-              BaseOptions(
-                baseUrl: NetworkConfig.sanitizeBaseUrl(baseUrlOverride),
-                connectTimeout: NetworkConfig.connectTimeout,
-                receiveTimeout: NetworkConfig.receiveTimeout,
-                sendTimeout: NetworkConfig.sendTimeout,
-                headers: const {'Accept': 'application/json'},
-                responseType: ResponseType.plain,
-                validateStatus: (status) => status != null && status < 600,
-              ),
-            ) {
+  ApiClient({required this.storage, Dio? dio, String? baseUrlOverride})
+    : _baseUrl = NetworkConfig.sanitizeBaseUrl(baseUrlOverride),
+      _dio =
+          dio ??
+          Dio(
+            BaseOptions(
+              baseUrl: NetworkConfig.sanitizeBaseUrl(baseUrlOverride),
+              connectTimeout: NetworkConfig.connectTimeout,
+              receiveTimeout: NetworkConfig.receiveTimeout,
+              sendTimeout: NetworkConfig.sendTimeout,
+              headers: const {'Accept': 'application/json'},
+              responseType: ResponseType.plain,
+              validateStatus: (status) => status != null && status < 600,
+            ),
+          ) {
     _dio.interceptors.add(_HayyaInterceptor(storage: storage, dio: _dio));
   }
 
@@ -39,7 +37,9 @@ class ApiClient {
 
   void applyTimeouts({int? connectSeconds, int? responseSeconds}) {
     if (connectSeconds != null && connectSeconds > 0) {
-      _dio.options.connectTimeout = Duration(seconds: connectSeconds.clamp(5, 90));
+      _dio.options.connectTimeout = Duration(
+        seconds: connectSeconds.clamp(5, 90),
+      );
     }
     if (responseSeconds != null && responseSeconds > 0) {
       final d = Duration(seconds: responseSeconds.clamp(5, 120));
@@ -51,29 +51,31 @@ class ApiClient {
   Future<ApiResult<Map<String, dynamic>>> getRoute(
     String route, {
     Map<String, dynamic>? query,
-  }) =>
-      _send(method: 'GET', route: route, query: query);
+  }) => _send(method: 'GET', route: route, query: query);
 
   Future<ApiResult<Map<String, dynamic>>> postRoute(
     String route, {
     Object? body,
     Map<String, dynamic>? query,
     bool isMultipart = false,
-  }) =>
-      _send(method: 'POST', route: route, body: body, query: query, isMultipart: isMultipart);
+  }) => _send(
+    method: 'POST',
+    route: route,
+    body: body,
+    query: query,
+    isMultipart: isMultipart,
+  );
 
   Future<ApiResult<Map<String, dynamic>>> putRoute(
     String route, {
     Object? body,
     Map<String, dynamic>? query,
-  }) =>
-      _send(method: 'PUT', route: route, body: body, query: query);
+  }) => _send(method: 'PUT', route: route, body: body, query: query);
 
   Future<ApiResult<Map<String, dynamic>>> deleteRoute(
     String route, {
     Map<String, dynamic>? query,
-  }) =>
-      _send(method: 'DELETE', route: route, query: query);
+  }) => _send(method: 'DELETE', route: route, query: query);
 
   static bool isSafeForCsrfRetry(String method, String route) {
     final upper = method.toUpperCase();
@@ -99,9 +101,9 @@ class ApiClient {
           ...query.entries
               .where((e) => e.value != null && e.value.toString().isNotEmpty)
               .fold<Map<String, dynamic>>({}, (acc, e) {
-            acc[e.key] = e.value;
-            return acc;
-          }),
+                acc[e.key] = e.value;
+                return acc;
+              }),
       };
 
       final response = await _dio.request<String>(
@@ -123,8 +125,7 @@ class ApiClient {
         const ApiError(
           type: ApiErrorType.rateLimited,
           code: 'WAF_CHALLENGE',
-          message:
-              'يخضع الاتصال حاليًا للتحقق الأمني من الاستضافة. يرجى الانتظار قليلًا ثم إعادة المحاولة.',
+          message: 'يخضع الاتصال حاليًا للتحقق الأمني من الاستضافة. يرجى الانتظار قليلًا ثم إعادة المحاولة.',
         ),
       );
     } on DioException catch (e) {
@@ -153,24 +154,37 @@ class ApiClient {
           type: ApiErrorType.rateLimited,
           httpStatus: status,
           code: 'WAF_CHALLENGE',
-          message:
-              'يخضع الاتصال حاليًا للتحقق الأمني من الاستضافة. يرجى الانتظار قليلًا ثم إعادة المحاولة.',
+          message: 'يخضع الاتصال حاليًا للتحقق الأمني من الاستضافة. يرجى الانتظار قليلًا ثم إعادة المحاولة.',
         ),
       );
     }
 
     Map<String, dynamic> decoded = {};
+    var malformedJson = false;
     if (raw.trim().isNotEmpty) {
       try {
         final obj = jsonDecode(raw);
         if (obj is Map<String, dynamic>) {
           decoded = obj;
+        } else {
+          malformedJson = true;
         }
       } catch (_) {
+        malformedJson = true;
         if (status >= 400) {
           return ApiResult.failure(_mapHttpStatus(status, decoded));
         }
       }
+    }
+
+    if (malformedJson) {
+      return ApiResult.failure(
+        ApiError(
+          type: ApiErrorType.serverError,
+          httpStatus: status,
+          message: 'استجابة الخادم ليست بتنسيق JSON صالح.',
+        ),
+      );
     }
 
     if (status >= 200 && status < 300) {
@@ -186,17 +200,16 @@ class ApiClient {
           if (decoded['message'] != null) '_message': decoded['message'],
         });
       }
-      return ApiResult.success({
-        ...decoded,
-        '_http_status': status,
-      });
+      return ApiResult.success({...decoded, '_http_status': status});
     }
 
     return ApiResult.failure(_mapHttpStatus(status, decoded));
   }
 
   ApiError _mapServerError(int status, Map<String, dynamic> body) {
-    final code = (body['error_code'] ?? body['code'] ?? '').toString().toUpperCase();
+    final code = (body['error_code'] ?? body['code'] ?? '')
+        .toString()
+        .toUpperCase();
     final msg = (body['message'] ?? '').toString().trim();
     final details = body['details'] is Map
         ? Map<String, dynamic>.from(body['details'] as Map)
@@ -206,9 +219,7 @@ class ApiClient {
         type: ApiErrorType.seatConflict,
         httpStatus: status,
         code: code,
-        message: msg.isNotEmpty
-            ? msg
-            : 'تعذر حجز أحد المقاعد المختارة لأن مستخدمًا آخر سبقك إليه. تم تحديث الخريطة.',
+        message: msg.isNotEmpty ? msg : 'تعذر حجز أحد المقاعد المختارة لأن مستخدمًا آخر سبقك إليه. تم تحديث الخريطة.',
         details: details,
       );
     }
@@ -222,7 +233,9 @@ class ApiClient {
   }
 
   ApiError _mapHttpStatus(int status, Map<String, dynamic> body) {
-    final code = (body['error_code'] ?? body['code'] ?? '').toString().toUpperCase();
+    final code = (body['error_code'] ?? body['code'] ?? '')
+        .toString()
+        .toUpperCase();
     final msg = (body['message'] ?? '').toString().trim();
     final rawErrors = body['errors'];
     final fieldErrors = <String, String>{};
@@ -320,8 +333,7 @@ class ApiClient {
       return const ApiError(
         type: ApiErrorType.rateLimited,
         code: 'WAF_CHALLENGE',
-        message:
-            'يخضع الاتصال حاليًا للتحقق الأمني من الاستضافة. يرجى الانتظار قليلًا ثم إعادة المحاولة.',
+        message: 'يخضع الاتصال حاليًا للتحقق الأمني من الاستضافة. يرجى الانتظار قليلًا ثم إعادة المحاولة.',
       );
     }
     switch (e.type) {
@@ -394,7 +406,8 @@ class _HayyaInterceptor extends Interceptor {
   ) async {
     await _saveCookies(response.headers['set-cookie']);
     final rawBody = response.data?.toString() ?? '';
-    final ct = (response.headers.value(Headers.contentTypeHeader) ?? '').toLowerCase();
+    final ct = (response.headers.value(Headers.contentTypeHeader) ?? '')
+        .toLowerCase();
 
     if (ct.contains('text/html') &&
         (rawBody.contains('Security Check Required') ||
@@ -415,8 +428,10 @@ class _HayyaInterceptor extends Interceptor {
 
     await _captureCsrf(response, rawBody);
 
-    final route = (response.requestOptions.extra['hayya_route'] ?? '').toString();
-    final alreadyRetried = response.requestOptions.extra['hayya_csrf_retried'] == true;
+    final route = (response.requestOptions.extra['hayya_route'] ?? '')
+        .toString();
+    final alreadyRetried =
+        response.requestOptions.extra['hayya_csrf_retried'] == true;
     if (response.statusCode == 403 &&
         route != 'health' &&
         !alreadyRetried &&
@@ -450,7 +465,9 @@ class _HayyaInterceptor extends Interceptor {
       final firstPart = raw.split(';').first;
       final idx = firstPart.indexOf('=');
       if (idx > 0) {
-        map[firstPart.substring(0, idx).trim()] = firstPart.substring(idx + 1).trim();
+        map[firstPart.substring(0, idx).trim()] = firstPart
+            .substring(idx + 1)
+            .trim();
       }
     }
     final header = map.entries.map((e) => '${e.key}=${e.value}').join('; ');

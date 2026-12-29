@@ -22,71 +22,77 @@ Widget _wrapArabic(Widget child) {
 }
 
 void main() {
-  testWidgets('TripCard renders carrier, price, and available seats in Arabic RTL',
-      (tester) async {
-    const trip = TripSummary(
-      id: '77',
-      carrierName: 'شركة النخبة',
-      originCityName: 'صنعاء',
-      destinationCityName: 'عدن',
-      departureTime: '2026-12-27 08:00:00',
-      arrivalTime: '2026-12-27 14:30:00',
-      priceAmount: 180,
-      currencyCode: 'SAR',
-      availableSeats: 9,
-      totalSeats: 40,
-    );
+  testWidgets(
+    'TripCard renders carrier, price, and available seats in Arabic RTL',
+    (tester) async {
+      const trip = TripSummary(
+        id: '77',
+        carrierName: 'شركة النخبة',
+        originCityName: 'صنعاء',
+        destinationCityName: 'عدن',
+        departureTime: '2026-12-27 08:00:00',
+        arrivalTime: '2026-12-27 14:30:00',
+        priceAmount: 180,
+        currencyCode: 'SAR',
+        availableSeats: 9,
+        totalSeats: 40,
+      );
 
-    await tester.pumpWidget(_wrapArabic(TripCard(trip: trip, isArabic: true, onTap: () {})));
+      await tester.pumpWidget(
+        _wrapArabic(TripCard(trip: trip, isArabic: true, onTap: () {})),
+      );
 
-    expect(find.text('شركة النخبة'), findsOneWidget);
-    expect(find.text('9 مقعد متاح'), findsOneWidget);
-    expect(find.text('180 ر.س'), findsOneWidget);
-  });
+      expect(find.text('شركة النخبة'), findsOneWidget);
+      expect(find.text('9 مقعد متاح'), findsOneWidget);
+      expect(find.text('180 ر.س'), findsOneWidget);
+    },
+  );
 
-  testWidgets('BusSeatMap allows selecting available seats and blocks reserved seats',
-      (tester) async {
-    String? toggled;
-    const seatMap = SeatMapData(
-      tripId: '77',
-      segmentId: '2',
-      columns: 2,
-      seats: [
-        BusSeat(
-          id: '1',
-          seatNumber: '1A',
-          row: 0,
-          column: 0,
-          status: SeatStatus.available,
-          type: SeatType.standard,
+  testWidgets(
+    'BusSeatMap allows selecting available seats and blocks reserved seats',
+    (tester) async {
+      String? toggled;
+      const seatMap = SeatMapData(
+        tripId: '77',
+        segmentId: '2',
+        columns: 2,
+        seats: [
+          BusSeat(
+            id: '1',
+            seatNumber: '1A',
+            row: 0,
+            column: 0,
+            status: SeatStatus.available,
+            type: SeatType.standard,
+          ),
+          BusSeat(
+            id: '2',
+            seatNumber: '1B',
+            row: 0,
+            column: 1,
+            status: SeatStatus.reserved,
+            type: SeatType.standard,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        _wrapArabic(
+          BusSeatMap(
+            seatMap: seatMap,
+            selectedSeatIds: const {},
+            isArabic: true,
+            onToggleSeat: (s) => toggled = s.id,
+          ),
         ),
-        BusSeat(
-          id: '2',
-          seatNumber: '1B',
-          row: 0,
-          column: 1,
-          status: SeatStatus.reserved,
-          type: SeatType.standard,
-        ),
-      ],
-    );
+      );
 
-    await tester.pumpWidget(
-      _wrapArabic(
-        BusSeatMap(
-          seatMap: seatMap,
-          selectedSeatIds: const {},
-          isArabic: true,
-          onToggleSeat: (s) => toggled = s.id,
-        ),
-      ),
-    );
+      await tester.tap(find.text('1A'));
+      expect(toggled, '1');
 
-    await tester.tap(find.text('1A'));
-    expect(toggled, '1');
-
-    toggled = null;
-    await tester.tap(find.text('1B'));
-    expect(toggled, isNull);
-  });
+      toggled = null;
+      await tester.tap(find.text('1B'));
+      expect(toggled, isNull);
+    },
+  );
 }

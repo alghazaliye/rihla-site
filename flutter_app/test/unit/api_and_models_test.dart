@@ -9,24 +9,31 @@ import 'package:hayya_nsaffer/domain/models/core_models.dart';
 
 void main() {
   group('NetworkConfig security enforcement', () {
-    test('rejects legacy HTTP and local hosts in favor of production HTTPS', () {
-      expect(
-        NetworkConfig.sanitizeBaseUrl('http://100.88.166.4:8081/rihla-site/api/v1'),
-        NetworkConfig.defaultProductionBaseUrl,
-      );
-      expect(
-        NetworkConfig.sanitizeBaseUrl('http://10.0.2.2/api/v1'),
-        NetworkConfig.defaultProductionBaseUrl,
-      );
-      expect(
-        NetworkConfig.sanitizeBaseUrl('https://rihla.kesug.com/api/v1'),
-        NetworkConfig.defaultProductionBaseUrl,
-      );
-      expect(
-        NetworkConfig.sanitizeBaseUrl('https://hayyansaffer.mihosting.site/api/v1'),
-        'https://hayyansaffer.mihosting.site/api/v1/',
-      );
-    });
+    test(
+      'rejects legacy HTTP and local hosts in favor of production HTTPS',
+      () {
+        expect(
+          NetworkConfig.sanitizeBaseUrl(
+            'http://100.88.166.4:8081/rihla-site/api/v1',
+          ),
+          NetworkConfig.defaultProductionBaseUrl,
+        );
+        expect(
+          NetworkConfig.sanitizeBaseUrl('http://10.0.2.2/api/v1'),
+          NetworkConfig.defaultProductionBaseUrl,
+        );
+        expect(
+          NetworkConfig.sanitizeBaseUrl('https://rihla.kesug.com/api/v1'),
+          NetworkConfig.defaultProductionBaseUrl,
+        );
+        expect(
+          NetworkConfig.sanitizeBaseUrl(
+            'https://hayyansaffer.mihosting.site/api/v1',
+          ),
+          'https://hayyansaffer.mihosting.site/api/v1/',
+        );
+      },
+    );
 
     test('blocks unsafe URL schemes for external links', () {
       expect(NetworkConfig.resolveLinkUrl('javascript:alert(1)'), isNull);
@@ -41,7 +48,10 @@ void main() {
   group('CSRF retry safety', () {
     test('never replays POST bookings or hosted payment requests', () {
       expect(ApiClient.isSafeForCsrfRetry('POST', 'bookings'), isFalse);
-      expect(ApiClient.isSafeForCsrfRetry('POST', 'bookings/12/payments/hosted'), isFalse);
+      expect(
+        ApiClient.isSafeForCsrfRetry('POST', 'bookings/12/payments/hosted'),
+        isFalse,
+      );
       expect(ApiClient.isSafeForCsrfRetry('GET', 'trips/upcoming'), isTrue);
       expect(ApiClient.isSafeForCsrfRetry('POST', 'auth/token'), isTrue);
     });
@@ -49,10 +59,19 @@ void main() {
 
   group('Formatters & model parsing', () {
     test('maps booking and payment statuses cleanly to Arabic and English', () {
-      expect(BookingFormatters.bookingStatusLabel(BookingStatus.confirmed, true), 'مؤكد');
-      expect(BookingFormatters.bookingStatusLabel(BookingStatus.pending, true), 'قيد الانتظار');
+      expect(
+        BookingFormatters.bookingStatusLabel(BookingStatus.confirmed, true),
+        'مؤكد',
+      );
+      expect(
+        BookingFormatters.bookingStatusLabel(BookingStatus.pending, true),
+        'قيد الانتظار',
+      );
       expect(BookingFormatters.paymentStatusLabel('paid', true), 'مدفوع');
-      expect(BookingFormatters.paymentChannelLabel('bank_transfer', true), 'تحويل بنكي');
+      expect(
+        BookingFormatters.paymentChannelLabel('bank_transfer', true),
+        'تحويل بنكي',
+      );
     });
 
     test('parses trip gallery_images whether strings or objects', () {
@@ -159,21 +178,24 @@ void main() {
       expect(settings.phoneRequired, isTrue);
     });
 
-    test('parses CompanyItem with pipe-separated bus_types from GET companies', () {
-      final company = CompanyItem.fromJson({
-        'id': 4,
-        'trade_name': 'شركة البركة للنقل البري',
-        'logo_path': '/uploads/companies/4/logo.png',
-        'bus_types': 'vip|normal|tourist|vip',
-        'company_rating': '4.7',
-        'company_rating_count': 28,
-      });
-      expect(company.id, '4');
-      expect(company.displayName, 'شركة البركة للنقل البري');
-      expect(company.busTypes, ['vip', 'normal', 'tourist']);
-      expect(company.rating, 4.7);
-      expect(company.ratingCount, 28);
-    });
+    test(
+      'parses CompanyItem with pipe-separated bus_types from GET companies',
+      () {
+        final company = CompanyItem.fromJson({
+          'id': 4,
+          'trade_name': 'شركة البركة للنقل البري',
+          'logo_path': '/uploads/companies/4/logo.png',
+          'bus_types': 'vip|normal|tourist|vip',
+          'company_rating': '4.7',
+          'company_rating_count': 28,
+        });
+        expect(company.id, '4');
+        expect(company.displayName, 'شركة البركة للنقل البري');
+        expect(company.busTypes, ['vip', 'normal', 'tourist']);
+        expect(company.rating, 4.7);
+        expect(company.ratingCount, 28);
+      },
+    );
 
     test('AppThemeSetting defaults to light to match reference UI', () {
       expect(AppThemeSetting.fromCode(null), AppThemeSetting.light);

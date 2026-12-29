@@ -56,8 +56,9 @@ Uri whatsAppShareUri(String text) =>
     Uri.parse('https://wa.me/?text=${Uri.encodeComponent(text)}');
 
 /// Builds a `mailto:` share URI carrying [text] with an optional [subject].
-Uri mailShareUri(String text, {String subject = ''}) =>
-    Uri.parse('mailto:?subject=${Uri.encodeComponent(subject)}&body=${Uri.encodeComponent(text)}');
+Uri mailShareUri(String text, {String subject = ''}) => Uri.parse(
+  'mailto:?subject=${Uri.encodeComponent(subject)}&body=${Uri.encodeComponent(text)}',
+);
 
 Future<bool> _safeLaunch(Uri uri) async {
   try {
@@ -87,12 +88,23 @@ Future<void> showShareTextSheet(
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
             child: Align(
-              alignment: isArabic ? Alignment.centerRight : Alignment.centerLeft,
-              child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+              alignment: isArabic
+                  ? Alignment.centerRight
+                  : Alignment.centerLeft,
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 16,
+                ),
+              ),
             ),
           ),
           ListTile(
-            leading: const Icon(Icons.chat_bubble_outline_rounded, color: Color(0xFF25D366)),
+            leading: const Icon(
+              Icons.chat_bubble_outline_rounded,
+              color: Color(0xFF25D366),
+            ),
             title: Text(isArabic ? 'مشاركة عبر واتساب' : 'Share via WhatsApp'),
             onTap: () async {
               Navigator.pop(ctx);
@@ -100,8 +112,13 @@ Future<void> showShareTextSheet(
             },
           ),
           ListTile(
-            leading: const Icon(Icons.email_outlined, color: AppColors.brandBlue),
-            title: Text(isArabic ? 'مشاركة عبر البريد الإلكتروني' : 'Share via Email'),
+            leading: const Icon(
+              Icons.email_outlined,
+              color: AppColors.brandBlue,
+            ),
+            title: Text(
+              isArabic ? 'مشاركة عبر البريد الإلكتروني' : 'Share via Email',
+            ),
             onTap: () async {
               Navigator.pop(ctx);
               await _safeLaunch(mailShareUri(text, subject: title));

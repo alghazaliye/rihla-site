@@ -13,7 +13,8 @@ class TrustedDevicePolicy {
   final bool requireOtpNewDevice;
   final bool reverifyOnSecurityEvent;
 
-  factory TrustedDevicePolicy.fromJson(Map<String, dynamic> json) => TrustedDevicePolicy(
+  factory TrustedDevicePolicy.fromJson(Map<String, dynamic> json) =>
+      TrustedDevicePolicy(
         trustedDevicesEnabled: _cfgBool(json['trusted_devices_enabled']),
         trustDays: _cfgInt(json['trust_days'], 30).clamp(1, 365),
         sessionDays: _cfgInt(json['session_days'], 30).clamp(1, 365),
@@ -156,10 +157,13 @@ class SplashDisplaySettings {
   final String? fallbackImagePath;
 
   factory SplashDisplaySettings.fromJson(Map<String, dynamic> json) {
-    final policyRaw = (json['display_policy'] ?? json['splash_display_policy'] ?? 'every_launch')
-        .toString()
-        .trim()
-        .toLowerCase();
+    final policyRaw =
+        (json['display_policy'] ??
+                json['splash_display_policy'] ??
+                'every_launch')
+            .toString()
+            .trim()
+            .toLowerCase();
     const validPolicies = {
       'every_launch',
       'once_per_session',
@@ -168,43 +172,57 @@ class SplashDisplaySettings {
       'campaign_only',
     };
     return SplashDisplaySettings(
-      displayPolicy: validPolicies.contains(policyRaw) ? policyRaw : 'every_launch',
-      maxTotalMs: _cfgInt(json['max_total_ms'] ?? json['splash_max_total_ms'], 8000).clamp(1500, 20000),
+      displayPolicy: validPolicies.contains(policyRaw)
+          ? policyRaw
+          : 'every_launch',
+      maxTotalMs: _cfgInt(
+        json['max_total_ms'] ?? json['splash_max_total_ms'],
+        8000,
+      ).clamp(1500, 20000),
       allowSkip: json['allow_skip'] == null && json['splash_allow_skip'] == null
           ? true
           : _cfgBool(json['allow_skip'] ?? json['splash_allow_skip']),
       bgColor: _cfgHex(json['bg_color'] ?? json['splash_bg_color'], '#0B2D5D'),
       scaleMode: _cfgScaleMode(json['scale_mode'] ?? json['splash_scale_mode']),
-      focalPoint: _cfgFocalPoint(json['focal_point'] ?? json['splash_focal_point']),
+      focalPoint: _cfgFocalPoint(
+        json['focal_point'] ?? json['splash_focal_point'],
+      ),
       showLogo: json['show_logo'] == null && json['splash_show_logo'] == null
           ? true
           : _cfgBool(json['show_logo'] ?? json['splash_show_logo']),
       showText: json['show_text'] == null && json['splash_show_text'] == null
           ? true
           : _cfgBool(json['show_text'] ?? json['splash_show_text']),
-      showLoader: json['show_loader'] == null && json['splash_show_loader'] == null
+      showLoader:
+          json['show_loader'] == null && json['splash_show_loader'] == null
           ? true
           : _cfgBool(json['show_loader'] ?? json['splash_show_loader']),
-      transitionType: _cfgTransition(json['transition_type'] ?? json['splash_transition_type']),
-      fallbackLogoPath: _cfgNullableStr(json['fallback_logo_path'] ?? json['splash_logo_path']),
-      fallbackImagePath: _cfgNullableStr(json['fallback_image_path'] ?? json['splash_image_path']),
+      transitionType: _cfgTransition(
+        json['transition_type'] ?? json['splash_transition_type'],
+      ),
+      fallbackLogoPath: _cfgNullableStr(
+        json['fallback_logo_path'] ?? json['splash_logo_path'],
+      ),
+      fallbackImagePath: _cfgNullableStr(
+        json['fallback_image_path'] ?? json['splash_image_path'],
+      ),
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'display_policy': displayPolicy,
-        'max_total_ms': maxTotalMs,
-        'allow_skip': allowSkip,
-        'bg_color': bgColor,
-        'scale_mode': scaleMode,
-        'focal_point': focalPoint,
-        'show_logo': showLogo,
-        'show_text': showText,
-        'show_loader': showLoader,
-        'transition_type': transitionType,
-        'fallback_logo_path': fallbackLogoPath,
-        'fallback_image_path': fallbackImagePath,
-      };
+    'display_policy': displayPolicy,
+    'max_total_ms': maxTotalMs,
+    'allow_skip': allowSkip,
+    'bg_color': bgColor,
+    'scale_mode': scaleMode,
+    'focal_point': focalPoint,
+    'show_logo': showLogo,
+    'show_text': showText,
+    'show_loader': showLoader,
+    'transition_type': transitionType,
+    'fallback_logo_path': fallbackLogoPath,
+    'fallback_image_path': fallbackImagePath,
+  };
 }
 
 class SplashPolicyEvaluator {
@@ -324,12 +342,30 @@ class AppRemoteSettings {
     final splashPolicyMap = s['splash_policy'] is Map<String, dynamic>
         ? s['splash_policy'] as Map<String, dynamic>
         : s;
-    final rawStyle = (s['seat_map_style'] ?? 'compact').toString().trim().toLowerCase();
-    final rawTemplate = (s['seat_map_template'] ?? 'mobile_compact').toString().trim().toLowerCase();
-    final rawOrient = (s['seat_map_orientation'] ?? 'portrait').toString().trim().toLowerCase();
-    final rawNumFmt = (s['seat_numbering_format'] ?? 'western').toString().trim().toLowerCase();
-    final rawNumOrder = (s['seat_numbering_order'] ?? 'row_major').toString().trim().toLowerCase();
-    final rawLang = (s['default_language'] ?? 'ar').toString().trim().toLowerCase();
+    final rawStyle = (s['seat_map_style'] ?? 'compact')
+        .toString()
+        .trim()
+        .toLowerCase();
+    final rawTemplate = (s['seat_map_template'] ?? 'mobile_compact')
+        .toString()
+        .trim()
+        .toLowerCase();
+    final rawOrient = (s['seat_map_orientation'] ?? 'portrait')
+        .toString()
+        .trim()
+        .toLowerCase();
+    final rawNumFmt = (s['seat_numbering_format'] ?? 'western')
+        .toString()
+        .trim()
+        .toLowerCase();
+    final rawNumOrder = (s['seat_numbering_order'] ?? 'row_major')
+        .toString()
+        .trim()
+        .toLowerCase();
+    final rawLang = (s['default_language'] ?? 'ar')
+        .toString()
+        .trim()
+        .toLowerCase();
 
     return AppRemoteSettings(
       appName: (s['app_name'] ?? 'هيّا نسافر').toString(),
@@ -347,38 +383,60 @@ class AppRemoteSettings {
       splashImagePath: _cfgNullableStr(s['splash_image_path']),
       splashPolicy: SplashDisplaySettings.fromJson(splashPolicyMap),
       defaultLanguage: rawLang == 'en' ? 'en' : 'ar',
-      allowGuestBrowsing:
-          s['allow_guest_browsing'] == null ? true : _cfgBool(s['allow_guest_browsing']),
+      allowGuestBrowsing: s['allow_guest_browsing'] == null
+          ? true
+          : _cfgBool(s['allow_guest_browsing']),
       pushNotificationsEnabled: s['push_notifications_enabled'] == null
           ? true
           : _cfgBool(s['push_notifications_enabled']),
-      showSupportContact:
-          s['show_support_contact'] == null ? true : _cfgBool(s['show_support_contact']),
+      showSupportContact: s['show_support_contact'] == null
+          ? true
+          : _cfgBool(s['show_support_contact']),
       apiVersion: (s['api_version'] ?? 'v1').toString(),
-      connectTimeoutSeconds: _cfgInt(s['connect_timeout_seconds'], 20).clamp(5, 90),
-      responseTimeoutSeconds: _cfgInt(s['response_timeout_seconds'], 25).clamp(5, 120),
+      connectTimeoutSeconds: _cfgInt(
+        s['connect_timeout_seconds'],
+        20,
+      ).clamp(5, 90),
+      responseTimeoutSeconds: _cfgInt(
+        s['response_timeout_seconds'],
+        25,
+      ).clamp(5, 120),
       maintenanceMode: _cfgBool(s['maintenance_mode']),
       maintenanceMessage: (s['maintenance_message'] ?? '').toString(),
-      seatMapStyle: const {'compact', 'grid', 'coach'}.contains(rawStyle) ? rawStyle : 'compact',
-      seatMapTemplate: const {'web_like', 'mobile_compact', 'coach_shell'}.contains(rawTemplate)
+      seatMapStyle: const {'compact', 'grid', 'coach'}.contains(rawStyle)
+          ? rawStyle
+          : 'compact',
+      seatMapTemplate:
+          const {
+            'web_like',
+            'mobile_compact',
+            'coach_shell',
+          }.contains(rawTemplate)
           ? rawTemplate
           : 'mobile_compact',
       seatMapOrientation: rawOrient == 'landscape' ? 'landscape' : 'portrait',
       seatMapMaxColumns: _cfgInt(s['seat_map_max_columns'], 4).clamp(2, 6),
-      seatMapShowLegend:
-          s['seat_map_show_legend'] == null ? true : _cfgBool(s['seat_map_show_legend']),
-      seatMapShowPrices:
-          s['seat_map_show_prices'] == null ? true : _cfgBool(s['seat_map_show_prices']),
-      seatMapShowGender:
-          s['seat_map_show_gender'] == null ? true : _cfgBool(s['seat_map_show_gender']),
-      seatMapShowVehicleShell:
-          s['seat_map_show_vehicle_shell'] == null ? false : _cfgBool(s['seat_map_show_vehicle_shell']),
-      seatNumberingVisible:
-          s['seat_numbering_visible'] == null ? true : _cfgBool(s['seat_numbering_visible']),
+      seatMapShowLegend: s['seat_map_show_legend'] == null
+          ? true
+          : _cfgBool(s['seat_map_show_legend']),
+      seatMapShowPrices: s['seat_map_show_prices'] == null
+          ? true
+          : _cfgBool(s['seat_map_show_prices']),
+      seatMapShowGender: s['seat_map_show_gender'] == null
+          ? true
+          : _cfgBool(s['seat_map_show_gender']),
+      seatMapShowVehicleShell: s['seat_map_show_vehicle_shell'] == null
+          ? false
+          : _cfgBool(s['seat_map_show_vehicle_shell']),
+      seatNumberingVisible: s['seat_numbering_visible'] == null
+          ? true
+          : _cfgBool(s['seat_numbering_visible']),
       seatNumberingFormat: rawNumFmt == 'arabic' ? 'arabic' : 'western',
       seatNumberingPrefix: (s['seat_numbering_prefix'] ?? '').toString().trim(),
       seatNumberingStart: _cfgInt(s['seat_numbering_start'], 1).clamp(1, 999),
-      seatNumberingOrder: rawNumOrder == 'column_major' ? 'column_major' : 'row_major',
+      seatNumberingOrder: rawNumOrder == 'column_major'
+          ? 'column_major'
+          : 'row_major',
       seatNumberingShowRowLabel: _cfgBool(s['seat_numbering_show_row_label']),
     );
   }
@@ -401,17 +459,18 @@ class VisaTypeOption {
   final bool requiresVisaNumber;
   final bool isResident;
 
-  String localizedName(bool isArabic) =>
-      isArabic ? (nameAr.isNotEmpty ? nameAr : nameEn) : (nameEn.isNotEmpty ? nameEn : nameAr);
+  String localizedName(bool isArabic) => isArabic
+      ? (nameAr.isNotEmpty ? nameAr : nameEn)
+      : (nameEn.isNotEmpty ? nameEn : nameAr);
 
   factory VisaTypeOption.fromJson(Map<String, dynamic> json) => VisaTypeOption(
-        id: (json['id'] ?? '').toString(),
-        code: (json['code'] ?? '').toString(),
-        nameAr: (json['name_ar'] ?? '').toString(),
-        nameEn: (json['name_en'] ?? '').toString(),
-        requiresVisaNumber: _cfgBool(json['requires_visa_number']),
-        isResident: _cfgBool(json['is_resident']),
-      );
+    id: (json['id'] ?? '').toString(),
+    code: (json['code'] ?? '').toString(),
+    nameAr: (json['name_ar'] ?? '').toString(),
+    nameEn: (json['name_en'] ?? '').toString(),
+    requiresVisaNumber: _cfgBool(json['requires_visa_number']),
+    isResident: _cfgBool(json['is_resident']),
+  );
 }
 
 class PassportRuleItem {
@@ -435,9 +494,12 @@ class PassportRuleItem {
   final String errorMessageAr;
   final String errorMessageEn;
 
-  factory PassportRuleItem.fromJson(Map<String, dynamic> json) => PassportRuleItem(
+  factory PassportRuleItem.fromJson(Map<String, dynamic> json) =>
+      PassportRuleItem(
         countryCode: (json['country_code'] ?? '').toString().toUpperCase(),
-        isEnabled: json['is_enabled'] == null ? true : _cfgBool(json['is_enabled']),
+        isEnabled: json['is_enabled'] == null
+            ? true
+            : _cfgBool(json['is_enabled']),
         minLength: _cfgInt(json['min_length'], 5),
         maxLength: _cfgInt(json['max_length'], 20),
         allowedChars: (json['allowed_chars'] ?? '').toString(),
@@ -475,9 +537,9 @@ class PassportRulesBundle {
         : const <String, dynamic>{};
     final list = rules['by_country'] is List
         ? (rules['by_country'] as List)
-            .whereType<Map<String, dynamic>>()
-            .map(PassportRuleItem.fromJson)
-            .toList()
+              .whereType<Map<String, dynamic>>()
+              .map(PassportRuleItem.fromJson)
+              .toList()
         : const <PassportRuleItem>[];
     return PassportRulesBundle(
       general: PassportRuleItem.fromJson(genMap),
@@ -502,12 +564,12 @@ class CurrencyOption {
   final int decimalPlaces;
 
   factory CurrencyOption.fromJson(Map<String, dynamic> json) => CurrencyOption(
-        id: (json['id'] ?? '').toString(),
-        code: (json['code'] ?? '').toString(),
-        nameAr: (json['name_ar'] ?? '').toString(),
-        symbolAr: (json['symbol_ar'] ?? '').toString(),
-        decimalPlaces: _cfgInt(json['decimal_places'], 2),
-      );
+    id: (json['id'] ?? '').toString(),
+    code: (json['code'] ?? '').toString(),
+    nameAr: (json['name_ar'] ?? '').toString(),
+    symbolAr: (json['symbol_ar'] ?? '').toString(),
+    decimalPlaces: _cfgInt(json['decimal_places'], 2),
+  );
 }
 
 class StationOption {
@@ -528,13 +590,13 @@ class StationOption {
   final double? longitude;
 
   factory StationOption.fromJson(Map<String, dynamic> json) => StationOption(
-        id: (json['id'] ?? '').toString(),
-        cityId: (json['city_id'] ?? '').toString(),
-        nameAr: (json['name_ar'] ?? '').toString(),
-        address: (json['address'] ?? '').toString(),
-        latitude: double.tryParse((json['latitude'] ?? '').toString()),
-        longitude: double.tryParse((json['longitude'] ?? '').toString()),
-      );
+    id: (json['id'] ?? '').toString(),
+    cityId: (json['city_id'] ?? '').toString(),
+    nameAr: (json['name_ar'] ?? '').toString(),
+    address: (json['address'] ?? '').toString(),
+    latitude: double.tryParse((json['latitude'] ?? '').toString()),
+    longitude: double.tryParse((json['longitude'] ?? '').toString()),
+  );
 }
 
 class HomeBannerItem {
@@ -598,14 +660,17 @@ class HomeBannerItem {
   bool get isOffer => category == 'offer_campaign';
   bool get hasImage => imageUrl != null && imageUrl!.trim().isNotEmpty;
 
-  String localizedTitle(bool isArabic) =>
-      isArabic ? (titleAr.isNotEmpty ? titleAr : titleEn) : (titleEn.isNotEmpty ? titleEn : titleAr);
+  String localizedTitle(bool isArabic) => isArabic
+      ? (titleAr.isNotEmpty ? titleAr : titleEn)
+      : (titleEn.isNotEmpty ? titleEn : titleAr);
 
-  String localizedBody(bool isArabic) =>
-      isArabic ? (bodyAr.isNotEmpty ? bodyAr : bodyEn) : (bodyEn.isNotEmpty ? bodyEn : bodyAr);
+  String localizedBody(bool isArabic) => isArabic
+      ? (bodyAr.isNotEmpty ? bodyAr : bodyEn)
+      : (bodyEn.isNotEmpty ? bodyEn : bodyAr);
 
-  String localizedCta(bool isArabic) =>
-      isArabic ? (ctaTextAr.isNotEmpty ? ctaTextAr : ctaTextEn) : (ctaTextEn.isNotEmpty ? ctaTextEn : ctaTextAr);
+  String localizedCta(bool isArabic) => isArabic
+      ? (ctaTextAr.isNotEmpty ? ctaTextAr : ctaTextEn)
+      : (ctaTextEn.isNotEmpty ? ctaTextEn : ctaTextAr);
 
   /// Checks visibility and optional start/end publishing schedule window.
   bool isScheduleActive(DateTime now) {
@@ -618,9 +683,18 @@ class HomeBannerItem {
   }
 
   factory HomeBannerItem.fromJson(Map<String, dynamic> json) {
-    final elType = (json['element_type'] ?? 'banner').toString().trim().toLowerCase();
+    final elType = (json['element_type'] ?? 'banner')
+        .toString()
+        .trim()
+        .toLowerCase();
     final rawCat = (json['category'] ?? '').toString().trim().toLowerCase();
-    const validCats = {'splash', 'hero_banner', 'home_ad', 'offer_campaign', 'extra'};
+    const validCats = {
+      'splash',
+      'hero_banner',
+      'home_ad',
+      'offer_campaign',
+      'extra',
+    };
     final category = validCats.contains(rawCat)
         ? rawCat
         : (elType == 'banner' ? 'hero_banner' : 'extra');
@@ -628,14 +702,14 @@ class HomeBannerItem {
     final placement = rawPlace.isNotEmpty
         ? rawPlace
         : (category == 'splash'
-            ? 'splash_fullscreen'
-            : category == 'home_ad'
-                ? 'home_after_search'
-                : category == 'offer_campaign'
-                    ? 'offers_section'
-                    : category == 'hero_banner'
-                        ? 'home_hero'
-                        : 'general');
+              ? 'splash_fullscreen'
+              : category == 'home_ad'
+              ? 'home_after_search'
+              : category == 'offer_campaign'
+              ? 'offers_section'
+              : category == 'hero_banner'
+              ? 'home_hero'
+              : 'general');
 
     return HomeBannerItem(
       id: (json['id'] ?? '').toString(),
@@ -657,42 +731,46 @@ class HomeBannerItem {
       focalPoint: _cfgFocalPoint(json['focal_point']),
       showLogo: json['show_logo'] == null ? true : _cfgBool(json['show_logo']),
       showText: json['show_text'] == null ? true : _cfgBool(json['show_text']),
-      showLoader: json['show_loader'] == null ? true : _cfgBool(json['show_loader']),
+      showLoader: json['show_loader'] == null
+          ? true
+          : _cfgBool(json['show_loader']),
       textColor: _cfgHex(json['text_color'], '#FFFFFF'),
       overlayOpacity: _cfgInt(json['overlay_opacity'], 30).clamp(0, 90),
       transitionType: _cfgTransition(json['transition_type']),
-      isVisible: json['is_visible'] == null ? true : _cfgBool(json['is_visible']),
+      isVisible: json['is_visible'] == null
+          ? true
+          : _cfgBool(json['is_visible']),
       sortOrder: _cfgInt(json['sort_order'], 0),
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'title_ar': titleAr,
-        'title_en': titleEn,
-        'body_ar': bodyAr,
-        'body_en': bodyEn,
-        'cta_text_ar': ctaTextAr,
-        'cta_text_en': ctaTextEn,
-        'image_path': imageUrl,
-        'link_url': linkUrl,
-        'element_type': elementType,
-        'category': category,
-        'placement': placement,
-        'starts_at': startsAt,
-        'ends_at': endsAt,
-        'duration_ms': durationMs,
-        'scale_mode': scaleMode,
-        'focal_point': focalPoint,
-        'show_logo': showLogo,
-        'show_text': showText,
-        'show_loader': showLoader,
-        'text_color': textColor,
-        'overlay_opacity': overlayOpacity,
-        'transition_type': transitionType,
-        'is_visible': isVisible,
-        'sort_order': sortOrder,
-      };
+    'id': id,
+    'title_ar': titleAr,
+    'title_en': titleEn,
+    'body_ar': bodyAr,
+    'body_en': bodyEn,
+    'cta_text_ar': ctaTextAr,
+    'cta_text_en': ctaTextEn,
+    'image_path': imageUrl,
+    'link_url': linkUrl,
+    'element_type': elementType,
+    'category': category,
+    'placement': placement,
+    'starts_at': startsAt,
+    'ends_at': endsAt,
+    'duration_ms': durationMs,
+    'scale_mode': scaleMode,
+    'focal_point': focalPoint,
+    'show_logo': showLogo,
+    'show_text': showText,
+    'show_loader': showLoader,
+    'text_color': textColor,
+    'overlay_opacity': overlayOpacity,
+    'transition_type': transitionType,
+    'is_visible': isVisible,
+    'sort_order': sortOrder,
+  };
 }
 
 class UserSessionItem {
@@ -710,11 +788,14 @@ class UserSessionItem {
   final String lastActiveAt;
   final bool isCurrent;
 
-  factory UserSessionItem.fromJson(Map<String, dynamic> json) => UserSessionItem(
+  factory UserSessionItem.fromJson(Map<String, dynamic> json) =>
+      UserSessionItem(
         id: (json['id'] ?? '').toString(),
-        deviceName: (json['device_name'] ?? json['user_agent'] ?? 'جهاز').toString(),
+        deviceName: (json['device_name'] ?? json['user_agent'] ?? 'جهاز')
+            .toString(),
         ipAddress: (json['ip_address'] ?? '').toString(),
-        lastActiveAt: (json['last_active_at'] ?? json['created_at'] ?? '').toString(),
+        lastActiveAt: (json['last_active_at'] ?? json['created_at'] ?? '')
+            .toString(),
         isCurrent: json['is_current'] == true || json['is_current'] == 1,
       );
 }
@@ -732,11 +813,13 @@ class TrustedDeviceItem {
   final bool trusted;
   final String lastSeenAt;
 
-  factory TrustedDeviceItem.fromJson(Map<String, dynamic> json) => TrustedDeviceItem(
+  factory TrustedDeviceItem.fromJson(Map<String, dynamic> json) =>
+      TrustedDeviceItem(
         id: (json['device_id'] ?? json['id'] ?? '').toString(),
         deviceName: (json['device_name'] ?? json['label'] ?? 'جهاز').toString(),
         trusted: json['is_trusted'] == true || json['is_trusted'] == 1,
-        lastSeenAt: (json['last_seen_at'] ?? json['created_at'] ?? '').toString(),
+        lastSeenAt: (json['last_seen_at'] ?? json['created_at'] ?? '')
+            .toString(),
       );
 }
 
@@ -752,10 +835,11 @@ class CmsPageItem {
   final String content;
 
   factory CmsPageItem.fromJson(Map<String, dynamic> json) => CmsPageItem(
-        slug: (json['slug'] ?? '').toString(),
-        title: (json['title_ar'] ?? json['title'] ?? '').toString(),
-        content: (json['content_ar'] ?? json['content'] ?? json['body'] ?? '').toString(),
-      );
+    slug: (json['slug'] ?? '').toString(),
+    title: (json['title_ar'] ?? json['title'] ?? '').toString(),
+    content: (json['content_ar'] ?? json['content'] ?? json['body'] ?? '')
+        .toString(),
+  );
 }
 
 class ContactChannelItem {
@@ -769,7 +853,8 @@ class ContactChannelItem {
   final String label;
   final String value;
 
-  factory ContactChannelItem.fromJson(Map<String, dynamic> json) => ContactChannelItem(
+  factory ContactChannelItem.fromJson(Map<String, dynamic> json) =>
+      ContactChannelItem(
         type: (json['type'] ?? json['channel'] ?? 'info').toString(),
         label: (json['label_ar'] ?? json['label'] ?? '').toString(),
         value: (json['value'] ?? '').toString(),
@@ -777,13 +862,18 @@ class ContactChannelItem {
 }
 
 class TimezoneOption {
-  const TimezoneOption({required this.id, required this.labelAr, required this.labelEn});
+  const TimezoneOption({
+    required this.id,
+    required this.labelAr,
+    required this.labelEn,
+  });
   final String id;
   final String labelAr;
   final String labelEn;
 
-  String localizedLabel(bool isArabic) =>
-      isArabic ? (labelAr.isNotEmpty ? labelAr : id) : (labelEn.isNotEmpty ? labelEn : id);
+  String localizedLabel(bool isArabic) => isArabic
+      ? (labelAr.isNotEmpty ? labelAr : id)
+      : (labelEn.isNotEmpty ? labelEn : id);
 }
 
 class AppSectionItem {
@@ -805,18 +895,25 @@ class AppSectionItem {
   final bool showInNav;
   final int sortOrder;
 
-  String localizedTitle(bool isArabic) =>
-      isArabic ? (titleAr.isNotEmpty ? titleAr : titleEn) : (titleEn.isNotEmpty ? titleEn : titleAr);
+  String localizedTitle(bool isArabic) => isArabic
+      ? (titleAr.isNotEmpty ? titleAr : titleEn)
+      : (titleEn.isNotEmpty ? titleEn : titleAr);
 
   factory AppSectionItem.fromJson(Map<String, dynamic> json) => AppSectionItem(
-        sectionKey: (json['section_key'] ?? json['key'] ?? '').toString().toLowerCase(),
-        titleAr: (json['title_ar'] ?? json['title'] ?? '').toString(),
-        titleEn: (json['title_en'] ?? '').toString(),
-        isVisible: json['is_visible'] == null ? true : _cfgBool(json['is_visible']),
-        showOnHome: json['show_on_home'] == null ? true : _cfgBool(json['show_on_home']),
-        showInNav: json['show_in_nav'] == null ? true : _cfgBool(json['show_in_nav']),
-        sortOrder: int.tryParse((json['sort_order'] ?? '0').toString()) ?? 0,
-      );
+    sectionKey: (json['section_key'] ?? json['key'] ?? '')
+        .toString()
+        .toLowerCase(),
+    titleAr: (json['title_ar'] ?? json['title'] ?? '').toString(),
+    titleEn: (json['title_en'] ?? '').toString(),
+    isVisible: json['is_visible'] == null ? true : _cfgBool(json['is_visible']),
+    showOnHome: json['show_on_home'] == null
+        ? true
+        : _cfgBool(json['show_on_home']),
+    showInNav: json['show_in_nav'] == null
+        ? true
+        : _cfgBool(json['show_in_nav']),
+    sortOrder: int.tryParse((json['sort_order'] ?? '0').toString()) ?? 0,
+  );
 }
 
 class ContactBranchItem {
@@ -832,11 +929,14 @@ class ContactBranchItem {
   final String phone;
   final String workingHours;
 
-  factory ContactBranchItem.fromJson(Map<String, dynamic> json) => ContactBranchItem(
-        name: (json['name_ar'] ?? json['name'] ?? json['title'] ?? '').toString(),
+  factory ContactBranchItem.fromJson(Map<String, dynamic> json) =>
+      ContactBranchItem(
+        name: (json['name_ar'] ?? json['name'] ?? json['title'] ?? '')
+            .toString(),
         address: (json['address_ar'] ?? json['address'] ?? '').toString(),
         phone: (json['phone'] ?? '').toString(),
-        workingHours: (json['working_hours_ar'] ?? json['working_hours'] ?? '').toString(),
+        workingHours: (json['working_hours_ar'] ?? json['working_hours'] ?? '')
+            .toString(),
       );
 }
 
@@ -853,10 +953,13 @@ class UserActivityItem {
   final String description;
   final String createdAt;
 
-  factory UserActivityItem.fromJson(Map<String, dynamic> json) => UserActivityItem(
+  factory UserActivityItem.fromJson(Map<String, dynamic> json) =>
+      UserActivityItem(
         id: (json['id'] ?? '').toString(),
         action: (json['action'] ?? '').toString(),
-        description: (json['description'] ?? json['details'] ?? json['action'] ?? '').toString(),
+        description:
+            (json['description'] ?? json['details'] ?? json['action'] ?? '')
+                .toString(),
         createdAt: (json['created_at'] ?? '').toString(),
       );
 }
@@ -882,27 +985,29 @@ class CustomerSavedProfile {
   final String nationality;
   final String birthDate;
 
-  factory CustomerSavedProfile.fromJson(Map<String, dynamic> json) => CustomerSavedProfile(
+  factory CustomerSavedProfile.fromJson(Map<String, dynamic> json) =>
+      CustomerSavedProfile(
         fullNameAr: (json['full_name_ar'] ?? '').toString(),
         fullNameEn: (json['full_name_en'] ?? '').toString(),
         gender: (json['gender'] ?? 'male').toString(),
         phoneCountryCode: (json['phone_country_code'] ?? '+967').toString(),
         phone: (json['phone'] ?? '').toString(),
         passportNumber: (json['passport_number'] ?? '').toString(),
-        nationality: (json['nationality'] ?? json['nationality_code'] ?? '').toString(),
+        nationality: (json['nationality'] ?? json['nationality_code'] ?? '')
+            .toString(),
         birthDate: (json['birth_date'] ?? '').toString(),
       );
 
   Map<String, dynamic> toJson() => {
-        'full_name_ar': fullNameAr.trim(),
-        'full_name_en': fullNameEn.trim(),
-        'gender': gender,
-        'phone_country_code': phoneCountryCode.trim(),
-        'phone': phone.trim(),
-        'passport_number': passportNumber.trim(),
-        'nationality': nationality.trim(),
-        'birth_date': birthDate.trim(),
-      };
+    'full_name_ar': fullNameAr.trim(),
+    'full_name_en': fullNameEn.trim(),
+    'gender': gender,
+    'phone_country_code': phoneCountryCode.trim(),
+    'phone': phone.trim(),
+    'passport_number': passportNumber.trim(),
+    'nationality': nationality.trim(),
+    'birth_date': birthDate.trim(),
+  };
 }
 
 class RegistrationSettings {
@@ -935,19 +1040,34 @@ class RegistrationSettings {
     final policy = s['password_policy'] is Map<String, dynamic>
         ? s['password_policy'] as Map<String, dynamic>
         : s;
-    final policyCode = (policy['code'] ?? 'medium').toString().trim().toLowerCase();
+    final policyCode = (policy['code'] ?? 'medium')
+        .toString()
+        .trim()
+        .toLowerCase();
     final rawMin = _cfgInt(policy['min_length'] ?? s['password_min_length'], 8);
     final isFree = policyCode == 'numeric' || policyCode == 'optional';
     return RegistrationSettings(
-      emailVisible: s['email_visible'] == null ? true : _cfgBool(s['email_visible']),
-      emailRequired: s['email_required'] == null ? true : _cfgBool(s['email_required']),
-      phoneVisible: s['phone_visible'] == null ? true : _cfgBool(s['phone_visible']),
-      phoneRequired: s['phone_required'] == null ? true : _cfgBool(s['phone_required']),
-      fullNameRequired: s['full_name_required'] == null ? true : _cfgBool(s['full_name_required']),
+      emailVisible: s['email_visible'] == null
+          ? true
+          : _cfgBool(s['email_visible']),
+      emailRequired: s['email_required'] == null
+          ? true
+          : _cfgBool(s['email_required']),
+      phoneVisible: s['phone_visible'] == null
+          ? true
+          : _cfgBool(s['phone_visible']),
+      phoneRequired: s['phone_required'] == null
+          ? true
+          : _cfgBool(s['phone_required']),
+      fullNameRequired: s['full_name_required'] == null
+          ? true
+          : _cfgBool(s['full_name_required']),
       usernameEnabled: _cfgBool(s['username_enabled']),
       passwordMinLength: isFree ? rawMin.clamp(0, 64) : rawMin.clamp(6, 64),
       passwordPolicyCode: policyCode.isEmpty ? 'medium' : policyCode,
-      passwordPolicyDescription: (policy['description'] ?? '').toString().trim(),
+      passwordPolicyDescription: (policy['description'] ?? '')
+          .toString()
+          .trim(),
     );
   }
 }
@@ -1032,7 +1152,10 @@ class LoginMethodsConfig {
     final phoneOtp = s.containsKey('phone_otp_enabled')
         ? _cfgBool(s['phone_otp_enabled'])
         : true;
-    final defRaw = (s['default_method'] ?? 'email').toString().trim().toLowerCase();
+    final defRaw = (s['default_method'] ?? 'email')
+        .toString()
+        .trim()
+        .toLowerCase();
     final def = (defRaw == 'phone' || defRaw == 'google' || defRaw == 'email')
         ? defRaw
         : 'email';
@@ -1063,8 +1186,9 @@ class PhoneCountryOption {
   final String nameEn;
   final String flag;
 
-  String localizedName(bool isArabic) =>
-      isArabic ? (nameAr.isNotEmpty ? nameAr : nameEn) : (nameEn.isNotEmpty ? nameEn : nameAr);
+  String localizedName(bool isArabic) => isArabic
+      ? (nameAr.isNotEmpty ? nameAr : nameEn)
+      : (nameEn.isNotEmpty ? nameEn : nameAr);
 
   String displayLabel(bool isArabic) {
     final f = flag.trim().isNotEmpty ? '${flag.trim()} ' : '';
@@ -1073,9 +1197,10 @@ class PhoneCountryOption {
   }
 
   factory PhoneCountryOption.fromJson(Map<String, dynamic> json) {
-    final rawCode = (json['code'] ?? json['dial_code'] ?? json['phone_code'] ?? '+967')
-        .toString()
-        .trim();
+    final rawCode =
+        (json['code'] ?? json['dial_code'] ?? json['phone_code'] ?? '+967')
+            .toString()
+            .trim();
     final normalizedCode = rawCode.startsWith('+') ? rawCode : '+$rawCode';
     return PhoneCountryOption(
       code: normalizedCode,
@@ -1129,8 +1254,12 @@ class GoogleAuthConfig {
       registrationEnabled: _cfgBool(s['registration_enabled']),
       showApp: _cfgBool(s['show_app']),
       webClientId: (s['web_client_id'] ?? '').toString().trim(),
-      buttonTextAr: (s['button_text_ar'] ?? 'المتابعة باستخدام Google').toString().trim(),
-      buttonTextEn: (s['button_text_en'] ?? 'Continue with Google').toString().trim(),
+      buttonTextAr: (s['button_text_ar'] ?? 'المتابعة باستخدام Google')
+          .toString()
+          .trim(),
+      buttonTextEn: (s['button_text_en'] ?? 'Continue with Google')
+          .toString()
+          .trim(),
       hostedDomain: (s['hosted_domain'] ?? '').toString().trim(),
     );
   }
@@ -1191,14 +1320,22 @@ class OtpPublicSettings {
   final Map<String, bool> channels;
 
   factory OtpPublicSettings.fromJson(Map<String, dynamic> json) {
-    final rawChannels = json['channels'] is Map ? json['channels'] as Map : const {};
+    final rawChannels = json['channels'] is Map
+        ? json['channels'] as Map
+        : const {};
     return OtpPublicSettings(
       enabled: json['enabled'] == null ? false : _cfgBool(json['enabled']),
       codeLength: _cfgInt(json['code_length'], 6).clamp(4, 8),
       ttlMinutes: _cfgInt(json['ttl_minutes'], 5).clamp(1, 60),
-      resendAfterSeconds: _cfgInt(json['resend_after_seconds'], 60).clamp(5, 600),
+      resendAfterSeconds: _cfgInt(
+        json['resend_after_seconds'],
+        60,
+      ).clamp(5, 600),
       maxAttempts: _cfgInt(json['max_attempts'], 5).clamp(1, 20),
-      defaultChannel: (json['default_channel'] ?? '').toString().trim().toLowerCase(),
+      defaultChannel: (json['default_channel'] ?? '')
+          .toString()
+          .trim()
+          .toLowerCase(),
       channels: {
         'whatsapp': _cfgBool(rawChannels['whatsapp']),
         'sms': _cfgBool(rawChannels['sms']),
@@ -1223,16 +1360,19 @@ class PassengerFieldRule {
   final bool required;
   final bool visible;
 
-  String localizedLabel(bool isArabic) =>
-      isArabic ? (labelAr.isNotEmpty ? labelAr : key) : (labelEn.isNotEmpty ? labelEn : labelAr);
+  String localizedLabel(bool isArabic) => isArabic
+      ? (labelAr.isNotEmpty ? labelAr : key)
+      : (labelEn.isNotEmpty ? labelEn : labelAr);
 
-  factory PassengerFieldRule.fromJson(Map<String, dynamic> json) => PassengerFieldRule(
-        key: (json['field_key'] ?? json['key'] ?? json['name'] ?? '').toString(),
-        labelAr: (json['label_ar'] ?? json['label'] ?? '').toString(),
-        labelEn: (json['label_en'] ?? '').toString(),
-        required: _cfgBool(json['is_required'] ?? json['required']),
-        visible: json['is_visible'] == null ? true : _cfgBool(json['is_visible']),
-      );
+  factory PassengerFieldRule.fromJson(
+    Map<String, dynamic> json,
+  ) => PassengerFieldRule(
+    key: (json['field_key'] ?? json['key'] ?? json['name'] ?? '').toString(),
+    labelAr: (json['label_ar'] ?? json['label'] ?? '').toString(),
+    labelEn: (json['label_en'] ?? '').toString(),
+    required: _cfgBool(json['is_required'] ?? json['required']),
+    visible: json['is_visible'] == null ? true : _cfgBool(json['is_visible']),
+  );
 }
 
 bool _cfgBool(Object? v) {
@@ -1272,7 +1412,15 @@ String _cfgScaleMode(Object? v) {
 
 String _cfgFocalPoint(Object? v) {
   final s = (v ?? '').toString().trim().toLowerCase();
-  const valid = {'center', 'top', 'bottom', 'left', 'right', 'top_center', 'bottom_center'};
+  const valid = {
+    'center',
+    'top',
+    'bottom',
+    'left',
+    'right',
+    'top_center',
+    'bottom_center',
+  };
   return valid.contains(s) ? s : 'center';
 }
 

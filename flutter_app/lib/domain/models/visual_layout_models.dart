@@ -39,9 +39,27 @@ class VisualElementTypes {
 
   /// كل الأنواع التي يفهمها الخادم حاليًا.
   static const Set<String> all = {
-    logo, image, banner, heading, text, button, searchField, inputField,
-    card, companyCard, tripCard, destinationCard, offerCard, announcement,
-    icon_, list, bottomNav, divider, background, section, infoBox,
+    logo,
+    image,
+    banner,
+    heading,
+    text,
+    button,
+    searchField,
+    inputField,
+    card,
+    companyCard,
+    tripCard,
+    destinationCard,
+    offerCard,
+    announcement,
+    icon_,
+    list,
+    bottomNav,
+    divider,
+    background,
+    section,
+    infoBox,
   };
 }
 
@@ -56,7 +74,11 @@ class VisualDataSources {
   static const String destinations = 'destinations';
 
   static const Set<String> all = {
-    none, upcomingTrips, companies, offers, destinations,
+    none,
+    upcomingTrips,
+    companies,
+    offers,
+    destinations,
   };
 }
 
@@ -83,8 +105,22 @@ class VisualActions {
   static const String externalUrl = 'external_url';
 
   static const Set<String> all = {
-    none, home, trips, search, bookings, tickets, savedPassengers, profile,
-    settings, notifications, security, support, about, faq, privacy, terms,
+    none,
+    home,
+    trips,
+    search,
+    bookings,
+    tickets,
+    savedPassengers,
+    profile,
+    settings,
+    notifications,
+    security,
+    support,
+    about,
+    faq,
+    privacy,
+    terms,
     externalUrl,
   };
 }
@@ -167,7 +203,8 @@ class VisualLayoutProps {
       ? (bodyAr.isNotEmpty ? bodyAr : bodyEn)
       : (bodyEn.isNotEmpty ? bodyEn : bodyAr);
 
-  factory VisualLayoutProps.fromJson(Map<String, dynamic> json) => VisualLayoutProps(
+  factory VisualLayoutProps.fromJson(Map<String, dynamic> json) =>
+      VisualLayoutProps(
         titleAr: _vStr(json['title_ar']),
         titleEn: _vStr(json['title_en']),
         bodyAr: _vStr(json['body_ar']),
@@ -192,37 +229,40 @@ class VisualLayoutProps {
         buttonShape: _vStr(json['button_shape'], 'rounded').toLowerCase(),
         action: _vStr(json['action'], VisualActions.none).toLowerCase(),
         actionUrl: _vStr(json['action_url']),
-        dataSource: _vStr(json['data_source'], VisualDataSources.none).toLowerCase(),
+        dataSource: _vStr(
+          json['data_source'],
+          VisualDataSources.none,
+        ).toLowerCase(),
       );
 
   /// تسلسل مطابق لعقد الخادم (يُستخدم للتخزين المؤقت دون اتصال).
   Map<String, dynamic> toJson() => {
-        'title_ar': titleAr,
-        'title_en': titleEn,
-        'body_ar': bodyAr,
-        'body_en': bodyEn,
-        'font_size': fontSize,
-        'font_weight': fontWeight,
-        'align': align,
-        'text_color': textColor,
-        'bg_color': bgColor,
-        'border_color': borderColor,
-        'border_width': borderWidth,
-        'corner_radius': cornerRadius,
-        'padding_dp': paddingDp,
-        'margin_bottom_dp': marginBottomDp,
-        'width_percent': widthPercent,
-        'height_dp': heightDp,
-        'aspect_ratio': aspectRatio,
-        'image_url': imageUrl,
-        'image_fit': imageFit,
-        'alt_text': altText,
-        'icon': icon,
-        'button_shape': buttonShape,
-        'action': action,
-        'action_url': actionUrl,
-        'data_source': dataSource,
-      };
+    'title_ar': titleAr,
+    'title_en': titleEn,
+    'body_ar': bodyAr,
+    'body_en': bodyEn,
+    'font_size': fontSize,
+    'font_weight': fontWeight,
+    'align': align,
+    'text_color': textColor,
+    'bg_color': bgColor,
+    'border_color': borderColor,
+    'border_width': borderWidth,
+    'corner_radius': cornerRadius,
+    'padding_dp': paddingDp,
+    'margin_bottom_dp': marginBottomDp,
+    'width_percent': widthPercent,
+    'height_dp': heightDp,
+    'aspect_ratio': aspectRatio,
+    'image_url': imageUrl,
+    'image_fit': imageFit,
+    'alt_text': altText,
+    'icon': icon,
+    'button_shape': buttonShape,
+    'action': action,
+    'action_url': actionUrl,
+    'data_source': dataSource,
+  };
 }
 
 /// عنصر واحد في تصميم شاشة (مطابق لمخرجات `sanitizeElements`).
@@ -255,12 +295,12 @@ class VisualLayoutElement {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'type': type,
-        'sort_order': sortOrder,
-        'is_visible': isVisible,
-        'props': props.toJson(),
-      };
+    'id': id,
+    'type': type,
+    'sort_order': sortOrder,
+    'is_visible': isVisible,
+    'props': props.toJson(),
+  };
 }
 
 /// تصميم شاشة واحدة منشور من مصمم التطبيق المرئي.
@@ -324,18 +364,18 @@ class VisualLayoutScreen {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'screen_key': screenKey,
-        'version_number': versionNumber,
-        'status': status,
-        'min_app_version': minAppVersion,
-        'schema_version': schemaVersion,
-        'change_note': changeNote,
-        'published_at': publishedAt,
-        'created_at': createdAt,
-        'updated_at': updatedAt,
-        'elements': elements.map((e) => e.toJson()).toList(),
-      };
+    'id': id,
+    'screen_key': screenKey,
+    'version_number': versionNumber,
+    'status': status,
+    'min_app_version': minAppVersion,
+    'schema_version': schemaVersion,
+    'change_note': changeNote,
+    'published_at': publishedAt,
+    'created_at': createdAt,
+    'updated_at': updatedAt,
+    'elements': elements.map((e) => e.toJson()).toList(),
+  };
 }
 
 /// حزمة المزامنة الموحّدة القادمة من `settings/android-app/sync`.
@@ -382,7 +422,8 @@ class AppLayoutBundle {
       raw.forEach((k, v) {
         if (v is Map<String, dynamic>) {
           final screen = VisualLayoutScreen.fromJson(v);
-          map[screen.screenKey.isNotEmpty ? screen.screenKey : k.toString()] = screen;
+          map[screen.screenKey.isNotEmpty ? screen.screenKey : k.toString()] =
+              screen;
         }
       });
     }
@@ -405,7 +446,9 @@ class AppLayoutBundle {
     } else if (json['settings'] is Map<String, dynamic>) {
       final sMap = json['settings'] as Map<String, dynamic>;
       if (sMap['splash_policy'] is Map<String, dynamic>) {
-        splashPolicy = SplashDisplaySettings.fromJson(sMap['splash_policy'] as Map<String, dynamic>);
+        splashPolicy = SplashDisplaySettings.fromJson(
+          sMap['splash_policy'] as Map<String, dynamic>,
+        );
       }
     }
 

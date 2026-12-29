@@ -112,8 +112,14 @@ class _VisualElementCard extends StatelessWidget {
     final p = element.props;
     final theme = Theme.of(context);
     final bgColor = parseSafeHexColor(p.bgColor, theme.colorScheme.surface);
-    final textColor = parseSafeHexColor(p.textColor, theme.colorScheme.onSurface);
-    final borderColor = parseSafeHexColor(p.borderColor, theme.colorScheme.outlineVariant);
+    final textColor = parseSafeHexColor(
+      p.textColor,
+      theme.colorScheme.onSurface,
+    );
+    final borderColor = parseSafeHexColor(
+      p.borderColor,
+      theme.colorScheme.outlineVariant,
+    );
     final title = p.localizedTitle(isArabic);
     final body = p.localizedBody(isArabic);
     final align = switch (p.align) {
@@ -142,7 +148,15 @@ class _VisualElementCard extends StatelessWidget {
     }
 
     if (type == VisualElementTypes.button) {
-      return _buildButton(context, p, title, textColor, bgColor, radius, weight);
+      return _buildButton(
+        context,
+        p,
+        title,
+        textColor,
+        bgColor,
+        radius,
+        weight,
+      );
     }
 
     // كل الأنواع الأخرى تُعرض كبطاقة (مطابق للفرع الافتراضي في المرجع الأصلي).
@@ -161,7 +175,11 @@ class _VisualElementCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Icon(_iconFor(type, p.icon), size: p.fontSize + 4, color: textColor),
+              Icon(
+                _iconFor(type, p.icon),
+                size: p.fontSize + 4,
+                color: textColor,
+              ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -193,7 +211,9 @@ class _VisualElementCard extends StatelessWidget {
 
     final box = Container(
       width: double.infinity,
-      constraints: BoxConstraints(minHeight: p.heightDp > 0 ? p.heightDp.toDouble() : 0),
+      constraints: BoxConstraints(
+        minHeight: p.heightDp > 0 ? p.heightDp.toDouble() : 0,
+      ),
       padding: EdgeInsets.all(p.paddingDp.toDouble()),
       decoration: BoxDecoration(
         color: bgColor,
@@ -208,7 +228,8 @@ class _VisualElementCard extends StatelessWidget {
     final withAction = p.hasAction
         ? InkWell(
             borderRadius: radius,
-            onTap: () => onAction(p.action, p.actionUrl.isEmpty ? null : p.actionUrl),
+            onTap: () =>
+                onAction(p.action, p.actionUrl.isEmpty ? null : p.actionUrl),
             child: box,
           )
         : box;
@@ -271,7 +292,11 @@ class _VisualElementCard extends StatelessWidget {
     final child = Text(
       label,
       textAlign: TextAlign.center,
-      style: TextStyle(fontSize: p.fontSize.toDouble(), fontWeight: weight, color: textColor),
+      style: TextStyle(
+        fontSize: p.fontSize.toDouble(),
+        fontWeight: weight,
+        color: textColor,
+      ),
     );
     final isOutline = p.buttonShape == 'outline';
     final button = SizedBox(
@@ -279,7 +304,8 @@ class _VisualElementCard extends StatelessWidget {
       height: 48,
       child: isOutline
           ? OutlinedButton(
-              onPressed: () => onAction(p.action, p.actionUrl.isEmpty ? null : p.actionUrl),
+              onPressed: () =>
+                  onAction(p.action, p.actionUrl.isEmpty ? null : p.actionUrl),
               style: OutlinedButton.styleFrom(
                 shape: RoundedRectangleBorder(borderRadius: shape),
                 side: BorderSide(color: bgColor, width: 1.5),
@@ -287,7 +313,8 @@ class _VisualElementCard extends StatelessWidget {
               child: child,
             )
           : ElevatedButton(
-              onPressed: () => onAction(p.action, p.actionUrl.isEmpty ? null : p.actionUrl),
+              onPressed: () =>
+                  onAction(p.action, p.actionUrl.isEmpty ? null : p.actionUrl),
               style: ElevatedButton.styleFrom(
                 backgroundColor: bgColor,
                 foregroundColor: textColor,
@@ -303,7 +330,10 @@ class _VisualElementCard extends StatelessWidget {
         child: FractionallySizedBox(
           widthFactor: p.widthFactor,
           alignment: isArabic ? Alignment.centerRight : Alignment.centerLeft,
-          child: KeyedSubtree(key: ValueKey('vb_button_${element.id}'), child: button),
+          child: KeyedSubtree(
+            key: ValueKey('vb_button_${element.id}'),
+            child: button,
+          ),
         ),
       ),
     );
@@ -357,7 +387,9 @@ class _VisualElementCard extends StatelessWidget {
         return [
           const SizedBox(height: 6),
           Text(
-            isArabic ? 'لا توجد عروض متاحة حاليًا.' : 'No offers available right now.',
+            isArabic
+                ? 'لا توجد عروض متاحة حاليًا.'
+                : 'No offers available right now.',
             key: ValueKey('vb_offers_empty_${element.id}'),
             style: TextStyle(fontSize: 12, color: textColor.withOpacity(0.72)),
           ),
@@ -409,12 +441,17 @@ class _LiveUpcomingTrips extends StatelessWidget {
     if (errorMessage != null && trips.isEmpty) {
       return Text(
         errorMessage!,
-        style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.error),
+        style: TextStyle(
+          fontSize: 12,
+          color: Theme.of(context).colorScheme.error,
+        ),
       );
     }
     if (trips.isEmpty) {
       return Text(
-        isArabic ? 'لا توجد رحلات قادمة حاليًا.' : 'No upcoming trips available.',
+        isArabic
+            ? 'لا توجد رحلات قادمة حاليًا.'
+            : 'No upcoming trips available.',
         style: TextStyle(fontSize: 12, color: accent.withOpacity(0.72)),
       );
     }
@@ -445,7 +482,10 @@ class _LiveUpcomingTrips extends StatelessWidget {
                     '${trip.originCityName} ← ${trip.destinationCityName}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   Text(
                     '${trip.carrierName} · ${trip.priceAmount.toInt()} ${trip.currencyCode}',
@@ -497,7 +537,10 @@ class _LiveDestinations extends StatelessWidget {
     if (errorMessage != null && cities.isEmpty) {
       return Text(
         errorMessage!,
-        style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.error),
+        style: TextStyle(
+          fontSize: 12,
+          color: Theme.of(context).colorScheme.error,
+        ),
       );
     }
     if (cities.isEmpty) {
@@ -518,7 +561,9 @@ class _LiveDestinations extends StatelessWidget {
           return InkWell(
             key: ValueKey('vb_live_city_${city.id}'),
             borderRadius: BorderRadius.circular(999),
-            onTap: onSelectDestination == null ? null : () => onSelectDestination!(city),
+            onTap: onSelectDestination == null
+                ? null
+                : () => onSelectDestination!(city),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: BoxDecoration(
@@ -531,7 +576,10 @@ class _LiveDestinations extends StatelessWidget {
                   const SizedBox(width: 6),
                   Text(
                     city.localizedName(isArabic),
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ],
               ),
@@ -580,12 +628,17 @@ class _LiveCompanies extends StatelessWidget {
     if (errorMessage != null && carriers.isEmpty) {
       return Text(
         errorMessage!,
-        style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.error),
+        style: TextStyle(
+          fontSize: 12,
+          color: Theme.of(context).colorScheme.error,
+        ),
       );
     }
     if (carriers.isEmpty) {
       return Text(
-        isArabic ? 'لا توجد شركات نقل معروضة حاليًا.' : 'No carriers available right now.',
+        isArabic
+            ? 'لا توجد شركات نقل معروضة حاليًا.'
+            : 'No carriers available right now.',
         style: TextStyle(fontSize: 12, color: accent.withOpacity(0.72)),
       );
     }
@@ -623,7 +676,13 @@ class _LiveCompanies extends StatelessWidget {
                 else
                   const Icon(Icons.directions_bus_rounded, size: 18),
                 const SizedBox(width: 8),
-                Text(name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                Text(
+                  name,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ],
             ),
           );

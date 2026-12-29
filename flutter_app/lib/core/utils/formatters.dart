@@ -95,8 +95,9 @@ class BookingFormatters {
   }
 
   static String formatPrice(double amount, String currencyCode, bool isArabic) {
-    final formatted =
-        amount == amount.roundToDouble() ? amount.toInt().toString() : amount.toStringAsFixed(2);
+    final formatted = amount == amount.roundToDouble()
+        ? amount.toInt().toString()
+        : amount.toStringAsFixed(2);
     final label = switch (currencyCode.toUpperCase()) {
       'SAR' => isArabic ? 'ر.س' : 'SAR',
       'YER' => isArabic ? 'ر.ي' : 'YER',
@@ -108,7 +109,8 @@ class BookingFormatters {
 
   static String formatShortTime(String rawDateTime) {
     final trimmed = rawDateTime.trim();
-    if (trimmed.length >= 16 && (trimmed.contains(' ') || trimmed.contains('T'))) {
+    if (trimmed.length >= 16 &&
+        (trimmed.contains(' ') || trimmed.contains('T'))) {
       final sep = trimmed.contains('T') ? 'T' : ' ';
       final timePart = trimmed.split(sep).last;
       return timePart.length >= 5 ? timePart.substring(0, 5) : timePart;
@@ -143,18 +145,43 @@ class BookingFormatters {
     if (parsed == null) return clean;
     if (!isArabic) {
       const months = [
-        'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-        'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'May',
+        'Jun',
+        'Jul',
+        'Aug',
+        'Sep',
+        'Oct',
+        'Nov',
+        'Dec',
       ];
       return '${parsed.day} ${months[parsed.month - 1]} ${parsed.year}';
     }
     const weekdaysAr = [
-      'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس',
-      'الجمعة', 'السبت', 'الأحد',
+      'الاثنين',
+      'الثلاثاء',
+      'الأربعاء',
+      'الخميس',
+      'الجمعة',
+      'السبت',
+      'الأحد',
     ];
     const monthsAr = [
-      'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
-      'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',
+      'يناير',
+      'فبراير',
+      'مارس',
+      'أبريل',
+      'مايو',
+      'يونيو',
+      'يوليو',
+      'أغسطس',
+      'سبتمبر',
+      'أكتوبر',
+      'نوفمبر',
+      'ديسمبر',
     ];
     return '${weekdaysAr[parsed.weekday - 1]}، ${parsed.day} ${monthsAr[parsed.month - 1]} ${parsed.year}';
   }

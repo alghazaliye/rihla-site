@@ -25,6 +25,8 @@ class AppStrings {
   String get save => t('حفظ', 'Save');
   String get close => t('إغلاق', 'Close');
   String get loading => t('جارٍ التحميل...', 'Loading...');
-  String get offlineBanner =>
-      t('انقطع الاتصال بالإنترنت — تحقق من الشبكة.', 'You are offline — check your connection.');
+  String get offlineBanner => t(
+    'انقطع الاتصال بالإنترنت — تحقق من الشبكة.',
+    'You are offline — check your connection.',
+  );
 }

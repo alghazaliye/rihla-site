@@ -61,20 +61,21 @@ class UserProfile {
   final bool phoneVerified;
 
   factory UserProfile.fromJson(Map<String, dynamic> json) => UserProfile(
-        id: (json['id'] ?? '').toString(),
-        fullName: (json['full_name'] ?? json['name'] ?? '').toString(),
-        username: json['username']?.toString(),
-        email: (json['email'] ?? '').toString(),
-        phoneCountryCode: (json['phone_country_code'] ?? '+967').toString(),
-        phone: (json['phone'] ?? '').toString(),
-        countryId: json['country_id']?.toString(),
-        countryName: (json['country_name_ar'] ?? json['country_name'])?.toString(),
-        cityId: json['city_id']?.toString(),
-        cityName: (json['city_name_ar'] ?? json['city_name'])?.toString(),
-        profileImageUrl: (json['profile_image_url'] ?? json['profile_image'])?.toString(),
-        emailVerified: _asBool(json['email_verified']),
-        phoneVerified: _asBool(json['phone_verified']),
-      );
+    id: (json['id'] ?? '').toString(),
+    fullName: (json['full_name'] ?? json['name'] ?? '').toString(),
+    username: json['username']?.toString(),
+    email: (json['email'] ?? '').toString(),
+    phoneCountryCode: (json['phone_country_code'] ?? '+967').toString(),
+    phone: (json['phone'] ?? '').toString(),
+    countryId: json['country_id']?.toString(),
+    countryName: (json['country_name_ar'] ?? json['country_name'])?.toString(),
+    cityId: json['city_id']?.toString(),
+    cityName: (json['city_name_ar'] ?? json['city_name'])?.toString(),
+    profileImageUrl: (json['profile_image_url'] ?? json['profile_image'])
+        ?.toString(),
+    emailVerified: _asBool(json['email_verified']),
+    phoneVerified: _asBool(json['phone_verified']),
+  );
 }
 
 class CountryOption {
@@ -90,15 +91,16 @@ class CountryOption {
   final String nameEn;
   final String phoneCode;
 
-  String localizedName(bool isArabic) =>
-      isArabic ? (name.isNotEmpty ? name : nameEn) : (nameEn.isNotEmpty ? nameEn : name);
+  String localizedName(bool isArabic) => isArabic
+      ? (name.isNotEmpty ? name : nameEn)
+      : (nameEn.isNotEmpty ? nameEn : name);
 
   factory CountryOption.fromJson(Map<String, dynamic> json) => CountryOption(
-        id: (json['id'] ?? '').toString(),
-        name: (json['name_ar'] ?? json['name'] ?? '').toString(),
-        nameEn: (json['name_en'] ?? json['name'] ?? '').toString(),
-        phoneCode: (json['phone_code'] ?? '').toString(),
-      );
+    id: (json['id'] ?? '').toString(),
+    name: (json['name_ar'] ?? json['name'] ?? '').toString(),
+    nameEn: (json['name_en'] ?? json['name'] ?? '').toString(),
+    phoneCode: (json['phone_code'] ?? '').toString(),
+  );
 }
 
 class CityOption {
@@ -114,15 +116,16 @@ class CityOption {
   final String nameEn;
   final String? countryId;
 
-  String localizedName(bool isArabic) =>
-      isArabic ? (name.isNotEmpty ? name : nameEn) : (nameEn.isNotEmpty ? nameEn : name);
+  String localizedName(bool isArabic) => isArabic
+      ? (name.isNotEmpty ? name : nameEn)
+      : (nameEn.isNotEmpty ? nameEn : name);
 
   factory CityOption.fromJson(Map<String, dynamic> json) => CityOption(
-        id: (json['id'] ?? '').toString(),
-        name: (json['name_ar'] ?? json['name'] ?? '').toString(),
-        nameEn: (json['name_en'] ?? json['name'] ?? '').toString(),
-        countryId: json['country_id']?.toString(),
-      );
+    id: (json['id'] ?? '').toString(),
+    name: (json['name_ar'] ?? json['name'] ?? '').toString(),
+    nameEn: (json['name_en'] ?? json['name'] ?? '').toString(),
+    countryId: json['country_id']?.toString(),
+  );
 }
 
 class TripSummary {
@@ -206,34 +209,49 @@ class TripSummary {
     return TripSummary(
       id: (json['id'] ?? json['trip_id'] ?? '').toString(),
       companyId: json['company_id']?.toString(),
-      carrierName: (json['company_name'] ?? json['carrier_name'] ?? '').toString(),
+      carrierName: (json['company_name'] ?? json['carrier_name'] ?? '')
+          .toString(),
       carrierLogoUrl: (json['logo_path'] ?? json['company_logo'])?.toString(),
-      originCityName: (json['origin_city_name'] ?? json['origin_city'] ?? '').toString(),
+      originCityName: (json['origin_city_name'] ?? json['origin_city'] ?? '')
+          .toString(),
       originStationName: (json['origin_station'] ?? '').toString(),
       destinationCityName:
-          (json['destination_city_name'] ?? json['destination_city'] ?? '').toString(),
+          (json['destination_city_name'] ?? json['destination_city'] ?? '')
+              .toString(),
       destinationStationName: (json['destination_station'] ?? '').toString(),
-      departureTime: (json['departure_at'] ?? json['departure_time'] ?? '').toString(),
-      arrivalTime: (json['arrival_at'] ?? json['arrival_time'] ?? '').toString(),
-      attendanceTime: (json['attendance_at'] ?? json['attendance_time'] ?? '').toString(),
+      departureTime: (json['departure_at'] ?? json['departure_time'] ?? '')
+          .toString(),
+      arrivalTime: (json['arrival_at'] ?? json['arrival_time'] ?? '')
+          .toString(),
+      attendanceTime: (json['attendance_at'] ?? json['attendance_time'] ?? '')
+          .toString(),
       durationText: (json['duration_text'] ?? '').toString(),
-      priceAmount: _asDouble(json['min_price'] ?? json['price_amount'] ?? json['amount']),
+      priceAmount: _asDouble(
+        json['min_price'] ?? json['price_amount'] ?? json['amount'],
+      ),
       pricePreviousAmount: json['previous_price'] != null
           ? _asDouble(json['previous_price'])
-          : (json['price_previous_amount'] != null ? _asDouble(json['price_previous_amount']) : null),
+          : (json['price_previous_amount'] != null
+                ? _asDouble(json['price_previous_amount'])
+                : null),
       priceChangeType: (json['price_change_type'] ?? '').toString(),
       currencyCode: (json['currency_code'] ?? 'SAR').toString(),
       currencySymbol: json['currency_symbol']?.toString(),
       availableSeats: _asInt(json['available_seats']),
       totalSeats: _asInt(json['seat_count'] ?? json['total_seats']),
-      busClassLabel: (rawBusType != null && rawBusType.isNotEmpty) ? rawBusType : null,
-      defaultSegmentId: (json['default_segment_id'] ?? json['segment_id'])?.toString(),
+      busClassLabel: (rawBusType != null && rawBusType.isNotEmpty)
+          ? rawBusType
+          : null,
+      defaultSegmentId: (json['default_segment_id'] ?? json['segment_id'])
+          ?.toString(),
       tripNumber: json['trip_number']?.toString(),
       journeyType: (json['journey_type'] ?? '').toString(),
       routeType: (json['route_type'] ?? '').toString(),
       tripType: (json['trip_type'] ?? '').toString(),
       recommendationPercent: _asInt(json['recommendation_percent']),
-      rating: json['company_rating'] != null ? _asDouble(json['company_rating']) : null,
+      rating: json['company_rating'] != null
+          ? _asDouble(json['company_rating'])
+          : null,
       ratingCount: _asInt(json['company_rating_count']),
       galleryImages: gallery,
     );
@@ -270,7 +288,8 @@ class CompanyItem {
   final double? rating;
   final int ratingCount;
 
-  String get displayName => tradeName.trim().isNotEmpty ? tradeName.trim() : legalName.trim();
+  String get displayName =>
+      tradeName.trim().isNotEmpty ? tradeName.trim() : legalName.trim();
 
   factory CompanyItem.fromJson(Map<String, dynamic> json) {
     final parsedBusTypes = <String>[];
@@ -293,7 +312,9 @@ class CompanyItem {
 
     return CompanyItem(
       id: (json['id'] ?? '').toString(),
-      tradeName: (json['trade_name'] ?? json['company_name'] ?? json['name'] ?? '').toString(),
+      tradeName:
+          (json['trade_name'] ?? json['company_name'] ?? json['name'] ?? '')
+              .toString(),
       legalName: (json['legal_name'] ?? '').toString(),
       phone: (json['phone'] ?? '').toString(),
       email: (json['email'] ?? '').toString(),
@@ -302,7 +323,9 @@ class CompanyItem {
       currencyCode: (json['currency_code'] ?? 'SAR').toString(),
       currencySymbol: json['currency_symbol']?.toString(),
       busTypes: parsedBusTypes,
-      rating: json['company_rating'] != null ? _asDouble(json['company_rating']) : null,
+      rating: json['company_rating'] != null
+          ? _asDouble(json['company_rating'])
+          : null,
       ratingCount: _asInt(json['company_rating_count']),
     );
   }
@@ -324,12 +347,12 @@ class TripStop {
   final String? address;
 
   factory TripStop.fromJson(Map<String, dynamic> json) => TripStop(
-        id: (json['id'] ?? '').toString(),
-        cityName: (json['city_name'] ?? '').toString(),
-        stationName: (json['station_name'] ?? '').toString(),
-        orderIndex: _asInt(json['stop_order']),
-        address: json['station_address']?.toString(),
-      );
+    id: (json['id'] ?? '').toString(),
+    cityName: (json['city_name'] ?? '').toString(),
+    stationName: (json['station_name'] ?? '').toString(),
+    orderIndex: _asInt(json['stop_order']),
+    address: json['station_address']?.toString(),
+  );
 }
 
 class TripSegment {
@@ -350,13 +373,13 @@ class TripSegment {
   final int availableSeats;
 
   factory TripSegment.fromJson(Map<String, dynamic> json) => TripSegment(
-        id: (json['id'] ?? '').toString(),
-        fromStation: (json['origin_station'] ?? '').toString(),
-        toStation: (json['destination_station'] ?? '').toString(),
-        priceAmount: _asDouble(json['amount'] ?? json['price']),
-        currencyCode: (json['currency_code'] ?? 'SAR').toString(),
-        availableSeats: _asInt(json['available_seats']),
-      );
+    id: (json['id'] ?? '').toString(),
+    fromStation: (json['origin_station'] ?? '').toString(),
+    toStation: (json['destination_station'] ?? '').toString(),
+    priceAmount: _asDouble(json['amount'] ?? json['price']),
+    currencyCode: (json['currency_code'] ?? 'SAR').toString(),
+    availableSeats: _asInt(json['available_seats']),
+  );
 }
 
 class TripDetail {
@@ -394,12 +417,14 @@ class AppNotification {
   final String? referenceType;
   final String? referenceId;
 
-  factory AppNotification.fromJson(Map<String, dynamic> json) => AppNotification(
+  factory AppNotification.fromJson(Map<String, dynamic> json) =>
+      AppNotification(
         id: (json['id'] ?? '').toString(),
         title: (json['title'] ?? '').toString(),
         body: (json['body'] ?? json['message'] ?? '').toString(),
         createdAt: (json['created_at'] ?? '').toString(),
-        isRead: json['read_at'] != null && json['read_at'].toString().isNotEmpty ||
+        isRead:
+            json['read_at'] != null && json['read_at'].toString().isNotEmpty ||
             _asBool(json['is_read']),
         referenceType: json['reference_type']?.toString(),
         referenceId: json['reference_id']?.toString(),
@@ -407,10 +432,7 @@ class AppNotification {
 }
 
 class OtpChannelOption {
-  const OtpChannelOption({
-    required this.channel,
-    required this.label,
-  });
+  const OtpChannelOption({required this.channel, required this.label});
 
   final String channel;
   final String label;
@@ -431,8 +453,13 @@ class OtpChannelOption {
 
   factory OtpChannelOption.fromJson(Object? raw) {
     if (raw is Map) {
-      final ch = (raw['channel'] ?? raw['id'] ?? '').toString().trim().toLowerCase();
-      final lbl = (raw['label'] ?? raw['label_ar'] ?? raw['name'] ?? '').toString().trim();
+      final ch = (raw['channel'] ?? raw['id'] ?? '')
+          .toString()
+          .trim()
+          .toLowerCase();
+      final lbl = (raw['label'] ?? raw['label_ar'] ?? raw['name'] ?? '')
+          .toString()
+          .trim();
       return OtpChannelOption(channel: ch, label: lbl);
     }
     final ch = raw.toString().trim().toLowerCase();
@@ -477,7 +504,8 @@ class OtpChallenge {
     return OtpChallenge(
       challengeId: (json['challenge_id'] ?? '').toString(),
       purpose: purpose,
-      maskedDestination: (json['masked_destination'] ?? json['destination'] ?? '').toString(),
+      maskedDestination:
+          (json['masked_destination'] ?? json['destination'] ?? '').toString(),
       channel: (json['channel'] ?? 'email').toString(),
       expiresAt: (json['expires_at'] ?? '').toString(),
       resendAfterSeconds: _asInt(json['resend_after_seconds'], fallback: 60),
@@ -491,13 +519,16 @@ class OtpChallenge {
 class LoginOutcome {
   const LoginOutcome._({this.user, this.challenge});
 
-  factory LoginOutcome.authenticated(UserProfile user) => LoginOutcome._(user: user);
-  factory LoginOutcome.otpRequired(OtpChallenge challenge) => LoginOutcome._(challenge: challenge);
+  factory LoginOutcome.authenticated(UserProfile user) =>
+      LoginOutcome._(user: user);
+  factory LoginOutcome.otpRequired(OtpChallenge challenge) =>
+      LoginOutcome._(challenge: challenge);
 
   final UserProfile? user;
   final OtpChallenge? challenge;
 
-  bool get requiresOtp => challenge != null && challenge!.challengeId.isNotEmpty;
+  bool get requiresOtp =>
+      challenge != null && challenge!.challengeId.isNotEmpty;
 }
 
 /// Outcome of `POST auth/google/register`:
@@ -528,15 +559,14 @@ class GoogleRegisterOutcome {
     String fullName = '',
     String pictureUrl = '',
     int expiresIn = 1800,
-  }) =>
-      GoogleRegisterOutcome._(
-        mode: 'complete_registration',
-        email: email,
-        emailVerified: emailVerified,
-        fullName: fullName,
-        pictureUrl: pictureUrl,
-        expiresIn: expiresIn,
-      );
+  }) => GoogleRegisterOutcome._(
+    mode: 'complete_registration',
+    email: email,
+    emailVerified: emailVerified,
+    fullName: fullName,
+    pictureUrl: pictureUrl,
+    expiresIn: expiresIn,
+  );
 
   final String mode;
   final UserProfile? user;
@@ -549,7 +579,9 @@ class GoogleRegisterOutcome {
 
   bool get needsCompletion => mode == 'complete_registration';
   bool get requiresOtp =>
-      mode == 'otp_required' && challenge != null && challenge!.challengeId.isNotEmpty;
+      mode == 'otp_required' &&
+      challenge != null &&
+      challenge!.challengeId.isNotEmpty;
 }
 
 bool _asBool(Object? v) {

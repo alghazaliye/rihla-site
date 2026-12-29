@@ -40,26 +40,21 @@ class EmptyStateView extends StatelessWidget {
             Text(
               title,
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w700),
             ),
             if (subtitle != null && subtitle!.isNotEmpty) ...[
               const SizedBox(height: 8),
               Text(
                 subtitle!,
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: scheme.onSurfaceVariant),
               ),
             ],
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: 20),
-              ElevatedButton(
-                onPressed: onAction,
-                child: Text(actionLabel!),
-              ),
+              ElevatedButton(onPressed: onAction, child: Text(actionLabel!)),
             ],
           ],
         ),
@@ -92,11 +87,7 @@ class ErrorStateView extends StatelessWidget {
 }
 
 class StatusBadge extends StatelessWidget {
-  const StatusBadge({
-    super.key,
-    required this.label,
-    required this.color,
-  });
+  const StatusBadge({super.key, required this.label, required this.color});
 
   final String label;
   final Color color;
@@ -139,7 +130,11 @@ class OfflineBanner extends StatelessWidget {
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],
@@ -173,9 +168,10 @@ class _SkeletonShimmerState extends State<SkeletonShimmer>
   @override
   Widget build(BuildContext context) {
     return FadeTransition(
-      opacity: Tween<double>(begin: 0.48, end: 1.0).animate(
-        CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
-      ),
+      opacity: Tween<double>(
+        begin: 0.48,
+        end: 1.0,
+      ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut)),
       child: widget.child,
     );
   }
@@ -226,7 +222,9 @@ class TripCardSkeletonList extends StatelessWidget {
             color: isDark ? AppColors.darkSurface : Colors.white,
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
-              color: isDark ? AppColors.darkOutline : AppColors.lightSurfaceBorder,
+              color: isDark
+                  ? AppColors.darkOutline
+                  : AppColors.lightSurfaceBorder,
             ),
           ),
           clipBehavior: Clip.antiAlias,
@@ -296,7 +294,9 @@ class BookingCardSkeletonList extends StatelessWidget {
             color: isDark ? AppColors.darkSurface : Colors.white,
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: isDark ? AppColors.darkOutline : AppColors.lightSurfaceBorder,
+              color: isDark
+                  ? AppColors.darkOutline
+                  : AppColors.lightSurfaceBorder,
             ),
           ),
           child: const Column(
@@ -350,7 +350,9 @@ class SeatMapSkeleton extends StatelessWidget {
                 bottom: Radius.circular(24),
               ),
               border: Border.all(
-                color: isDark ? AppColors.darkOutline : AppColors.lightSurfaceBorder,
+                color: isDark
+                    ? AppColors.darkOutline
+                    : AppColors.lightSurfaceBorder,
               ),
             ),
             child: Column(

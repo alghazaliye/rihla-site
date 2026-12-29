@@ -126,74 +126,113 @@ void main() {
   group('Validators.validatePassword policy alignment', () {
     test('medium requires letters and digits', () {
       expect(
-        Validators.validatePassword('abcdefghij', true, minLength: 8, policyCode: 'medium'),
+        Validators.validatePassword(
+          'abcdefghij',
+          true,
+          minLength: 8,
+          policyCode: 'medium',
+        ),
         isNotNull,
       );
       expect(
-        Validators.validatePassword('abcd1234', true, minLength: 8, policyCode: 'medium'),
+        Validators.validatePassword(
+          'abcd1234',
+          true,
+          minLength: 8,
+          policyCode: 'medium',
+        ),
         isNull,
       );
     });
 
     test('complex requires upper, lower, digit, and symbol', () {
       expect(
-        Validators.validatePassword('Abcd12345678', true, minLength: 10, policyCode: 'complex'),
+        Validators.validatePassword(
+          'Abcd12345678',
+          true,
+          minLength: 10,
+          policyCode: 'complex',
+        ),
         isNotNull,
       );
       expect(
-        Validators.validatePassword('Abcd1234!@#', true, minLength: 10, policyCode: 'complex'),
+        Validators.validatePassword(
+          'Abcd1234!@#',
+          true,
+          minLength: 10,
+          policyCode: 'complex',
+        ),
         isNull,
       );
     });
 
     test('numeric accepts digits only even when minLength is 0', () {
       expect(
-        Validators.validatePassword('12ab', true, minLength: 0, policyCode: 'numeric'),
+        Validators.validatePassword(
+          '12ab',
+          true,
+          minLength: 0,
+          policyCode: 'numeric',
+        ),
         isNotNull,
       );
       expect(
-        Validators.validatePassword('123456', true, minLength: 0, policyCode: 'numeric'),
+        Validators.validatePassword(
+          '123456',
+          true,
+          minLength: 0,
+          policyCode: 'numeric',
+        ),
         isNull,
       );
     });
   });
 
   group('Arabic auth error mapping', () {
-    test('maps Google conflict, disabled method, and offline errors clearly', () {
-      expect(
-        Validators.formatAuthErrorMessage(
-          const ApiError(code: 'GOOGLE_EMAIL_EXISTS_SIGN_IN_TO_LINK', message: 'raw'),
-          true,
-        ),
-        contains('إعدادات الأمان'),
-      );
-      expect(
-        Validators.formatAuthErrorMessage(
-          const ApiError(code: 'GOOGLE_SIGN_IN_CANCELLED', message: 'raw'),
-          true,
-        ),
-        contains('إلغاء'),
-      );
-      expect(
-        Validators.formatAuthErrorMessage(
-          const ApiError(code: 'NETWORK_OFFLINE', message: 'raw'),
-          true,
-        ),
-        contains('الإنترنت'),
-      );
-    });
+    test(
+      'maps Google conflict, disabled method, and offline errors clearly',
+      () {
+        expect(
+          Validators.formatAuthErrorMessage(
+            const ApiError(
+              code: 'GOOGLE_EMAIL_EXISTS_SIGN_IN_TO_LINK',
+              message: 'raw',
+            ),
+            true,
+          ),
+          contains('إعدادات الأمان'),
+        );
+        expect(
+          Validators.formatAuthErrorMessage(
+            const ApiError(code: 'GOOGLE_SIGN_IN_CANCELLED', message: 'raw'),
+            true,
+          ),
+          contains('إلغاء'),
+        );
+        expect(
+          Validators.formatAuthErrorMessage(
+            const ApiError(code: 'NETWORK_OFFLINE', message: 'raw'),
+            true,
+          ),
+          contains('الإنترنت'),
+        );
+      },
+    );
   });
 
   group('GoogleRegisterOutcome modes', () {
-    test('completeRegistration exposes needsCompletion without requiresOtp', () {
-      final out = GoogleRegisterOutcome.completeRegistration(
-        email: 'new@example.com',
-        emailVerified: true,
-        fullName: 'أحمد علي',
-      );
-      expect(out.needsCompletion, isTrue);
-      expect(out.requiresOtp, isFalse);
-      expect(out.email, 'new@example.com');
-    });
+    test(
+      'completeRegistration exposes needsCompletion without requiresOtp',
+      () {
+        final out = GoogleRegisterOutcome.completeRegistration(
+          email: 'new@example.com',
+          emailVerified: true,
+          fullName: 'أحمد علي',
+        );
+        expect(out.needsCompletion, isTrue);
+        expect(out.requiresOtp, isFalse);
+        expect(out.email, 'new@example.com');
+      },
+    );
   });
 }

@@ -12,22 +12,30 @@ void main() {
   BookingFlowController makeController() {
     final storage = SecureSessionStore();
     final api = ApiClient(storage: storage);
-    return BookingFlowController(repository: HayyaRepository(api: api, storage: storage));
+    return BookingFlowController(
+      repository: HayyaRepository(api: api, storage: storage),
+    );
   }
 
-  TripSummary trip(String id, String carrier, double price, int seats, String departure) =>
-      TripSummary(
-        id: id,
-        carrierName: carrier,
-        originCityName: 'صنعاء',
-        destinationCityName: 'عدن',
-        departureTime: departure,
-        arrivalTime: departure,
-        priceAmount: price,
-        currencyCode: 'SAR',
-        availableSeats: seats,
-        totalSeats: 40,
-      );
+  TripSummary trip(
+    String id,
+    String carrier,
+    double price,
+    int seats,
+    String departure, {
+    String currency = 'SAR',
+  }) => TripSummary(
+    id: id,
+    carrierName: carrier,
+    originCityName: 'صنعاء',
+    destinationCityName: 'عدن',
+    departureTime: departure,
+    arrivalTime: departure,
+    priceAmount: price,
+    currencyCode: currency,
+    availableSeats: seats,
+    totalSeats: 40,
+  );
 
   test('يرفض البحث دون تحديد مدينتي الانطلاق والوصول (بالعربية)', () async {
     final c = makeController();
@@ -92,6 +100,43 @@ void main() {
 
     c.setCarrierFilter('الأمانة');
     expect(c.filteredSortedResults.map((t) => t.id).toList(), ['1', '3']);
+    c.setCarrierFilter(null);
+    expect(c.filteredSortedResults, hasLength(3));
+  });
+
+  test('يرتب السعر تصاعديًا وتنازليًا داخل كل عملة دون خلط القيم', () {
+    final c = makeController();
+    c.searchResults = [
+      trip('sar-high', 'A', 300, 1, '2026-12-27 10:00:00', currency: 'SAR'),
+      trip('usd-high', 'B', 200, 1, '2026-12-27 10:00:00', currency: 'USD'),
+      trip('sar-low', 'C', 20, 1, '2026-12-27 10:00:00', currency: 'SAR'),
+      trip('usd-low', 'D', 10, 1, '2026-12-27 10:00:00', currency: 'USD'),
+    ];
+
+    c.setSortMode(TripSortMode.priceAsc);
+    expect(c.filteredSortedResults.map((t) => t.id).toList(), [
+      'sar-low',
+      'sar-high',
+      'usd-low',
+      'usd-high',
+    ]);
+
+    c.setSortMode(TripSortMode.priceDesc);
+    expect(c.filteredSortedResults.map((t) => t.id).toList(), [
+      'sar-high',
+      'sar-low',
+      'usd-high',
+      'usd-low',
+    ]);
+  });
+
+  test('يعيد empty state عند عدم وجود نتائج بعد تطبيق مرشح', () {
+    final c = makeController();
+    c.searchResults = [trip('1', 'الأمانة', 100, 4, '2026-12-27 10:00:00')];
+    c.setCarrierFilter('شركة غير موجودة');
+    expect(c.filteredSortedResults, isEmpty);
+    c.setCarrierFilter(null);
+    expect(c.filteredSortedResults, hasLength(1));
   });
 
   test('يرفض البحث عند تطابق مدينة الانطلاق والوصول', () async {
@@ -104,36 +149,49 @@ void main() {
     expect(c.searchError, 'يجب أن تختلف مدينة الانطلاق عن مدينة الوصول.');
   });
 
-  test('يستخرج أنواع الباصات ديناميكيًا من بيانات الشركات والرحلات الحقيقية فقط', () {
-    final c = makeController();
-    expect(c.availableBusTypes, isEmpty);
+  test(
+    'يستخرج أنواع الباصات ديناميكيًا من بيانات الشركات والرحلات الحقيقية فقط',
+    () {
+      final c = makeController();
+      expect(c.availableBusTypes, isEmpty);
 
-    c.companies = const [
-      CompanyItem(id: '1', tradeName: 'البركة', busTypes: ['vip', 'normal']),
-      CompanyItem(id: '2', tradeName: 'المتصدر', busTypes: ['VIP', 'tourist']),
-    ];
-    c.upcomingTrips = [
-      TripSummary(
-        id: '10',
-        companyId: '1',
-        carrierName: 'البركة',
-        originCityName: 'صنعاء',
-        destinationCityName: 'مكة',
-        departureTime: '2026-12-29 06:00:00',
-        arrivalTime: '2026-12-29 18:00:00',
-        priceAmount: 300,
-        currencyCode: 'SAR',
-        availableSeats: 10,
-        busClassLabel: 'luxury',
-      ),
-    ];
+      c.companies = const [
+        CompanyItem(id: '1', tradeName: 'البركة', busTypes: ['vip', 'normal']),
+        CompanyItem(
+          id: '2',
+          tradeName: 'المتصدر',
+          busTypes: ['VIP', 'tourist'],
+        ),
+      ];
+      c.upcomingTrips = [
+        TripSummary(
+          id: '10',
+          companyId: '1',
+          carrierName: 'البركة',
+          originCityName: 'صنعاء',
+          destinationCityName: 'مكة',
+          departureTime: '2026-12-29 06:00:00',
+          arrivalTime: '2026-12-29 18:00:00',
+          priceAmount: 300,
+          currencyCode: 'SAR',
+          availableSeats: 10,
+          busClassLabel: 'luxury',
+        ),
+      ];
 
-    expect(c.availableBusTypes, ['luxury', 'normal', 'tourist', 'vip']);
-    c.setBusType('vip');
-    expect(c.selectedBusType, 'vip');
-    c.setBusType('   ');
-    expect(c.selectedBusType, isNull);
-    expect(BookingFlowController.formatBusTypeLabel(null, true), 'جميع الأنواع');
-    expect(c.upcomingTripsForCompany(c.companies.first).map((t) => t.id).toList(), ['10']);
-  });
+      expect(c.availableBusTypes, ['luxury', 'normal', 'tourist', 'vip']);
+      c.setBusType('vip');
+      expect(c.selectedBusType, 'vip');
+      c.setBusType('   ');
+      expect(c.selectedBusType, isNull);
+      expect(
+        BookingFlowController.formatBusTypeLabel(null, true),
+        'جميع الأنواع',
+      );
+      expect(
+        c.upcomingTripsForCompany(c.companies.first).map((t) => t.id).toList(),
+        ['10'],
+      );
+    },
+  );
 }

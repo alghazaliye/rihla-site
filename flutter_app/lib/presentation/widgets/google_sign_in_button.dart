@@ -93,9 +93,8 @@ class _GoogleSignInButtonState extends State<GoogleSignInButton> {
         final resume = widget.app.consumePendingReturnRoute();
         context.go(resume ?? '/home');
       },
-      onFailure: (e) => setState(
-        () => _error = Validators.formatAuthErrorMessage(e, isAr),
-      ),
+      onFailure: (e) =>
+          setState(() => _error = Validators.formatAuthErrorMessage(e, isAr)),
     );
   }
 

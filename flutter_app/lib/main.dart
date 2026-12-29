@@ -42,7 +42,10 @@ class HayyaNsafferApp extends StatefulWidget {
 }
 
 class _HayyaNsafferAppState extends State<HayyaNsafferApp> {
-  late final _router = buildAppRouter(widget.appController, widget.bookingFlowController);
+  late final _router = buildAppRouter(
+    widget.appController,
+    widget.bookingFlowController,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -61,7 +64,9 @@ class _HayyaNsafferAppState extends State<HayyaNsafferApp> {
           };
           return MaterialApp.router(
             title: app.isArabic
-                ? (app.appSettings.appName.isNotEmpty ? app.appSettings.appName : 'هيّا نسافر')
+                ? (app.appSettings.appName.isNotEmpty
+                      ? app.appSettings.appName
+                      : 'هيّا نسافر')
                 : 'HAYYA NSAFFER',
             debugShowCheckedModeBanner: false,
             locale: locale,

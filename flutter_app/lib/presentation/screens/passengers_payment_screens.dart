@@ -15,11 +15,7 @@ import '../state/app_controller.dart';
 import '../state/booking_flow_controller.dart';
 
 class PassengersScreen extends StatefulWidget {
-  const PassengersScreen({
-    super.key,
-    required this.app,
-    required this.flow,
-  });
+  const PassengersScreen({super.key, required this.app, required this.flow});
 
   final AppController app;
   final BookingFlowController flow;
@@ -79,23 +75,32 @@ class _PassengersScreenState extends State<PassengersScreen> {
       p
         ..fullNameAr = cp.fullNameAr.isNotEmpty ? cp.fullNameAr : user.fullName
         ..gender = cp.gender.isNotEmpty ? cp.gender : p.gender
-        ..phoneCountryCode =
-            cp.phoneCountryCode.isNotEmpty ? cp.phoneCountryCode : user.phoneCountryCode
+        ..phoneCountryCode = cp.phoneCountryCode.isNotEmpty
+            ? cp.phoneCountryCode
+            : user.phoneCountryCode
         ..phone = cp.phone.isNotEmpty ? cp.phone : user.phone
-        ..passportNumber = cp.passportNumber.isNotEmpty ? cp.passportNumber : p.passportNumber
+        ..passportNumber = cp.passportNumber.isNotEmpty
+            ? cp.passportNumber
+            : p.passportNumber
         ..birthDate = cp.birthDate.isNotEmpty ? cp.birthDate : p.birthDate
-        ..nationalityCode = cp.nationality.isNotEmpty ? cp.nationality : p.nationalityCode;
+        ..nationalityCode = cp.nationality.isNotEmpty
+            ? cp.nationality
+            : p.nationalityCode;
     } else {
       p
         ..fullNameAr = user.fullName
-        ..phoneCountryCode = user.phoneCountryCode.isNotEmpty ? user.phoneCountryCode : '+967'
+        ..phoneCountryCode = user.phoneCountryCode.isNotEmpty
+            ? user.phoneCountryCode
+            : '+967'
         ..phone = user.phone;
     }
     setState(() => _formVersion++);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          isAr ? 'تمت تعبئة بيانات المسافر من حسابك.' : 'Passenger filled from your account.',
+          isAr
+              ? 'تمت تعبئة بيانات المسافر من حسابك.'
+              : 'Passenger filled from your account.',
         ),
       ),
     );
@@ -116,7 +121,9 @@ class _PassengersScreenState extends State<PassengersScreen> {
                 const Icon(Icons.groups_outlined, size: 42),
                 const SizedBox(height: 12),
                 Text(
-                  isAr ? 'لا يوجد مسافرون محفوظون بعد.' : 'No saved passengers yet.',
+                  isAr
+                      ? 'لا يوجد مسافرون محفوظون بعد.'
+                      : 'No saved passengers yet.',
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 16),
@@ -125,7 +132,11 @@ class _PassengersScreenState extends State<PassengersScreen> {
                     Navigator.pop(ctx);
                     context.push('/saved-passengers');
                   },
-                  child: Text(isAr ? 'إدارة المسافرين المحفوظين' : 'Manage Saved Passengers'),
+                  child: Text(
+                    isAr
+                        ? 'إدارة المسافرين المحفوظين'
+                        : 'Manage Saved Passengers',
+                  ),
                 ),
               ],
             ),
@@ -140,10 +151,18 @@ class _PassengersScreenState extends State<PassengersScreen> {
             itemBuilder: (_, idx) {
               final s = _saved[idx];
               return ListTile(
-                leading: const CircleAvatar(child: Icon(Icons.person_outline_rounded)),
-                title: Text(s.fullNameAr, style: const TextStyle(fontWeight: FontWeight.w700)),
+                leading: const CircleAvatar(
+                  child: Icon(Icons.person_outline_rounded),
+                ),
+                title: Text(
+                  s.fullNameAr,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
                 subtitle: Text(
-                  [s.phone, if (s.displayPassport.isNotEmpty) s.displayPassport].join(' • '),
+                  [
+                    s.phone,
+                    if (s.displayPassport.isNotEmpty) s.displayPassport,
+                  ].join(' • '),
                 ),
                 onTap: () => Navigator.pop(ctx, s),
               );
@@ -160,7 +179,10 @@ class _PassengersScreenState extends State<PassengersScreen> {
 
   Future<void> _uploadPassport(int index) async {
     final isAr = widget.app.isArabic;
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85);
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+    );
     if (picked == null || !mounted) return;
     setState(() => _uploadingPassportForIndex = true);
     final res = await widget.app.repository.uploadPassportDocument(
@@ -174,14 +196,15 @@ class _PassengersScreenState extends State<PassengersScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            isAr ? 'تم رفع صورة الجواز بنجاح.' : 'Passport image uploaded successfully.',
+            isAr
+                ? 'تم رفع صورة الجواز بنجاح.'
+                : 'Passport image uploaded successfully.',
           ),
         ),
       );
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(res.error?.message ?? '')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(res.error?.message ?? '')));
     }
   }
 
@@ -191,7 +214,9 @@ class _PassengersScreenState extends State<PassengersScreen> {
     final flow = widget.flow;
 
     return Scaffold(
-      appBar: AppBar(title: Text(isAr ? 'بيانات المسافرين' : 'Passenger Details')),
+      appBar: AppBar(
+        title: Text(isAr ? 'بيانات المسافرين' : 'Passenger Details'),
+      ),
       body: Form(
         key: _formKey,
         child: ListView.separated(
@@ -218,7 +243,10 @@ class _PassengersScreenState extends State<PassengersScreen> {
                             isAr
                                 ? 'المسافر ${i + 1} — مقعد ${p.seatNumber}'
                                 : 'Passenger ${i + 1} — Seat ${p.seatNumber}',
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                            ),
                           ),
                         ),
                       ],
@@ -231,12 +259,19 @@ class _PassengersScreenState extends State<PassengersScreen> {
                         children: [
                           ActionChip(
                             avatar: const Icon(Icons.groups_rounded, size: 18),
-                            label: Text(isAr ? 'من المحفوظين' : 'Saved Passenger'),
+                            label: Text(
+                              isAr ? 'من المحفوظين' : 'Saved Passenger',
+                            ),
                             onPressed: () => _pickSavedPassenger(i),
                           ),
                           ActionChip(
-                            avatar: const Icon(Icons.person_pin_rounded, size: 18),
-                            label: Text(isAr ? 'تعبئة من حسابي' : 'Prefill from account'),
+                            avatar: const Icon(
+                              Icons.person_pin_rounded,
+                              size: 18,
+                            ),
+                            label: Text(
+                              isAr ? 'تعبئة من حسابي' : 'Prefill from account',
+                            ),
                             onPressed: () => _prefillFromAccount(i),
                           ),
                         ],
@@ -249,16 +284,28 @@ class _PassengersScreenState extends State<PassengersScreen> {
                         labelText: isAr ? 'الاسم الكامل *' : 'Full Name *',
                       ),
                       onChanged: (v) => p.fullNameAr = v,
-                      validator: (v) =>
-                          Validators.validateRequired(v ?? '', isAr, 'الاسم الكامل', 'Full name'),
+                      validator: (v) => Validators.validateRequired(
+                        v ?? '',
+                        isAr,
+                        'الاسم الكامل',
+                        'Full name',
+                      ),
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
                       value: p.gender == 'female' ? 'female' : 'male',
-                      decoration: InputDecoration(labelText: isAr ? 'الجنس' : 'Gender'),
+                      decoration: InputDecoration(
+                        labelText: isAr ? 'الجنس' : 'Gender',
+                      ),
                       items: [
-                        DropdownMenuItem(value: 'male', child: Text(isAr ? 'ذكر' : 'Male')),
-                        DropdownMenuItem(value: 'female', child: Text(isAr ? 'أنثى' : 'Female')),
+                        DropdownMenuItem(
+                          value: 'male',
+                          child: Text(isAr ? 'ذكر' : 'Male'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'female',
+                          child: Text(isAr ? 'أنثى' : 'Female'),
+                        ),
                       ],
                       onChanged: (v) {
                         if (v != null) p.gender = v;
@@ -268,11 +315,15 @@ class _PassengersScreenState extends State<PassengersScreen> {
                     TextFormField(
                       initialValue: p.phone,
                       keyboardType: TextInputType.phone,
-                      decoration: InputDecoration(labelText: isAr ? 'رقم الهاتف *' : 'Phone *'),
+                      decoration: InputDecoration(
+                        labelText: isAr ? 'رقم الهاتف *' : 'Phone *',
+                      ),
                       onChanged: (v) => p.phone = v,
                       validator: (v) => Validators.isValidPhone(v ?? '')
                           ? null
-                          : (isAr ? 'أدخل رقم هاتف صحيحًا.' : 'Enter a valid phone.'),
+                          : (isAr
+                                ? 'أدخل رقم هاتف صحيحًا.'
+                                : 'Enter a valid phone.'),
                     ),
                     if (showPassport) ...[
                       const SizedBox(height: 10),
@@ -280,35 +331,45 @@ class _PassengersScreenState extends State<PassengersScreen> {
                         initialValue: p.passportNumber,
                         decoration: InputDecoration(
                           labelText: passportRequired
-                              ? (isAr ? 'رقم الجواز / الهوية *' : 'Passport / ID *')
-                              : (isAr ? 'رقم الجواز / الهوية (اختياري)' : 'Passport / ID (optional)'),
+                              ? (isAr
+                                    ? 'رقم الجواز / الهوية *'
+                                    : 'Passport / ID *')
+                              : (isAr
+                                    ? 'رقم الجواز / الهوية (اختياري)'
+                                    : 'Passport / ID (optional)'),
                         ),
                         onChanged: (v) => p.passportNumber = v,
                         validator: passportRequired
                             ? (v) => Validators.validateRequired(
-                                  v ?? '',
-                                  isAr,
-                                  'رقم الجواز',
-                                  'Passport number',
-                                )
+                                v ?? '',
+                                isAr,
+                                'رقم الجواز',
+                                'Passport number',
+                              )
                             : null,
                       ),
                       if (widget.app.isAuthenticated) ...[
                         const SizedBox(height: 10),
                         OutlinedButton.icon(
-                          onPressed: _uploadingPassportForIndex ? null : () => _uploadPassport(i),
+                          onPressed: _uploadingPassportForIndex
+                              ? null
+                              : () => _uploadPassport(i),
                           icon: Icon(
                             uploadedFile != null
                                 ? Icons.verified_rounded
                                 : Icons.document_scanner_outlined,
-                            color: uploadedFile != null ? AppColors.success : null,
+                            color: uploadedFile != null
+                                ? AppColors.success
+                                : null,
                           ),
                           label: Text(
                             uploadedFile != null
                                 ? (isAr
-                                    ? 'تم إرفاق الجواز: $uploadedFile'
-                                    : 'Attached: $uploadedFile')
-                                : (isAr ? 'رفع صورة الجواز (اختياري)' : 'Upload Passport Image'),
+                                      ? 'تم إرفاق الجواز: $uploadedFile'
+                                      : 'Attached: $uploadedFile')
+                                : (isAr
+                                      ? 'رفع صورة الجواز (اختياري)'
+                                      : 'Upload Passport Image'),
                           ),
                         ),
                       ],
@@ -316,9 +377,12 @@ class _PassengersScreenState extends State<PassengersScreen> {
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
                       value: p.consentSave,
-                      onChanged: (v) => setState(() => p.consentSave = v ?? false),
+                      onChanged: (v) =>
+                          setState(() => p.consentSave = v ?? false),
                       title: Text(
-                        isAr ? 'حفظ بيانات المسافر للحجوزات القادمة' : 'Save for future bookings',
+                        isAr
+                            ? 'حفظ بيانات المسافر للحجوزات القادمة'
+                            : 'Save for future bookings',
                         style: const TextStyle(fontSize: 13),
                       ),
                     ),
@@ -362,10 +426,12 @@ class BookingReviewPaymentScreen extends StatefulWidget {
   final BookingFlowController flow;
 
   @override
-  State<BookingReviewPaymentScreen> createState() => _BookingReviewPaymentScreenState();
+  State<BookingReviewPaymentScreen> createState() =>
+      _BookingReviewPaymentScreenState();
 }
 
-class _BookingReviewPaymentScreenState extends State<BookingReviewPaymentScreen> {
+class _BookingReviewPaymentScreenState
+    extends State<BookingReviewPaymentScreen> {
   final _refController = TextEditingController();
   bool _checkingPayment = false;
 
@@ -376,7 +442,10 @@ class _BookingReviewPaymentScreenState extends State<BookingReviewPaymentScreen>
   }
 
   Future<void> _pickReceipt() async {
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85);
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+    );
     if (picked != null) {
       widget.flow.setReceipt(picked.path, picked.name);
     }
@@ -403,7 +472,8 @@ class _BookingReviewPaymentScreenState extends State<BookingReviewPaymentScreen>
         if (e.isSeatConflict) {
           context.go('/seats');
         }
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
       },
     );
   }
@@ -421,14 +491,17 @@ class _BookingReviewPaymentScreenState extends State<BookingReviewPaymentScreen>
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(isAr ? 'رابط الدفع غير متاح حاليًا.' : 'Checkout URL unavailable.'),
+            content: Text(
+              isAr
+                  ? 'رابط الدفع غير متاح حاليًا.'
+                  : 'Checkout URL unavailable.',
+            ),
           ),
         );
       }
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(r.error?.message ?? '')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(r.error?.message ?? '')));
     }
   }
 
@@ -449,8 +522,8 @@ class _BookingReviewPaymentScreenState extends State<BookingReviewPaymentScreen>
         content: Text(
           res.isSuccess && res.data != null
               ? (widget.app.isArabic
-                  ? 'حالة الدفع: ${res.data!.state}'
-                  : 'Payment state: ${res.data!.state}')
+                    ? 'حالة الدفع: ${res.data!.state}'
+                    : 'Payment state: ${res.data!.state}')
               : (res.error?.message ?? ''),
         ),
       ),
@@ -464,38 +537,56 @@ class _BookingReviewPaymentScreenState extends State<BookingReviewPaymentScreen>
     final booking = flow.createdBooking;
 
     if (booking != null) {
-      final isHosted = flow.selectedChannel?.code.contains('gateway') == true ||
+      final isHosted =
+          flow.selectedChannel?.code.contains('gateway') == true ||
           flow.selectedChannel?.code.contains('hosted') == true;
       final attempt = flow.lastPaymentAttempt;
 
       return Scaffold(
-        appBar: AppBar(title: Text(isAr ? 'تم إرسال الحجز' : 'Booking Submitted')),
+        appBar: AppBar(
+          title: Text(isAr ? 'تم إرسال الحجز' : 'Booking Submitted'),
+        ),
         body: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(Icons.check_circle_rounded, size: 72, color: AppColors.success),
+              const Icon(
+                Icons.check_circle_rounded,
+                size: 72,
+                color: AppColors.success,
+              ),
               const SizedBox(height: 16),
               Text(
-                isAr ? 'رقم الحجز: ${booking.bookingNumber}' : 'Booking #${booking.bookingNumber}',
+                isAr
+                    ? 'رقم الحجز: ${booking.bookingNumber}'
+                    : 'Booking #${booking.bookingNumber}',
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                style: Theme.of(context).textTheme.titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 8),
               Text(
                 BookingFormatters.bookingStatusLabel(booking.status, isAr),
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: AppColors.warning, fontWeight: FontWeight.w700),
+                style: const TextStyle(
+                  color: AppColors.warning,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               if (attempt != null) ...[
                 const SizedBox(height: 12),
                 Card(
                   child: ListTile(
-                    leading: const Icon(Icons.receipt_long_rounded, color: AppColors.brandBlue),
+                    leading: const Icon(
+                      Icons.receipt_long_rounded,
+                      color: AppColors.brandBlue,
+                    ),
                     title: Text(
-                      isAr ? 'حالة محاولة الدفع: ${attempt.state}' : 'Payment: ${attempt.state}',
+                      isAr
+                          ? 'حالة محاولة الدفع: ${attempt.state}'
+                          : 'Payment: ${attempt.state}',
                     ),
                     trailing: IconButton(
                       tooltip: isAr ? 'تحديث الحالة' : 'Refresh status',
@@ -516,14 +607,18 @@ class _BookingReviewPaymentScreenState extends State<BookingReviewPaymentScreen>
                 OutlinedButton.icon(
                   onPressed: () => _startOrOpenHosted(booking.id),
                   icon: const Icon(Icons.open_in_browser_rounded),
-                  label: Text(isAr ? 'متابعة الدفع الإلكتروني' : 'Open Payment Checkout'),
+                  label: Text(
+                    isAr ? 'متابعة الدفع الإلكتروني' : 'Open Payment Checkout',
+                  ),
                 ),
                 const SizedBox(height: 10),
               ],
               OutlinedButton.icon(
                 onPressed: () => context.push('/payment-proof/${booking.id}'),
                 icon: const Icon(Icons.upload_file_rounded),
-                label: Text(isAr ? 'رفع / تعديل إشعار الدفع' : 'Upload Payment Proof'),
+                label: Text(
+                  isAr ? 'رفع / تعديل إشعار الدفع' : 'Upload Payment Proof',
+                ),
               ),
               const SizedBox(height: 12),
               ElevatedButton(
@@ -531,7 +626,9 @@ class _BookingReviewPaymentScreenState extends State<BookingReviewPaymentScreen>
                   flow.resetFlow();
                   context.go('/bookings');
                 },
-                child: Text(isAr ? 'الانتقال إلى حجوزاتي' : 'Go to My Bookings'),
+                child: Text(
+                  isAr ? 'الانتقال إلى حجوزاتي' : 'Go to My Bookings',
+                ),
               ),
             ],
           ),
@@ -540,7 +637,9 @@ class _BookingReviewPaymentScreenState extends State<BookingReviewPaymentScreen>
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text(isAr ? 'تأكيد الحجز والدفع' : 'Review & Payment')),
+      appBar: AppBar(
+        title: Text(isAr ? 'تأكيد الحجز والدفع' : 'Review & Payment'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -552,7 +651,10 @@ class _BookingReviewPaymentScreenState extends State<BookingReviewPaymentScreen>
                 children: [
                   Text(
                     flow.tripDetail?.summary.carrierName ?? '',
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                    ),
                   ),
                   const SizedBox(height: 6),
                   Text(
@@ -574,7 +676,8 @@ class _BookingReviewPaymentScreenState extends State<BookingReviewPaymentScreen>
           const SizedBox(height: 16),
           Text(
             isAr ? 'طريقة الدفع' : 'Payment Method',
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 8),
           if (flow.paymentChannels.isEmpty) ...[
@@ -593,7 +696,9 @@ class _BookingReviewPaymentScreenState extends State<BookingReviewPaymentScreen>
                     OutlinedButton.icon(
                       onPressed: flow.loadPaymentOptions,
                       icon: const Icon(Icons.refresh_rounded),
-                      label: Text(isAr ? 'تحديث طرق الدفع' : 'Reload payment methods'),
+                      label: Text(
+                        isAr ? 'تحديث طرق الدفع' : 'Reload payment methods',
+                      ),
                     ),
                   ],
                 ),
@@ -630,7 +735,9 @@ class _BookingReviewPaymentScreenState extends State<BookingReviewPaymentScreen>
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(
-                            isAr ? 'تم نسخ رقم الحساب البنكي.' : 'Bank account copied.',
+                            isAr
+                                ? 'تم نسخ رقم الحساب البنكي.'
+                                : 'Bank account copied.',
                           ),
                         ),
                       );
@@ -650,7 +757,10 @@ class _BookingReviewPaymentScreenState extends State<BookingReviewPaymentScreen>
               onPressed: _pickReceipt,
               icon: const Icon(Icons.upload_file_rounded),
               label: Text(
-                flow.receiptFileName ?? (isAr ? 'إرفاق صورة إشعار التحويل' : 'Attach Transfer Receipt'),
+                flow.receiptFileName ??
+                    (isAr
+                        ? 'إرفاق صورة إشعار التحويل'
+                        : 'Attach Transfer Receipt'),
               ),
             ),
             if (flow.receiptFilePath != null) ...[
@@ -658,7 +768,10 @@ class _BookingReviewPaymentScreenState extends State<BookingReviewPaymentScreen>
                 alignment: AlignmentDirectional.centerEnd,
                 child: TextButton.icon(
                   onPressed: () => flow.setReceipt(null, null),
-                  icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error),
+                  icon: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: AppColors.error,
+                  ),
                   label: Text(
                     isAr ? 'حذف صورة الإيصال' : 'Remove receipt image',
                     style: const TextStyle(color: AppColors.error),
@@ -678,7 +791,10 @@ class _BookingReviewPaymentScreenState extends State<BookingReviewPaymentScreen>
           ],
           if (flow.bookingSubmitError != null) ...[
             const SizedBox(height: 12),
-            Text(flow.bookingSubmitError!, style: const TextStyle(color: AppColors.error)),
+            Text(
+              flow.bookingSubmitError!,
+              style: const TextStyle(color: AppColors.error),
+            ),
           ],
         ],
       ),
@@ -691,9 +807,14 @@ class _BookingReviewPaymentScreenState extends State<BookingReviewPaymentScreen>
                 ? const SizedBox(
                     width: 22,
                     height: 22,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
                   )
-                : Text(isAr ? 'تأكيد وإرسال الحجز' : 'Confirm & Submit Booking'),
+                : Text(
+                    isAr ? 'تأكيد وإرسال الحجز' : 'Confirm & Submit Booking',
+                  ),
           ),
         ),
       ),

@@ -41,14 +41,21 @@ class _TripCardState extends State<TripCard> {
     if (clean.isEmpty) return '';
     return switch (clean.toLowerCase()) {
       'vip' || 'tourist' || 'tourism' || 'سياحي' => isAr ? 'سياحي' : 'Tourist',
-      'standard' || 'normal' || 'regular' || 'economy' || 'اقتصادي' =>
-        isAr ? 'اقتصادي' : 'Economy',
+      'standard' ||
+      'normal' ||
+      'regular' ||
+      'economy' ||
+      'اقتصادي' => isAr ? 'اقتصادي' : 'Economy',
       _ => clean,
     };
   }
 
   String _companyInitials(String name) {
-    final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
     if (parts.isEmpty) return widget.isArabic ? 'ه' : 'H';
     if (parts.length == 1) {
       return String.fromCharCodes(parts.first.runes.take(2));
@@ -80,18 +87,21 @@ class _TripCardState extends State<TripCard> {
     final seatColor = available == 0
         ? AppColors.error
         : seatRatio <= 0.1
-            ? AppColors.error
-            : seatRatio <= 0.3
-                ? AppColors.warning
-                : AppColors.success;
+        ? AppColors.error
+        : seatRatio <= 0.3
+        ? AppColors.warning
+        : AppColors.success;
     final seatText = available == 0
         ? (isAr ? 'مكتملة' : 'Full')
         : (isAr ? '$available مقعد متاح' : '$available seats left');
-    final seatTotalSuffix =
-        (available > 0 && configuredTotal > 0) ? (isAr ? ' / $configuredTotal' : ' / $configuredTotal') : '';
+    final seatTotalSuffix = (available > 0 && configuredTotal > 0)
+        ? (isAr ? ' / $configuredTotal' : ' / $configuredTotal')
+        : '';
 
     final isIndirect = trip.journeyType.toLowerCase() == 'indirect';
-    final journeyLabel = isIndirect ? (isAr ? 'غير مباشر' : 'Indirect') : (isAr ? 'مباشر' : 'Direct');
+    final journeyLabel = isIndirect
+        ? (isAr ? 'غير مباشر' : 'Indirect')
+        : (isAr ? 'مباشر' : 'Direct');
     final routeTypeLabel = trip.routeType.toLowerCase() == 'tourist'
         ? (isAr ? 'سياحي' : 'Tourist')
         : (isAr ? 'اقتصادي' : 'Economy');
@@ -107,8 +117,12 @@ class _TripCardState extends State<TripCard> {
         ? (isAr ? 'موصى به من العملاء' : 'Recommended')
         : (isAr ? 'متاحة للحجز' : 'Available');
     final hasBookableSeats = available > 0;
-    final surfaceAlt = isDark ? AppColors.darkSurfaceAlt : AppColors.lightSurfaceAlt;
-    final borderColor = isDark ? AppColors.darkOutline : AppColors.lightSurfaceBorder;
+    final surfaceAlt = isDark
+        ? AppColors.darkSurfaceAlt
+        : AppColors.lightSurfaceAlt;
+    final borderColor = isDark
+        ? AppColors.darkOutline
+        : AppColors.lightSurfaceBorder;
 
     return Container(
       decoration: BoxDecoration(
@@ -133,14 +147,22 @@ class _TripCardState extends State<TripCard> {
                   label: journeyLabel,
                   backgroundColor: isIndirect
                       ? AppColors.warningSoft
-                      : (isDark ? AppColors.darkSurface : AppColors.brandSkyTint),
-                  foregroundColor: isIndirect ? AppColors.warning : scheme.onSurface,
-                  iconColor: isIndirect ? AppColors.warning : AppColors.brandBlue,
+                      : (isDark
+                            ? AppColors.darkSurface
+                            : AppColors.brandSkyTint),
+                  foregroundColor: isIndirect
+                      ? AppColors.warning
+                      : scheme.onSurface,
+                  iconColor: isIndirect
+                      ? AppColors.warning
+                      : AppColors.brandBlue,
                 ),
                 _PillBadge(
                   icon: Icons.star_rounded,
                   label: ratingText,
-                  backgroundColor: isDark ? AppColors.darkSurface : Colors.white,
+                  backgroundColor: isDark
+                      ? AppColors.darkSurface
+                      : Colors.white,
                   foregroundColor: scheme.onSurface,
                   iconColor: AppColors.brandGold,
                   borderColor: borderColor,
@@ -156,16 +178,20 @@ class _TripCardState extends State<TripCard> {
               fit: StackFit.expand,
               children: [
                 DecoratedBox(
-                  decoration: const BoxDecoration(gradient: AppColors.heroGradient),
+                  decoration: const BoxDecoration(
+                    gradient: AppColors.heroGradient,
+                  ),
                   child: galleryUrls.isNotEmpty
                       ? PageView.builder(
                           controller: _galleryController,
                           itemCount: galleryUrls.length,
-                          onPageChanged: (i) => setState(() => _galleryIndex = i),
+                          onPageChanged: (i) =>
+                              setState(() => _galleryIndex = i),
                           itemBuilder: (_, idx) => Image.network(
                             galleryUrls[idx],
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => _BusPlaceholder(tripNumber: trip.tripNumber),
+                            errorBuilder: (_, __, ___) =>
+                                _BusPlaceholder(tripNumber: trip.tripNumber),
                           ),
                         )
                       : _BusPlaceholder(tripNumber: trip.tripNumber),
@@ -185,7 +211,9 @@ class _TripCardState extends State<TripCard> {
                           width: active ? 20 : 6,
                           height: 6,
                           decoration: BoxDecoration(
-                            color: active ? Colors.white : Colors.white.withOpacity(0.55),
+                            color: active
+                                ? Colors.white
+                                : Colors.white.withOpacity(0.55),
                             borderRadius: BorderRadius.circular(999),
                           ),
                         );
@@ -197,7 +225,10 @@ class _TripCardState extends State<TripCard> {
                     top: 10,
                     end: 10,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
                       decoration: BoxDecoration(
                         color: AppColors.error,
                         borderRadius: BorderRadius.circular(999),
@@ -226,9 +257,18 @@ class _TripCardState extends State<TripCard> {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    _MiniMetaBadge(icon: Icons.directions_bus_rounded, label: routeTypeLabel),
-                    _MiniMetaBadge(icon: Icons.alt_route_rounded, label: journeyLabel),
-                    _MiniMetaBadge(icon: Icons.public_rounded, label: tripTypeLabel),
+                    _MiniMetaBadge(
+                      icon: Icons.directions_bus_rounded,
+                      label: routeTypeLabel,
+                    ),
+                    _MiniMetaBadge(
+                      icon: Icons.alt_route_rounded,
+                      label: journeyLabel,
+                    ),
+                    _MiniMetaBadge(
+                      icon: Icons.public_rounded,
+                      label: tripTypeLabel,
+                    ),
                     _PillBadge(
                       icon: Icons.check_circle_rounded,
                       label: recLabel,
@@ -249,7 +289,9 @@ class _TripCardState extends State<TripCard> {
                       width: 46,
                       height: 46,
                       decoration: BoxDecoration(
-                        color: isDark ? AppColors.darkSurfaceAlt : AppColors.brandSkyTint,
+                        color: isDark
+                            ? AppColors.darkSurfaceAlt
+                            : AppColors.brandSkyTint,
                         shape: BoxShape.circle,
                       ),
                       clipBehavior: Clip.antiAlias,
@@ -273,7 +315,9 @@ class _TripCardState extends State<TripCard> {
                               _companyInitials(trip.carrierName),
                               style: TextStyle(
                                 fontWeight: FontWeight.w900,
-                                color: isDark ? scheme.onSurface : AppColors.brandNavy,
+                                color: isDark
+                                    ? scheme.onSurface
+                                    : AppColors.brandNavy,
                               ),
                             ),
                     ),
@@ -299,9 +343,14 @@ class _TripCardState extends State<TripCard> {
                             children: [
                               if (busTypeLabel.isNotEmpty) ...[
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 2,
+                                  ),
                                   decoration: BoxDecoration(
-                                    color: isDark ? AppColors.darkSurfaceAlt : AppColors.brandSkyTint,
+                                    color: isDark
+                                        ? AppColors.darkSurfaceAlt
+                                        : AppColors.brandSkyTint,
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Text(
@@ -309,13 +358,16 @@ class _TripCardState extends State<TripCard> {
                                     style: TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.w700,
-                                      color: isDark ? scheme.secondary : AppColors.brandBlue,
+                                      color: isDark
+                                          ? scheme.secondary
+                                          : AppColors.brandBlue,
                                     ),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
                               ],
-                              if (trip.tripNumber != null && trip.tripNumber!.isNotEmpty)
+                              if (trip.tripNumber != null &&
+                                  trip.tripNumber!.isNotEmpty)
                                 Text(
                                   trip.tripNumber!,
                                   style: TextStyle(
@@ -336,11 +388,18 @@ class _TripCardState extends State<TripCard> {
                   const SizedBox(height: 10),
                   Row(
                     children: [
-                      const Icon(Icons.calendar_month_rounded, size: 16, color: AppColors.brandBlue),
+                      const Icon(
+                        Icons.calendar_month_rounded,
+                        size: 16,
+                        color: AppColors.brandBlue,
+                      ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          BookingFormatters.formatTripDate(trip.departureTime, isAr),
+                          BookingFormatters.formatTripDate(
+                            trip.departureTime,
+                            isAr,
+                          ),
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
@@ -355,7 +414,10 @@ class _TripCardState extends State<TripCard> {
 
                 // Route Timeline (12-hour format)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
                   decoration: BoxDecoration(
                     color: surfaceAlt,
                     borderRadius: BorderRadius.circular(16),
@@ -379,10 +441,16 @@ class _TripCardState extends State<TripCard> {
                             ),
                             Text(
                               isAr ? 'وقت المغادرة' : 'Departure',
-                              style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant),
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: scheme.onSurfaceVariant,
+                              ),
                             ),
                             Text(
-                              BookingFormatters.formatTime12Hour(trip.departureTime, isAr),
+                              BookingFormatters.formatTime12Hour(
+                                trip.departureTime,
+                                isAr,
+                              ),
                               maxLines: 1,
                               style: const TextStyle(
                                 fontSize: 14.5,
@@ -408,7 +476,9 @@ class _TripCardState extends State<TripCard> {
                                   width: 30,
                                   height: 30,
                                   decoration: BoxDecoration(
-                                    color: isDark ? AppColors.darkSurface : AppColors.brandSkyTint,
+                                    color: isDark
+                                        ? AppColors.darkSurface
+                                        : AppColors.brandSkyTint,
                                     shape: BoxShape.circle,
                                   ),
                                   child: Icon(
@@ -456,7 +526,10 @@ class _TripCardState extends State<TripCard> {
                               trip.attendanceTime.isNotEmpty
                                   ? (isAr ? 'وقت الحضور' : 'Check-in')
                                   : (isAr ? 'وقت الوصول' : 'Arrival'),
-                              style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant),
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: scheme.onSurfaceVariant,
+                              ),
                             ),
                             Text(
                               BookingFormatters.formatTime12Hour(
@@ -486,7 +559,11 @@ class _TripCardState extends State<TripCard> {
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.grid_view_rounded, size: 15, color: scheme.onSurfaceVariant),
+                        Icon(
+                          Icons.grid_view_rounded,
+                          size: 15,
+                          color: scheme.onSurfaceVariant,
+                        ),
                         const SizedBox(width: 5),
                         Text(
                           isAr ? 'المقاعد المتاحة' : 'Available seats',
@@ -544,14 +621,23 @@ class _TripCardState extends State<TripCard> {
                       children: [
                         Text(
                           isAr ? 'السعر للفرد' : 'Per passenger',
-                          style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: scheme.onSurfaceVariant,
+                          ),
                         ),
                         Text(
-                          BookingFormatters.formatPrice(trip.priceAmount, trip.currencyCode, isAr),
+                          BookingFormatters.formatPrice(
+                            trip.priceAmount,
+                            trip.currencyCode,
+                            isAr,
+                          ),
                           style: TextStyle(
                             fontWeight: FontWeight.w900,
                             fontSize: 19,
-                            color: isDark ? scheme.secondary : AppColors.brandNavy,
+                            color: isDark
+                                ? scheme.secondary
+                                : AppColors.brandNavy,
                           ),
                         ),
                         if (trip.pricePreviousAmount != null &&
@@ -559,7 +645,10 @@ class _TripCardState extends State<TripCard> {
                                 trip.priceChangeType == 'decrease')) ...[
                           const SizedBox(height: 3),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: trip.priceChangeType == 'increase'
                                   ? AppColors.errorSoft
@@ -568,8 +657,12 @@ class _TripCardState extends State<TripCard> {
                             ),
                             child: Text(
                               trip.priceChangeType == 'increase'
-                                  ? (isAr ? '↑ زيادة في السعر' : '↑ Price increased')
-                                  : (isAr ? '↓ تخفيض في السعر' : '↓ Price dropped'),
+                                  ? (isAr
+                                        ? '↑ زيادة في السعر'
+                                        : '↑ Price increased')
+                                  : (isAr
+                                        ? '↓ تخفيض في السعر'
+                                        : '↓ Price dropped'),
                               style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w700,
@@ -619,7 +712,10 @@ class _TripCardState extends State<TripCard> {
                     ),
                     child: Text(
                       isAr ? 'تفاصيل الرحلة' : 'Trip details',
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ),
