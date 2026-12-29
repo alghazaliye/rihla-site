@@ -70,6 +70,15 @@ class BusSeat {
             : 0);
     final code = (json['seat_code'] ?? json['seat_number'] ?? json['label'] ?? json['code'] ?? '')
         .toString();
+    final rawGender = (json['seat_gender'] ?? json['occupant_gender'] ?? json['gender'] ?? '')
+        .toString()
+        .trim()
+        .toLowerCase();
+    final normalizedGender = switch (rawGender) {
+      'male' || 'm' || 'ذكر' => 'male',
+      'female' || 'f' || 'أنثى' || 'انثى' => 'female',
+      _ => null,
+    };
     return BusSeat(
       id: (json['id'] ?? json['seat_id'] ?? code).toString(),
       seatNumber: code,
@@ -78,7 +87,7 @@ class BusSeat {
       column: parsedCol,
       status: status,
       type: type,
-      occupantGender: (json['seat_gender'] ?? json['occupant_gender'])?.toString(),
+      occupantGender: normalizedGender,
       priceAmount: double.tryParse((json['price'] ?? json['price_amount'] ?? '').toString()),
     );
   }

@@ -1,0 +1,120 @@
+# تقرير اعتماد مشروع Flutter نهائيًا ومقارنة المميزات (`docs/FLUTTER_MIGRATION_REPORT_AR.md`)
+
+تاريخ التقرير: 2026-12-29  
+المشروع المعتمد: `flutter_app/` (`hayya_nsaffer` — Flutter / Dart)  
+المستودع والفرع المستهدف: `https://github.com/alghazaliye/rihla-site.git` (`main`)
+
+---
+
+## 1. ملخص تنفيذي وحالة البيئة
+
+- تم فحص مشروع Flutter الموجود مسبقًا في `flutter_app/` بالكامل (39 ملف Dart داخل `flutter_app/lib/` + اختبارات `flutter_app/test/` + اختبار `flutter_app/integration_test/visual_builder_live_test.dart`).
+- لم يتم إنشاء مشروع Flutter جديد، وتم البناء على معمارية `flutter_app/` القائمة (`core/`، `data/`، `domain/`، `presentation/`).
+- تم نقل جميع التحسينات المتبقية من تطبيق Kotlin (`app/src/main/java/com/aistudio/rihla/v2k9mx/`) والموقع (`assets/js/app.js`, `assets/css/app.css`) إلى `flutter_app/`:
+  1. **بطاقة الرحلة المعتمدة** (بدون عرض اسم الباص أسفل البطاقة + معرض صور `PageView` + مؤشر مقاعد متاح/إجمالي + شارة تغير السعر + شارة التقييم).
+  2. **تنسيق الوقت بنظام 12 ساعة (`ص/م` أو `AM/PM`)** في بطاقة الرحلة وتفاصيل الحجز والتذكرة والمشاركة.
+  3. **جلب حقل نوع الباص (`bus_type`) ديناميكيًا من الخادم** دون استخدام قيمة ثابتة أو استبداله باسم الباص (`bus_name`).
+  4. **خريطة المقاعد المطابقة للموقع (TRS Coach Map)** مع قوالب `32` و`52` مقعدًا، أيقونة عجلة القيادة، اتجاه `LTR` داخل الكابينة، ألوان الموقع الدقيقة (`#00539A`، `#DCE9F8`، `#22C55E`، `#1F9CF0`، `#EF5A94`، `#C3CCD8`، `#5B6672`)، شريط الإحصائيات (`مقاعد الرحلة` / `المتاح الآن` / `المختار`)، وشريط المقاعد المختارة.
+
+### عوائق البيئة السحابية (بكل شفافية)
+
+| العائق | الحالة الفعلية | الإجراء المتخذ |
+|---|---|---|
+| أداة `flutter` / `dart` | غير مثبتة في بيئة الحاوية (`flutter: not found`) | لم يتم ادعاء نجاح `flutter analyze` أو `flutter test` أو `flutter build apk` — يجب تشغيلها محليًا بالأوامر أدناه. |
+| مستودع Git (`.git`) | غير موجود داخل مساحة العمل (`fatal: not a git repository`) | لم يتم إنشاء فرع أو تنفيذ rollback عبر Git. |
+| حذف مشروع Kotlin القديم | **لم يتم الحذف عمدًا** | التزامًا بقاعدة عدم حذف Kotlin قبل إثبات جاهزية Flutter، وكذلك حفاظًا على ملفات بناء Android السحابية (`build.gradle.kts`, `settings.gradle.kts`, `app/`). |
+
+---
+
+## 2. جدول مقارنة المميزات الشامل (Kotlin مقابل Flutter)
+
+| الميزة | تطبيق Kotlin (`app/src/main/java/...`) | تطبيق Flutter (`flutter_app/lib/`) | الإجراء المنفَّذ / الحالة |
+|---|---|---|---|
+| **الصفحة الرئيسية** | `HomeScreen.kt` (بانر، بحث، شركات، رحلات قادمة، درج جانبي) | `home_search_screen.dart` + `app_drawer.dart` + `visual_layout_section.dart` | موجودة ومتفوقة (تدعم Visual Builder والإعلانات والعروض من لوحة التحكم + RTL/LTR + داكن/فاتح). |
+| **تسجيل الدخول** | `AuthAndAccountScreen.kt` | `auth_screens.dart` + `auth_widgets.dart` + `google_sign_in_button.dart` + `google_id_token_provider.dart` | موجودة ومتفوقة (كلمة مرور + OTP + تسجيل الدخول عبر Google + تذكر/إدارة الجلسات والأجهزة الموثوقة). |
+| **إنشاء الحساب** | `AuthAndAccountScreen.kt` | `auth_screens.dart` (`auth/register`, `auth/registration/identity`, `auth/registration/complete`) | موجودة ومتقدمة (تحقق هوية وOTP وقواعد تسجيل ديناميكية من الخادم). |
+| **الرحلات** | `TripsAndBookingsScreens.kt` + `ApprovedTripCard.kt` | `trip_results_details_screens.dart` + `trip_card.dart` | **تم النقل والتحسين**: تطبيق البطاقة المعتمدة (بدون اسم الباص، وقت 12 ساعة `ص/م`، معرض صور، شريط توفر المقاعد). |
+| **البحث والتصفية** | `HomeScreen.kt` + `TripsAndBookingsScreens.kt` | `home_search_screen.dart` + `trip_results_details_screens.dart` | موجودة (مدن، تاريخ، ركاب، نوع باص ديناميكي من `companies.bus_types`، فرز حسب الوقت/السعر/المقاعد، تصفية حسب الشركة). |
+| **تفاصيل الرحلة** | `TripsAndBookingsScreens.kt` | `trip_results_details_screens.dart` (`TripDetailsScreen`) | موجودة (عرض البطاقة الجديدة، اختيار المقطع `segments`، الخط الزمني لمحطات التوقف `stops`). |
+| **اختيار المقاعد** | `SeatSelectionScreen.kt` | `seat_selection_screen.dart` | **تم النقل والتحسين**: إضافة شريط إحصائيات التوفر (إجمالي/متاح/مختار) وشريط المقاعد المختارة مع إمكانية الإزالة السريعة. |
+| **خريطة الحافلة** | `SeatSelectionScreen.kt` (TRS Vector) | `bus_seat_map.dart` | **تم النقل بالكامل**: رسم مقاعد TRS عبر `CustomPainter` نقي (بدون مكتبات إضافية)، قوالب `32` و`52` مقعدًا، عجلة قيادة، كابينة `LTR`، ألوان الموقع الدقيقة، تطبيع جنس الراكب (`ذكر`/`أنثى`)، مع الحفاظ على دوال الترقيم والاختبارات. |
+| **بيانات المسافرين** | `PassengersPaymentScreen.kt` | `passengers_payment_screens.dart` + `security_saved_support_screens.dart` | موجودة ومتقدمة (حقول ديناميكية من `settings/passenger-fields`، قواعد جواز السفر، أنواع التأشيرة، المسافرون المحفوظون). |
+| **الحجوزات** | `TripsAndBookingsScreens.kt` (تبويب حجوزات + إلغاء + تقييم) | `bookings_tickets_screens.dart` (`BookingsScreen` + `BookingDetailScreen`) | **تم التحسين**: عرض المواعيد بنظام 12 ساعة، طلب تعديل/إلغاء، إلغاء مباشر، سياسة الرسوم، وتقييم الرحلة. |
+| **الدفع** | `PassengersPaymentScreen.kt` (دفع مستضاف HTTPS / تحويل بنكي) | `passengers_payment_screens.dart` + `payment_proof_screen.dart` | موجودة ومتفوقة (خيارات الدفع من الخادم + الدفع المستضاف + رفع إيصال التحويل `bookings/{id}/receipt`). |
+| **التذاكر** | `TripsAndBookingsScreens.kt` | `bookings_tickets_screens.dart` (`TicketsScreen` + `TicketDetailScreen`) | **تم التحسين**: عرض QR محليًا عبر `qr_flutter`، التحقق من QR، مشاركة التذكرة بتنسيق وقت 12 ساعة. |
+| **الإشعارات** | `SupportAndInfoScreens.kt` | `notifications_account_settings_screens.dart` | موجودة (قائمة إشعارات، عدد غير المقروء، تعليم كمقروء). |
+| **الحساب الشخصي** | `AuthAndAccountScreen.kt` | `notifications_account_settings_screens.dart` + `security_saved_support_screens.dart` | موجودة ومتفوقة (ملف شخصي، صورة حساب، أجهزة موثوقة، جلسات نشطة، نشاط الحساب، لغة `ar/en`، مظهر فاتح/داكن/تلقائي). |
+| **الدعم والتواصل** | `SupportAndInfoScreens.kt` | `security_saved_support_screens.dart` | موجودة (فروع، قنوات تواصل، رسائل دعم، صفحات CMS من الخادم). |
+
+---
+
+## 3. الملفات المعدَّلة في `flutter_app/` خلال هذه المهمة
+
+1. `flutter_app/lib/core/utils/formatters.dart`
+   - إضافة `BookingFormatters.formatTime12Hour(rawDateTime, isArabic)` (`ص`/`م` أو `AM`/`PM`).
+   - إضافة `BookingFormatters.formatTripDate(rawDateTime, isArabic)` مع الحفاظ على الدوال القديمة `formatShortTime` و`formatShortDate`.
+2. `flutter_app/lib/domain/models/core_models.dart`
+   - إضافة حقول `attendanceTime`, `journeyType`, `routeType`, `tripType`, `pricePreviousAmount`, `priceChangeType`, `recommendationPercent` إلى `TripSummary`.
+   - قصر `busClassLabel` على `json['bus_type']` فقط (إزالة الرجوع إلى `bus_name`).
+3. `flutter_app/lib/domain/models/booking_models.dart`
+   - تطبيع حقل جنس المقعد (`seat_gender` / `occupant_gender` / `gender`) للقيم العربية والإنجليزية (`ذكر`/`أنثى`/`انثى`/`male`/`m`/`female`/`f`).
+4. `flutter_app/lib/presentation/widgets/trip_card.dart`
+   - إعادة بناء `TripCard` كـ `StatefulWidget` بالبطاقة المعتمدة (معرض صور، شارات المسار والتقييم، شعار/أحرف الشركة، تاريخ محلي، خط زمني بوقت 12 ساعة، مؤشر مقاعد، سعر وشارة تغير السعر، زر `احجز الآن`، زر `تفاصيل الرحلة` بدون عرض `busName`).
+   - الحفاظ على توافق اختبار `app_ui_test.dart` (نص `$available مقعد متاح` وارتفاع أقل من 600px واستخراج الأحرف الأولى بطريقة آمنة لـ Unicode بدون الاعتماد على `characters` غير المستورد صراحةً).
+5. `flutter_app/lib/presentation/widgets/bus_seat_map.dart`
+   - تحويل خريطة المقاعد إلى رسم **TRS المطابق للموقع** باستخدام `CustomPainter` نقي، مع قوالب `32` و`52` مقعدًا وعجلة القيادة وكابينة `LTR` وألوان الموقع، ومنع التجاوز الأفقي للشاشات الصغيرة.
+   - الحفاظ على `computeNumberingIndices` و`formatSeatLabel` و`toArabicIndicDigits` المتوقعة من `api_spec_sync_test.dart` ودعم `settings?.seatMap*` و`seatNumbering*`.
+6. `flutter_app/lib/presentation/screens/seat_selection_screen.dart`
+   - إضافة شريط الإحصائيات (`مقاعد الرحلة` / `المتاح الآن` / `المختار`) وشريط المقاعد المختارة القابلة للإزالة السريعة.
+7. `flutter_app/lib/presentation/screens/bookings_tickets_screens.dart`
+   - توحيد عرض الأوقات بنظام 12 ساعة في تفاصيل الحجز، تفاصيل التذكرة، ونص المشاركة.
+
+---
+
+## 4. جرد التكامل مع الخادم (`hayya_repository.dart`)
+
+تم التحقق من استدعاءات المسارات الفعلية داخل `flutter_app/lib/data/repositories/hayya_repository.dart` ومطابقتها لعقد `api/v1/index.php?route=...`، وتشمل:
+
+- **المصادقة والأمان:** `auth/login`, `auth/register`, `auth/token`, `auth/refresh`, `auth/logout`, `auth/otp/channels`, `auth/otp/resend`, `auth/otp/status`, `auth/otp/verify`, `auth/password/reset`, `auth/registration/identity`, `auth/registration/complete`, `auth/google/settings`, `auth/google/status`, `auth/google/login`, `auth/google/register`, `auth/google/link`.
+- **الحساب والأجهزة:** `auth/me`, `auth/me/customer-profile`, `auth/me/profile-image`, `auth/me/activity`, `auth/me/sessions`, `auth/me/sessions/{id}/revoke`, `auth/me/sessions/revoke-others`, `auth/me/verification/request`, `me/devices`, `me/devices/status`, `me/devices/trust`, `me/devices/untrust`, `me/passengers`, `me/passengers/{id}`, `documents/passport`.
+- **الرحلات والمقاعد:** `countries`, `cities`, `companies`, `stations`, `currencies`, `timezones`, `trips/upcoming`, `trips/search`, `trips/{tripId}`, `trips/{tripId}/seats`.
+- **الحجوزات والدفع والتذاكر:** `bookings`, `bookings/{bookingId}`, `bookings/{bookingId}/cancel`, `bookings/{bookingId}/receipt`, `bookings/{bookingId}/payments/hosted`, `bookings/{bookingId}/review`, `booking-requests`, `fee-policy`, `payment-options`, `payments/attempts/{attemptId}`, `payments/return`, `tickets`, `tickets/verify/{qrToken}`.
+- **الإشعارات والدعم والإعدادات والـ CMS:** `health`, `app/status`, `app/version`, `app/error-reports`, `notifications`, `notifications/{id}/read`, `language/context`, `language/set`, `cms/menus`, `cms/pages`, `cms/pages/{slug}`, `cms/contact-branches`, `contact-channels`, `contact-messages`, `site-settings`, `trip-display-public`, `settings/android-app`, `settings/android-app/home`, `settings/android-app/layouts`, `settings/android-app/media`, `settings/android-app/sections`, `settings/android-app/sync`, `settings/login-methods`, `settings/passenger-fields`, `settings/passport-rules`, `settings/phone-countries`, `settings/registration`, `settings/ticket-template`, `settings/visa-types`.
+
+---
+
+## 5. ملاحظة مهمة حول `applicationId` قبل التثبيت النهائي
+
+- تطبيق **Kotlin** الحالي يستخدم: `com.aistudio.hayyansaffer.p7x4qm`
+- تطبيق **Flutter** الحالي في `flutter_app/android/app/build.gradle` يستخدم: `com.aistudio.rihla.v2k9mx`
+- إذا كان الهدف هو **تحديث التطبيق نفسه على هواتف المستخدمين دون تثبيته كتطبيق منفصل**، فراجع `applicationId` في `flutter_app/android/app/build.gradle` قبل بناء نسخة الإنتاج (`release`).
+
+---
+
+## 6. خطوات التحقق المحلي وإزالة Kotlin بأمان (على جهازك)
+
+لأن `flutter` و`.git` غير متوفرين في بيئة البناء السحابية، نفّذ الخطوات التالية بالترتيب على جهازك:
+
+```bash
+# 1. إنشاء فرع مستقل للمراجعة الآمنة
+git checkout -b chore/flutter-only-migration
+
+# 2. تثبيت الحزم وتشغيل التحليل والاختبارات
+cd flutter_app
+flutter pub get
+flutter analyze
+flutter test
+
+# 3. بناء نسخة Debug للتأكد من نجاح التجميع
+flutter build apk --debug
+```
+
+**فقط بعد نجاح الأوامر أعلاه بنسبة 100%** ومعاينة البطاقة الجديدة وخريطة المقاعد على جهاز أو محاكي فعلي، يمكنك حذف مشروع Kotlin القديم من جذر المستودع:
+
+```bash
+# من جذر المستودع (بعد التأكد من نجاح Flutter فقط!)
+git rm -r app/ gradle/ build.gradle.kts settings.gradle.kts gradle.properties gradlew gradlew.bat
+git status
+```
+
+> تنبيه: لا تحذف `flutter_app/android/` أبدًا؛ فهي الطبقة الخاصة بتشغيل وبناء Flutter على Android. كما يُنصح بعدم دمج الحذف في بيئة Google AI Studio إذا كنت تعتمد على المحاكي السحابي الخاص بالمنصة لبناء مشروع Gradle الجذري.

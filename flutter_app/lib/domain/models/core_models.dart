@@ -139,10 +139,17 @@ class TripSummary {
     this.carrierLogoUrl,
     this.originStationName = '',
     this.destinationStationName = '',
+    this.attendanceTime = '',
     this.durationText = '',
     this.busClassLabel,
     this.defaultSegmentId,
     this.tripNumber,
+    this.journeyType = '',
+    this.routeType = '',
+    this.tripType = '',
+    this.pricePreviousAmount,
+    this.priceChangeType = '',
+    this.recommendationPercent = 0,
     this.totalSeats = 0,
     this.rating,
     this.ratingCount = 0,
@@ -161,8 +168,11 @@ class TripSummary {
   final String destinationStationName;
   final String departureTime;
   final String arrivalTime;
+  final String attendanceTime;
   final String durationText;
   final double priceAmount;
+  final double? pricePreviousAmount;
+  final String priceChangeType;
   final String currencyCode;
   final String? currencySymbol;
   final int availableSeats;
@@ -170,6 +180,10 @@ class TripSummary {
   final String? busClassLabel;
   final String? defaultSegmentId;
   final String? tripNumber;
+  final String journeyType;
+  final String routeType;
+  final String tripType;
+  final int recommendationPercent;
   final double? rating;
   final int ratingCount;
   final List<String> galleryImages;
@@ -188,6 +202,7 @@ class TripSummary {
         }
       }
     }
+    final rawBusType = json['bus_type']?.toString().trim();
     return TripSummary(
       id: (json['id'] ?? json['trip_id'] ?? '').toString(),
       companyId: json['company_id']?.toString(),
@@ -200,15 +215,24 @@ class TripSummary {
       destinationStationName: (json['destination_station'] ?? '').toString(),
       departureTime: (json['departure_at'] ?? json['departure_time'] ?? '').toString(),
       arrivalTime: (json['arrival_at'] ?? json['arrival_time'] ?? '').toString(),
+      attendanceTime: (json['attendance_at'] ?? json['attendance_time'] ?? '').toString(),
       durationText: (json['duration_text'] ?? '').toString(),
       priceAmount: _asDouble(json['min_price'] ?? json['price_amount'] ?? json['amount']),
+      pricePreviousAmount: json['previous_price'] != null
+          ? _asDouble(json['previous_price'])
+          : (json['price_previous_amount'] != null ? _asDouble(json['price_previous_amount']) : null),
+      priceChangeType: (json['price_change_type'] ?? '').toString(),
       currencyCode: (json['currency_code'] ?? 'SAR').toString(),
       currencySymbol: json['currency_symbol']?.toString(),
       availableSeats: _asInt(json['available_seats']),
       totalSeats: _asInt(json['seat_count'] ?? json['total_seats']),
-      busClassLabel: (json['bus_type'] ?? json['bus_name'])?.toString(),
+      busClassLabel: (rawBusType != null && rawBusType.isNotEmpty) ? rawBusType : null,
       defaultSegmentId: (json['default_segment_id'] ?? json['segment_id'])?.toString(),
       tripNumber: json['trip_number']?.toString(),
+      journeyType: (json['journey_type'] ?? '').toString(),
+      routeType: (json['route_type'] ?? '').toString(),
+      tripType: (json['trip_type'] ?? '').toString(),
+      recommendationPercent: _asInt(json['recommendation_percent']),
       rating: json['company_rating'] != null ? _asDouble(json['company_rating']) : null,
       ratingCount: _asInt(json['company_rating_count']),
       galleryImages: gallery,

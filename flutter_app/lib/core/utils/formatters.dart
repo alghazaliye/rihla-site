@@ -116,8 +116,46 @@ class BookingFormatters {
     return trimmed;
   }
 
+  /// Formats any `HH:mm`, `HH:mm:ss`, or `YYYY-MM-DD HH:mm:ss` timestamp as 12-hour time (`ص`/`م` or `AM`/`PM`).
+  static String formatTime12Hour(String rawDateTime, bool isArabic) {
+    final clean = rawDateTime.trim();
+    if (clean.isEmpty) return '--:--';
+    if (isArabic && (clean.contains('ص') || clean.contains('م'))) return clean;
+    final match = RegExp(r'(\d{1,2}):(\d{2})').firstMatch(clean);
+    if (match == null) return clean;
+    final hour24 = int.tryParse(match.group(1) ?? '');
+    final minute = match.group(2) ?? '00';
+    if (hour24 == null) return clean;
+    final isPm = hour24 >= 12 || clean.toUpperCase().contains('PM');
+    final hour12 = hour24 == 0 ? 12 : (hour24 > 12 ? hour24 - 12 : hour24);
+    final period = isArabic ? (isPm ? 'م' : 'ص') : (isPm ? 'PM' : 'AM');
+    return '$hour12:$minute $period';
+  }
+
   static String formatShortDate(String rawDateTime) {
     final trimmed = rawDateTime.trim();
     return trimmed.length >= 10 ? trimmed.substring(0, 10) : trimmed;
+  }
+
+  static String formatTripDate(String rawDateTime, bool isArabic) {
+    final clean = formatShortDate(rawDateTime);
+    final parsed = DateTime.tryParse(clean);
+    if (parsed == null) return clean;
+    if (!isArabic) {
+      const months = [
+        'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+        'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      ];
+      return '${parsed.day} ${months[parsed.month - 1]} ${parsed.year}';
+    }
+    const weekdaysAr = [
+      'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس',
+      'الجمعة', 'السبت', 'الأحد',
+    ];
+    const monthsAr = [
+      'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
+      'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',
+    ];
+    return '${weekdaysAr[parsed.weekday - 1]}، ${parsed.day} ${monthsAr[parsed.month - 1]} ${parsed.year}';
   }
 }

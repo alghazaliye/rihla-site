@@ -697,6 +697,16 @@ class HayyaApiClient(private val sessionStore: SessionStore) {
                     .ifBlank { o.optString("label") }
                     .ifBlank { o.optString("code", (i + 1).toString()) }
                 val priceRaw = o.optString("price").ifBlank { o.optString("price_amount") }.toDoubleOrNull()
+                val rawGender = o.optString("seat_gender")
+                    .ifBlank { o.optString("occupant_gender") }
+                    .ifBlank { o.optString("gender") }
+                    .trim()
+                    .lowercase()
+                val normalizedGender = when (rawGender) {
+                    "male", "m", "ذكر" -> "male"
+                    "female", "f", "أنثى", "انثى" -> "female"
+                    else -> ""
+                }
                 add(
                     BusSeat(
                         id = o.optString("id").ifBlank { o.optString("seat_id", code) },
@@ -705,7 +715,7 @@ class HayyaApiClient(private val sessionStore: SessionStore) {
                         column = col,
                         status = status,
                         type = type,
-                        occupantGender = o.optString("seat_gender").ifBlank { o.optString("occupant_gender") },
+                        occupantGender = normalizedGender,
                         priceAmount = priceRaw
                     )
                 )

@@ -393,7 +393,7 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
                   routeSummary: b.routeSummary,
                   carrierName: b.carrierName,
                   departure:
-                      '${BookingFormatters.formatShortDate(b.departureTime)} ${BookingFormatters.formatShortTime(b.departureTime)}',
+                      '${BookingFormatters.formatShortDate(b.departureTime)} ${BookingFormatters.formatTime12Hour(b.departureTime, isAr)}',
                 ),
               ),
             ),
@@ -424,7 +424,7 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
                             _row(isAr ? 'المسار' : 'Route', b.routeSummary),
                             _row(
                               isAr ? 'الموعد' : 'Departure',
-                              '${BookingFormatters.formatShortDate(b.departureTime)} ${BookingFormatters.formatShortTime(b.departureTime)}',
+                              '${BookingFormatters.formatShortDate(b.departureTime)} ${BookingFormatters.formatTime12Hour(b.departureTime, isAr)}',
                             ),
                             _row(isAr ? 'المقاعد' : 'Seats', b.seatNumbers.join(', ')),
                             _row(
@@ -725,7 +725,7 @@ class TicketDetailScreen extends StatelessWidget {
                 routeSummary: ticket.routeSummary,
                 companyName: ticket.companyName,
                 departure:
-                    '${BookingFormatters.formatShortDate(ticket.departureTime)} ${BookingFormatters.formatShortTime(ticket.departureTime)}',
+                    '${BookingFormatters.formatShortDate(ticket.departureTime)} ${BookingFormatters.formatTime12Hour(ticket.departureTime, isAr)}',
               ),
             ),
           ),
