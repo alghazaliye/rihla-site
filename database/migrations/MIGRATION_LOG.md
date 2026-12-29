@@ -2,7 +2,7 @@
 
 > هذا السجل هو مرجع الاستمرارية لأي وكيل/مهندس يعمل على قاعدة `rihla` لاحقًا.
 > يوثّق كل مرحلة، الملفات المنفَّذة، حالاتها، نتائج الاختبار، وقرارات التصميم.
-> **آخر تحديث:** 2026-12-25.
+> **آخر تحديث:** 2026-12-29.
 
 ---
 
@@ -720,6 +720,62 @@
 
 ---
 
+## المرحلة 24 — سلامة المحرك المالي (سعر الصرف + منع الاسترداد/الفاتورة المزدوجة)
+**الملف:** `20261229_24_financial_engine_integrity.sql` (+ `..._rollback.sql`) — **الحالة:** ✅ منفّذ على `rihla` بعد نسخة احتياطية.
+
+- `fn_company_exchange_rate` تُعيد `1.00000000` لعملة الشركة الأساسية و`NULL` عند غياب سعر عملة أجنبية (بدل `1` المضلِّل).
+- حراسة `sp_account_post_entry`/المشغّلات برفض `EXCHANGE_RATE_MISSING` عند غياب سعر الصرف.
+- قيدان فريدان: `uq_invoices_payment` (`invoices.payment_id`) و`uq_refunds_idempotency` (`refunds.idempotency_key`).
+- **التحقق الحيّ:** `fn_company_exchange_rate(4,1)=1.00000000`، `fn_company_exchange_rate(4,4)=NULL`.
+- **الرجوع:** `20261229_24_financial_engine_integrity_rollback.sql`.
+
+## المرحلة 25 — تصحيح بيانات تاريخية: تكرار قيمة التذاكر (FIN-TKT-02)
+**الملف:** `20261229_25_fix_historical_ticket_amounts.sql` (+ `..._rollback.sql`) — **الحالة:** ✅ منفّذ على `rihla` بعد نسخة احتياطية `database/backups/backup_20261229_000326_pre_mig25.sql`.
+
+- الدلالة المعتمدة: `tickets.amount` = حصة التذكرة من `bookings.total_amount`، ومجموع التذاكر = الإجمالي تمامًا.
+- تصحيح الحجزين `68`/`69` (التذاكر `20–23`) من `100000` لكل تذكرة (ضعف الإجمالي) إلى `50000` لكل تذكرة؛ الفرق = `0.00`.
+- إعادة توزيع عامة لأي حجز مجموع تذاكره ≠ إجماليه (UPDATE فقط، بلا حذف) + أثر تدقيقي في `audit_logs` (`action='data_correction_ticket_amount'`).
+- **الاختبار المعزول:** `tests/historical_ticket_amount_fix_test.php` — 13/13 على `rihla_test_fixes` (توزيع+تقريب+idempotency+بلا حذف).
+- **الرجوع:** `20261229_25_fix_historical_ticket_amounts_rollback.sql`.
+
+## المرحلة 27 — إعدادات طرق الدخول والتسجيل (login_settings)
+**الملف:** `20261229_27_login_methods_settings.sql` (+ `..._rollback.sql`) — **الحالة:** ✅ منفّذ على `rihla`.
+
+- **جدول صف واحد جديد `login_settings` (id=1):** `email_login_enabled`, `phone_login_enabled`, `google_login_enabled`, `default_method` (email|phone|google) + `updated_by`/`created_at`/`updated_at`. إضافة بحتة (CREATE TABLE IF NOT EXISTS + INSERT IGNORE) لا تمسّ أي جدول قائم.
+- **خدمة `includes/LoginSettingsService.php`:** `get($actor)` / `publicSettings()` / `update($actor,$input)` مع قاعدتين: تفعيل طريقة دخول واحدة على الأقل، وأن تكون الطريقة الافتراضية من الطرق المفعّلة.
+- **مسارات API (`api/v1/index.php`):** عام `settings/login-methods` (GET) لواجهات الدخول/التسجيل، وإداري `admin/login-settings` (GET/PUT) بصلاحية `manage_login_settings` أو `manage_registration_settings` أو `manage_settings`.
+- **واجهة الإدارة:** قسم جديد «طرق الدخول والتسجيل» في مجموعة «إعدادات المنصة» (`assets/js/app.js` → `renderLoginMethodsSection`) بثلاثة مفاتيح تفعيل + اختيار الطريقة الافتراضية.
+- **العكس على واجهات المستخدم:** `login.php` (تسمية ونوع حقل المعرّف + إظهار زر Google وفق الإعدادات + ملاحظة الطريقة الافتراضية + تحقق عميل من نوع المعرّف المفعّل) ونافذة الدخول/التسجيل في `assets/js/app.js` (`openAuth` و`mountGoogleAuthButton`).
+- **كاش الأصول:** رُفع إصدار `app.js` إلى `20261229-02` في `admin/_layout.php` و`customer.php` و`agent.php`.
+- **الرجوع:** `20261229_27_login_methods_settings_rollback.sql` (`DROP TABLE IF EXISTS login_settings`).
+
+---
+
+## المرحلة 28 — تدفق التسجيل بالتحقق أولًا (`registration_identity`)
+**الملف:** `20261229_28_registration_identity_otp.sql` (+ `..._rollback.sql`) — **الحالة:** ✅ منفّذ ومتحقّق منه على `rihla` (2026-12-29).
+**النسخة الاحتياطية قبل التطبيق:** `database/backups/backup_rihla_pre_mig28_20261229.sql` (1,024,120 بايت — كامل بلا `--routines`).
+**ملاحظة تصحيحية:** كان السجل سابقًا يذكر «منفّذ» بينما القيمة لم تُضف فعليًا إلى `otp_challenges.purpose`؛ تبيّن عند الفحص أنّ `sql_mode` بلا `STRICT_TRANS_TABLES` يجعل الإدخال بقيمة ENUM غير معرّفة يُخزَّن كسلسلة فارغة `''` بدل الفشل، فينجح إرسال الرمز والتحقق به لكن لا تُثبَّت `$_SESSION['registration_verified']`، ويفشل مسار `auth/registration/complete` برسالة «انتهت صلاحية التحقق». طُبّق الترحيل فعليًا وأُعيد الفحص.
+
+- **`otp_challenges.purpose`:** إضافة القيمة `registration_identity` إلى ENUM، لإثبات ملكية البريد/الهاتف قبل جمع بقية بيانات الحساب. القيم الجديدة مجموعة جزئية فوق القيم القائمة، فلا تتأثر السجلات القديمة.
+- **خدمة `includes/OtpService.php`:** دالة `startRegistrationIdentity($input)` (فحص التكرار + اختيار القناة + إنشاء التحدي) ودالة `consumeRegistrationVerification($input)` (فحص مؤشر الجلسة ومطابقة المعرّف ثم استهلاكه)، مع فرع جديد في `verify()` يثبّت `$_SESSION['registration_verified']` (channel/destination/verified_at) دون إنشاء الحساب.
+- **خدمة `includes/Auth.php`:** دالة `markChannelVerified($userId, $channel)` لتوثيق `email_verified_at`/`phone_verified_at` بعد نجاح التحقق.
+- **مسارات API (`api/v1/index.php`):** `auth/registration/identity` (POST) لإرسال رمز التحقق، و`auth/registration/complete` (POST) لاستهلاك التحقق ثم إنشاء الحساب وتوثيق القناة.
+- **الواجهة (`assets/js/app.js`):** دالة `openRegisterAuth` تنفّذ تدفقًا متدرّجًا: اختيار الطريقة (Google/البريد/الهاتف) ← إدخال المعرّف ← شاشة OTP ← استكمال البيانات (الاسم/كلمة المرور/الحقل المكمّل)، بدل النموذج الطويل السابق.
+- **كاش الأصول:** رُفع إصدار `app.js` إلى `20261229-03` في `admin/_layout.php` و`customer.php` و`agent.php`.
+- **الرجوع:** `20261229_28_registration_identity_otp_rollback.sql` (إرجاع ENUM إلى قيمه السابقة).
+
+### نتائج التحقق — المرحلة 28
+| الاختبار | الأمر/الخطوة | النتيجة |
+| --- | --- | --- |
+| تطبيق الترحيل | `source 20261229_28_registration_identity_otp.sql` | `MIG28_OK` (exit 0) ✅ |
+| قيمة ENUM بعد التطبيق | `information_schema.COLUMNS` | `enum('registration','registration_identity','login',…)` ✅ |
+| إدخال فعلي لغرض `registration_identity` (داخل معاملة ثم ROLLBACK) | `INSERT INTO otp_challenges …` | القيمة المخزّنة = `registration_identity` (لا سلسلة فارغة) ✅ |
+| سلامة التنظيف | `COUNT(*) WHERE destination='probe@example.com'` | `0` (لا صفوف اختبارية) ✅ |
+| عدم كسر اختبارات الهوية | `tests/phone_e164_reset_test.php` | 34/0 ✅ |
+| عدم كسر اختبارات Google | `tests/google_auth_service_test.php` | 27/0 ✅ |
+
+---
+
 ## المشغّلات (Triggers) — قرارات تصميمية
 **الملف:** `20261219_05_phase5_improvements.sql` — **الحالة:** ✅ منفّذ جزئيًا (بقرار موثّق).
 
@@ -793,9 +849,12 @@ SELECT TRIGGER_NAME FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA='rihla
 - `database/migrations/20261225_13_agent_financial_fix_p0.sql`
 - `database/migrations/20261226_14_agent_financial_fix_p1.sql`
 - `database/migrations/20261226_15_cms_schema_baseline.sql`
+- `database/migrations/20261229_24_financial_engine_integrity.sql` (+ `..._rollback.sql`)
+- `database/migrations/20261229_25_fix_historical_ticket_amounts.sql` (+ `..._rollback.sql`)
 - `database/migrations/_routines_dump.sql`
 - `AGENT_FINANCIAL_FIX_REPORT.md` (تقرير الإصلاح المالي الكامل)
 - `tests/p0_agent_financial_test.php` + `tests/p1_agent_financial_test.php`
+- `tests/financial_fixes_verification_test.php` + `tests/historical_ticket_amount_fix_test.php`
 - `includes/BookingService.php`
 - `includes/BookingRequestService.php`
 - `includes/CompanyFinanceService.php`

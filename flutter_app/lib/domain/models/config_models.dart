@@ -563,6 +563,60 @@ class RegistrationSettings {
   final bool phoneRequired;
 }
 
+/// إعدادات تسجيل الدخول باستخدام Google كما تظهر للتطبيق (بلا أسرار).
+///
+/// `enabled` من الخادم يعني بالفعل أن الخدمة مفعّلة **وأن Web Client ID مضبوط**،
+/// لذا يكفي هذا الحقل لإظهار الزر. `webClientId` يُمرَّر إلى حزمة Google كـ
+/// `serverClientId` حتى يعود رمز التعريف (id_token) بجهة إصدار يقبلها الخادم.
+class GoogleAuthConfig {
+  const GoogleAuthConfig({
+    this.enabled = false,
+    this.showApp = false,
+    this.webClientId = '',
+    this.registrationEnabled = true,
+    this.buttonTextAr = '',
+    this.buttonTextEn = '',
+  });
+
+  final bool enabled;
+  final bool showApp;
+  final String webClientId;
+  final bool registrationEnabled;
+  final String buttonTextAr;
+  final String buttonTextEn;
+
+  /// هل يمكن إظهار الزر في التطبيق؟
+  bool get canShow => enabled && showApp && webClientId.isNotEmpty;
+
+  String localizedButtonText(bool isArabic) => isArabic
+      ? (buttonTextAr.isNotEmpty ? buttonTextAr : 'المتابعة باستخدام Google')
+      : (buttonTextEn.isNotEmpty ? buttonTextEn : 'Continue with Google');
+
+  factory GoogleAuthConfig.fromJson(Map<String, dynamic> json) => GoogleAuthConfig(
+        enabled: _cfgBool(json['enabled']),
+        showApp: _cfgBool(json['show_app']),
+        webClientId: (json['web_client_id'] ?? '').toString(),
+        registrationEnabled: json['registration_enabled'] == null
+            ? true
+            : _cfgBool(json['registration_enabled']),
+        buttonTextAr: (json['button_text_ar'] ?? '').toString(),
+        buttonTextEn: (json['button_text_en'] ?? '').toString(),
+      );
+}
+
+/// نتيجة محاولة الدخول باستخدام Google: إما مستخدم مُصادَق، أو طلب تحقق OTP.
+class GoogleLoginOutcome {
+  const GoogleLoginOutcome({
+    required this.otpRequired,
+    this.challengeId = '',
+    this.user,
+  });
+
+  final bool otpRequired;
+  final String challengeId;
+  final UserProfile? user;
+}
+
 class PassengerFieldRule {
   const PassengerFieldRule({
     required this.key,

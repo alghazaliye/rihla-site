@@ -514,6 +514,47 @@ final class BookingService
     }
 
     /**
+     * يُرحّل قيد تسوية فرق إعادة تسعير الحجز في دفتر الشركة (FIN-REL-01).
+     * الاتجاه: فرق موجب (تكلفة أعلى على الوكيل) => مدين «متحصلات العملاء» / دائن «إيرادات الخدمة»؛
+     * والفرق السالب (استرداد للوكيل) => العكس. القيد مرتبط بمرجع `relocate_settlement:{walletTxId}`
+     * فيمنع تكراره عبر حراسة `entry_key` في المحرك، ويُتجاهل عند غياب الشركة أو الفاعل.
+     */
+    private function postRelocateLedgerEntry(PDO $pdo, int $companyId, int $currencyId, float $netDiff, int $walletTxId, ?int $actorId, string $note): void
+    {
+        $amount = number_format(abs($netDiff), 2, '.', '');
+        if ($companyId < 1 || $actorId === null || (float) $amount < 0.01) {
+            return;
+        }
+        if ($netDiff > 0) {
+            $debit = ['customer_collections', 'متحصلات العملاء', 'asset'];
+            $credit = ['service_revenue', 'إيرادات الخدمة', 'income'];
+        } else {
+            $debit = ['service_revenue', 'إيرادات الخدمة', 'income'];
+            $credit = ['customer_collections', 'متحصلات العملاء', 'asset'];
+        }
+        $result = $this->callProcedure($pdo, 'sp_account_post_entry', [
+            'p_company_id' => $companyId,
+            'p_currency_id' => $currencyId,
+            'p_debit_code' => $debit[0],
+            'p_debit_name' => $debit[1],
+            'p_debit_type' => $debit[2],
+            'p_credit_code' => $credit[0],
+            'p_credit_name' => $credit[1],
+            'p_credit_type' => $credit[2],
+            'p_amount' => $amount,
+            'p_transaction_type' => 'booking_relocate_settled',
+            'p_reference_type' => 'relocate_settlement',
+            'p_reference_id' => $walletTxId,
+            'p_note_ar' => mb_substr($note, 0, 500),
+            'p_actor_user_id' => $actorId,
+        ], ['p_debit_tx_id', 'p_credit_tx_id', 'p_error']);
+        $error = trim((string) ($result['p_error'] ?? ''));
+        if ($error !== '') {
+            Response::error($error, 'LEDGER_POST_FAILED', 422);
+        }
+    }
+
+    /**
      * يوقف التنفيذ برسالة خطأ مشتقة من معامل p_error الذي تُرجعه الإجراءات بصيغة "CODE|message"،
      * وفق نمط الواجهة الموحّد (Response::error) المستخدم في بقية مسارات الخدمة.
      */
@@ -946,6 +987,17 @@ final class BookingService
                         'reason' => sprintf('تسوية فرق تعديل الرحلة: صافي التكلفة %s ← %s (فرق %s)', number_format($netBefore, 2, '.', ''), number_format($netAfter, 2, '.', ''), number_format($netDiff, 2, '.', '')),
                         'entry_key' => $settleKey,
                     ]);
+                    // ترحيل قيد تسوية فرق إعادة التسعير في دفتر الشركة (FIN-REL-01)،
+                    // مرتبط بمعرّف حركة التسوية فيمنع تكراره عبر حراسة entry_key في المحرك.
+                    $this->postRelocateLedgerEntry(
+                        $pdo,
+                        (int) $trip['company_id'],
+                        (int) $trip['currency_id'],
+                        $netDiff,
+                        (int) $pdo->lastInsertId(),
+                        $actorId,
+                        sprintf('تسوية فرق نقل الحجز %d: صافي التكلفة %s ← %s (فرق %s)', $bookingId, number_format($netBefore, 2, '.', ''), number_format($netAfter, 2, '.', ''), number_format($netDiff, 2, '.'))
+                    );
                 }
             }
         }

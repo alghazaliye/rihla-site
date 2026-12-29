@@ -189,9 +189,18 @@ class AppController extends ChangeNotifier {
     // Wave 2.5: published Visual Builder layouts & remote media (via sync bundle + since_revision)
     await loadLayouts();
 
+    // Wave 2.5: published Visual Builder layouts (via existing sync bundle + since_revision)
+    await loadLayouts();
+
     // Wave 3: session restoration + flush queued error reports
+    // تُقبل جلسة الخادم سواء كانت برمز وصول (Bearer) أو بكوكي جلسة PHP؛ فالدخول
+    // باستخدام Google (وبقية التدفقات) يُنشئ جلسة خادم وكوكي، وبدون هذا الفحص
+    // كان التطبيق يبدو مسجَّلًا خروجه عند إعادة التشغيل.
     final existingToken = await storage.getBearerToken();
-    if (existingToken != null && existingToken.isNotEmpty) {
+    final existingCookie = await storage.getCookieHeader();
+    final hasStoredSession = (existingToken != null && existingToken.isNotEmpty) ||
+        (existingCookie != null && existingCookie.isNotEmpty);
+    if (hasStoredSession) {
       final meRes = await repository.getCurrentUser();
       if (meRes.isSuccess) {
         currentUser = meRes.data;

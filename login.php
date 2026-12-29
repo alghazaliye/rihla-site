@@ -19,6 +19,21 @@ if ($current !== null) {
 }
 $siteSettings = (new \App\Includes\SiteSettingsService($database))->publicSettings((string) ($languageService->context()['code'] ?? 'ar'));
 $siteName = (string) ($siteSettings['site_name_ar'] ?? 'هيّا نسافر');
+// طرق الدخول المفعّلة من الإعدادات: تُخفى الطرق غير المفعّلة وتُبرَز الطريقة الافتراضية.
+$loginMethods = (new \App\Includes\LoginSettingsService($database))->publicSettings();
+$emailLoginEnabled = (int) ($loginMethods['email_login_enabled'] ?? 1) === 1;
+$phoneLoginEnabled = (int) ($loginMethods['phone_login_enabled'] ?? 1) === 1;
+$googleLoginEnabled = (int) ($loginMethods['google_login_enabled'] ?? 0) === 1;
+$defaultMethod = (string) ($loginMethods['default_method'] ?? 'email');
+$identifierLoginAvailable = $emailLoginEnabled || $phoneLoginEnabled;
+$identifierLabel = $emailLoginEnabled && $phoneLoginEnabled
+  ? 'البريد الإلكتروني أو اسم المستخدم أو رقم الجوال'
+  : ($phoneLoginEnabled ? 'رقم الجوال' : 'البريد الإلكتروني أو اسم المستخدم');
+$identifierInputType = (!$emailLoginEnabled && $phoneLoginEnabled) ? 'tel' : 'text';
+$identifierInputMode = (!$emailLoginEnabled && $phoneLoginEnabled) ? 'tel' : 'text';
+$identifierAutocomplete = (!$emailLoginEnabled && $phoneLoginEnabled) ? 'tel' : 'username';
+$identifierPlaceholder = (!$emailLoginEnabled && $phoneLoginEnabled) ? 'مثال: 777 000 000' : 'مثال: name@example.com';
+$defaultMethodLabel = ['email' => 'البريد الإلكتروني', 'phone' => 'رقم الهاتف', 'google' => 'Google'][$defaultMethod] ?? 'البريد الإلكتروني';
 $languageContext = $languageService->context();
 $languageCode = (string) ($languageContext['code'] ?? 'ar');
 $languageDirection = (string) ($languageContext['direction'] ?? 'rtl');
@@ -456,6 +471,18 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       text-underline-offset: 3px
     }
 
+    .login-method-note {
+      margin: -2px 0 0;
+      color: var(--login-muted);
+      font-size: .76rem;
+      font-weight: 700;
+      text-align: center
+    }
+
+    .login-method-note b {
+      color: var(--login-primary)
+    }
+
     .login-hint {
       margin: 20px 0 0;
       padding-top: 17px;
@@ -648,6 +675,42 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
         left: 12px
       }
     }
+
+    .login-google {
+      margin-top: 18px
+    }
+
+    .login-google-divider {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+      color: var(--login-muted);
+      font-size: .76rem;
+      font-weight: 800
+    }
+
+    .login-google-divider:before,
+    .login-google-divider:after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--login-border)
+    }
+
+    #google-btn-container {
+      display: flex;
+      justify-content: center
+    }
+
+    .login-dark .login-google-divider {
+      color: #9fb2c7
+    }
+
+    .login-dark .login-google-divider:before,
+    .login-dark .login-google-divider:after {
+      background: #29445f
+    }
   </style>
 </head>
 
@@ -670,18 +733,24 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
       <div class="login-brand"><span class="login-logo"><?= $logoHref !== '' ? '<img src="' . $logoHref . '" alt="' . Security::escape($siteName) . '">' : '🚌' ?></span><span><b><?= Security::escape($siteName) ?></b><small>بوابة موحدة لجميع الحسابات</small></span></div>
       <span class="login-eyebrow">مرحبًا بعودتك</span>
       <h1>تسجيل الدخول</h1>
-      <p class="login-description">استخدم البريد الإلكتروني أو اسم المستخدم أو رقم الجوال، وسيتم توجيهك تلقائيًا إلى واجهتك المناسبة.</p>
-      <form id="login-form" class="login-form">
-        <label>البريد الإلكتروني أو اسم المستخدم أو رقم الجوال<input name="identifier" autocomplete="username" required></label>
+      <p class="login-description"><?= $identifierLoginAvailable ? 'استخدم ' . Security::escape($identifierLabel) . '، وسيتم توجيهك تلقائيًا إلى واجهتك المناسبة.' : 'سجّل الدخول باستخدام حساب Google للمتابعة إلى واجهتك المناسبة.' ?></p>
+      <form id="login-form" class="login-form"<?= $identifierLoginAvailable ? '' : ' hidden' ?>>
+        <label><?= Security::escape($identifierLabel) ?><input name="identifier" type="<?= Security::escape($identifierInputType) ?>" inputmode="<?= Security::escape($identifierInputMode) ?>" autocomplete="<?= Security::escape($identifierAutocomplete) ?>" placeholder="<?= Security::escape($identifierPlaceholder) ?>" required></label>
         <label>كلمة المرور<span class="login-password-wrap"><input name="password" type="password" autocomplete="current-password" required><button class="login-password-toggle" type="button" id="login-password-toggle" aria-label="إظهار كلمة المرور" aria-pressed="false">إظهار</button></span></label>
         <div class="login-form-links"><a href="reset_password.php">نسيت كلمة المرور؟</a></div>
         <button class="login-submit" type="submit">تسجيل الدخول</button>
         <div id="login-message" class="login-message" aria-live="polite"></div>
+        <p class="login-method-note">الطريقة الافتراضية للدخول: <b><?= Security::escape($defaultMethodLabel) ?></b></p>
       </form>
+      <div id="google-login-slot" class="login-google" hidden></div>
+      <?php if (!$identifierLoginAvailable && !$googleLoginEnabled): ?>
+      <p class="login-message">الدخول غير متاح حاليًا. يرجى التواصل مع إدارة المنصة.</p>
+      <?php endif; ?>
       <div class="login-hint">ليس لديك حساب؟ <a href="customer.php?auth=register">إنشاء حساب عميل</a> · <a href="customer.php">البحث عن رحلة</a></div>
     </section>
   </main>
   <script src="assets/js/i18n.js?v=20261222-10" defer></script>
+  <script>window.RIHLA_LOGIN_METHODS = <?= json_encode(['email' => $emailLoginEnabled, 'phone' => $phoneLoginEnabled, 'google' => $googleLoginEnabled, 'default' => $defaultMethod], JSON_UNESCAPED_UNICODE) ?>;</script>
   <script>
     const loginThemeToggle = document.getElementById('login-theme-toggle');
     if (window.RihlaAppleTheme) {
@@ -873,6 +942,12 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       message.textContent = '';
+      const identifierValue = String(new FormData(form).get('identifier') || '').trim();
+      const methods = window.RIHLA_LOGIN_METHODS || {};
+      const looksEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifierValue);
+      const looksPhone = /^\+?\d[\d\s-]{4,}$/.test(identifierValue);
+      if (looksEmail && methods.email === false) { message.textContent = 'الدخول عبر البريد الإلكتروني غير مفعّل حاليًا.'; return; }
+      if (looksPhone && methods.phone === false) { message.textContent = 'الدخول عبر رقم الهاتف غير مفعّل حاليًا.'; return; }
       const submit = form.querySelector('button');
       submit.disabled = true;
       try {
@@ -901,6 +976,67 @@ $logoHref = preg_match('#^uploads/[a-z0-9_/-]+\\.(?:jpg|jpeg|png|webp)$#i', $log
         submit.disabled = false;
       }
     });
+    // ===================== تسجيل الدخول باستخدام Google (Google Identity Services) =====================
+    // الإعدادات تُجلب من الخادم (بلا أسرار). الزر يظهر فقط عند تفعيل Google
+    // وظهوره في الويب وصفحة الدخول. الرمز المُرجع يتحقق منه الخادم قبل إنشاء الجلسة.
+    (async () => {
+      const slot = document.getElementById('google-login-slot');
+      if (!slot) return;
+      let settings = {};
+      try {
+        const result = await apiCall('auth/google/settings', { method: 'GET' });
+        settings = result.data?.settings || {};
+      } catch (error) {
+        return;
+      }
+      const clientId = String(settings.web_client_id || '');
+      if (!settings.enabled || Number(settings.show_web) !== 1 || Number(settings.show_web_login) !== 1 || clientId === '' || window.RIHLA_LOGIN_METHODS?.google !== true) return;
+      slot.hidden = false;
+      slot.innerHTML = '<div class="login-google-divider"><span>أو</span></div><div id="google-btn-container"></div>';
+      const handleCredential = async (response) => {
+        message.textContent = '';
+        const submit = form.querySelector('button');
+        if (submit) submit.disabled = true;
+        try {
+          const payload = await apiCall('auth/google/login', {
+            method: 'POST',
+            body: JSON.stringify({ id_token: response.credential, channel: 'web' })
+          });
+          const data = payload.data || {};
+          if (data.otp_required) {
+            await showLoginOtp(data, 'google', data.verification_reason);
+            return;
+          }
+          await goAfterAuth(data.user);
+        } catch (error) {
+          message.textContent = error.message || 'تعذّر تسجيل الدخول باستخدام Google.';
+          if (submit) submit.disabled = false;
+        }
+      };
+      const renderButton = () => {
+        if (!window.google?.accounts?.id) return;
+        google.accounts.id.initialize({ client_id: clientId, callback: handleCredential, auto_select: false, cancel_on_tap_outside: true });
+        const container = document.getElementById('google-btn-container');
+        const width = Math.min(360, Math.max(240, container?.clientWidth || 320));
+        google.accounts.id.renderButton(container, {
+          type: 'standard',
+          theme: 'outline',
+          size: 'large',
+          shape: 'pill',
+          text: 'continue_with',
+          logo_alignment: 'center',
+          locale: document.documentElement.lang || 'ar',
+          width
+        });
+      };
+      if (window.google?.accounts?.id) { renderButton(); return; }
+      const script = document.createElement('script');
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      script.defer = true;
+      script.onload = renderButton;
+      document.head.append(script);
+    })();
   </script>
 </body>
 

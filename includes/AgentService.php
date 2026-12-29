@@ -64,8 +64,14 @@ final class AgentService
         return $this->transactions($agentId);
     }
 
-    /** @return array<string, mixed> */
-    public function creditWallet(array $actor, int $agentId, array $input): array
+    /**
+     * شحن محفظة الوكيل. محمي من الشحن المزدوج عبر `entry_key` الفريد (FIN-AGT-02):
+     * يُقبل مفتاح idempotency اختياري من المستدعي؛ إعادة الإرسال بالمفتاح نفسه تُعيد المحفظة
+     * بلا شحن ثانٍ. وفي حال غياب المفتاح يُولَّد مفتاح عشوائي لكل عملية (شحن مستقل مقصود).
+     *
+     * @return array<string, mixed>
+     */
+    public function creditWallet(array $actor, int $agentId, array $input, ?string $idempotencyKey = null): array
     {
         if (!in_array('manage_agents', $actor['permissions'], true) && !in_array('super_admin', $actor['roles'], true)) {
             Response::error('لا تملك صلاحية تعديل رصيد الوكلاء.', 'FORBIDDEN', 403);
@@ -76,13 +82,19 @@ final class AgentService
         if ($currencyId === false || $amount === false) {
             Response::error('العملة والمبلغ مطلوبان وبقيم صحيحة.', 'VALIDATION_ERROR', 422);
         }
-        return $this->database->transaction(function (PDO $pdo) use ($actor, $agentId, $currencyId, $amount, $reason): array {
+        $entryKey = 'wallet_topup:' . (($idempotencyKey !== null && trim($idempotencyKey) !== '') ? mb_substr(trim($idempotencyKey), 0, 100) : bin2hex(random_bytes(16)));
+        return $this->database->transaction(function (PDO $pdo) use ($actor, $agentId, $currencyId, $amount, $reason, $entryKey): array {
             $agent = $this->one($pdo, 'SELECT a.id, a.company_id, a.user_id FROM agents a WHERE a.id = :id FOR UPDATE', ['id' => $agentId]);
             if ($agent === null) {
                 Response::error('الوكيل المطلوب غير موجود.', 'NOT_FOUND', 404);
             }
             if (!in_array('super_admin', $actor['roles'], true) && (int) ($actor['company_id'] ?? 0) !== (int) $agent['company_id']) {
                 Response::error('لا يمكن تعديل حساب وكيل تابع لشركة أخرى.', 'FORBIDDEN', 403);
+            }
+            // idempotency: إعادة الإرسال بالمفتاح نفسه لا تُنشئ شحنًا مكررًا.
+            $existing = $this->one($pdo, 'SELECT agent_wallet_id FROM agent_wallet_transactions WHERE entry_key = :key LIMIT 1', ['key' => $entryKey]);
+            if ($existing !== null) {
+                return $this->walletById($pdo, (int) $existing['agent_wallet_id']);
             }
             $wallet = $this->one($pdo, 'SELECT * FROM agent_wallets WHERE agent_id = :agent_id AND currency_id = :currency_id FOR UPDATE', ['agent_id' => $agentId, 'currency_id' => $currencyId]);
             if ($wallet === null) {
@@ -92,8 +104,8 @@ final class AgentService
             $before = (float) $wallet['balance'];
             $after = number_format($before + $amount, 2, '.', '');
             $pdo->prepare('UPDATE agent_wallets SET balance = :balance WHERE id = :id')->execute(['balance' => $after, 'id' => $wallet['id']]);
-            $pdo->prepare('INSERT INTO agent_wallet_transactions (agent_wallet_id, transaction_type, credit_amount, balance_before, balance_after, debt_before, debt_after, performed_by_user_id, reason) VALUES (:wallet_id, \'top_up\', :credit_amount, :balance_before, :balance_after, :debt_before, :debt_after, :performed_by_user_id, :reason)')->execute([
-                'wallet_id' => $wallet['id'], 'credit_amount' => $amount, 'balance_before' => $before, 'balance_after' => $after, 'debt_before' => $wallet['used_debt'], 'debt_after' => $wallet['used_debt'], 'performed_by_user_id' => $actor['id'], 'reason' => $reason,
+            $pdo->prepare('INSERT INTO agent_wallet_transactions (agent_wallet_id, transaction_type, credit_amount, balance_before, balance_after, debt_before, debt_after, performed_by_user_id, reason, entry_key) VALUES (:wallet_id, \'top_up\', :credit_amount, :balance_before, :balance_after, :debt_before, :debt_after, :performed_by_user_id, :reason, :entry_key)')->execute([
+                'wallet_id' => $wallet['id'], 'credit_amount' => $amount, 'balance_before' => $before, 'balance_after' => $after, 'debt_before' => $wallet['used_debt'], 'debt_after' => $wallet['used_debt'], 'performed_by_user_id' => $actor['id'], 'reason' => $reason, 'entry_key' => $entryKey,
             ]);
             $this->notifications->send((int) $agent['user_id'], (int) $agent['company_id'], 'wallet_top_up', 'تمت إضافة رصيد إلى الحساب', "تمت إضافة رصيد إلى محفظتك. السبب: {$reason}", 'agent_wallet', (int) $wallet['id']);
             $this->audit->log((int) $actor['id'], (int) $agent['company_id'], 'agent_wallet_credited', 'agent_wallet', (int) $wallet['id'], ['balance' => $before], ['balance' => $after, 'reason' => $reason]);

@@ -1,6 +1,8 @@
 package com.aistudio.rihla.v2k9mx;
 
-import io.flutter.embedding.android.FlutterActivity;
+import io.flutter.embedding.android.FlutterFragmentActivity;
 
-public class MainActivity extends FlutterActivity {
+// تتطلب حزمة google_sign_in أن يمتد النشاط الرئيسي من FlutterFragmentActivity
+// (وليس FlutterActivity) لعرض واجهة اختيار حساب Google على Android.
+public class MainActivity extends FlutterFragmentActivity {
 }

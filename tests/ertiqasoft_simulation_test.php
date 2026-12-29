@@ -136,7 +136,7 @@ final class TestRunner
     private function testExpiredToken(): void
     {
         echo "6) انتهاء الـ Token\n";
-        $client = $this->client(['getQrCode' => [401, '{"Status":false,"Message":"Token expired"}']]);
+        $client = $this->client(['GetQrCode' => [401, '{"Status":false,"Message":"Token expired"}']]);
         $result = $client->getQrCode('OLD');
         $this->assert('فشل الطلب', $result['ok'] === false);
         $this->assert('رمز HTTP = 401', $result['http'] === 401);
@@ -147,16 +147,16 @@ final class TestRunner
     private function testQrCode(): void
     {
         echo "7) جلب QR\n";
-        $client = $this->client(['getQrCode' => [200, '{"Status":true,"IsLinked":false,"QR":"data:image/png;base64,iVBORw0KGgo="}']]);
+        $client = $this->client(['GetQrCode' => [200, '{"Status":true,"IsLinked":false,"QR":"data:image/png;base64,iVBORw0KGgo="}']]);
         $result = $client->getQrCode('TK');
         $this->assert('الطلب ناجح', $result['ok'] === true);
         $this->assert('غير مرتبط', $result['is_linked'] === false);
         $this->assert('نوع QR = data_uri', $result['qr_kind'] === 'data_uri', $result['qr_kind']);
 
-        $base64 = $this->client(['getQrCode' => [200, '{"Status":true,"IsLinked":false,"QR":"' . str_repeat('iVBORw0KGgoAAAANSUhEUg', 8) . '"}']]);
+        $base64 = $this->client(['GetQrCode' => [200, '{"Status":true,"IsLinked":false,"QR":"' . str_repeat('iVBORw0KGgoAAAANSUhEUg', 8) . '"}']]);
         $this->assert('نوع QR = base64_image', $base64->getQrCode('TK')['qr_kind'] === 'base64_image');
 
-        $text = $this->client(['getQrCode' => [200, '{"Status":true,"IsLinked":false,"QR":"short-text-code"}']]);
+        $text = $this->client(['GetQrCode' => [200, '{"Status":true,"IsLinked":false,"QR":"short-text-code"}']]);
         $this->assert('نوع QR = text', $text->getQrCode('TK')['qr_kind'] === 'text');
     }
 
@@ -164,12 +164,12 @@ final class TestRunner
     private function testWhatsAppLinkState(): void
     {
         echo "8) حالة ربط واتساب\n";
-        $linked = $this->client(['getQrCode' => [200, '{"Status":true,"IsLinked":true,"QR":""}']]);
+        $linked = $this->client(['GetQrCode' => [200, '{"Status":true,"IsLinked":true,"QR":""}']]);
         $linkedResult = $linked->getQrCode('TK');
         $this->assert('مرتبط', $linkedResult['is_linked'] === true);
         $this->assert('نوع QR = empty عند الارتباط', $linkedResult['qr_kind'] === 'empty');
 
-        $unlinked = $this->client(['getQrCode' => [200, '{"Status":true,"IsLinked":false,"QR":"data:image/png;base64,AAAA"}']]);
+        $unlinked = $this->client(['GetQrCode' => [200, '{"Status":true,"IsLinked":false,"QR":"data:image/png;base64,AAAA"}']]);
         $this->assert('غير مرتبط', $unlinked->getQrCode('TK')['is_linked'] === false);
     }
 

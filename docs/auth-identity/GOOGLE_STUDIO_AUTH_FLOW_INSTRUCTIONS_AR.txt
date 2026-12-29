@@ -1,0 +1,366 @@
+========================================================================
+تعليمات تعديل تطبيق Flutter (Hayya / هيّا نسافر) ليطابق سلوك الموقع
+خصوصًا: طرق الدخول + تدفق «إنشاء حساب جديد» المتدرّج
+========================================================================
+
+ملف موجَّه إلى: Google AI Studio (Gemini) لتعديل مشروع Flutter.
+الهدف: جعل تطبيق الأندرويد يسلك نفس سلوك الموقع في:
+  1) تسجيل الدخول (بريد/اسم مستخدم/هاتف أو Google).
+  2) إنشاء حساب جديد بخطوات متدرّجة:
+     اختيار الطريقة  ←  إثبات ملكية البريد/الهاتف برمز OTP  ←  إكمال باقي البيانات.
+  3) في مسار التسجيل برقم الهاتف: لا يظهر حقل البريد الإلكتروني إطلاقًا (يُرسَل فارغًا).
+
+ملاحظة عامة: لا تُخترع مسارات API جديدة. استخدم المسارات الحقيقية المذكورة هنا فقط،
+وهي منفَّذة فعليًا على السيرفر (نفس ما يستخدمه الموقع في assets/js/app.js).
+
+------------------------------------------------------------------------
+[1] قواعد الاتصال بالـ API (لا تتغير)
+------------------------------------------------------------------------
+- النقطة الأساسية: index.php?route=<route> على نفس نظام الموقع.
+- كل استجابة ناجحة تأتي بشكل:
+    { "success": true, "message": "...", "data": { ... } }
+  وكل خطأ بشكل:
+    { "success": false, "message": "...", "error_code": "CODE", "details": { ... } }
+- ApiClient الحالي في التطبيق يفكّ حقل data تلقائيًا، لذا في الكود نقرأ حقول data مباشرة.
+- الطلبات المُغيِّرة (POST/PUT/DELETE) تتطلب رأس CSRF:  X-CSRF-Token
+  (ApiClient يجلب التوكن من health ويحدّثه تلقائيًا — لا حاجة لتغييره).
+- الهاتف يُرسَل دائمًا بصيغة دولية E.164 مثل: +967777000000  (الرمز الافتراضي +967).
+- حقل المعرف في طلبات التسجيل بالهاتف/البريد الصحيح كما هو موضح أدناه حرفيًا.
+
+------------------------------------------------------------------------
+[2] مسارات الإعدادات العامة (GET) — لعرض الخيارات الصحيحة للمستخدم
+------------------------------------------------------------------------
+1) settings/login-methods   (GET)
+   الاستجابة data.settings:
+     {
+       "email_login_enabled": 0|1,
+       "phone_login_enabled": 0|1,
+       "google_login_enabled": 0|1,
+       "default_method": "email" | "phone" | "google"
+     }
+   - تُستخدم لإظهار/إخفاء طرق الدخول، وترتيب الخيارات بحيث تكون default_method أولًا.
+   - القاعدة: يظهر فقط ما قيمته = 1. (إن كانت كلها 0 اعتبر email مفعّلًا احتياطيًا.)
+
+2) settings/registration   (GET)
+   الاستجابة data.settings:
+     {
+       "email_visible": 0|1, "email_required": 0|1,
+       "phone_visible": 0|1, "phone_required": 0|1,
+       "full_name_required": 0|1,
+       "username_enabled": 0|1,
+       "password_min_length": 8
+     }
+   - استخدم password_min_length للتحقق من طول كلمة المرور.
+
+3) settings/phone-countries   (GET)
+   الاستجابة data:
+     { "items": [ { "code": "+967", "name_ar": "...", "flag": "..." }, ... ], "default": "+967" }
+   - استخدم هذه القائمة في منتقي رمز الدولة عند إدخال الهاتف.
+
+4) auth/google/settings   (GET)
+   الاستجابة data.settings:
+     {
+       "enabled": 0|1,                 // Google مفعّل و web_client_id مضبوط
+       "registration_enabled": 0|1,
+       "show_app": 0|1,                // هل يُعرض زر Google في التطبيق
+       "web_client_id": "...",         // audience المطلوب لـ id_token
+       "button_text_ar": "المتابعة باستخدام Google",
+       "button_text_en": "Continue with Google",
+       "hosted_domain": ""
+     }
+   - في التطبيق: أظهر زر Google فقط إذا enabled=1 AND show_app=1 AND login-methods.google_login_enabled=1.
+
+5) auth/otp/channels   (GET) — معلومات إعداد OTP العامة
+   الاستجابة data.settings:
+     {
+       "enabled": 0|1,
+       "code_length": 6,
+       "ttl_minutes": 5,
+       "resend_after_seconds": 60,
+       "max_attempts": 5,
+       "default_channel": "whatsapp"|"sms"|"email"|"",
+       "channels": { "whatsapp":0|1, "sms":0|1, "email":0|1 }
+     }
+   الاستجابة data.channels: قائمة القنوات المتاحة فعليًا (تُمرَّر email/phone كـ query إن أردت).
+
+------------------------------------------------------------------------
+[3] تدفق «إنشاء حساب جديد» المتدرّج (المطلوب تعديل التطبيق ليطابقه)
+------------------------------------------------------------------------
+يجب تحويل شاشة التسجيل الحالية (النموذج الواحد) إلى معالج (Wizard) من 3 مراحل:
+
+المرحلة A — اختيار طريقة إنشاء الحساب:
+  اعرض بطاقات/خيارات حسب settings/login-methods:
+    - «المتابعة عبر Google»  (إذا google_login_enabled=1 AND show_app=1 AND google/settings.enabled=1)
+    - «البريد الإلكتروني»      (إذا email_login_enabled=1)
+    - «رقم الهاتف»            (إذا phone_login_enabled=1)
+  رتّب الخيار الأبرز حسب default_method.
+
+المرحلة B — إثبات ملكية البريد أو الهاتف (قبل طلب أي بيانات أخرى):
+  * مسار البريد:
+      POST auth/registration/identity
+      Body: { "method": "email", "email": "name@example.com", "channel": "email" }
+  * مسار الهاتف:
+      POST auth/registration/identity
+      Body: { "method": "phone", "phone": "+967777000000" }
+      (channel اختياري؛ إن أُرسل يجب أن يكون قناة متاحة: whatsapp أو sms)
+  الاستجابة (HTTP 202) data:
+      {
+        "challenge_id": "<64 hex>",
+        "channel": "email" | "whatsapp" | "sms",
+        "destination": "+9677****000" (مقنّع للعرض),
+        "expires_at": "YYYY-MM-DD HH:MM:SS",
+        "resend_after_seconds": 60,
+        "available_channels": [ { "channel": "whatsapp", "label": "واتساب" }, ... ]
+      }
+  أخطاء متوقعة:
+      - DUPLICATE_ACCOUNT (409): البريد/الهاتف مسجّل مسبقًا → وجّه المستخدم لتسجيل الدخول.
+      - OTP_DISABLED (503): التحقق غير مفعّل → انتقل مباشرةً للمرحلة C (النموذج الكامل).
+      - OTP_CHANNEL_UNAVAILABLE (422), VALIDATION_ERROR (422).
+
+  شاشة OTP (المرحلة B2):
+      - حقل رمز: أرقام فقط، الطول = code_length (افتراضيًا 6).
+      - عدّاد انتهاء الصلاحية بناءً على expires_at.
+      - إعادة الإرسال معطّلة حتى resend_after_seconds.
+      - زر «تعديل البيانات» للعودة لمرحلة إدخال البريد/الهاتف.
+      - التحقق:
+          POST auth/otp/verify
+          Body: { "challenge_id": "...", "code": "123456" }
+        الاستجابة data عند النجاح لغرض registration_identity:
+          { "identity_verified": true, "channel": "...", "destination": "<مقنّع>", "purpose": "registration_identity" }
+        ملاحظة مهمة: النجاح هنا يثبّت التحقق في جلسة السيرفر (صالح 1800 ثانية) — لا يُنشَأ الحساب بعد.
+      - إعادة الإرسال:
+          POST auth/otp/resend  Body: { "challenge_id": "...", "channel": "..." }
+        الاستجابة data: { challenge_id, channel, expires_at, resend_after_seconds }
+
+المرحلة C — «أكمل بياناتك» (بعد نجاح التحقق فقط):
+  حقول النموذج:
+    - الاسم الكامل (إجباري).
+    - الحقل المكمّل:
+        * إذا كان المسار بريدًا → «رقم الهاتف» إجباري (مع منتقي رمز الدولة).
+        * إذا كان المسار هاتفًا  → **لا تعرض حقل البريد الإلكتروني إطلاقًا** (حتى ولا كحقل اختياري).
+    - كلمة المرور + تأكيدها (بحسب password_min_length).
+  الإرسال:
+      POST auth/registration/complete
+      Body (مسار البريد):
+        {
+          "full_name": "...",
+          "email": "<نفس البريد الموثّق>",
+          "phone": "+967777000000",
+          "password": "...",
+          "country_id": 123,     // اختياري؛ السيرفر يستخدم افتراضيًا إن غاب
+          "city_id": 456         // optional
+        }
+      Body (مسار الهاتف):
+        {
+          "full_name": "...",
+          "email": "",           // اتركه فارغًا إن لم يُدخِل المستخدم بريدًا
+          "phone": "<نفس الهاتف الموثّق>",
+          "password": "...",
+          "country_id": 123,
+          "city_id": 456
+        }
+  الاستجابة (HTTP 201) data: { "user": { ... }, "csrf_token": "..." }
+  أخطاء متوقعة:
+      - REGISTRATION_VERIFICATION_REQUIRED (422): انتهت صلاحية التحقق → أعد من المرحلة B.
+      - REGISTRATION_VERIFICATION_MISMATCH (422): البريد/الهاتف المُرسل لا يطابق الموثّق → أعد التحقق.
+      - DUPLICATE_ACCOUNT (409), VALIDATION_ERROR (422).
+
+  ⚠️ قواعد إلزامية في مسار الهاتف:
+      - لا تعرض حقل البريد الإلكتروني إطلاقًا في شاشة «أكمل بياناتك» عند التسجيل بالهاتف.
+      - أرسل "email": "" (سلسلة فارغة) دائمًا في هذا المسار؛ السيرفر يخزّنه NULL.
+      - لا تُجرِ أي تحقق من صيغة بريد في هذا المسار لأنه لا يوجد حقل بريد أصلًا.
+
+------------------------------------------------------------------------
+[4] تدفق تسجيل الدخول (Login)
+------------------------------------------------------------------------
+1) الدخول بالبريد/اسم المستخدم/الهاتف + كلمة المرور:
+     POST auth/login
+     Body: { "identifier": "<بريد أو اسم مستخدم أو هاتف>", "password": "...", "otp_mode": true }
+   - أرسل otp_mode: true لتطبيق منطق OTP على الأجهزة الجديدة (كما في الموقع).
+   - الحالات:
+       * إذا احتاج تحققًا إضافيًا: HTTP 202 والاستجابة data تحتوي:
+           { "challenge_id": "...", "channel": "...", "destination": "...",
+             "expires_at": "...", "resend_after_seconds": 60, "available_channels": [...] }
+         → انتقل لشاشة OTP ثم POST auth/otp/verify (نفس الخطوات أعلاه، الغرض login).
+       * إذا لم يحتج: HTTP 200 data: { "user": { ... }, "csrf_token": "..." }.
+   - أخطاء: INVALID_CREDENTIALS (401/422)، RATE_LIMITED (429)، ACCOUNT_INACTIVE (403)،
+     OTP_LOGIN_PASSWORD_REQUIRED (401)، DEVICE_BLOCKED (403).
+
+2) الدخول عبر Google:
+     POST auth/google/login
+     Body: { "id_token": "<Google ID token>", "channel": "app" }
+   - إن أعاد otp_required=true (HTTP 202): أكمل برمز OTP عبر auth/otp/verify.
+   - وإلا: data.user جاهز.
+   - لا يُرسَل أي Client Secret من التطبيق إطلاقًا.
+
+3) تسجيل الخروج:
+     POST auth/logout
+
+ملاحظة مهمة: التطبيق حاليًا يستدعي auth/token في دالة login وهذا مسار مختلف عن الموقع.
+auth/token مجرد إصدار مفتاح API ويتطلب مستخدمًا مسجّلًا مسبقًا، ولا ينفّذ تدفق الدخول.
+يجب استبدال منطق login ليطابق أعلى (auth/login + تدفق OTP). حافظ على نقل الجلسة
+(Bearer/Cookie) كما هو موجود في ApiClient.
+
+------------------------------------------------------------------------
+[5] تعديلات مطلوبة في HayyaRepository (lib/data/repositories/hayya_repository.dart)
+------------------------------------------------------------------------
+أضف الدوال التالية (بنفس نمط دوال requestOtp/verifyOtp الموجودة):
+
+  // 1) جلب إعدادات الطرق
+  Future<ApiResult<LoginMethodsConfig>> getLoginMethods()            → GET  settings/login-methods
+  Future<ApiResult<RegistrationSettings>> getRegistrationSettings()  → GET  settings/registration
+
+  // 2) إثبات ملكية البريد/الهاتف
+  Future<ApiResult<OtpChallenge>> startRegistrationIdentity({
+      required String method,      // 'email' | 'phone'
+      String? email,
+      String? phone,               // E.164
+      String? channel,
+  }) → POST auth/registration/identity
+
+  // 3) إكمال التسجيل بعد التحقق  (في مسار الهاتف يُرسَل email = '' ولا حقل عرض)
+  Future<ApiResult<UserProfile>> completeRegistration({
+      required String fullName,
+      required String email,       // '' دائمًا في مسار الهاتف (لا حقل بريد)
+      required String phone,       // E.164
+      required String password,
+      String? countryId,
+      String? cityId,
+  }) → POST auth/registration/complete   (يعيد data.user و data.csrf_token)
+
+  // 4) عدّل login ليطابق: auth/login مع otp_mode
+  //    وأعد نوعًا يميّز بين: نجاح مباشر / يتطلب OTP.
+  //    استخدم OtpChallenge الموجود لتمثيل حالة OTP.
+
+  // 5) googleLogin موجودة مسبقًا (loginWithGoogle) وترد otp_required — أبقها،
+  //    واربط خيار «المتابعة عبر Google» في شاشة اختيار طريقة التسجيل بها.
+
+أنواع النماذج (config_models.dart): توسيع/إضافة:
+  class LoginMethodsConfig { bool emailEnabled, phoneEnabled, googleEnabled; String defaultMethod; }
+  class RegistrationSettings { bool emailVisible, emailRequired, phoneVisible, phoneRequired,
+                               bool fullNameRequired, bool usernameEnabled; int passwordMinLength; }
+  (GoogleAuthConfig و OtpChallenge موجودان — استخدمهما.)
+
+------------------------------------------------------------------------
+[6] تعديلات مطلوبة في واجهة التسجيل (lib/presentation/screens/auth_screens.dart)
+------------------------------------------------------------------------
+استبدل RegisterScreen الحالية (النموذج الواحد) بمعالج خطوات:
+
+  - حالة داخلية: currentStep (اختيار الطريقة / إدخال المعرّف / OTP / إكمال البيانات)
+    + method + verifiedIdentity + challengeId + channel.
+
+  - زر «رجوع» بين الخطوات، ونفس النصوص العربية المستخدمة في الموقع:
+      عنوان الخطوة 1: «أنشئ حسابك في دقائق»
+      خيارات: «المتابعة عبر Google» / «البريد الإلكتروني» / «رقم الهاتف»
+      عنوان الخطوة 2 (بريد): «أدخل بريدك الإلكتروني»  (وصف: «سنرسل رمز تحقق للتأكد من ملكية البريد، وبعد التحقق تُكمل بقية بياناتك.»)
+      عنوان الخطوة 2 (هاتف): «أدخل رقم هاتفك»         (وصف: «سنرسل رمز تحقق إلى رقمك للتأكد من ملكيته، وبعد التحقق تُكمل بقية بياناتك.»)
+      عنوان OTP: «أدخل رمز التحقق»
+      عنوان الخطوة 3: «أكمل بياناتك»  (ملاحظة: «تم التحقق من رقم: ...» أو «تم التحقق من البريد: ...»)
+      في مسار الهاتف: لا يوجد حقل بريد إلكتروني في الخطوة 3 إطلاقًا (الاسم + كلمة المرور + تأكيدها فقط).
+
+  - LoginScreen: احترم settings/login-methods:
+      * إظهار/إخفاء زر Google حسب الشروط أعلاه.
+      * ضبط تسمية حقل المعرّف حسب الطرق المفعّلة:
+          - بريد + هاتف: «البريد الإلكتروني أو اسم المستخدم أو رقم الجوال»
+          - هاتف فقط:    «رقم الجوال» (لوحة مفاتيح هاتف)
+          - بريد فقط:    «البريد الإلكتروني أو اسم المستخدم»
+      * عند عودة otp_required من auth/login → انتقل لشاشة OTP الموجودة.
+
+  - شاشة OTP: عبّئ الحقل بعدد الأرقام من code_length، وفعّل «إعادة الإرسال» بعد العدّاد.
+
+------------------------------------------------------------------------
+[7] أكواد الأخطاء المهمة والتعامل معها
+------------------------------------------------------------------------
+  DUPLICATE_ACCOUNT (409)                    → «البريد أو الهاتف مسجّل مسبقًا» مع دعوة لتسجيل الدخول.
+  OTP_DISABLED (503)                         → تجاهل OTP وانتقل مباشرةً لإكمال البيانات.
+  OTP_CHANNEL_UNAVAILABLE (422)              → اطلب من المستخدم اختيار قناة أخرى متاحة.
+  OTP_INVALID / OTP_NOT_ACTIVE (422)         → رمز خاطئ أو مستخدم/منتهي.
+  OTP_EXPIRED (422)                          → اطلب رمزًا جديدًا.
+  OTP_LOCKED (429)                           → تجاوز عدد المحاولات.
+  OTP_RESEND_WAIT (429, details.retry_after) → انتظر المدة قبل إعادة الإرسال.
+  OTP_RATE_LIMITED (429)                     → تجاوز الحد.
+  REGISTRATION_VERIFICATION_REQUIRED (422)   → أعد من مرحلة التحقق.
+  REGISTRATION_VERIFICATION_MISMATCH (422)   → البريد/الهاتف لا يطابق الموثّق.
+  VALIDATION_ERROR (422)                     → اعرض details/الرسالة.
+  INVALID_CREDENTIALS (401/422)              → بيانات دخول غير صحيحة.
+
+------------------------------------------------------------------------
+[8] طرق الربط عبر الـ API (ربط وسائل الدخول بحساب المستخدم)
+------------------------------------------------------------------------
+ملاحظة عامة: كل مسارات الربط أدناه تتطلب مستخدمًا مسجّل الدخول (جلسة صالحة)
++ رأس CSRF (X-CSRF-Token). ApiClient الحالي يوفّر ذلك تلقائيًا.
+
+A) ربط / فصل حساب Google بالحساب الحالي (للمستخدم المسجّل مسبقًا):
+   1) حالة الربط:
+      GET auth/google/status
+      الاستجابة data:
+        {
+          "linked": true|false,
+          "settings": { ...نفس auth/google/settings... },
+          "identity": { "email": "...", "display_name": "...",
+                        "linked_via": "manual"|"login", "last_login_at": "..." } | null
+        }
+   2) الربط (إرسال id_token من Google Identity):
+      POST auth/google/link   Body: { "id_token": "<Google ID token>" }
+      الاستجابة data: { "linked": true }
+      أخطاء:
+        GOOGLE_TOKEN_MISSING (422)      → لم يُرسَل id_token.
+        GOOGLE_TOKEN_INVALID (401)      → تعذّر التحقق من الرمز.
+        GOOGLE_ALREADY_LINKED (409)     → حساب Google مرتبط بمستخدم آخر.
+        GOOGLE_ALREADY_LINKED_SELF (409)→ حسابك مرتبط مسبقًا؛ افصل الربط أولًا.
+   3) فصل الربط:
+      DELETE auth/google/link   (بلا Body)
+      الاستجابة data: { "linked": false }
+      أخطاء:
+        GOOGLE_NOT_LINKED (404)         → لا يوجد ربط Google بهذا الحساب.
+        GOOGLE_UNLINK_BLOCKED (409)     → لا يمكن الفصل لأن الحساب بلا كلمة مرور (عيّن كلمة مرور أولًا).
+
+B) ربط/تغيير البريد الإلكتروني أو رقم الهاتف بالحساب (عبر تحقق OTP):
+   1) طلب التحقق من القيمة الجديدة:
+      POST auth/me/verification/request
+      Body: { "field": "email", "value": "new@example.com" }
+        أو: { "field": "phone", "value": "+967777000000" }
+      الاستجابة (HTTP 202) data (نفس شكل تحدي OTP):
+        { "challenge_id", "channel", "destination", "expires_at",
+          "resend_after_seconds", "available_channels": [ ... ] }
+      - الغرض الداخلي: email_change (قناة email) أو phone_change (قناة whatsapp/sms).
+      أخطاء:
+        DUPLICATE_EMAIL (409) / DUPLICATE_PHONE (409) → القيمة مرتبطة بحساب آخر.
+        OTP_EMAIL_NOT_CONFIGURED (503)                → إرسال رمز البريد غير مفعّل.
+        OTP_PHONE_CHANNEL_UNAVAILABLE (503)           → واتساب/SMS غير مفعّلة.
+        ACCOUNT_INACTIVE (403), VALIDATION_ERROR (422).
+   2) تأكيد الرمز (هو الذي يثبّت القيمة فعليًا في الحساب):
+      POST auth/otp/verify   Body: { "challenge_id": "...", "code": "123456" }
+      الاستجابة data:
+        { "purpose": "email_change" | "phone_change", "verified": true, "field": "email" | "phone" }
+      ملاحظة: تغيير كلمة المرور/الجلسات لا يحدث هنا؛ التحقق يحدّث البريد/الهاتف و*_verified_at فقط.
+      أخطاء: VERIFICATION_STALE (409) → أعد الحفظ واطلب رمزًا جديدًا.
+
+C) تحديث بيانات الملف الشخصي (اسم/جنس/… بدون تغيير وسائل الدخول):
+     PUT auth/me   Body: { "full_name": "...", ... }
+     الاستجابة data: { "user": { ... }, "csrf_token": "..." }
+
+D) مسار استعادة كلمة المرور (مرتبط بوسائل الدخول):
+     POST auth/otp/password-reset/request  Body: { "identifier": "<بريد أو هاتف>" }
+       → 202 بنفس شكل تحدي OTP (الغرض password_reset).
+     POST auth/password/reset              Body: { "challenge_id": "...", "password": "<جديدة>" }
+       → data: { "reset": true }
+     أخطاء: ACCOUNT_NOT_FOUND (404), PHONE_INVALID (422), PASSWORD_RESET_INVALID (422).
+
+E) شرط أمني مشترك في الفصل: لا تسمح بفصل وسيلة الدخول الوحيدة المتاحة
+   (مثال: فصل Google عن حساب بلا كلمة مرور) لتفادي فقدان الوصول للـ API.
+
+------------------------------------------------------------------------
+[9] قائمة تحقق نهائية قبل تسليم التعديل
+------------------------------------------------------------------------
+[ ] شاشة التسجيل أصبحت متدرّجة: طريقة ← معرّف ← OTP ← إكمال البيانات.
+[ ] لا يظهر حقل البريد الإلكتروني إطلاقًا في مسار التسجيل بالهاتف، ويُرسَل email = "".
+[ ] تُرسَل نفس المعرّف الموثّق في auth/registration/complete (match تام) وإلا يفشل التحقق.
+[ ] يُستخدم auth/registration/identity + auth/otp/verify + auth/registration/complete (لا مسارات بديلة).
+[ ] Login يستخدم auth/login مع otp_mode ويدعم التدفّق المباشر وتدفّق OTP.
+[ ] Google: الزر يظهر وفق الإعدادات، ويُستخدم auth/google/login مع id_token، ودعم otp_required.
+[ ] احترام settings/login-methods و settings/registration في كل الشاشات.
+[ ] عرض قنوات الإرسال المتاحة (whatsapp/sms/email) عند تفعّل أكثر من قناة.
+[ ] دعم الربط عبر API: حالة/ربط/فصل Google (auth/google/status + auth/google/link POST/DELETE)،
+    وتغيير البريد/الهاتف (auth/me/verification/request ثم auth/otp/verify)، وتحديث الملف (auth/me PUT).
+========================================================================

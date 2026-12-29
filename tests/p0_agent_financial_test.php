@@ -221,9 +221,11 @@ final class P0TestRunner
                 "INSERT INTO currencies (code, name_ar, symbol_ar) VALUES ('TST', 'عملة اختبار', 'T')"
             );
         }
+        // exchange_rate_used صريح لتجاوز مشغّل التحقق من سعر الصرف (FIN-FX-01): هذا الاختبار يخصّ
+        // توزيع التذاكر وعكس المحفظة لا أسعار الصرف، والعملة الاختبارية ليست عملة أساس ولها سعر افتراضي 1.
         $bookingId = $this->insertReturningId($pdo, sprintf(
-            "INSERT INTO bookings (booking_number, company_id, trip_id, created_by_user_id, currency_id, subtotal_amount, total_amount, held_until)
-             VALUES (%s, 1, 1, 1, %d, %s, %s, NOW())",
+            "INSERT INTO bookings (booking_number, company_id, trip_id, created_by_user_id, currency_id, subtotal_amount, total_amount, exchange_rate_used, held_until)
+             VALUES (%s, 1, 1, 1, %d, %s, %s, 1.00000000, NOW())",
             $pdo->quote('TEST-' . bin2hex(random_bytes(4))),
             $currencyId,
             $total,

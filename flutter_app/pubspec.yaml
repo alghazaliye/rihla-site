@@ -24,6 +24,9 @@ dependencies:
   qr_flutter: ^4.1.0
   intl: any
   uuid: ^4.5.1
+  # تسجيل الدخول باستخدام Google: يُستخدم لطلب رمز التعريف (id_token) فقط،
+  # ويُتحقَّق منه على الخادم؛ لا يُخزَّن أي Client Secret داخل التطبيق.
+  google_sign_in: ^6.2.2
 
 dev_dependencies:
   flutter_test:
