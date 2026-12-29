@@ -310,60 +310,116 @@ final class OtpService
      */
     public function startRegistrationIdentity(array $input): array
     {
-        $method = strtolower(trim((string) ($input['method'] ?? $input['channel'] ?? '')));
+        $rawMethod = strtolower(trim((string) ($input['method'] ?? $input['channel'] ?? '')));
         $email = filter_var(trim((string) ($input['email'] ?? '')), FILTER_VALIDATE_EMAIL);
         $phone = $this->normalizePhone((string) ($input['phone'] ?? ''));
+        $isEmailMethod = $rawMethod === 'email' || ($rawMethod === '' && $email !== false);
+        $resolvedMethod = $isEmailMethod ? 'email' : 'phone';
+
+        $loginSettings = new LoginSettingsService($this->database);
+        if (!$loginSettings->isRegistrationMethodEnabled($resolvedMethod)) {
+            $label = $resolvedMethod === 'email' ? 'البريد الإلكتروني' : 'رقم الهاتف';
+            Response::error("التسجيل باستخدام {$label} متوقف حاليًا من إعدادات المنصة.", 'METHOD_REGISTRATION_DISABLED', 403);
+        }
+
         $pdo = $this->database->pdo();
-        if ($method === 'email' || ($method === '' && $email !== false)) {
+        if ($isEmailMethod) {
             if ($email === false) Response::error('أدخل بريدًا إلكترونيًا صالحًا.', 'VALIDATION_ERROR', 422);
-            $existing = $pdo->prepare('SELECT id FROM users WHERE email = :email OR email = :email2 LIMIT 1');
-            $existing->execute(['email' => $email, 'email2' => mb_strtolower((string) $email)]);
-            if ($existing->fetch()) Response::error('البريد الإلكتروني مسجل مسبقًا. سجّل الدخول أو استخدم بريدًا آخر.', 'DUPLICATE_ACCOUNT', 409);
+            $existing = $pdo->prepare('SELECT id FROM users WHERE LOWER(email) = :email LIMIT 1');
+            $existing->execute(['email' => mb_strtolower((string) $email)]);
+            if ($existing->fetch()) Response::error('البريد الإلكتروني مسجل مسبقًا. سجّل الدخول أو استخدم بريدًا آخر.', 'DUPLICATE_EMAIL', 409);
+            if ((int) ($this->loadSettings()['enabled'] ?? 0) !== 1 || !$loginSettings->isRegistrationOtpEnabled('email')) {
+                // حفظ جلسة تحقّق محدودة لتمكين الخطوة النهائية مع الالتزام بعدم تكرار البريد.
+                $_SESSION['registration_verified'] = [
+                    'channel' => 'email',
+                    'destination' => mb_strtolower((string) $email),
+                    'otp_skipped' => 1,
+                    'verified_at' => time(),
+                ];
+                Response::error('التحقق برمز OTP للبريد غير مفعّل حاليًا.', 'OTP_DISABLED', 422);
+            }
             $channel = $this->selectRequestedChannel($input['channel'] ?? 'email', (string) $email, null);
             $destination = (string) $email;
         } else {
             if ($phone === null) Response::error('أدخل رقم هاتف صالحًا.', 'VALIDATION_ERROR', 422);
-            $sql = 'SELECT id FROM users WHERE phone = :phone OR phone = :raw';
-            $params = ['phone' => $phone, 'raw' => (string) ($input['phone'] ?? '')];
+            $sql = 'SELECT id FROM users WHERE phone = :phone';
+            $params = ['phone' => $phone];
+            $rawPhoneInput = trim((string) ($input['phone'] ?? ''));
+            if ($rawPhoneInput !== '') {
+                $sql .= ' OR phone = :raw';
+                $params['raw'] = $rawPhoneInput;
+            }
             if ($this->phoneE164Supported()) {
                 $sql .= ' OR phone_e164 = :e164';
                 $params['e164'] = $phone;
             }
             $existing = $pdo->prepare($sql . ' LIMIT 1');
             $existing->execute($params);
-            if ($existing->fetch()) Response::error('رقم الهاتف مسجل مسبقًا. سجّل الدخول أو استخدم رقمًا آخر.', 'DUPLICATE_ACCOUNT', 409);
+            if ($existing->fetch()) Response::error('رقم الهاتف مسجل مسبقًا. سجّل الدخول أو استخدم رقمًا آخر.', 'DUPLICATE_PHONE', 409);
+            if ((int) ($this->loadSettings()['enabled'] ?? 0) !== 1 || !$loginSettings->isRegistrationOtpEnabled('phone')) {
+                $_SESSION['registration_verified'] = [
+                    'channel' => 'phone',
+                    'destination' => $phone,
+                    'otp_skipped' => 1,
+                    'verified_at' => time(),
+                ];
+                Response::error('التحقق برمز OTP لرقم الهاتف غير مفعّل حاليًا.', 'OTP_DISABLED', 422);
+            }
             $channel = $this->selectRequestedChannel($input['channel'] ?? null, '', $phone);
             $destination = $phone;
         }
         return $this->createChallenge('registration_identity', $channel, $destination, [
-            'email' => $email !== false ? (string) $email : null,
-            'phone' => $phone,
+            'email' => $isEmailMethod ? (string) $email : null,
+            'phone' => !$isEmailMethod ? $phone : null,
         ]);
     }
 
     /**
-     * التحقق من أن الجلسة تحمل معرّف تسجيل موثّقًا مطابقًا للبيانات المُرسلة، ثم يستهلكه.
+     * التحقق من أن الجلسة تحمل معرّف تسجيل موثّقًا (email|phone|google) مطابقًا للبيانات المُرسلة، ثم يستهلكه (Single-Use).
      * يُستخدم قبل إنشاء الحساب في تدفق «التحقق أولًا».
      *
      * @param array<string,mixed> $input
-     * @return array{channel:string,destination:string}
+     * @return array<string,mixed>
      */
-    public function consumeRegistrationVerification(array $input): array
+    public function consumeRegistrationVerification(array $input, bool $clearAfterRead = true): array
     {
         $verified = $_SESSION['registration_verified'] ?? null;
         if (!is_array($verified) || (int) ($verified['verified_at'] ?? 0) < time() - 1800) {
-            Response::error('انتهت صلاحية التحقق. أعد إرسال رمز التحقق.', 'REGISTRATION_VERIFICATION_REQUIRED', 422);
+            Response::error('انتهت صلاحية جلسة التحقق. أعد التحقق من الهوية للمتابعة.', 'REGISTRATION_VERIFICATION_REQUIRED', 422);
         }
-        $channel = (string) ($verified['channel'] ?? '');
+        $channel = strtolower(trim((string) ($verified['channel'] ?? '')));
         $destination = (string) ($verified['destination'] ?? '');
         $inputEmail = filter_var(trim((string) ($input['email'] ?? '')), FILTER_VALIDATE_EMAIL);
         $inputPhone = $this->normalizePhone((string) ($input['phone'] ?? ''));
-        $matches = $channel === 'email'
-            ? ($inputEmail !== false && mb_strtolower((string) $inputEmail) === mb_strtolower($destination))
-            : ($inputPhone !== null && $inputPhone === $destination);
-        if (!$matches) Response::error('لا تتطابق بيانات التحقق مع البيانات المُدخلة. أعد التحقق من جديد.', 'REGISTRATION_VERIFICATION_MISMATCH', 422);
+
+        if ($channel === 'google') {
+            $sub = trim((string) ($verified['provider_sub'] ?? ''));
+            if ($sub === '') {
+                Response::error('جلسة التحقق عبر Google غير مكتملة. أعد المحاولة.', 'REGISTRATION_VERIFICATION_REQUIRED', 422);
+            }
+            if ($destination !== '' && $inputEmail !== false && mb_strtolower((string) $inputEmail) !== mb_strtolower($destination)) {
+                Response::error('لا يمكن تعديل البريد الإلكتروني الموثّق من Google.', 'REGISTRATION_VERIFICATION_MISMATCH', 422);
+            }
+        } elseif ($channel === 'email') {
+            if ($inputEmail === false || mb_strtolower((string) $inputEmail) !== mb_strtolower($destination)) {
+                Response::error('لا تتطابق بيانات التحقق مع البريد المُدخل. أعد التحقق من جديد.', 'REGISTRATION_VERIFICATION_MISMATCH', 422);
+            }
+        } else {
+            if ($inputPhone === null || $inputPhone !== $destination) {
+                Response::error('لا تتطابق بيانات التحقق مع رقم الهاتف المُدخل. أعد التحقق من جديد.', 'REGISTRATION_VERIFICATION_MISMATCH', 422);
+            }
+        }
+
+        if ($clearAfterRead) {
+            unset($_SESSION['registration_verified']);
+        }
+        return $verified;
+    }
+
+    /** مسح جلسة التحقق المؤقتة بعد إنشاء الحساب بنجاح (ضمان الاستخدام لمرة واحدة). */
+    public function clearRegistrationVerification(): void
+    {
         unset($_SESSION['registration_verified']);
-        return ['channel' => $channel, 'destination' => $destination];
     }
 
     /** @param array<string,mixed> $input @return array<string,mixed> */

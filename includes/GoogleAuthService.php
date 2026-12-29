@@ -223,6 +223,154 @@ final class GoogleAuthService
         return $result;
     }
 
+    /**
+     * التحقق من حساب Google ضمن تدفق «إنشاء حساب جديد» الموحّد:
+     * - الحالة 1 (جديد تمامًا): لا ينشئ حسابًا بصمت؛ يُصدر جلسة تحقق مؤقتة صالحة مرة واحدة ويطلب استكمال البيانات.
+     * - الحالة 2 (مرتبط مسبقًا بنفس sub): يُعيد mode='login' لتسجيل الدخول وفق السياسات الحالية.
+     * - الحالة 3 (البريد مستخدم لحساب آخر): يرفض الربط التلقائي بالبريد وحده ويُرجع 409 GOOGLE_EMAIL_EXISTS_SIGN_IN_TO_LINK.
+     *
+     * @return array<string,mixed>
+     */
+    public function verifyForRegistration(array $input): array
+    {
+        $settings = $this->row();
+        if ((int) ($settings['enabled'] ?? 0) !== 1) {
+            Response::error('التسجيل باستخدام Google غير مفعّل حاليًا.', 'GOOGLE_DISABLED', 503);
+        }
+        $loginSettings = new LoginSettingsService($this->database);
+        if (!$loginSettings->isRegistrationMethodEnabled('google') || (int) ($settings['registration_enabled'] ?? 0) !== 1) {
+            Response::error('إنشاء حساب جديد عبر Google متوقف حاليًا من إعدادات المنصة.', 'GOOGLE_REGISTRATION_DISABLED', 403);
+        }
+        $idToken = trim((string) ($input['id_token'] ?? ''));
+        if ($idToken === '') {
+            Response::error('لم يصل رمز التحقق من Google (id_token).', 'GOOGLE_TOKEN_MISSING', 422);
+        }
+        $audiences = array_values(array_filter([
+            trim((string) ($settings['web_client_id'] ?? '')),
+            trim((string) ($settings['android_client_id'] ?? '')),
+            trim((string) ($settings['ios_client_id'] ?? '')),
+        ], static fn(string $value): bool => $value !== ''));
+
+        try {
+            $claims = $this->verifier->verify($idToken, $audiences, (int) ($settings['require_email_verified'] ?? 1) === 1);
+        } catch (\RuntimeException $exception) {
+            $this->logEvent(null, null, null, 'register', 'failed', $exception->getMessage());
+            Response::error('تعذّر التحقق من حساب Google: ' . $exception->getMessage(), 'GOOGLE_TOKEN_INVALID', 401);
+        }
+
+        $hostedDomain = trim((string) ($settings['hosted_domain'] ?? ''));
+        if ($hostedDomain !== '') {
+            $claimDomain = strtolower(trim((string) ($claims['hd'] ?? '')));
+            $emailDomain = strtolower((string) substr(strrchr('@' . (string) ($claims['email'] ?? ''), '@') ?: '', 1));
+            if ($claimDomain !== $hostedDomain && $emailDomain !== $hostedDomain) {
+                Response::error('يُسمح فقط بحسابات Google التابعة للنطاق المحدد.', 'GOOGLE_DOMAIN_RESTRICTED', 403);
+            }
+        }
+
+        $sub = trim((string) ($claims['sub'] ?? ''));
+        $email = strtolower(trim((string) ($claims['email'] ?? '')));
+        $emailVerified = $this->claimVerified($claims['email_verified'] ?? false);
+        if ($sub === '') {
+            Response::error('تعذّر استخراج معرّف Google الثابت (sub).', 'GOOGLE_TOKEN_INVALID', 401);
+        }
+
+        $pdo = $this->database->pdo();
+        // الحالة 2: حساب Google مرتبط مسبقًا بنفس المعرّف الثابت sub -> دخول مباشر حسب السياسة.
+        $identity = $this->identityBySub($sub);
+        if (is_array($identity)) {
+            $userId = (int) $identity['user_id'];
+            $statusStmt = $pdo->prepare('SELECT status FROM users WHERE id = :id LIMIT 1');
+            $statusStmt->execute(['id' => $userId]);
+            $status = (string) $statusStmt->fetchColumn();
+            if ($status !== 'active') {
+                $this->logEvent($userId, $sub, $email ?: null, 'login', 'failed', 'account_inactive');
+                Response::error('حسابك غير نشط حاليًا. تواصل مع الإدارة.', 'ACCOUNT_INACTIVE', 403);
+            }
+            $pdo->prepare('UPDATE user_identities SET email = :email, display_name = :name, picture_url = :picture, last_login_at = NOW() WHERE id = :id')
+                ->execute([
+                    'email' => $this->nullableText($email, 190),
+                    'name' => $this->nullableText($claims['name'] ?? null, 190),
+                    'picture' => $this->nullableText($claims['picture'] ?? null, 500),
+                    'id' => (int) $identity['id'],
+                ]);
+            $this->logEvent($userId, $sub, $email ?: null, 'login', 'success', 'register_screen_existing_sub');
+            return [
+                'mode' => 'login',
+                'user_id' => $userId,
+                'created' => false,
+                'email' => $email !== '' ? $email : null,
+                'claims' => $claims,
+            ];
+        }
+
+        // الحالة 3: البريد مستخدم لحساب موجود -> ممنوع الربط التلقائي بالبريد وحده في مسار التسجيل.
+        if ($email !== '') {
+            $lookup = $pdo->prepare('SELECT id FROM users WHERE LOWER(email) = :email LIMIT 1');
+            $lookup->execute(['email' => $email]);
+            if ($lookup->fetchColumn()) {
+                $this->logEvent(null, $sub, $email, 'register', 'conflict', 'email_exists_manual_link_required');
+                Response::error(
+                    'هذا البريد الإلكتروني مرتبط بحساب موجود بالفعل. يرجى تسجيل الدخول بحسابك أولًا ثم ربط Google من إعدادات الأمان.',
+                    'GOOGLE_EMAIL_EXISTS_SIGN_IN_TO_LINK',
+                    409
+                );
+            }
+        }
+
+        // الحالة 1: حساب جديد -> إصدار جلسة تحقق مؤقتة صالحة للاستخدام لمرة واحدة فقط (30 دقيقة).
+        $fullName = trim((string) ($claims['name'] ?? ''));
+        $picture = $this->nullableText($claims['picture'] ?? null, 500);
+        $locale = $this->nullableText($claims['locale'] ?? null, 20);
+        $nonce = bin2hex(random_bytes(24));
+        $_SESSION['registration_verified'] = [
+            'channel' => 'google',
+            'destination' => $email,
+            'provider_sub' => $sub,
+            'email_verified' => $emailVerified ? 1 : 0,
+            'full_name' => mb_substr($fullName, 0, 180),
+            'picture' => $picture,
+            'locale' => $locale,
+            'nonce' => $nonce,
+            'verified_at' => time(),
+        ];
+        $this->logEvent(null, $sub, $email ?: null, 'register', 'pending_profile', 'awaiting_completion');
+        return [
+            'mode' => 'complete_registration',
+            'email' => $email !== '' ? $email : null,
+            'email_verified' => $emailVerified,
+            'full_name' => mb_substr($fullName, 0, 180),
+            'picture' => $picture,
+            'expires_in' => 1800,
+        ];
+    }
+
+    /**
+     * ربط هوية Google بالحساب الجديد فور إنشائه من شاشة «أكمل بيانات حسابك».
+     *
+     * @param array<string,mixed> $verifiedSession
+     */
+    public function completeRegistrationLink(int $userId, array $verifiedSession): void
+    {
+        $sub = trim((string) ($verifiedSession['provider_sub'] ?? ''));
+        if ($userId < 1 || $sub === '') {
+            Response::error('بيانات ربط Google غير صالحة.', 'REGISTRATION_VERIFICATION_REQUIRED', 422);
+        }
+        $existing = $this->identityBySub($sub);
+        if (is_array($existing) && (int) $existing['user_id'] !== $userId) {
+            Response::error('حساب Google هذا مرتبط بمستخدم آخر بالفعل.', 'GOOGLE_ALREADY_LINKED', 409);
+        }
+        $claims = [
+            'email' => (string) ($verifiedSession['destination'] ?? ''),
+            'email_verified' => !empty($verifiedSession['email_verified']),
+            'name' => (string) ($verifiedSession['full_name'] ?? ''),
+            'picture' => (string) ($verifiedSession['picture'] ?? ''),
+            'locale' => (string) ($verifiedSession['locale'] ?? ''),
+        ];
+        $this->linkIdentity($userId, $sub, $claims, 'google_signup');
+        (new AuditLogger($this->database))->log($userId, null, 'customer_registered_google', 'user', $userId, null, ['provider' => self::PROVIDER]);
+        $this->logEvent($userId, $sub, $claims['email'] !== '' ? $claims['email'] : null, 'register', 'success', 'completed_profile');
+    }
+
     /** ربط حساب Google بالحساب الحالي (يتطلب جلسة مصادقة). */
     public function linkCurrentUser(array $actor, array $input): array
     {

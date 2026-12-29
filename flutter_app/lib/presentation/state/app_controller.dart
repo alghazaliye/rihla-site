@@ -200,9 +200,6 @@ class AppController extends ChangeNotifier {
     // Wave 2.5: published Visual Builder layouts & remote media (via sync bundle + since_revision)
     await loadLayouts();
 
-    // Wave 2.5: published Visual Builder layouts (via existing sync bundle + since_revision)
-    await loadLayouts();
-
     // Wave 3: session restoration + flush queued error reports
     // تُقبل جلسة الخادم سواء كانت برمز وصول (Bearer) أو بكوكي جلسة PHP؛ فالدخول
     // باستخدام Google (وبقية التدفقات) يُنشئ جلسة خادم وكوكي، وبدون هذا الفحص

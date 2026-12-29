@@ -316,16 +316,52 @@ if ($route === 'auth/registration/identity' && $method === 'POST') {
 if ($route === 'auth/registration/complete' && $method === 'POST') {
     Security::assertCsrf();
     $input = Security::jsonInput();
+    $requestedMethod = strtolower(trim((string) ($input['method'] ?? '')));
     $otpEnabled = (int) ($otp->publicSettings()['enabled'] ?? 0) === 1;
+    $sessionHasVerified = is_array($_SESSION['registration_verified'] ?? null);
+    $verified = [];
     $verifiedChannel = '';
-    if ($otpEnabled) {
-        $verifiedChannel = (string) ($otp->consumeRegistrationVerification($input)['channel'] ?? '');
+
+    if ($requestedMethod === 'google' || ($sessionHasVerified && (string) ($_SESSION['registration_verified']['channel'] ?? '') === 'google')) {
+        $verified = $otp->consumeRegistrationVerification($input, false);
+        $verifiedChannel = 'google';
+        if (!$loginSettings->isRegistrationMethodEnabled('google')) {
+            Response::error('إنشاء حساب جديد عبر Google متوقف حاليًا من إعدادات المنصة.', 'GOOGLE_REGISTRATION_DISABLED', 403);
+        }
+        $input['email'] = (string) ($verified['destination'] ?? '');
+    } else {
+        $resolvedMethod = $requestedMethod === 'phone' ? 'phone' : ($requestedMethod === 'email' ? 'email' : (trim((string) ($input['email'] ?? '')) === '' ? 'phone' : 'email'));
+        if (!$loginSettings->isRegistrationMethodEnabled($resolvedMethod)) {
+            $label = $resolvedMethod === 'email' ? 'البريد الإلكتروني' : 'رقم الهاتف';
+            Response::error("التسجيل باستخدام {$label} متوقف حاليًا من إعدادات المنصة.", 'METHOD_REGISTRATION_DISABLED', 403);
+        }
+        $methodOtpRequired = $otpEnabled && $loginSettings->isRegistrationOtpEnabled($resolvedMethod);
+        if ($methodOtpRequired || $sessionHasVerified) {
+            $verified = $otp->consumeRegistrationVerification($input, false);
+            $verifiedChannel = (string) ($verified['channel'] ?? '');
+            if ($verifiedChannel === 'email') {
+                $input['email'] = (string) ($verified['destination'] ?? $input['email'] ?? '');
+            } elseif (in_array($verifiedChannel, ['phone', 'whatsapp', 'sms'], true)) {
+                $input['phone'] = (string) ($verified['destination'] ?? $input['phone'] ?? '');
+                $input['email'] = '';
+            }
+        }
     }
+
     $user = $auth->registerCustomer($input);
-    if ($verifiedChannel !== '') {
+    $otp->clearRegistrationVerification();
+
+    if ($verifiedChannel === 'google') {
+        $googleAuth->completeRegistrationLink((int) $user['id'], $verified);
+        if (!empty($verified['email_verified'])) {
+            $auth->markChannelVerified((int) $user['id'], 'google');
+        }
+        $user = $auth->currentUser() ?? $user;
+    } elseif ($verifiedChannel !== '' && empty($verified['otp_skipped'])) {
         $auth->markChannelVerified((int) $user['id'], $verifiedChannel);
         $user = $auth->currentUser() ?? $user;
     }
+
     $csrfToken = Security::csrfToken();
     session_write_close();
     Response::success('تم إنشاء حساب العميل وتسجيل الدخول بنجاح.', ['user' => $user, 'csrf_token' => $csrfToken], 201);
@@ -352,6 +388,27 @@ if ($route === 'auth/login' && $method === 'POST') {
 // ===================== تسجيل الدخول باستخدام Google (OAuth 2.0 / OIDC) =====================
 if ($route === 'auth/google/settings' && $method === 'GET') {
     Response::success('تم جلب إعدادات تسجيل الدخول باستخدام Google.', ['settings' => $googleAuth->publicSettings()]);
+}
+
+if ($route === 'auth/google/register' && $method === 'POST') {
+    Security::assertCsrf();
+    $input = Security::jsonInput();
+    $result = $googleAuth->verifyForRegistration($input);
+    if (($result['mode'] ?? '') === 'login') {
+        $userId = (int) $result['user_id'];
+        $otpEnabled = (int) ($otp->publicSettings()['enabled'] ?? 0) === 1;
+        if ($otpEnabled && $googleAuth->otpForNewDevice() && !$auth->isCurrentDeviceTrusted($userId)) {
+            $challenge = $otp->startLoginChallengeForUser($userId, $input['channel'] ?? null);
+            Response::success('تم التحقق من حساب Google. أكمل التحقق برمز إضافي لهذا الجهاز الجديد.', ['mode' => 'otp_required', 'otp_required' => true, 'created' => false, ...$challenge], 202);
+        }
+        $user = $auth->loginVerifiedUser($userId, 'user_logged_in_google');
+        $csrfToken = Security::csrfToken();
+        session_write_close();
+        Response::success('تم تسجيل الدخول بحساب Google المرتبط مسبقًا.', ['mode' => 'login', 'user' => $user, 'created' => false, 'csrf_token' => $csrfToken]);
+    }
+    $csrfToken = Security::csrfToken();
+    session_write_close();
+    Response::success('تم التحقق من حساب Google. أكمل بيانات حسابك للمتابعة.', [...$result, 'csrf_token' => $csrfToken], 200);
 }
 
 if ($route === 'auth/google/login' && $method === 'POST') {
@@ -2631,7 +2688,9 @@ if (preg_match('#^notifications/(\d+)/read$#', $route, $matches) === 1 && $metho
 // ===================== إعدادات عامة يستهلكها الموقع وتطبيق Android (المرحلة 5) =====================
 
 if ($route === 'settings/registration' && $method === 'GET') {
-    Response::success('تم جلب إعدادات التسجيل.', ['settings' => $registrationSettings->publicSettings()]);
+    $regSettingsPayload = $registrationSettings->publicSettings();
+    $regSettingsPayload['password_policy'] = PasswordPolicy::settings($database);
+    Response::success('تم جلب إعدادات التسجيل.', ['settings' => $regSettingsPayload]);
 }
 
 if ($route === 'settings/login-methods' && $method === 'GET') {

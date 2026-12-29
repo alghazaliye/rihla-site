@@ -776,6 +776,21 @@
 
 ---
 
+## المرحلة 29 — فصل إعدادات طرق التسجيل عن طرق الدخول + تحكم OTP لكل طريقة
+**الملف:** `20261229_29_registration_method_controls.sql` — **الحالة:** ⏳ جاهز للتطبيق (لم يُنفَّذ فعليًا هنا لعدم توفّر `mysql`/`mariadb` في بيئة التحرير).
+**الرجوع:** `20261229_29_registration_method_controls_rollback.sql` (حذف الأعمدة الخمسة المضافة فقط).
+
+### تعديلات المخطط (إضافات فقط على `login_settings` صف واحد `id=1`)
+| العمود | التعريف | الغرض |
+| --- | --- | --- |
+| `email_register_enabled` | `TINYINT(1) NOT NULL DEFAULT 1` | تفعيل/تعطيل التسجيل بالبريد الإلكتروني بشكل مستقل عن الدخول |
+| `phone_register_enabled` | `TINYINT(1) NOT NULL DEFAULT 1` | تفعيل/تعطيل التسجيل برقم الهاتف بشكل مستقل عن الدخول |
+| `google_register_enabled` | `TINYINT(1) NOT NULL DEFAULT 0` | تفعيل/تعطيل التسجيل عبر Google بشكل مستقل عن الدخول |
+| `email_otp_enabled` | `TINYINT(1) NOT NULL DEFAULT 1` | تفعيل/إيقاف إلزام OTP عند التسجيل بالبريد |
+| `phone_otp_enabled` | `TINYINT(1) NOT NULL DEFAULT 1` | تفعيل/إيقاف إلزام OTP عند التسجيل بالهاتف |
+
+---
+
 ## المشغّلات (Triggers) — قرارات تصميمية
 **الملف:** `20261219_05_phase5_improvements.sql` — **الحالة:** ✅ منفّذ جزئيًا (بقرار موثّق).
 

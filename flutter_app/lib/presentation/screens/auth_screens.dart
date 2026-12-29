@@ -1,8 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../core/auth/google_id_token_provider.dart';
 import '../../core/network/api_error.dart';
@@ -349,8 +350,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _confirmCtrl = TextEditingController();
 
   _RegisterStep _step = _RegisterStep.method;
-  String _selectedMethod = 'email'; // 'email' | 'phone'
+  String _selectedMethod = 'email'; // 'email' | 'phone' | 'google'
   String _verifiedIdentity = '';
+  String _googlePictureUrl = '';
+  String? _avatarPath;
+  String? _avatarName;
   bool _otpSkippedDisabled = false;
 
   LoginMethodsConfig _methods = const LoginMethodsConfig();
@@ -378,7 +382,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _loading = false;
   bool _googleLoading = false;
   bool _obscurePassword = true;
-  bool _isDuplicateError = false;
+  bool _obscureConfirm = true;
+  bool _showSignInAction = false;
   String? _error;
   String? _info;
 
@@ -459,12 +464,39 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
   }
 
+  Future<void> _refreshAvailability() async {
+    final results = await Future.wait([
+      widget.app.repository.getLoginMethods(),
+      widget.app.repository.getGoogleAuthSettings(),
+    ]);
+    if (!mounted) return;
+    final methodsRes = results[0] as ApiResult<LoginMethodsConfig>;
+    final googleRes = results[1] as ApiResult<GoogleAuthConfig>;
+    setState(() {
+      if (methodsRes.isSuccess && methodsRes.data != null) _methods = methodsRes.data!;
+      if (googleRes.isSuccess && googleRes.data != null) _googleConfig = googleRes.data!;
+    });
+  }
+
   Future<void> _loadCities(String countryId) async {
     final res = await widget.app.repository.getCities(countryId: countryId);
     if (!mounted || !res.isSuccess) return;
     setState(() {
       _cities = res.data ?? const [];
       _city = _cities.isNotEmpty ? _cities.first : null;
+    });
+  }
+
+  Future<void> _pickAvatar() async {
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+      maxWidth: 1024,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _avatarPath = picked.path;
+      _avatarName = picked.name;
     });
   }
 
@@ -521,8 +553,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
       _selectedChannel = opts.isNotEmpty ? opts.first.channel : null;
       _error = null;
       _info = null;
-      _isDuplicateError = false;
+      _showSignInAction = false;
       _otpSkippedDisabled = false;
+      _googlePictureUrl = '';
       _step = _RegisterStep.identity;
     });
   }
@@ -531,7 +564,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     setState(() {
       _googleLoading = true;
       _error = null;
-      _isDuplicateError = false;
+      _showSignInAction = false;
     });
     final tokenRes = await GoogleIdTokenProvider.requestIdToken(
       _googleConfig,
@@ -545,7 +578,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       });
       return;
     }
-    final res = await widget.app.repository.loginWithGoogle(
+    final res = await widget.app.repository.startGoogleRegistration(
       idToken: tokenRes.data!,
       channel: 'app',
     );
@@ -553,6 +586,24 @@ class _RegisterScreenState extends State<RegisterScreen> {
     setState(() => _googleLoading = false);
     res.fold(
       onSuccess: (outcome) {
+        if (outcome.needsCompletion) {
+          // Case 1: Brand-new Google identity -> complete unified profile screen (no silent signup).
+          setState(() {
+            _selectedMethod = 'google';
+            _verifiedIdentity = outcome.email;
+            _googlePictureUrl = outcome.pictureUrl;
+            _otpSkippedDisabled = false;
+            if (outcome.fullName.isNotEmpty && _nameCtrl.text.trim().isEmpty) {
+              _nameCtrl.text = outcome.fullName;
+            }
+            _error = null;
+            _info = null;
+            _showSignInAction = false;
+            _step = _RegisterStep.complete;
+          });
+          return;
+        }
+        // Case 2: Already linked by permanent Google `sub`.
         if (outcome.requiresOtp && outcome.challenge != null) {
           context.push(
             '/otp',
@@ -569,9 +620,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
           context.go('/home');
         }
       },
-      onFailure: (e) => setState(
-        () => _error = Validators.formatAuthErrorMessage(e, widget.app.isArabic),
-      ),
+      onFailure: (e) {
+        final code = e.code.toUpperCase();
+        if (code == 'GOOGLE_REGISTRATION_DISABLED' || code == 'GOOGLE_DISABLED') {
+          unawaited(_refreshAvailability());
+        }
+        setState(() {
+          // Case 3: Email already exists -> prompt user to sign in and link from Security settings.
+          _showSignInAction = code == 'GOOGLE_EMAIL_EXISTS_SIGN_IN_TO_LINK' ||
+              code == 'DUPLICATE_EMAIL' ||
+              code == 'DUPLICATE_ACCOUNT';
+          _error = Validators.formatAuthErrorMessage(e, widget.app.isArabic);
+        });
+      },
     );
   }
 
@@ -582,11 +643,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ? Validators.normalizeE164Phone(_phoneCtrl.text, countryCode: _dialCode)
         : _emailCtrl.text.trim();
 
+    if (isPhone && !Validators.isValidPhone(normalizedIdentity)) {
+      setState(() => _error = widget.app.isArabic
+          ? 'تحقق من صحة رقم الهاتف ورمز الدولة.'
+          : 'Please check your phone number and country code.');
+      return;
+    }
+
     setState(() {
       _loading = true;
       _error = null;
       _info = null;
-      _isDuplicateError = false;
+      _showSignInAction = false;
     });
 
     final res = await widget.app.repository.startRegistrationIdentity(
@@ -620,7 +688,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
       onFailure: (e) {
         final code = e.code.toUpperCase();
         if (code == 'OTP_DISABLED') {
-          // Server explicitly reports OTP disabled -> proceed directly to Stage C.
           setState(() {
             _verifiedIdentity = normalizedIdentity;
             _otpSkippedDisabled = true;
@@ -629,8 +696,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
           });
           return;
         }
+        if (code == 'METHOD_REGISTRATION_DISABLED') {
+          unawaited(_refreshAvailability());
+          setState(() {
+            _step = _RegisterStep.method;
+            _error = Validators.formatAuthErrorMessage(e, widget.app.isArabic);
+          });
+          return;
+        }
         setState(() {
-          _isDuplicateError = code == 'DUPLICATE_ACCOUNT';
+          _showSignInAction = code == 'DUPLICATE_ACCOUNT' ||
+              code == 'DUPLICATE_EMAIL' ||
+              code == 'DUPLICATE_PHONE';
           _error = Validators.formatAuthErrorMessage(e, widget.app.isArabic);
         });
       },
@@ -679,6 +756,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Future<void> _verifyIdentityOtp() async {
+    if (_loading) return;
     final code = _otpCodeCtrl.text.trim();
     if (code.length < _otpSettings.codeLength) {
       setState(() => _error = widget.app.isArabic
@@ -698,7 +776,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (!mounted) return;
     setState(() => _loading = false);
     res.fold(
-      onSuccess: (data) {
+      onSuccess: (_) {
         _countdownTimer?.cancel();
         setState(() {
           _error = null;
@@ -721,19 +799,22 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
 
     final isPhone = _selectedMethod == 'phone';
-    // Mandatory rule: on phone registration path, NEVER display or validate email,
-    // and ALWAYS send email = "" literally.
+    final isGoogle = _selectedMethod == 'google';
+    // STRICT RULE: on phone registration path, NEVER show/validate email and ALWAYS send "".
     final emailToSend = isPhone ? '' : _verifiedIdentity;
     final phoneToSend = isPhone
         ? _verifiedIdentity
-        : Validators.normalizeE164Phone(
-            _complementPhoneCtrl.text,
-            countryCode: _complementDialCode,
-          );
+        : (_complementPhoneCtrl.text.trim().isEmpty
+            ? ''
+            : Validators.normalizeE164Phone(
+                _complementPhoneCtrl.text,
+                countryCode: _complementDialCode,
+              ));
 
     setState(() {
       _loading = true;
       _error = null;
+      _showSignInAction = false;
     });
 
     final res = await widget.app.repository.completeRegistration(
@@ -741,40 +822,63 @@ class _RegisterScreenState extends State<RegisterScreen> {
       email: emailToSend,
       phone: phoneToSend,
       password: _passwordCtrl.text,
+      passwordConfirmation: _confirmCtrl.text,
+      method: _selectedMethod,
       countryId: _country?.id,
       cityId: _city?.id,
     );
     if (!mounted) return;
-    setState(() => _loading = false);
 
-    res.fold(
-      onSuccess: (user) {
-        widget.app.onAuthenticated(user);
-        context.go('/home');
-      },
-      onFailure: (e) {
-        final code = e.code.toUpperCase();
-        if (code == 'REGISTRATION_VERIFICATION_REQUIRED' ||
-            code == 'REGISTRATION_VERIFICATION_MISMATCH') {
-          setState(() {
-            _step = _RegisterStep.identity;
-            _error = Validators.formatAuthErrorMessage(e, widget.app.isArabic);
-          });
-          return;
-        }
+    if (res.isFailure) {
+      setState(() => _loading = false);
+      final e = res.error!;
+      final code = e.code.toUpperCase();
+      if (code == 'METHOD_REGISTRATION_DISABLED' || code == 'GOOGLE_REGISTRATION_DISABLED') {
+        unawaited(_refreshAvailability());
         setState(() {
-          _isDuplicateError = code == 'DUPLICATE_ACCOUNT';
+          _step = _RegisterStep.method;
           _error = Validators.formatAuthErrorMessage(e, widget.app.isArabic);
         });
-      },
-    );
+        return;
+      }
+      if (code == 'REGISTRATION_VERIFICATION_REQUIRED' ||
+          code == 'REGISTRATION_VERIFICATION_MISMATCH') {
+        setState(() {
+          _step = isGoogle ? _RegisterStep.method : _RegisterStep.identity;
+          _error = Validators.formatAuthErrorMessage(e, widget.app.isArabic);
+        });
+        return;
+      }
+      setState(() {
+        _showSignInAction = code == 'DUPLICATE_ACCOUNT' ||
+            code == 'DUPLICATE_EMAIL' ||
+            code == 'DUPLICATE_PHONE' ||
+            code == 'GOOGLE_ALREADY_LINKED';
+        _error = Validators.formatAuthErrorMessage(e, widget.app.isArabic);
+      });
+      return;
+    }
+
+    var createdUser = res.data!;
+    // Optional avatar upload right after account creation (never blocks navigation if upload fails).
+    if (_avatarPath != null && _avatarName != null) {
+      final avatarRes = await widget.app.repository.uploadProfileImage(_avatarPath!, _avatarName!);
+      if (avatarRes.isSuccess && avatarRes.data != null) {
+        createdUser = avatarRes.data!;
+      }
+    }
+
+    if (!mounted) return;
+    setState(() => _loading = false);
+    widget.app.onAuthenticated(createdUser);
+    context.go('/home');
   }
 
   void _handleBack() {
     setState(() {
       _error = null;
       _info = null;
-      _isDuplicateError = false;
+      _showSignInAction = false;
       switch (_step) {
         case _RegisterStep.method:
           context.pop();
@@ -784,7 +888,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           _countdownTimer?.cancel();
           _step = _RegisterStep.identity;
         case _RegisterStep.complete:
-          _step = _RegisterStep.identity;
+          _step = _selectedMethod == 'google' ? _RegisterStep.method : _RegisterStep.identity;
       }
     });
   }
@@ -823,10 +927,30 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         children: [
                           _WizardProgressBar(step: stepNumber, total: 3, isArabic: isAr),
                           const SizedBox(height: 18),
-                          if (_step == _RegisterStep.method) _buildMethodStep(isAr),
-                          if (_step == _RegisterStep.identity) _buildIdentityStep(isAr),
-                          if (_step == _RegisterStep.otp) _buildOtpStep(isAr),
-                          if (_step == _RegisterStep.complete) _buildCompleteStep(isAr),
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 240),
+                            switchInCurve: Curves.easeOutCubic,
+                            switchOutCurve: Curves.easeInCubic,
+                            transitionBuilder: (child, anim) => FadeTransition(
+                              opacity: anim,
+                              child: SlideTransition(
+                                position: Tween<Offset>(
+                                  begin: const Offset(0.03, 0),
+                                  end: Offset.zero,
+                                ).animate(anim),
+                                child: child,
+                              ),
+                            ),
+                            child: KeyedSubtree(
+                              key: ValueKey(_step),
+                              child: switch (_step) {
+                                _RegisterStep.method => _buildMethodStep(isAr),
+                                _RegisterStep.identity => _buildIdentityStep(isAr),
+                                _RegisterStep.otp => _buildOtpStep(isAr),
+                                _RegisterStep.complete => _buildCompleteStep(isAr),
+                              },
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -838,66 +962,119 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Widget _buildMethodStep(bool isAr) {
-    final ordered = _methods.orderedMethods;
-    final showGoogle = _googleConfig.isAvailableInApp(_methods);
+    final showGoogle = _googleConfig.isAvailableForRegistration(_methods);
+    final showEmail = _methods.emailRegisterEnabled;
+    final showPhone = _methods.phoneRegisterEnabled;
+    final enabledMethods = _methods.orderedRegisterMethods.where((m) {
+      if (m == 'google') return showGoogle;
+      if (m == 'email') return showEmail;
+      if (m == 'phone') return showPhone;
+      return false;
+    }).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          isAr ? 'أنشئ حسابك في دقائق' : 'Create your account in minutes',
+          isAr ? 'إنشاء حساب جديد' : 'Create a New Account',
           style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 6),
         Text(
           isAr
-              ? 'اختر طريقة التسجيل المناسبة لك وسنتحقق منها أولًا.'
-              : 'Choose how you want to sign up. We will verify it first.',
+              ? 'اختر الطريقة المناسبة لإنشاء حسابك في هيا نسافر.'
+              : 'Choose the best way to create your Hayya Nsaffer account.',
           style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
         const SizedBox(height: 20),
-        for (final m in ordered) ...[
-          if (m == 'google' && showGoogle) ...[
-            GoogleContinueButton(
-              key: const ValueKey('register_method_google'),
-              label: isAr ? 'المتابعة عبر Google' : _googleConfig.localizedButtonText(false),
-              loading: _googleLoading,
-              onPressed: _googleLoading ? null : () => _selectMethod('google'),
-            ),
-            const SizedBox(height: 12),
-          ] else if (m == 'email' && _methods.emailEnabled) ...[
-            _MethodChoiceCard(
-              key: const ValueKey('register_method_email'),
-              icon: Icons.mail_outline_rounded,
-              title: isAr ? 'البريد الإلكتروني' : 'Email Address',
-              subtitle: isAr
-                  ? 'التحقق برمز يصل إلى بريدك الإلكتروني'
-                  : 'Verify with a code sent to your email',
-              highlighted: _methods.defaultMethod == 'email',
-              onTap: () => _selectMethod('email'),
-            ),
-            const SizedBox(height: 12),
-          ] else if (m == 'phone' && _methods.phoneEnabled) ...[
-            _MethodChoiceCard(
-              key: const ValueKey('register_method_phone'),
-              icon: Icons.phone_android_rounded,
-              title: isAr ? 'رقم الهاتف' : 'Phone Number',
-              subtitle: isAr
-                  ? 'التحقق برمز عبر واتساب أو الرسائل النصية'
-                  : 'Verify with a code via WhatsApp or SMS',
-              highlighted: _methods.defaultMethod == 'phone',
-              onTap: () => _selectMethod('phone'),
-            ),
-            const SizedBox(height: 12),
+        if (enabledMethods.isEmpty)
+          _buildAllDisabledCard(isAr)
+        else ...[
+          for (final m in enabledMethods) ...[
+            if (m == 'google') ...[
+              GoogleContinueButton(
+                key: const ValueKey('register_method_google'),
+                label: isAr
+                    ? 'المتابعة باستخدام Google'
+                    : _googleConfig.localizedButtonText(false),
+                loading: _googleLoading,
+                onPressed: _googleLoading ? null : () => _selectMethod('google'),
+              ),
+              const SizedBox(height: 12),
+            ] else if (m == 'email') ...[
+              _MethodChoiceCard(
+                key: const ValueKey('register_method_email'),
+                icon: Icons.mail_outline_rounded,
+                title: isAr ? 'التسجيل باستخدام البريد الإلكتروني' : 'Sign up with Email',
+                subtitle: isAr
+                    ? 'تحقق برمز OTP يُرسل إلى بريدك الإلكتروني'
+                    : 'Verify with an OTP code sent to your email',
+                highlighted: _methods.defaultMethod == 'email',
+                onTap: () => _selectMethod('email'),
+              ),
+              const SizedBox(height: 12),
+            ] else if (m == 'phone') ...[
+              _MethodChoiceCard(
+                key: const ValueKey('register_method_phone'),
+                icon: Icons.phone_android_rounded,
+                title: isAr ? 'التسجيل باستخدام رقم الهاتف' : 'Sign up with Phone Number',
+                subtitle: isAr
+                    ? 'تحقق برمز OTP عبر واتساب أو الرسائل النصية'
+                    : 'Verify with an OTP code via WhatsApp or SMS',
+                highlighted: _methods.defaultMethod == 'phone',
+                onTap: () => _selectMethod('phone'),
+              ),
+              const SizedBox(height: 12),
+            ],
           ],
         ],
-        if (_error != null) _buildErrorBanner(_error!, isAr),
-        const SizedBox(height: 8),
+        if (_error != null) _buildErrorBanner(_error!, isAr, showSignInLink: _showSignInAction),
+        const SizedBox(height: 10),
         TextButton(
           onPressed: () => context.go('/login'),
           child: Text(isAr ? 'لديك حساب بالفعل؟ تسجيل الدخول' : 'Already have an account? Sign in'),
         ),
       ],
+    );
+  }
+
+  Widget _buildAllDisabledCard(bool isAr) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      key: const ValueKey('register_all_disabled_card'),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkSurface : AppColors.warningSoft,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: isDark ? AppColors.darkOutline : AppColors.warning.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        children: [
+          const Icon(Icons.pause_circle_outline_rounded, size: 42, color: AppColors.warning),
+          const SizedBox(height: 12),
+          Text(
+            isAr ? 'إنشاء الحسابات الجديدة متوقف حاليًا' : 'New registrations are paused',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            isAr
+                ? 'تم إيقاف جميع طرق التسجيل مؤقتًا من إدارة المنصة. يرجى المحاولة لاحقًا أو تسجيل الدخول إذا كان لديك حساب.'
+                : 'All registration methods are temporarily disabled by the administrator.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, height: 1.45),
+          ),
+          const SizedBox(height: 14),
+          OutlinedButton.icon(
+            onPressed: _refreshAvailability,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: Text(isAr ? 'تحديث الحالة' : 'Refresh'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -920,10 +1097,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
           Text(
             isPhone
                 ? (isAr
-                    ? 'سنرسل رمز تحقق إلى رقمك للتأكد من ملكيته، وبعد التحقق تُكمل بقية بياناتك.'
-                    : 'We will send a verification code to confirm your phone before completing registration.')
+                    ? 'اختر الدولة وأدخل رقمك؛ سنرسل لك رمز تحقق لإثبات ملكية الرقم قبل إكمال البيانات.'
+                    : 'Select your country and enter your phone number to verify ownership first.')
                 : (isAr
-                    ? 'سنرسل رمز تحقق للتأكد من ملكية البريد، وبعد التحقق تُكمل بقية بياناتك.'
+                    ? 'سنرسل رمز تحقق إلى بريدك للتأكد من ملكيته قبل إكمال بقية بياناتك.'
                     : 'We will send a verification code to confirm your email before completing registration.'),
             style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
           ),
@@ -936,9 +1113,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
               selectedCode: _dialCode,
               onCodeChanged: (c) => setState(() => _dialCode = c),
               isArabic: isAr,
-              validator: (v) => Validators.isValidPhone(v ?? '')
-                  ? null
-                  : (isAr ? 'أدخل رقم هاتف صحيحًا.' : 'Enter a valid phone number.'),
+              validator: (v) {
+                final normalized = Validators.normalizeE164Phone(v ?? '', countryCode: _dialCode);
+                return Validators.isValidPhone(normalized)
+                    ? null
+                    : (isAr ? 'أدخل رقم هاتف صحيحًا.' : 'Enter a valid phone number.');
+              },
             )
           else
             TextFormField(
@@ -970,7 +1150,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           ],
           if (_error != null) ...[
             const SizedBox(height: 12),
-            _buildErrorBanner(_error!, isAr, showSignInLink: _isDuplicateError),
+            _buildErrorBanner(_error!, isAr, showSignInLink: _showSignInAction),
           ],
           const SizedBox(height: 20),
           ElevatedButton(
@@ -982,7 +1162,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     height: 22,
                     child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                   )
-                : Text(isAr ? 'إرسال رمز التحقق' : 'Send Verification Code'),
+                : Text(isAr ? 'متابعة والتحقق' : 'Continue & Verify'),
           ),
         ],
       ),
@@ -992,56 +1172,62 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Widget _buildOtpStep(bool isAr) {
     final codeLen = _otpSettings.codeLength;
     final channelOpts = _channelsForMethod(_selectedMethod);
+    final isPhone = _selectedMethod == 'phone';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          isAr ? 'أدخل رمز التحقق' : 'Enter verification code',
+          isAr ? 'تأكيد رمز التحقق' : 'Verify Code',
           style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 6),
         Text(
           isAr
-              ? 'أرسلنا رمزًا مكوّنًا من $codeLen أرقام إلى ${_maskedDestination.isNotEmpty ? _maskedDestination : _verifiedIdentity}'
-              : 'We sent a $codeLen-digit code to ${_maskedDestination.isNotEmpty ? _maskedDestination : _verifiedIdentity}',
+              ? 'أرسلنا رمزًا مكوّنًا من $codeLen أرقام إلى:'
+              : 'We sent a $codeLen-digit code to:',
           style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
-        if (_expirySeconds > 0) ...[
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              const Icon(Icons.timer_outlined, size: 18, color: AppColors.brandBlue),
-              const SizedBox(width: 6),
-              Text(
-                isAr
-                    ? 'تنتهي الصلاحية خلال ${formatCountdownMmSs(_expirySeconds)}'
-                    : 'Expires in ${formatCountdownMmSs(_expirySeconds)}',
-                style: const TextStyle(
-                  color: AppColors.brandBlue,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        ],
-        const SizedBox(height: 18),
-        TextField(
-          key: const ValueKey('register_otp_code_field'),
-          controller: _otpCodeCtrl,
-          keyboardType: TextInputType.number,
+        const SizedBox(height: 4),
+        Directionality(
           textDirection: TextDirection.ltr,
-          textAlign: TextAlign.center,
-          maxLength: codeLen,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          style: const TextStyle(fontSize: 22, letterSpacing: 6, fontWeight: FontWeight.w800),
-          decoration: InputDecoration(
-            labelText: isAr ? 'رمز التحقق ($codeLen أرقام)' : 'Code ($codeLen digits)',
-            counterText: '',
+          child: Text(
+            _maskedDestination.isNotEmpty ? _maskedDestination : _verifiedIdentity,
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
           ),
         ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Icon(
+              _expirySeconds > 0 ? Icons.timer_outlined : Icons.timer_off_outlined,
+              size: 18,
+              color: _expirySeconds > 0 ? AppColors.brandBlue : AppColors.error,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              _expirySeconds > 0
+                  ? (isAr
+                      ? 'صالح لمدة ${formatCountdownMmSs(_expirySeconds)}'
+                      : 'Expires in ${formatCountdownMmSs(_expirySeconds)}')
+                  : (isAr ? 'انتهت صلاحية الرمز، اطلب رمزًا جديدًا.' : 'Code expired.'),
+              style: TextStyle(
+                color: _expirySeconds > 0 ? AppColors.brandBlue : AppColors.error,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        OtpPinBoxes(
+          key: const ValueKey('register_otp_code_field'),
+          controller: _otpCodeCtrl,
+          length: codeLen,
+          enabled: !_loading,
+          onCompleted: (_) => _verifyIdentityOtp(),
+        ),
         if (channelOpts.length > 1) ...[
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           OtpChannelChips(
             options: channelOpts,
             selected: _selectedChannel,
@@ -1050,14 +1236,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
           ),
         ],
         if (_info != null) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Text(_info!, style: const TextStyle(color: AppColors.success, fontWeight: FontWeight.w600)),
         ],
         if (_error != null) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           _buildErrorBanner(_error!, isAr),
         ],
-        const SizedBox(height: 18),
+        const SizedBox(height: 20),
         ElevatedButton(
           key: const ValueKey('register_verify_otp_button'),
           onPressed: _loading ? null : _verifyIdentityOtp,
@@ -1076,7 +1262,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
             TextButton.icon(
               onPressed: _handleBack,
               icon: const Icon(Icons.edit_outlined, size: 18),
-              label: Text(isAr ? 'تعديل البيانات' : 'Edit details'),
+              label: Text(
+                isPhone
+                    ? (isAr ? 'تعديل رقم الهاتف' : 'Edit phone')
+                    : (isAr ? 'تعديل البريد' : 'Edit email'),
+              ),
             ),
             TextButton.icon(
               onPressed: (_loading || _resendCooldown > 0) ? null : _resendOtp,
@@ -1095,7 +1285,28 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   Widget _buildCompleteStep(bool isAr) {
     final isPhone = _selectedMethod == 'phone';
-    final minLen = _regSettings.passwordMinLength.clamp(6, 32);
+    final isGoogle = _selectedMethod == 'google';
+    final minLen = _regSettings.passwordMinLength;
+    final policyCode = _regSettings.passwordPolicyCode;
+    final policyHint = _regSettings.passwordPolicyDescription.isNotEmpty
+        ? _regSettings.passwordPolicyDescription
+        : (minLen > 0
+            ? (isAr ? '$minLen أحرف على الأقل' : 'At least $minLen characters')
+            : '');
+
+    final identityBadgeText = _otpSkippedDisabled
+        ? (isAr ? 'المتابعة باستخدام: $_verifiedIdentity' : 'Continuing with: $_verifiedIdentity')
+        : isGoogle
+            ? (isAr
+                ? 'تم التحقق من حساب Google: $_verifiedIdentity'
+                : 'Verified Google account: $_verifiedIdentity')
+            : isPhone
+                ? (isAr
+                    ? 'تم التحقق من رقم الهاتف: $_verifiedIdentity'
+                    : 'Verified phone: $_verifiedIdentity')
+                : (isAr
+                    ? 'تم التحقق من البريد الإلكتروني: $_verifiedIdentity'
+                    : 'Verified email: $_verifiedIdentity');
 
     return Form(
       key: _completeFormKey,
@@ -1103,10 +1314,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            isAr ? 'أكمل بياناتك' : 'Complete your profile',
+            isAr ? 'أكمل بيانات حسابك' : 'Complete Your Account',
             style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 10),
+          // Read-only verified identity badge (cannot be edited without restarting verification).
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
@@ -1123,17 +1335,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    _otpSkippedDisabled
-                        ? (isAr
-                            ? 'المتابعة باستخدام: $_verifiedIdentity'
-                            : 'Continuing with: $_verifiedIdentity')
-                        : isPhone
-                            ? (isAr
-                                ? 'تم التحقق من رقم: $_verifiedIdentity'
-                                : 'Verified phone: $_verifiedIdentity')
-                            : (isAr
-                                ? 'تم التحقق من البريد: $_verifiedIdentity'
-                                : 'Verified email: $_verifiedIdentity'),
+                    identityBadgeText,
                     style: TextStyle(
                       color: _otpSkippedDisabled ? AppColors.warning : AppColors.success,
                       fontWeight: FontWeight.w700,
@@ -1141,10 +1343,71 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                   ),
                 ),
+                const Icon(Icons.lock_outline_rounded, size: 16, color: AppColors.success),
               ],
             ),
           ),
           const SizedBox(height: 18),
+          // Optional profile picture picker.
+          Center(
+            child: Column(
+              children: [
+                InkWell(
+                  onTap: _loading ? null : _pickAvatar,
+                  borderRadius: BorderRadius.circular(44),
+                  child: Stack(
+                    children: [
+                      CircleAvatar(
+                        radius: 40,
+                        backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+                        backgroundImage: _avatarPath != null
+                            ? FileImage(File(_avatarPath!))
+                            : (_googlePictureUrl.isNotEmpty
+                                ? NetworkImage(_googlePictureUrl) as ImageProvider
+                                : null),
+                        child: (_avatarPath == null && _googlePictureUrl.isEmpty)
+                            ? const Icon(Icons.person_outline_rounded, size: 36)
+                            : null,
+                      ),
+                      PositionedDirectional(
+                        bottom: 0,
+                        end: 0,
+                        child: CircleAvatar(
+                          radius: 14,
+                          backgroundColor: AppColors.brandBlue,
+                          child: const Icon(Icons.camera_alt_rounded, size: 15, color: Colors.white),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      isAr ? 'صورة الحساب (اختياري)' : 'Profile photo (optional)',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    if (_avatarPath != null) ...[
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: () => setState(() {
+                          _avatarPath = null;
+                          _avatarName = null;
+                        }),
+                        child: Text(isAr ? 'إزالة' : 'Remove'),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
           TextFormField(
             key: const ValueKey('register_complete_fullname_field'),
             controller: _nameCtrl,
@@ -1156,7 +1419,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ? Validators.validateRequired(v ?? '', isAr, 'الاسم الكامل', 'Full name')
                 : null,
           ),
-          // STRICT RULE: Email field is NOT shown AT ALL on the phone registration path.
+          // STRICT RULE: Email field is NEVER shown on the phone registration path.
           if (!isPhone) ...[
             const SizedBox(height: 12),
             PhoneWithCountryField(
@@ -1166,10 +1429,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
               selectedCode: _complementDialCode,
               onCodeChanged: (c) => setState(() => _complementDialCode = c),
               isArabic: isAr,
-              labelText: isAr ? 'رقم الهاتف' : 'Phone Number',
-              validator: (v) => Validators.isValidPhone(v ?? '')
-                  ? null
-                  : (isAr ? 'أدخل رقم هاتف صحيحًا.' : 'Enter a valid phone number.'),
+              labelText: isAr ? 'رقم الهاتف (اختياري)' : 'Phone Number (optional)',
+              validator: (v) {
+                final text = (v ?? '').trim();
+                if (text.isEmpty) return null;
+                final normalized = Validators.normalizeE164Phone(text, countryCode: _complementDialCode);
+                return Validators.isValidPhone(normalized)
+                    ? null
+                    : (isAr ? 'أدخل رقم هاتف صحيحًا أو اترك الحقل فارغًا.' : 'Enter a valid phone number.');
+              },
             ),
           ],
           if (_countries.isNotEmpty) ...[
@@ -1204,9 +1472,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
             controller: _passwordCtrl,
             obscureText: _obscurePassword,
             decoration: InputDecoration(
-              labelText: isAr
-                  ? 'كلمة المرور ($minLen أحرف على الأقل)'
-                  : 'Password (min $minLen chars)',
+              labelText: isAr ? 'كلمة المرور' : 'Password',
+              helperText: policyHint.isNotEmpty ? policyHint : null,
+              helperMaxLines: 2,
               prefixIcon: const Icon(Icons.lock_outline_rounded),
               suffixIcon: IconButton(
                 tooltip: isAr ? 'إظهار أو إخفاء كلمة المرور' : 'Toggle password',
@@ -1216,22 +1484,36 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
               ),
             ),
-            validator: (v) =>
-                Validators.validatePassword(v ?? '', isAr, minLength: minLen),
+            validator: (v) => Validators.validatePassword(
+              v ?? '',
+              isAr,
+              minLength: minLen,
+              policyCode: policyCode,
+            ),
           ),
           const SizedBox(height: 12),
           TextFormField(
             key: const ValueKey('register_complete_confirm_field'),
             controller: _confirmCtrl,
-            obscureText: _obscurePassword,
+            obscureText: _obscureConfirm,
             decoration: InputDecoration(
               labelText: isAr ? 'تأكيد كلمة المرور' : 'Confirm Password',
               prefixIcon: const Icon(Icons.lock_outline_rounded),
+              suffixIcon: IconButton(
+                tooltip: isAr ? 'إظهار أو إخفاء التأكيد' : 'Toggle confirm password',
+                icon: Icon(_obscureConfirm
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined),
+                onPressed: () => setState(() => _obscureConfirm = !_obscureConfirm),
+              ),
             ),
+            validator: (v) => (v ?? '') == _passwordCtrl.text
+                ? null
+                : (isAr ? 'كلمتا المرور غير متطابقتين.' : 'Passwords do not match.'),
           ),
           if (_error != null) ...[
             const SizedBox(height: 12),
-            _buildErrorBanner(_error!, isAr, showSignInLink: _isDuplicateError),
+            _buildErrorBanner(_error!, isAr, showSignInLink: _showSignInAction),
           ],
           const SizedBox(height: 20),
           ElevatedButton(

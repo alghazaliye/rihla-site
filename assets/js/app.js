@@ -4996,12 +4996,20 @@ catch(error){showToast(error.message,'error');}}
     const labels = { email: 'البريد الإلكتروني', phone: 'رقم الهاتف', google: 'Google' };
     const toggleField = (key, label, hint, checked) => `<div class="field"><label for="login-${key}"><input type="checkbox" id="login-${key}" name="${key}" ${checked ? 'checked' : ''}> ${label}</label><small class="muted">${hint}</small></div>`;
     const optionHtml = (selected) => ['email', 'phone', 'google'].map((value) => `<option value="${value}" ${selected === value ? 'selected' : ''}>${labels[value]}</option>`).join('');
-    host.innerHTML = `${dashTitle('طرق الدخول والتسجيل', 'تحكّم في الطرق المتاحة لتسجيل الدخول وإنشاء الحساب، وحدّد الطريقة الافتراضية التي تُبرز في صفحتي الدخول والتسجيل.')}${navigation}<section class="panel login-methods-panel"><div class="panel-head"><div><h3>طرق الدخول المتاحة</h3><span class="muted">تُطبَّق على صفحة تسجيل الدخول ونافذة الدخول/إنشاء الحساب في الموقع. الطرق غير المفعّلة تُخفى تلقائيًا.</span></div><span class="status active">إعداد عام للموقع</span></div><div class="panel-body"><form id="login-methods-form" class="form-grid">
+    host.innerHTML = `${dashTitle('طرق الدخول والتسجيل', 'تحكّم بشكل منفصل في طرق تسجيل الدخول وطرق إنشاء الحسابات الجديدة وإلزام رمز OTP لكل طريقة.')}${navigation}<section class="panel login-methods-panel"><div class="panel-head"><div><h3>طرق الدخول والتسجيل المتاحة</h3><span class="muted">يمكنك تعطيل التسجيل بطريقة معيّنة دون منع المستخدمين الحاليين من تسجيل الدخول بها.</span></div><span class="status active">إعداد عام للمنصة</span></div><div class="panel-body"><form id="login-methods-form" class="form-grid">
+      <div class="field wide"><h4>طرق تسجيل الدخول (للمستخدمين الحاليين)</h4></div>
       ${toggleField('email_login_enabled', 'الدخول عبر البريد الإلكتروني', 'يسمح باستخدام البريد الإلكتروني كمعرّف للدخول.', Number(s.email_login_enabled) === 1)}
       ${toggleField('phone_login_enabled', 'الدخول عبر رقم الهاتف', 'يسمح باستخدام رقم الهاتف مع كلمة المرور كمعرّف للدخول.', Number(s.phone_login_enabled) === 1)}
-      ${toggleField('google_login_enabled', 'الدخول عبر Google', 'يُظهر زر الدخول بـ Google (يتطلب أيضًا تفعيل إعدادات Google وإظهاره في الويب).', Number(s.google_login_enabled) === 1)}
-      <div class="field"><label for="default_method">الطريقة الافتراضية (المميّزة)</label><select id="default_method" name="default_method" required>${optionHtml(String(s.default_method || 'email'))}</select><small class="muted">تُعرض هذه الطريقة في المقدمة على صفحتي الدخول والتسجيل، مع بقاء بقية الطرق المفعّلة متاحة.</small></div>
-      <div class="field wide settings-save-actions"><button class="btn btn-primary" type="submit"><i class="bi bi-save2"></i> حفظ طرق الدخول</button><span class="settings-save-status" data-login-save-status aria-live="polite">جاهز للحفظ</span></div>
+      ${toggleField('google_login_enabled', 'الدخول عبر Google', 'يُظهر زر الدخول بـ Google (يتطلب تفعيل إعدادات Google في المنصة).', Number(s.google_login_enabled) === 1)}
+      <div class="field"><label for="default_method">الطريقة الافتراضية (المميّزة)</label><select id="default_method" name="default_method" required>${optionHtml(String(s.default_method || 'email'))}</select><small class="muted">تُعرض هذه الطريقة في المقدمة، مع بقاء بقية الطرق المفعّلة متاحة.</small></div>
+      <div class="field wide"><h4>طرق إنشاء الحساب الجديد (منفصلة عن الدخول)</h4></div>
+      ${toggleField('email_register_enabled', 'التسجيل بالبريد الإلكتروني', 'إظهار خيار إنشاء حساب جديد عبر البريد الإلكتروني.', Number(s.email_register_enabled ?? s.email_login_enabled) === 1)}
+      ${toggleField('phone_register_enabled', 'التسجيل برقم الهاتف', 'إظهار خيار إنشاء حساب جديد عبر رقم الهاتف (بدون طلب بريد إلكتروني).', Number(s.phone_register_enabled ?? s.phone_login_enabled) === 1)}
+      ${toggleField('google_register_enabled', 'التسجيل باستخدام Google', 'إظهار خيار إنشاء حساب جديد عبر Google (مع شاشة إكمال البيانات وعدم الربط التلقائي بالبريد).', Number(s.google_register_enabled ?? s.google_login_enabled) === 1)}
+      <div class="field wide"><h4>إلزام التحقق برمز OTP عند التسجيل</h4></div>
+      ${toggleField('email_otp_enabled', 'إلزام OTP للبريد الإلكتروني', 'عند إيقافه يتم التحقق من عدم التكرار فقط ثم الانتقال مباشرة لإكمال البيانات.', Number(s.email_otp_enabled ?? 1) === 1)}
+      ${toggleField('phone_otp_enabled', 'إلزام OTP لرقم الهاتف', 'يستخدم قناة الهاتف المهيّأة في إعدادات OTP (واتساب أو SMS).', Number(s.phone_otp_enabled ?? 1) === 1)}
+      <div class="field wide settings-save-actions"><button class="btn btn-primary" type="submit"><i class="bi bi-save2"></i> حفظ إعدادات الدخول والتسجيل</button><span class="settings-save-status" data-login-save-status aria-live="polite">جاهز للحفظ</span></div>
     </form></div></section>`;
     const form = $('#login-methods-form', host);
     const defaultSelect = form.querySelector('[name="default_method"]');
@@ -5022,13 +5030,24 @@ catch(error){showToast(error.message,'error');}}
       if (submit) submit.disabled = true;
       if (statusNode) { statusNode.className = 'settings-save-status is-saving'; statusNode.textContent = 'جارٍ الحفظ…'; }
       try {
-        const body = { email_login_enabled: form.querySelector('[name="email_login_enabled"]').checked ? 1 : 0, phone_login_enabled: form.querySelector('[name="phone_login_enabled"]').checked ? 1 : 0, google_login_enabled: form.querySelector('[name="google_login_enabled"]').checked ? 1 : 0, default_method: defaultSelect.value };
+        const flag = (name) => (form.querySelector(`[name="${name}"]`)?.checked ? 1 : 0);
+        const body = {
+          email_login_enabled: flag('email_login_enabled'),
+          phone_login_enabled: flag('phone_login_enabled'),
+          google_login_enabled: flag('google_login_enabled'),
+          email_register_enabled: flag('email_register_enabled'),
+          phone_register_enabled: flag('phone_register_enabled'),
+          google_register_enabled: flag('google_register_enabled'),
+          email_otp_enabled: flag('email_otp_enabled'),
+          phone_otp_enabled: flag('phone_otp_enabled'),
+          default_method: defaultSelect.value,
+        };
         await api('admin/login-settings', { method: 'PUT', body: JSON.stringify(body) });
-        showToast('تم حفظ إعدادات طرق الدخول وتطبيقها على الموقع.', 'success');
+        showToast('تم حفظ إعدادات طرق الدخول والتسجيل وتطبيقها على المنصة والتطبيق.', 'success');
         if (statusNode) { statusNode.className = 'settings-save-status is-success'; statusNode.textContent = 'تم الحفظ بنجاح.'; }
       } catch (error) {
         if (statusNode) { statusNode.className = 'settings-save-status is-error'; statusNode.textContent = `فشل الحفظ: ${error.message || 'تحقق من البيانات.'}`; }
-        showToast(error.message || 'تعذر حفظ إعدادات طرق الدخول.', 'error');
+        showToast(error.message || 'تعذر حفظ إعدادات طرق الدخول والتسجيل.', 'error');
       } finally {
         if (submit) submit.disabled = false;
       }

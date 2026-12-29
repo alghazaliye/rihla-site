@@ -914,6 +914,8 @@ class RegistrationSettings {
     this.fullNameRequired = true,
     this.usernameEnabled = false,
     this.passwordMinLength = 8,
+    this.passwordPolicyCode = 'medium',
+    this.passwordPolicyDescription = '',
   });
 
   final bool emailVisible;
@@ -923,6 +925,8 @@ class RegistrationSettings {
   final bool fullNameRequired;
   final bool usernameEnabled;
   final int passwordMinLength;
+  final String passwordPolicyCode;
+  final String passwordPolicyDescription;
 
   factory RegistrationSettings.fromJson(Map<String, dynamic> json) {
     final s = json['settings'] is Map<String, dynamic>
@@ -931,6 +935,9 @@ class RegistrationSettings {
     final policy = s['password_policy'] is Map<String, dynamic>
         ? s['password_policy'] as Map<String, dynamic>
         : s;
+    final policyCode = (policy['code'] ?? 'medium').toString().trim().toLowerCase();
+    final rawMin = _cfgInt(policy['min_length'] ?? s['password_min_length'], 8);
+    final isFree = policyCode == 'numeric' || policyCode == 'optional';
     return RegistrationSettings(
       emailVisible: s['email_visible'] == null ? true : _cfgBool(s['email_visible']),
       emailRequired: s['email_required'] == null ? true : _cfgBool(s['email_required']),
@@ -938,8 +945,9 @@ class RegistrationSettings {
       phoneRequired: s['phone_required'] == null ? true : _cfgBool(s['phone_required']),
       fullNameRequired: s['full_name_required'] == null ? true : _cfgBool(s['full_name_required']),
       usernameEnabled: _cfgBool(s['username_enabled']),
-      passwordMinLength:
-          _cfgInt(policy['min_length'] ?? s['password_min_length'], 8).clamp(6, 32),
+      passwordMinLength: isFree ? rawMin.clamp(0, 64) : rawMin.clamp(6, 64),
+      passwordPolicyCode: policyCode.isEmpty ? 'medium' : policyCode,
+      passwordPolicyDescription: (policy['description'] ?? '').toString().trim(),
     );
   }
 }
@@ -949,17 +957,29 @@ class LoginMethodsConfig {
     this.emailEnabled = true,
     this.phoneEnabled = false,
     this.googleEnabled = false,
+    this.emailRegisterEnabled = true,
+    this.phoneRegisterEnabled = true,
+    this.googleRegisterEnabled = false,
+    this.emailOtpEnabled = true,
+    this.phoneOtpEnabled = true,
     this.defaultMethod = 'email',
   });
 
   final bool emailEnabled;
   final bool phoneEnabled;
   final bool googleEnabled;
+  final bool emailRegisterEnabled;
+  final bool phoneRegisterEnabled;
+  final bool googleRegisterEnabled;
+  final bool emailOtpEnabled;
+  final bool phoneOtpEnabled;
   final String defaultMethod;
 
   bool get anyEnabled => emailEnabled || phoneEnabled || googleEnabled;
+  bool get anyRegisterEnabled =>
+      emailRegisterEnabled || phoneRegisterEnabled || googleRegisterEnabled;
 
-  /// Returns enabled methods ordered with `defaultMethod` first.
+  /// Returns enabled login methods ordered with `defaultMethod` first.
   List<String> get orderedMethods {
     final enabled = <String>[
       if (googleEnabled) 'google',
@@ -973,6 +993,19 @@ class LoginMethodsConfig {
     return enabled;
   }
 
+  /// Returns ONLY enabled registration methods (empty when admin disables all registration).
+  List<String> get orderedRegisterMethods {
+    final enabled = <String>[
+      if (googleRegisterEnabled) 'google',
+      if (emailRegisterEnabled) 'email',
+      if (phoneRegisterEnabled) 'phone',
+    ];
+    if (enabled.contains(defaultMethod)) {
+      return [defaultMethod, ...enabled.where((m) => m != defaultMethod)];
+    }
+    return enabled;
+  }
+
   factory LoginMethodsConfig.fromJson(Map<String, dynamic> json) {
     final s = json['settings'] is Map<String, dynamic>
         ? json['settings'] as Map<String, dynamic>
@@ -980,10 +1013,25 @@ class LoginMethodsConfig {
     var email = _cfgBool(s['email_login_enabled']);
     final phone = _cfgBool(s['phone_login_enabled']);
     final google = _cfgBool(s['google_login_enabled']);
-    // Spec fallback: if all are 0, treat email as enabled.
+    // Login fallback only (do NOT force email on for registration).
     if (!email && !phone && !google) {
       email = true;
     }
+    final emailReg = s.containsKey('email_register_enabled')
+        ? _cfgBool(s['email_register_enabled'])
+        : _cfgBool(s['email_login_enabled']);
+    final phoneReg = s.containsKey('phone_register_enabled')
+        ? _cfgBool(s['phone_register_enabled'])
+        : _cfgBool(s['phone_login_enabled']);
+    final googleReg = s.containsKey('google_register_enabled')
+        ? _cfgBool(s['google_register_enabled'])
+        : _cfgBool(s['google_login_enabled']);
+    final emailOtp = s.containsKey('email_otp_enabled')
+        ? _cfgBool(s['email_otp_enabled'])
+        : true;
+    final phoneOtp = s.containsKey('phone_otp_enabled')
+        ? _cfgBool(s['phone_otp_enabled'])
+        : true;
     final defRaw = (s['default_method'] ?? 'email').toString().trim().toLowerCase();
     final def = (defRaw == 'phone' || defRaw == 'google' || defRaw == 'email')
         ? defRaw
@@ -992,6 +1040,11 @@ class LoginMethodsConfig {
       emailEnabled: email,
       phoneEnabled: phone,
       googleEnabled: google,
+      emailRegisterEnabled: emailReg,
+      phoneRegisterEnabled: phoneReg,
+      googleRegisterEnabled: googleReg,
+      emailOtpEnabled: emailOtp,
+      phoneOtpEnabled: phoneOtp,
       defaultMethod: def,
     );
   }
@@ -1056,9 +1109,16 @@ class GoogleAuthConfig {
       ? (buttonTextAr.isNotEmpty ? buttonTextAr : 'المتابعة باستخدام Google')
       : (buttonTextEn.isNotEmpty ? buttonTextEn : 'Continue with Google');
 
-  /// Button is visible in Flutter only when all 3 flags permit it and webClientId is configured.
+  /// Whether the button can be displayed based on Google config alone.
+  bool get canShow => enabled && showApp && webClientId.trim().isNotEmpty;
+
+  /// Login button visibility in Flutter.
   bool isAvailableInApp(LoginMethodsConfig methods) =>
-      enabled && showApp && methods.googleEnabled && webClientId.trim().isNotEmpty;
+      canShow && methods.googleEnabled;
+
+  /// Registration button visibility in Flutter (checks separated registration flags).
+  bool isAvailableForRegistration(LoginMethodsConfig methods) =>
+      canShow && registrationEnabled && methods.googleRegisterEnabled;
 
   factory GoogleAuthConfig.fromJson(Map<String, dynamic> json) {
     final s = json['settings'] is Map<String, dynamic>
@@ -1146,60 +1206,6 @@ class OtpPublicSettings {
       },
     );
   }
-}
-
-/// إعدادات تسجيل الدخول باستخدام Google كما تظهر للتطبيق (بلا أسرار).
-///
-/// `enabled` من الخادم يعني بالفعل أن الخدمة مفعّلة **وأن Web Client ID مضبوط**،
-/// لذا يكفي هذا الحقل لإظهار الزر. `webClientId` يُمرَّر إلى حزمة Google كـ
-/// `serverClientId` حتى يعود رمز التعريف (id_token) بجهة إصدار يقبلها الخادم.
-class GoogleAuthConfig {
-  const GoogleAuthConfig({
-    this.enabled = false,
-    this.showApp = false,
-    this.webClientId = '',
-    this.registrationEnabled = true,
-    this.buttonTextAr = '',
-    this.buttonTextEn = '',
-  });
-
-  final bool enabled;
-  final bool showApp;
-  final String webClientId;
-  final bool registrationEnabled;
-  final String buttonTextAr;
-  final String buttonTextEn;
-
-  /// هل يمكن إظهار الزر في التطبيق؟
-  bool get canShow => enabled && showApp && webClientId.isNotEmpty;
-
-  String localizedButtonText(bool isArabic) => isArabic
-      ? (buttonTextAr.isNotEmpty ? buttonTextAr : 'المتابعة باستخدام Google')
-      : (buttonTextEn.isNotEmpty ? buttonTextEn : 'Continue with Google');
-
-  factory GoogleAuthConfig.fromJson(Map<String, dynamic> json) => GoogleAuthConfig(
-        enabled: _cfgBool(json['enabled']),
-        showApp: _cfgBool(json['show_app']),
-        webClientId: (json['web_client_id'] ?? '').toString(),
-        registrationEnabled: json['registration_enabled'] == null
-            ? true
-            : _cfgBool(json['registration_enabled']),
-        buttonTextAr: (json['button_text_ar'] ?? '').toString(),
-        buttonTextEn: (json['button_text_en'] ?? '').toString(),
-      );
-}
-
-/// نتيجة محاولة الدخول باستخدام Google: إما مستخدم مُصادَق، أو طلب تحقق OTP.
-class GoogleLoginOutcome {
-  const GoogleLoginOutcome({
-    required this.otpRequired,
-    this.challengeId = '',
-    this.user,
-  });
-
-  final bool otpRequired;
-  final String challengeId;
-  final UserProfile? user;
 }
 
 class PassengerFieldRule {

@@ -1,23 +1,23 @@
 import 'package:flutter/services.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../domain/models/config_models.dart';
 import '../network/api_error.dart';
 
-/// Platform-channel bridge for acquiring a Google ID token (`id_token`)
-/// without adding unverified third-party packages or storing any client secret in Flutter.
+/// Acquires a Google ID token (`id_token`) using the official `google_sign_in` plugin
+/// backed by the server's public `web_client_id` as `serverClientId`.
 ///
-/// The native Android/iOS host can attach a `MethodChannel('hayya_nsaffer/google_auth')`
-/// handler backed by Credential Manager / Google Identity using `webClientId` only.
+/// No client secret is ever stored or transmitted from the Flutter client;
+/// the server verifies the RS256 signature, issuer, audience, and expiry.
 class GoogleIdTokenProvider {
   GoogleIdTokenProvider._();
-
-  static const MethodChannel _channel = MethodChannel('hayya_nsaffer/google_auth');
 
   static Future<ApiResult<String>> requestIdToken(
     GoogleAuthConfig config, {
     required bool isArabic,
   }) async {
-    if (config.webClientId.trim().isEmpty) {
+    final clientId = config.webClientId.trim();
+    if (clientId.isEmpty) {
       return ApiResult.failure(
         ApiError(
           type: ApiErrorType.validation,
@@ -30,44 +30,63 @@ class GoogleIdTokenProvider {
     }
 
     try {
-      final token = await _channel.invokeMethod<String>('signIn', {
-        'webClientId': config.webClientId.trim(),
-        if (config.hostedDomain.trim().isNotEmpty)
-          'hostedDomain': config.hostedDomain.trim(),
-      });
-      final clean = (token ?? '').trim();
-      if (clean.isEmpty) {
+      final hostedDomain = config.hostedDomain.trim();
+      final googleSignIn = GoogleSignIn(
+        scopes: const ['email', 'profile'],
+        serverClientId: clientId,
+        hostedDomain: hostedDomain.isNotEmpty ? hostedDomain : null,
+      );
+      final account = await googleSignIn.signIn();
+      if (account == null) {
+        return ApiResult.failure(
+          ApiError(
+            type: ApiErrorType.validation,
+            code: 'GOOGLE_SIGN_IN_CANCELLED',
+            message: isArabic
+                ? 'تم إلغاء تسجيل الدخول باستخدام Google.'
+                : 'Google sign-in was cancelled.',
+          ),
+        );
+      }
+      final auth = await account.authentication;
+      final token = (auth.idToken ?? '').trim();
+      if (token.isEmpty) {
         return ApiResult.failure(
           ApiError(
             type: ApiErrorType.validation,
             code: 'GOOGLE_TOKEN_MISSING',
             message: isArabic
-                ? 'تم إلغاء تسجيل الدخول عبر Google أو لم يُرجَع رمز التحقق.'
-                : 'Google sign-in was cancelled or no ID token was returned.',
+                ? 'تعذّر الحصول على رمز التحقق من Google. تأكد من إعداد Web Client ID في لوحة التحكم.'
+                : 'Could not obtain a Google ID token. Verify Web Client ID configuration.',
           ),
         );
       }
-      return ApiResult.success(clean);
+      return ApiResult.success(token);
     } on MissingPluginException {
       return ApiResult.failure(
         ApiError(
           type: ApiErrorType.unknown,
           code: 'GOOGLE_NATIVE_UNAVAILABLE',
           message: isArabic
-              ? 'ربط Google الأصلي على هذا الجهاز قيد الإعداد. استخدم البريد أو رقم الهاتف حاليًا.'
-              : 'Native Google Sign-In handler is not configured on this build yet. Use email or phone instead.',
+              ? 'مكوّن Google Sign-In غير متاح في هذه النسخة من التطبيق.'
+              : 'Google Sign-In plugin is unavailable in this build.',
         ),
       );
     } on PlatformException catch (e) {
+      final cancelled = e.code == 'sign_in_canceled';
       return ApiResult.failure(
         ApiError(
           type: ApiErrorType.validation,
-          code: 'GOOGLE_TOKEN_INVALID',
-          message: (e.message ?? '').trim().isNotEmpty
-              ? e.message!.trim()
-              : (isArabic
-                  ? 'تعذّر إكمال تسجيل الدخول عبر Google.'
-                  : 'Unable to complete Google sign-in.'),
+          code: cancelled ? 'GOOGLE_SIGN_IN_CANCELLED' : 'GOOGLE_TOKEN_INVALID',
+          message: cancelled
+              ? (isArabic
+                  ? 'أُلغيت عملية تسجيل الدخول باستخدام Google.'
+                  : 'Google sign-in was cancelled.')
+              : ((e.message ?? '').trim().isNotEmpty
+                  ? e.message!.trim()
+                  : (isArabic
+                      ? 'تعذّر تسجيل الدخول باستخدام Google.'
+                      : 'Google sign-in failed.')),
         ),
       );
     } catch (_) {
@@ -76,7 +95,7 @@ class GoogleIdTokenProvider {
           type: ApiErrorType.unknown,
           code: 'GOOGLE_TOKEN_INVALID',
           message: isArabic
-              ? 'تعذّر إكمال تسجيل الدخول عبر Google.'
+              ? 'تعذّر إكمال تسجيل الدخول باستخدام Google.'
               : 'Unable to complete Google sign-in.',
         ),
       );

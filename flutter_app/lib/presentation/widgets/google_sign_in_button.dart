@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 
+import '../../core/auth/google_id_token_provider.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/validators.dart';
 import '../../domain/models/config_models.dart';
 import '../state/app_controller.dart';
 
@@ -11,16 +11,15 @@ import '../state/app_controller.dart';
 ///
 /// - يظهر فقط عند تفعيل الخدمة من لوحة التحكم (`enabled`) و`show_app`
 ///   وتوفر `web_client_id`.
-/// - يطلب رمز التعريف (id_token) من Google باستخدام Web Client ID كـ
-///   `serverClientId`، ثم يرسله إلى الخادم (`auth/google/login`) حيث يُتحقَّق منه.
-/// - لا يُخزَّن أي Client Secret داخل التطبيق.
-/// - عند طلب الخادم تحققًا إضافيًا لجهاز جديد (`otp_required`) ينتقل إلى شاشة OTP الحالية.
+/// - يطلب رمز التعريف (id_token) عبر [GoogleIdTokenProvider] ويرسله إلى
+///   `auth/google/login` حيث يُتحقَّق منه على الخادم دون أي Client Secret.
+/// - عند طلب الخادم تحققًا إضافيًا لجهاز جديد (`requiresOtp`) ينتقل إلى شاشة OTP.
 class GoogleSignInButton extends StatefulWidget {
   const GoogleSignInButton({super.key, required this.app, this.mode = 'login'});
 
   final AppController app;
 
-  /// `login` أو `register` — يُستخدم لاختيار النص الافتراضي والتحقق من توفّر التسجيل.
+  /// `login` أو `register` — يُستخدم للتحقق من إتاحة التسجيل عبر Google.
   final String mode;
 
   @override
@@ -52,71 +51,58 @@ class _GoogleSignInButtonState extends State<GoogleSignInButton> {
       _busy = true;
       _error = null;
     });
-    try {
-      final googleSignIn = GoogleSignIn(
-        scopes: const ['email', 'profile'],
-        serverClientId: config.webClientId,
-      );
-      final account = await googleSignIn.signIn();
-      if (account == null) {
-        // ألغى المستخدم العملية.
-        if (mounted) setState(() => _busy = false);
-        return;
-      }
-      final authentication = await account.authentication;
-      final idToken = authentication.idToken;
-      if (idToken == null || idToken.isEmpty) {
-        if (mounted) {
-          setState(() {
-            _busy = false;
-            _error = isAr ? 'تعذّر الحصول على رمز Google. حاول مجددًا.' : 'Could not obtain a Google token.';
-          });
-        }
-        return;
-      }
-      final res = await widget.app.repository.loginWithGoogle(idToken: idToken, channel: 'app');
-      if (!mounted) return;
-      setState(() => _busy = false);
-      res.fold(
-        onSuccess: (outcome) {
-          if (outcome.otpRequired) {
-            context.push('/otp', extra: {
-              'purpose': 'login',
-              'challengeId': outcome.challengeId,
-            });
-            return;
-          }
-          final user = outcome.user;
-          if (user != null) {
-            widget.app.onAuthenticated(user);
-          }
-          final resume = widget.app.consumePendingReturnRoute();
-          context.go(resume ?? '/home');
-        },
-        onFailure: (e) => setState(() => _error = e.message),
-      );
-    } on PlatformException catch (e) {
-      if (!mounted) return;
+
+    final tokenRes = await GoogleIdTokenProvider.requestIdToken(
+      config,
+      isArabic: isAr,
+    );
+    if (!mounted) return;
+    if (tokenRes.isFailure) {
       setState(() {
         _busy = false;
-        _error = e.code == 'sign_in_canceled'
-            ? (isAr ? 'أُلغيت عملية تسجيل الدخول.' : 'Sign-in cancelled.')
-            : (isAr ? 'تعذّر تسجيل الدخول باستخدام Google.' : 'Google sign-in failed.');
+        _error = tokenRes.error?.code == 'GOOGLE_SIGN_IN_CANCELLED'
+            ? null
+            : Validators.formatAuthErrorMessage(tokenRes.error!, isAr);
       });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = isAr ? 'تعذّر تسجيل الدخول باستخدام Google.' : 'Google sign-in failed.';
-      });
+      return;
     }
+
+    final res = await widget.app.repository.loginWithGoogle(
+      idToken: tokenRes.data!,
+      channel: 'app',
+    );
+    if (!mounted) return;
+    setState(() => _busy = false);
+    res.fold(
+      onSuccess: (outcome) {
+        if (outcome.requiresOtp && outcome.challenge != null) {
+          context.push(
+            '/otp',
+            extra: {
+              'purpose': 'login',
+              'challengeId': outcome.challenge!.challengeId,
+              'challenge': outcome.challenge!,
+            },
+          );
+          return;
+        }
+        final user = outcome.user;
+        if (user != null) {
+          widget.app.onAuthenticated(user);
+        }
+        final resume = widget.app.consumePendingReturnRoute();
+        context.go(resume ?? '/home');
+      },
+      onFailure: (e) => setState(
+        () => _error = Validators.formatAuthErrorMessage(e, isAr),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final config = _config;
     if (config == null || !config.canShow) return const SizedBox.shrink();
-    // في سياق التسجيل لا يظهر الزر إن كان التسجيل عبر Google معطّلًا على الخادم.
     if (widget.mode == 'register' && !config.registrationEnabled) {
       return const SizedBox.shrink();
     }
@@ -131,7 +117,10 @@ class _GoogleSignInButtonState extends State<GoogleSignInButton> {
             const Expanded(child: Divider()),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Text(isAr ? 'أو' : 'OR', style: TextStyle(color: colorScheme.onSurfaceVariant)),
+              child: Text(
+                isAr ? 'أو' : 'OR',
+                style: TextStyle(color: colorScheme.onSurfaceVariant),
+              ),
             ),
             const Expanded(child: Divider()),
           ],

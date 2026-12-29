@@ -476,6 +476,58 @@ class LoginOutcome {
   bool get requiresOtp => challenge != null && challenge!.challengeId.isNotEmpty;
 }
 
+/// Outcome of `POST auth/google/register`:
+/// - `authenticated`: existing Google identity (`sub`) signed in directly
+/// - `otp_required`: existing Google identity (`sub`) needs OTP for new device
+/// - `complete_registration`: brand-new Google identity; navigate to unified profile completion screen
+class GoogleRegisterOutcome {
+  const GoogleRegisterOutcome._({
+    required this.mode,
+    this.user,
+    this.challenge,
+    this.email = '',
+    this.emailVerified = false,
+    this.fullName = '',
+    this.pictureUrl = '',
+    this.expiresIn = 1800,
+  });
+
+  factory GoogleRegisterOutcome.authenticated(UserProfile user) =>
+      GoogleRegisterOutcome._(mode: 'login', user: user);
+
+  factory GoogleRegisterOutcome.otpRequired(OtpChallenge challenge) =>
+      GoogleRegisterOutcome._(mode: 'otp_required', challenge: challenge);
+
+  factory GoogleRegisterOutcome.completeRegistration({
+    required String email,
+    bool emailVerified = false,
+    String fullName = '',
+    String pictureUrl = '',
+    int expiresIn = 1800,
+  }) =>
+      GoogleRegisterOutcome._(
+        mode: 'complete_registration',
+        email: email,
+        emailVerified: emailVerified,
+        fullName: fullName,
+        pictureUrl: pictureUrl,
+        expiresIn: expiresIn,
+      );
+
+  final String mode;
+  final UserProfile? user;
+  final OtpChallenge? challenge;
+  final String email;
+  final bool emailVerified;
+  final String fullName;
+  final String pictureUrl;
+  final int expiresIn;
+
+  bool get needsCompletion => mode == 'complete_registration';
+  bool get requiresOtp =>
+      mode == 'otp_required' && challenge != null && challenge!.challengeId.isNotEmpty;
+}
+
 bool _asBool(Object? v) {
   if (v is bool) return v;
   if (v is num) return v != 0;

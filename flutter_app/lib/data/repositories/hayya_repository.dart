@@ -264,21 +264,77 @@ class HayyaRepository {
     );
   }
 
-  /// Step C of progressive registration: completes account creation after OTP identity verification.
+  /// Step 4 (Google registration): sends ONLY `id_token` to `POST auth/google/register`.
+  /// Returns `authenticated` / `otp_required` (existing sub) or `complete_registration` (new user).
+  /// Email conflicts return HTTP 409 `GOOGLE_EMAIL_EXISTS_SIGN_IN_TO_LINK` (no auto-link).
+  Future<ApiResult<GoogleRegisterOutcome>> startGoogleRegistration({
+    required String idToken,
+    String channel = 'app',
+  }) async {
+    final res = await api.postRoute(
+      'auth/google/register',
+      body: {
+        'id_token': idToken.trim(),
+        'channel': channel,
+      },
+    );
+    if (res.isFailure) return ApiResult.failure(res.error!);
+    final data = res.data!;
+    final csrf = data['csrf_token']?.toString();
+    if (csrf != null && csrf.isNotEmpty) {
+      await storage.saveCsrfToken(csrf);
+    }
+    final token = (data['token'] ?? data['access_token'] ?? '').toString();
+    if (token.isNotEmpty) {
+      await storage.saveBearerToken(token);
+    }
+    final mode = (data['mode'] ?? '').toString().trim().toLowerCase();
+    final status = int.tryParse((data['_http_status'] ?? '').toString()) ?? 200;
+    final challengeId = (data['challenge_id'] ?? '').toString().trim();
+    if (mode == 'complete_registration') {
+      return ApiResult.success(
+        GoogleRegisterOutcome.completeRegistration(
+          email: (data['email'] ?? '').toString().trim(),
+          emailVerified: _toBool(data['email_verified']),
+          fullName: (data['full_name'] ?? '').toString().trim(),
+          pictureUrl: (data['picture'] ?? '').toString().trim(),
+          expiresIn: int.tryParse((data['expires_in'] ?? '1800').toString()) ?? 1800,
+        ),
+      );
+    }
+    if (mode == 'otp_required' || _toBool(data['otp_required']) || (status == 202 && challengeId.isNotEmpty)) {
+      return ApiResult.success(
+        GoogleRegisterOutcome.otpRequired(OtpChallenge.fromJson(data, 'login')),
+      );
+    }
+    final userMap = data['user'] is Map<String, dynamic>
+        ? data['user'] as Map<String, dynamic>
+        : data;
+    return ApiResult.success(
+      GoogleRegisterOutcome.authenticated(UserProfile.fromJson(userMap)),
+    );
+  }
+
+  /// Step C of progressive registration: completes account creation after identity verification.
   /// On the phone registration path, `email` is ALWAYS passed as empty string `''`.
   Future<ApiResult<UserProfile>> completeRegistration({
     required String fullName,
     required String email,
     required String phone,
     required String password,
+    String? passwordConfirmation,
+    String? method,
     String? countryId,
     String? cityId,
   }) async {
+    final normalizedMethod = (method ?? '').trim().toLowerCase();
     final body = <String, dynamic>{
       'full_name': fullName.trim(),
-      'email': email.trim(),
+      'email': normalizedMethod == 'phone' ? '' : email.trim(),
       'phone': phone.trim(),
       'password': password,
+      if (passwordConfirmation != null) 'password_confirmation': passwordConfirmation,
+      if (normalizedMethod.isNotEmpty) 'method': normalizedMethod,
       if (countryId != null && countryId.trim().isNotEmpty)
         'country_id': int.tryParse(countryId.trim()) ?? countryId.trim(),
       if (cityId != null && cityId.trim().isNotEmpty)
@@ -401,51 +457,6 @@ class HayyaRepository {
     return res.fold(
       onSuccess: (_) => ApiResult.success(true),
       onFailure: ApiResult.failure,
-    );
-  }
-
-  /// إعدادات تسجيل الدخول باستخدام Google العامة (بلا أسرار) لإظهار الزر.
-  Future<ApiResult<GoogleAuthConfig>> getGoogleAuthSettings() async {
-    final res = await api.getRoute('auth/google/settings');
-    return res.fold(
-      onSuccess: (data) {
-        final s = data['settings'] is Map<String, dynamic>
-            ? data['settings'] as Map<String, dynamic>
-            : data;
-        return ApiResult.success(GoogleAuthConfig.fromJson(s));
-      },
-      onFailure: ApiResult.failure,
-    );
-  }
-
-  /// تسجيل الدخول باستخدام رمز تعريف Google (id_token).
-  ///
-  /// يُتحقَّق من الرمز على الخادم (التوقيع وجهة الإصدار والجمهور)، ثم يُنشئ الخادم
-  /// جلسة (كوكي) أو يعيد `otp_required` عند الحاجة لتحقق إضافي لجهاز جديد.
-  /// لا يُرسَل أي Client Secret من التطبيق.
-  Future<ApiResult<GoogleLoginOutcome>> loginWithGoogle({
-    required String idToken,
-    String channel = 'app',
-  }) async {
-    final res = await api.postRoute(
-      'auth/google/login',
-      body: {'id_token': idToken, 'channel': channel},
-    );
-    if (res.isFailure) return ApiResult.failure(res.error!);
-    final data = res.data!;
-    if (data['otp_required'] == true) {
-      return ApiResult.success(
-        GoogleLoginOutcome(
-          otpRequired: true,
-          challengeId: (data['challenge_id'] ?? '').toString(),
-        ),
-      );
-    }
-    final userMap = data['user'] is Map<String, dynamic>
-        ? data['user'] as Map<String, dynamic>
-        : <String, dynamic>{};
-    return ApiResult.success(
-      GoogleLoginOutcome(otpRequired: false, user: UserProfile.fromJson(userMap)),
     );
   }
 

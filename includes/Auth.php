@@ -53,13 +53,17 @@ final class Auth
         $emailInput = trim((string) ($input['email'] ?? ''));
         $email = $emailInput === '' ? null : filter_var($emailInput, FILTER_VALIDATE_EMAIL);
         $e164 = $this->canonicalPhone($input['phone'] ?? null);
-        $phone = $e164 ?? Security::cleanText($input['phone'] ?? null, 32);
+        $rawPhone = Security::cleanText($input['phone'] ?? null, 32);
+        $phone = $e164 ?? ($rawPhone !== '' ? $rawPhone : null);
         $password = (string) ($input['password'] ?? '');
         $countryId = filter_var($input['country_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $cityId = filter_var($input['city_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 
-        if ($email === false) {
+        if ($fullName === '' || $email === false) {
             Response::error('تحقق من الاسم والبريد والهاتف وكلمة المرور.', 'VALIDATION_ERROR', 422);
+        }
+        if (array_key_exists('password_confirmation', $input) && (string) $input['password_confirmation'] !== $password) {
+            Response::error('كلمتا المرور غير متطابقتين.', 'VALIDATION_ERROR', 422);
         }
         if (!$countryId || !$cityId) {
             $default = $this->database->pdo()->query("SELECT c.id AS city_id, c.country_id FROM cities c INNER JOIN countries co ON co.id = c.country_id WHERE c.is_active = 1 AND co.is_active = 1 ORDER BY c.id LIMIT 1")->fetch();
@@ -77,16 +81,25 @@ final class Auth
                 Response::error('الدولة أو المدينة المختارة غير متاحة.', 'VALIDATION_ERROR', 422);
             }
 
-            $dupSql = 'SELECT id FROM users WHERE email = :email OR phone = :phone';
-            $dupParams = ['email' => $email, 'phone' => $phone];
-            if ($e164 !== null && $this->phoneE164Supported()) {
-                $dupSql .= ' OR phone_e164 = :e164';
-                $dupParams['e164'] = $e164;
+            if ($email !== null) {
+                $emailCheck = $pdo->prepare('SELECT id FROM users WHERE LOWER(email) = :email LIMIT 1');
+                $emailCheck->execute(['email' => mb_strtolower((string) $email)]);
+                if ($emailCheck->fetch()) {
+                    Response::error('البريد الإلكتروني مسجل مسبقًا. يمكنك تسجيل الدخول مباشرة.', 'DUPLICATE_EMAIL', 409);
+                }
             }
-            $exists = $pdo->prepare($dupSql . ' LIMIT 1');
-            $exists->execute($dupParams);
-            if ($exists->fetch()) {
-                Response::error('البريد الإلكتروني أو رقم الهاتف مسجل مسبقًا.', 'DUPLICATE_ACCOUNT', 409);
+            if ($phone !== null && $phone !== '') {
+                $phoneSql = 'SELECT id FROM users WHERE phone = :phone';
+                $phoneParams = ['phone' => $phone];
+                if ($e164 !== null && $this->phoneE164Supported()) {
+                    $phoneSql .= ' OR phone_e164 = :e164';
+                    $phoneParams['e164'] = $e164;
+                }
+                $phoneCheck = $pdo->prepare($phoneSql . ' LIMIT 1');
+                $phoneCheck->execute($phoneParams);
+                if ($phoneCheck->fetch()) {
+                    Response::error('رقم الهاتف مسجل مسبقًا. يمكنك تسجيل الدخول مباشرة.', 'DUPLICATE_PHONE', 409);
+                }
             }
 
             $columns = 'full_name, email, phone, password_hash';
@@ -167,10 +180,11 @@ final class Auth
         return $this->currentUser() ?? $result;
     }
 
-    /** توثيق قناة الاتصال (البريد أو الهاتف) بعد نجاح التحقق في تدفق التسجيل. */
+    /** توثيق قناة الاتصال (البريد أو الهاتف أو Google) بعد نجاح التحقق في تدفق التسجيل. */
     public function markChannelVerified(int $userId, string $channel): void
     {
-        $column = $channel === 'email' ? 'email_verified_at' : 'phone_verified_at';
+        $normalized = strtolower(trim($channel));
+        $column = in_array($normalized, ['email', 'google'], true) ? 'email_verified_at' : 'phone_verified_at';
         try {
             $this->database->pdo()->prepare("UPDATE users SET {$column} = NOW() WHERE id = :id")->execute(['id' => $userId]);
         } catch (\Throwable) {
