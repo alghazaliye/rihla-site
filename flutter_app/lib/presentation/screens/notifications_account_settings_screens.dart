@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/config/network_config.dart';
 import '../../core/theme/app_colors.dart';
 import '../../domain/models/config_models.dart';
 import '../../domain/models/core_models.dart';
@@ -17,35 +18,64 @@ class NotificationsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isAr = app.isArabic;
-    return Scaffold(
-      appBar: AppBar(title: Text(isAr ? 'الإشعارات' : 'Notifications')),
-      body: app.notifications.isEmpty
-          ? EmptyStateView(
-              icon: Icons.notifications_none_rounded,
-              title: isAr ? 'لا توجد إشعارات حاليًا' : 'No notifications yet',
-            )
-          : ListView.separated(
-              padding: const EdgeInsets.all(16),
-              itemCount: app.notifications.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 10),
-              itemBuilder: (_, i) {
-                final n = app.notifications[i];
-                return Card(
-                  child: ListTile(
-                    leading: Icon(
-                      n.isRead ? Icons.notifications_outlined : Icons.notifications_active_rounded,
-                      color: n.isRead ? Colors.grey : AppColors.brandBlue,
-                    ),
-                    title: Text(n.title, style: const TextStyle(fontWeight: FontWeight.w700)),
-                    subtitle: Text(n.body),
-                    onTap: () {
-                      if (!n.isRead) app.markNotificationRead(n.id);
+    return ListenableBuilder(
+      listenable: app,
+      builder: (context, _) {
+        final isAr = app.isArabic;
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(isAr ? 'الإشعارات' : 'Notifications'),
+            actions: [
+              IconButton(
+                tooltip: isAr ? 'تحديث' : 'Refresh',
+                icon: const Icon(Icons.refresh_rounded),
+                onPressed: app.loadNotifications,
+              ),
+            ],
+          ),
+          body: RefreshIndicator(
+            onRefresh: app.loadNotifications,
+            child: app.notifications.isEmpty
+                ? ListView(
+                    children: [
+                      const SizedBox(height: 80),
+                      EmptyStateView(
+                        icon: Icons.notifications_none_rounded,
+                        title: isAr ? 'لا توجد إشعارات حاليًا' : 'No notifications yet',
+                      ),
+                    ],
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: app.notifications.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                    itemBuilder: (_, i) {
+                      final n = app.notifications[i];
+                      return Card(
+                        child: ListTile(
+                          leading: Icon(
+                            n.isRead
+                                ? Icons.notifications_outlined
+                                : Icons.notifications_active_rounded,
+                            color: n.isRead ? Colors.grey : AppColors.brandBlue,
+                          ),
+                          title: Text(
+                            n.title,
+                            style: TextStyle(
+                              fontWeight: n.isRead ? FontWeight.w600 : FontWeight.w800,
+                            ),
+                          ),
+                          subtitle: Text(n.body),
+                          onTap: () {
+                            if (!n.isRead) app.markNotificationRead(n.id);
+                          },
+                        ),
+                      );
                     },
                   ),
-                );
-              },
-            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -54,85 +84,152 @@ class AccountScreen extends StatelessWidget {
   const AccountScreen({super.key, required this.app});
   final AppController app;
 
-  @override
-  Widget build(BuildContext context) {
-    final isAr = app.isArabic;
-    final user = app.currentUser;
-    return Scaffold(
-      drawer: AppSideDrawer(app: app),
-      appBar: AppBar(title: Text(isAr ? 'حسابي' : 'My Account')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 114),
-        children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Row(
-                children: [
-                  const CircleAvatar(
-                    radius: 30,
-                    backgroundColor: AppColors.brandNavy,
-                    child: Icon(Icons.person_rounded, size: 32, color: Colors.white),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: user != null
-                        ? Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(user.fullName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                              Text(user.email, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                            ],
-                          )
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(isAr ? 'زائر' : 'Guest', style: const TextStyle(fontWeight: FontWeight.w800)),
-                              Text(isAr ? 'سجّل دخولك للوصول لجميع المزايا' : 'Sign in for full access'),
-                            ],
-                          ),
-                  ),
-                ],
-              ),
-            ),
+  Future<void> _confirmLogout(BuildContext context, bool isAr) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isAr ? 'تسجيل الخروج' : 'Sign Out'),
+        content: Text(
+          isAr
+              ? 'هل أنت متأكد من رغبتك في تسجيل الخروج من حسابك؟'
+              : 'Are you sure you want to sign out of your account?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(isAr ? 'إلغاء' : 'Cancel'),
           ),
-          const SizedBox(height: 16),
-          if (!app.isAuthenticated)
-            ElevatedButton(
-              onPressed: () => context.push('/login'),
-              child: Text(isAr ? 'تسجيل الدخول / إنشاء حساب' : 'Sign In / Register'),
-            )
-          else ...[
-            _tile(context, Icons.edit_rounded, isAr ? 'تعديل بيانات الحساب' : 'Edit Profile', '/edit-profile'),
-            _tile(context, Icons.groups_rounded, isAr ? 'المسافرون المحفوظون' : 'Saved Passengers', '/saved-passengers'),
-            _tile(context, Icons.qr_code_2_rounded, isAr ? 'تذاكري الإلكترونية' : 'E-Tickets', '/tickets'),
-            _tile(context, Icons.shield_rounded, isAr ? 'الأمان والجلسات' : 'Security & Sessions', '/security'),
-          ],
-          _tile(context, Icons.settings_rounded, isAr ? 'الإعدادات' : 'Settings', '/settings'),
-          _tile(context, Icons.support_agent_rounded, isAr ? 'الدعم والمساعدة' : 'Support & Help', '/support'),
-          if (app.isAuthenticated) ...[
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: app.logout,
-              icon: const Icon(Icons.logout_rounded, color: AppColors.error),
-              label: Text(
-                isAr ? 'تسجيل الخروج' : 'Sign Out',
-                style: const TextStyle(color: AppColors.error),
-              ),
-            ),
-          ],
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(isAr ? 'خروج' : 'Sign Out'),
+          ),
         ],
       ),
     );
+    if (confirmed == true) {
+      await app.logout();
+    }
   }
 
-  Widget _tile(BuildContext context, IconData icon, String title, String route) {
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: app,
+      builder: (context, _) {
+        final isAr = app.isArabic;
+        final user = app.currentUser;
+        final avatarUrl = NetworkConfig.resolveMediaUrl(user?.profileImageUrl);
+        return Scaffold(
+          drawer: AppSideDrawer(app: app),
+          appBar: AppBar(title: Text(isAr ? 'حسابي' : 'My Account')),
+          body: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 114),
+            children: [
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 60,
+                        height: 60,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: AppColors.brandNavy,
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: avatarUrl != null
+                            ? Image.network(
+                                avatarUrl,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => const Icon(
+                                  Icons.person_rounded,
+                                  size: 32,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.person_rounded, size: 32, color: Colors.white),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: user != null
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    user.fullName,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 16,
+                                    ),
+                                  ),
+                                  Text(
+                                    user.email,
+                                    style: TextStyle(
+                                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    isAr ? 'زائر' : 'Guest',
+                                    style: const TextStyle(fontWeight: FontWeight.w800),
+                                  ),
+                                  Text(
+                                    isAr
+                                        ? 'سجّل دخولك للوصول لجميع المزايا'
+                                        : 'Sign in for full access',
+                                  ),
+                                ],
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              if (!app.isAuthenticated)
+                ElevatedButton(
+                  onPressed: () => context.push('/login'),
+                  child: Text(isAr ? 'تسجيل الدخول / إنشاء حساب' : 'Sign In / Register'),
+                )
+              else ...[
+                _tile(context, isAr, Icons.edit_rounded, isAr ? 'تعديل بيانات الحساب' : 'Edit Profile', '/edit-profile'),
+                _tile(context, isAr, Icons.groups_rounded, isAr ? 'المسافرون المحفوظون' : 'Saved Passengers', '/saved-passengers'),
+                _tile(context, isAr, Icons.qr_code_2_rounded, isAr ? 'تذاكري الإلكترونية' : 'E-Tickets', '/tickets'),
+                _tile(context, isAr, Icons.shield_rounded, isAr ? 'الأمان والجلسات' : 'Security & Sessions', '/security'),
+              ],
+              _tile(context, isAr, Icons.settings_rounded, isAr ? 'الإعدادات' : 'Settings', '/settings'),
+              _tile(context, isAr, Icons.support_agent_rounded, isAr ? 'الدعم والمساعدة' : 'Support & Help', '/support'),
+              if (app.isAuthenticated) ...[
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () => _confirmLogout(context, isAr),
+                  icon: const Icon(Icons.logout_rounded, color: AppColors.error),
+                  label: Text(
+                    isAr ? 'تسجيل الخروج' : 'Sign Out',
+                    style: const TextStyle(color: AppColors.error),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _tile(BuildContext context, bool isAr, IconData icon, String title, String route) {
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         leading: Icon(icon, color: AppColors.brandBlue),
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        trailing: const Icon(Icons.chevron_right_rounded),
+        trailing: Icon(isAr ? Icons.chevron_left_rounded : Icons.chevron_right_rounded),
         onTap: () => context.push(route),
       ),
     );

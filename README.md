@@ -24,18 +24,17 @@
 
 ---
 
-## 1. المتطلبات ونسخة الأدوات
+## 1. المتطلبات ونسخة الأدوات (مشروع Flutter المعتمد)
 
-- **Android Studio / AGP**: `9.1.1`
-- **Kotlin**: `2.4.21`
-- **Compile / Target SDK**: `36` | **Min SDK**: `24`
-- **JVM / Java**: `11`
-- **المكتبات الرئيسية**:
-  - Flutter Material وواجهات Flutter متعددة المنصة
-  - Retrofit + OkHttp + Moshi (`moshi-kotlin-codegen`)
-  - تخزين جلسة آمن عبر `flutter_secure_storage` وتفضيلات اللغة والمظهر عبر `shared_preferences`
-  - Coil لتحميل صور الحساب وإيصالات التحويل ورمز QR من الخادم
-  - JUnit 4 + Coroutines Test للاختبارات المحلية
+- **التطبيق الرسمي للجوال**: `flutter_app/` (`hayya_nsaffer` — **Flutter / Dart**). راجع [تقرير اعتماد Flutter ومقارنة المميزات](docs/FLUTTER_MIGRATION_REPORT_AR.md) لتفاصيل النقل والتحقق المحلي قبل إزالة مشروع Kotlin القديم.
+- **Flutter SDK**: `3.22+` (تحقق من النسخة عبر `flutter --version`)
+- **Android Min SDK**: `24` | **Java**: `17`
+- **المكتبات الرئيسية (`flutter_app/pubspec.yaml`)**:
+  - `dio` للشبكة والتعامل مع `api/v1/index.php?route=...` وCSRF وCookies
+  - `go_router` للتنقل وحركات الانتقال السلسة
+  - `provider` / `ChangeNotifier` لإدارة الحالة
+  - `flutter_secure_storage` لتخزين الجلسة والتوكنات والكوكيز مشفرة، و`shared_preferences` للتفضيلات
+  - `google_sign_in`, `image_picker`, `url_launcher`, `qr_flutter`, `connectivity_plus`, `intl`, `uuid`
 
 ---
 

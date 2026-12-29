@@ -147,3 +147,242 @@ class OfflineBanner extends StatelessWidget {
     );
   }
 }
+
+/// Subtle animated skeleton placeholder (pure Flutter, zero extra dependencies).
+class SkeletonShimmer extends StatefulWidget {
+  const SkeletonShimmer({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<SkeletonShimmer> createState() => _SkeletonShimmerState();
+}
+
+class _SkeletonShimmerState extends State<SkeletonShimmer>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: Tween<double>(begin: 0.48, end: 1.0).animate(
+        CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+      ),
+      child: widget.child,
+    );
+  }
+}
+
+class SkeletonBox extends StatelessWidget {
+  const SkeletonBox({
+    super.key,
+    this.width = double.infinity,
+    required this.height,
+    this.radius = 10,
+  });
+
+  final double width;
+  final double height;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkSurfaceAlt : const Color(0xFFE4ECF5),
+        borderRadius: BorderRadius.circular(radius),
+      ),
+    );
+  }
+}
+
+class TripCardSkeletonList extends StatelessWidget {
+  const TripCardSkeletonList({super.key, this.count = 3});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return SkeletonShimmer(
+      child: ListView.separated(
+        padding: const EdgeInsets.all(16),
+        physics: const NeverScrollableScrollPhysics(),
+        shrinkWrap: true,
+        itemCount: count,
+        separatorBuilder: (_, __) => const SizedBox(height: 12),
+        itemBuilder: (_, __) => Container(
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.darkSurface : Colors.white,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: isDark ? AppColors.darkOutline : AppColors.lightSurfaceBorder,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: const Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SkeletonBox(height: 124, radius: 0),
+              Padding(
+                padding: EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        SkeletonBox(width: 44, height: 44, radius: 22),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SkeletonBox(width: 150, height: 15),
+                              SizedBox(height: 6),
+                              SkeletonBox(width: 90, height: 11),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: 14),
+                    SkeletonBox(height: 64, radius: 14),
+                    SizedBox(height: 12),
+                    SkeletonBox(height: 8, radius: 99),
+                    SizedBox(height: 14),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        SkeletonBox(width: 88, height: 22),
+                        SkeletonBox(width: 118, height: 44, radius: 14),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class BookingCardSkeletonList extends StatelessWidget {
+  const BookingCardSkeletonList({super.key, this.count = 4});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return SkeletonShimmer(
+      child: ListView.separated(
+        padding: const EdgeInsets.all(16),
+        itemCount: count,
+        separatorBuilder: (_, __) => const SizedBox(height: 12),
+        itemBuilder: (_, __) => Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.darkSurface : Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isDark ? AppColors.darkOutline : AppColors.lightSurfaceBorder,
+            ),
+          ),
+          child: const Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SkeletonBox(width: 180, height: 16),
+              SizedBox(height: 8),
+              SkeletonBox(width: 130, height: 12),
+              SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  SkeletonBox(width: 78, height: 24, radius: 99),
+                  SkeletonBox(width: 86, height: 18),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class SeatMapSkeleton extends StatelessWidget {
+  const SeatMapSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return SkeletonShimmer(
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Row(
+            children: [
+              Expanded(child: SkeletonBox(height: 58, radius: 14)),
+              SizedBox(width: 8),
+              Expanded(child: SkeletonBox(height: 58, radius: 14)),
+              SizedBox(width: 8),
+              Expanded(child: SkeletonBox(height: 58, radius: 14)),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: isDark ? AppColors.darkSurface : Colors.white,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(44),
+                bottom: Radius.circular(24),
+              ),
+              border: Border.all(
+                color: isDark ? AppColors.darkOutline : AppColors.lightSurfaceBorder,
+              ),
+            ),
+            child: Column(
+              children: List.generate(
+                6,
+                (_) => const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          SkeletonBox(width: 48, height: 48, radius: 12),
+                          SizedBox(width: 8),
+                          SkeletonBox(width: 48, height: 48, radius: 12),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          SkeletonBox(width: 48, height: 48, radius: 12),
+                          SizedBox(width: 8),
+                          SkeletonBox(width: 48, height: 48, radius: 12),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -576,6 +577,29 @@ class _BookingReviewPaymentScreenState extends State<BookingReviewPaymentScreen>
             style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 8),
+          if (flow.paymentChannels.isEmpty) ...[
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    Text(
+                      isAr
+                          ? 'لم تُحمَّل قنوات الدفع بعد. اضغط لإعادة التحميل.'
+                          : 'Payment channels not loaded yet. Tap to retry.',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: flow.loadPaymentOptions,
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: Text(isAr ? 'تحديث طرق الدفع' : 'Reload payment methods'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           ...flow.paymentChannels.map(
             (ch) => Card(
               margin: const EdgeInsets.only(bottom: 8),
@@ -598,6 +622,20 @@ class _BookingReviewPaymentScreenState extends State<BookingReviewPaymentScreen>
                   onChanged: (_) => flow.selectBank(b),
                   title: Text(b.bankName),
                   subtitle: Text('${b.accountHolder}\n${b.accountNumber}'),
+                  secondary: IconButton(
+                    tooltip: isAr ? 'نسخ رقم الحساب' : 'Copy account number',
+                    icon: const Icon(Icons.copy_rounded, size: 20),
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: b.accountNumber));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            isAr ? 'تم نسخ رقم الحساب البنكي.' : 'Bank account copied.',
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ),
             ),
@@ -616,6 +654,17 @@ class _BookingReviewPaymentScreenState extends State<BookingReviewPaymentScreen>
               ),
             ),
             if (flow.receiptFilePath != null) ...[
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton.icon(
+                  onPressed: () => flow.setReceipt(null, null),
+                  icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error),
+                  label: Text(
+                    isAr ? 'حذف صورة الإيصال' : 'Remove receipt image',
+                    style: const TextStyle(color: AppColors.error),
+                  ),
+                ),
+              ),
               const SizedBox(height: 10),
               ClipRRect(
                 borderRadius: BorderRadius.circular(14),

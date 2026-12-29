@@ -421,12 +421,7 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
                         ),
                         const SizedBox(height: 12),
                         if (flow.upcomingLoading && flow.upcomingTrips.isEmpty)
-                          const Center(
-                            child: Padding(
-                              padding: EdgeInsets.all(24),
-                              child: CircularProgressIndicator(),
-                            ),
-                          )
+                          const TripCardSkeletonList(count: 2)
                         else if (flow.upcomingError != null && flow.upcomingTrips.isEmpty)
                           ErrorStateView(
                             message: flow.upcomingError!,

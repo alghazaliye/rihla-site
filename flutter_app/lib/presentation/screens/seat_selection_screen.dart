@@ -55,7 +55,7 @@ class SeatSelectionScreen extends StatelessWidget {
         ],
       ),
       body: flow.seatMapLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const SeatMapSkeleton()
           : flow.seatMapError != null
               ? ErrorStateView(
                   message: flow.seatMapError!,

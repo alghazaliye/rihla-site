@@ -83,7 +83,7 @@ class TripResultsScreen extends StatelessWidget {
               ),
           Expanded(
             child: flow.searchLoading
-                ? const Center(child: CircularProgressIndicator())
+                ? const TripCardSkeletonList()
                 : flow.searchError != null
                     ? ErrorStateView(
                         message: flow.searchError!,

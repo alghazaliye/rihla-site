@@ -85,7 +85,7 @@ class _BookingsScreenState extends State<BookingsScreen> with SingleTickerProvid
               onAction: () => context.push('/login'),
             )
           : _loading
-              ? const Center(child: CircularProgressIndicator())
+              ? const BookingCardSkeletonList()
               : _error != null
                   ? ErrorStateView(
                       message: _error!,
@@ -356,6 +356,30 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
 
   Future<void> _cancelDirectly() async {
     final isAr = widget.app.isArabic;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isAr ? 'تأكيد إلغاء الحجز' : 'Confirm Cancellation'),
+        content: Text(
+          isAr
+              ? 'هل أنت متأكد من إلغاء هذا الحجز وتحرير المقاعد؟ قد تُطبَّق سياسة الرسوم الموضحة.'
+              : 'Are you sure you want to cancel this booking and release the seats? Fee policy may apply.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(isAr ? 'تراجع' : 'Keep'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(isAr ? 'تأكيد الإلغاء' : 'Cancel Booking'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     final res = await widget.app.repository.cancelBooking(widget.bookingId, 'Customer request');
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -619,8 +643,10 @@ class _TicketsScreenState extends State<TicketsScreen> {
     final isAr = widget.app.isArabic;
     return Scaffold(
       appBar: AppBar(title: Text(isAr ? 'التذاكر الإلكترونية' : 'E-Tickets')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
         children: [
           Card(
             child: Padding(
@@ -684,8 +710,9 @@ class _TicketsScreenState extends State<TicketsScreen> {
                   ),
                 ),
               ),
-            ),
-        ],
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -770,6 +797,17 @@ class TicketDetailScreen extends StatelessWidget {
                   Text('${isAr ? 'المسافر' : 'Passenger'}: ${ticket.passengerName}'),
                   Text('${isAr ? 'المقعد' : 'Seat'}: ${ticket.seatNumber}'),
                   Text('${isAr ? 'رقم التذكرة' : 'Ticket #'}: ${ticket.ticketNumber}'),
+                  if (ticket.departureTime.trim().isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      '${isAr ? 'الموعد' : 'Departure'}: ${BookingFormatters.formatTripDate(ticket.departureTime, isAr)} • ${BookingFormatters.formatTime12Hour(ticket.departureTime, isAr)}',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: Theme.of(context).colorScheme.secondary,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

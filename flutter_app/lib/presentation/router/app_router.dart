@@ -19,38 +19,77 @@ import '../screens/trip_results_details_screens.dart';
 import '../state/app_controller.dart';
 import '../state/booking_flow_controller.dart';
 
+Page<dynamic> _smoothPage(GoRouterState state, Widget child) {
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    transitionDuration: const Duration(milliseconds: 240),
+    reverseTransitionDuration: const Duration(milliseconds: 200),
+    child: child,
+    transitionsBuilder: (context, animation, secondaryAnimation, pageChild) {
+      final isRtl = Directionality.of(context) == TextDirection.rtl;
+      final beginOffset = Offset(isRtl ? -0.06 : 0.06, 0.0);
+      final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+      return FadeTransition(
+        opacity: curved,
+        child: SlideTransition(
+          position: Tween<Offset>(begin: beginOffset, end: Offset.zero).animate(curved),
+          child: pageChild,
+        ),
+      );
+    },
+  );
+}
+
 GoRouter buildAppRouter(AppController app, BookingFlowController flow) {
   return GoRouter(
     initialLocation: '/splash',
     routes: [
       GoRoute(path: '/splash', builder: (_, __) => SplashScreen(app: app)),
-      GoRoute(path: '/onboarding', builder: (_, __) => OnboardingScreen(app: app)),
-      GoRoute(path: '/login', builder: (_, __) => LoginScreen(app: app)),
-      GoRoute(path: '/register', builder: (_, __) => RegisterScreen(app: app)),
-      GoRoute(path: '/forgot-password', builder: (_, __) => ForgotPasswordScreen(app: app)),
+      GoRoute(
+        path: '/onboarding',
+        pageBuilder: (_, state) => _smoothPage(state, OnboardingScreen(app: app)),
+      ),
+      GoRoute(
+        path: '/login',
+        pageBuilder: (_, state) => _smoothPage(state, LoginScreen(app: app)),
+      ),
+      GoRoute(
+        path: '/register',
+        pageBuilder: (_, state) => _smoothPage(state, RegisterScreen(app: app)),
+      ),
+      GoRoute(
+        path: '/forgot-password',
+        pageBuilder: (_, state) => _smoothPage(state, ForgotPasswordScreen(app: app)),
+      ),
       GoRoute(
         path: '/otp',
-        builder: (_, state) {
+        pageBuilder: (_, state) {
           final map = state.extra is Map<String, dynamic>
               ? state.extra as Map<String, dynamic>
               : const <String, dynamic>{};
           final challenge = map['challenge'] is OtpChallenge
               ? map['challenge'] as OtpChallenge
               : null;
-          return OtpVerificationScreen(
-            app: app,
-            purpose: (map['purpose'] ?? challenge?.purpose ?? 'login').toString(),
-            challengeId: (map['challengeId'] ?? challenge?.challengeId ?? '').toString(),
-            initialChallenge: challenge,
-            initialCodeLength: map['codeLength'] is int ? map['codeLength'] as int : null,
+          return _smoothPage(
+            state,
+            OtpVerificationScreen(
+              app: app,
+              purpose: (map['purpose'] ?? challenge?.purpose ?? 'login').toString(),
+              challengeId: (map['challengeId'] ?? challenge?.challengeId ?? '').toString(),
+              initialChallenge: challenge,
+              initialCodeLength: map['codeLength'] is int ? map['codeLength'] as int : null,
+            ),
           );
         },
       ),
       GoRoute(
         path: '/reset-password',
-        builder: (_, state) => ResetPasswordScreen(
-          app: app,
-          challengeId: (state.extra ?? '').toString(),
+        pageBuilder: (_, state) => _smoothPage(
+          state,
+          ResetPasswordScreen(
+            app: app,
+            challengeId: (state.extra ?? '').toString(),
+          ),
         ),
       ),
       ShellRoute(
@@ -80,55 +119,118 @@ GoRouter buildAppRouter(AppController app, BookingFlowController flow) {
           );
         },
         routes: [
-          GoRoute(path: '/home', builder: (_, __) => HomeSearchScreen(app: app, flow: flow)),
-          GoRoute(path: '/bookings', builder: (_, __) => BookingsScreen(app: app)),
-          GoRoute(path: '/account', builder: (_, __) => AccountScreen(app: app)),
+          GoRoute(
+            path: '/home',
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: HomeSearchScreen(app: app, flow: flow),
+            ),
+          ),
+          GoRoute(
+            path: '/bookings',
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: BookingsScreen(app: app),
+            ),
+          ),
+          GoRoute(
+            path: '/account',
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: AccountScreen(app: app),
+            ),
+          ),
         ],
       ),
-      GoRoute(path: '/results', builder: (_, __) => TripResultsScreen(app: app, flow: flow)),
+      GoRoute(
+        path: '/results',
+        pageBuilder: (_, state) => _smoothPage(state, TripResultsScreen(app: app, flow: flow)),
+      ),
       GoRoute(
         path: '/trips/:id',
-        builder: (_, state) => TripDetailsScreen(
-          app: app,
-          flow: flow,
-          tripId: state.pathParameters['id'] ?? '',
+        pageBuilder: (_, state) => _smoothPage(
+          state,
+          TripDetailsScreen(
+            app: app,
+            flow: flow,
+            tripId: state.pathParameters['id'] ?? '',
+          ),
         ),
       ),
-      GoRoute(path: '/seats', builder: (_, __) => SeatSelectionScreen(app: app, flow: flow)),
-      GoRoute(path: '/passengers', builder: (_, __) => PassengersScreen(app: app, flow: flow)),
+      GoRoute(
+        path: '/seats',
+        pageBuilder: (_, state) => _smoothPage(state, SeatSelectionScreen(app: app, flow: flow)),
+      ),
+      GoRoute(
+        path: '/passengers',
+        pageBuilder: (_, state) => _smoothPage(state, PassengersScreen(app: app, flow: flow)),
+      ),
       GoRoute(
         path: '/review-payment',
-        builder: (_, __) => BookingReviewPaymentScreen(app: app, flow: flow),
+        pageBuilder: (_, state) => _smoothPage(
+          state,
+          BookingReviewPaymentScreen(app: app, flow: flow),
+        ),
       ),
       GoRoute(
         path: '/bookings/:id',
-        builder: (_, state) => BookingDetailScreen(
-          app: app,
-          bookingId: state.pathParameters['id'] ?? '',
-          initial: state.extra is BookingRecord ? state.extra as BookingRecord : null,
+        pageBuilder: (_, state) => _smoothPage(
+          state,
+          BookingDetailScreen(
+            app: app,
+            bookingId: state.pathParameters['id'] ?? '',
+            initial: state.extra is BookingRecord ? state.extra as BookingRecord : null,
+          ),
         ),
       ),
       GoRoute(
         path: '/payment-proof/:bookingId',
-        builder: (_, state) => PaymentProofScreen(
-          app: app,
-          bookingId: state.pathParameters['bookingId'] ?? '',
+        pageBuilder: (_, state) => _smoothPage(
+          state,
+          PaymentProofScreen(
+            app: app,
+            bookingId: state.pathParameters['bookingId'] ?? '',
+          ),
         ),
       ),
-      GoRoute(path: '/tickets', builder: (_, __) => TicketsScreen(app: app)),
+      GoRoute(
+        path: '/tickets',
+        pageBuilder: (_, state) => _smoothPage(state, TicketsScreen(app: app)),
+      ),
       GoRoute(
         path: '/tickets/:id',
-        builder: (_, state) => TicketDetailScreen(
-          app: app,
-          ticket: state.extra as TicketRecord,
+        pageBuilder: (_, state) => _smoothPage(
+          state,
+          TicketDetailScreen(
+            app: app,
+            ticket: state.extra as TicketRecord,
+          ),
         ),
       ),
-      GoRoute(path: '/notifications', builder: (_, __) => NotificationsScreen(app: app)),
-      GoRoute(path: '/edit-profile', builder: (_, __) => EditProfileScreen(app: app)),
-      GoRoute(path: '/settings', builder: (_, __) => SettingsScreen(app: app)),
-      GoRoute(path: '/security', builder: (_, __) => CustomerSecurityScreen(app: app)),
-      GoRoute(path: '/saved-passengers', builder: (_, __) => SavedPassengersScreen(app: app)),
-      GoRoute(path: '/support', builder: (_, __) => SupportHelpScreen(app: app)),
+      GoRoute(
+        path: '/notifications',
+        pageBuilder: (_, state) => _smoothPage(state, NotificationsScreen(app: app)),
+      ),
+      GoRoute(
+        path: '/edit-profile',
+        pageBuilder: (_, state) => _smoothPage(state, EditProfileScreen(app: app)),
+      ),
+      GoRoute(
+        path: '/settings',
+        pageBuilder: (_, state) => _smoothPage(state, SettingsScreen(app: app)),
+      ),
+      GoRoute(
+        path: '/security',
+        pageBuilder: (_, state) => _smoothPage(state, CustomerSecurityScreen(app: app)),
+      ),
+      GoRoute(
+        path: '/saved-passengers',
+        pageBuilder: (_, state) => _smoothPage(state, SavedPassengersScreen(app: app)),
+      ),
+      GoRoute(
+        path: '/support',
+        pageBuilder: (_, state) => _smoothPage(state, SupportHelpScreen(app: app)),
+      ),
     ],
   );
 }

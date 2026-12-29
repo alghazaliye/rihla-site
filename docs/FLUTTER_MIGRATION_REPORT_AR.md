@@ -67,16 +67,35 @@
 6. `flutter_app/lib/presentation/screens/seat_selection_screen.dart`
    - إضافة شريط الإحصائيات (`مقاعد الرحلة` / `المتاح الآن` / `المختار`) وشريط المقاعد المختارة القابلة للإزالة السريعة.
 7. `flutter_app/lib/presentation/screens/bookings_tickets_screens.dart`
-   - توحيد عرض الأوقات بنظام 12 ساعة في تفاصيل الحجز، تفاصيل التذكرة، ونص المشاركة.
+   - توحيد عرض الأوقات بنظام 12 ساعة في تفاصيل الحجز، تفاصيل التذكرة، ونص المشاركة، وإظهار الموعد داخل بطاقة التذكرة نفسها.
+   - إضافة شاشة تحميل `BookingCardSkeletonList`، ومربع تأكيد قبل إلغاء الحجز المباشر، وميزة السحب للتحديث في شاشة التذاكر.
+8. `flutter_app/lib/presentation/widgets/common_states.dart`
+   - إضافة مكونات تحميل **Skeleton** متحركة بالكامل دون مكتبات إضافية (`SkeletonShimmer`, `SkeletonBox`, `TripCardSkeletonList`, `BookingCardSkeletonList`, `SeatMapSkeleton`) وربطها بشاشات الرئيسية والنتائج والحجوزات والمقاعد.
+9. `flutter_app/lib/presentation/router/app_router.dart`
+   - إضافة حركات انتقال سلسة متوافقة مع RTL/LTR (`CustomTransitionPage`: تلاشي + انزلاق أفقي ناعم) لجميع الشاشات الفرعية مع إبقاء انتقالات الشريط السفلي فورية.
+10. `flutter_app/lib/presentation/screens/notifications_account_settings_screens.dart`
+    - ربط `NotificationsScreen` و`AccountScreen` بـ `ListenableBuilder` لتحديث الواجهة فورًا عند تعليم إشعار كمقروء أو تعديل الحساب.
+    - إضافة سحب للتحديث وزر تحديث في الإشعارات، عرض صورة الحساب الفعلية من الخادم، سهم اتجاهي صحيح في RTL، ومربع تأكيد قبل تسجيل الخروج.
+11. `flutter_app/lib/presentation/screens/passengers_payment_screens.dart`
+    - إضافة زر نسخ رقم الحساب البنكي، وزر حذف صورة الإيصال المختارة، وحالة إعادة تحميل عند تعذر جلب قنوات الدفع.
+12. `flutter_app/lib/presentation/screens/trip_results_details_screens.dart` و`flutter_app/lib/presentation/screens/home_search_screen.dart`
+    - استبدال مؤشرات الدوران البسيطة بشاشات `TripCardSkeletonList`.
+13. `README.md`
+    - تصحيح قسم المتطلبات ليعكس حزمة Flutter الفعلية (`dio`, `go_router`, `provider`, `flutter_secure_storage`, `qr_flutter`, `google_sign_in`, ...) وربطه بهذا التقرير.
 
 ---
 
-## 4. جرد التكامل مع الخادم (`hayya_repository.dart`)
+## 4. جرد التكامل والمطابقة الفعلية مع الخادم (`api/v1/index.php`)
 
-تم التحقق من استدعاءات المسارات الفعلية داخل `flutter_app/lib/data/repositories/hayya_repository.dart` ومطابقتها لعقد `api/v1/index.php?route=...`، وتشمل:
+تمت مطابقة **85 من أصل 85 مسارًا** مستدعى داخل `flutter_app/lib/data/repositories/hayya_repository.dart` مع ملف الخادم الفعلي `api/v1/index.php` (**0 مسارات مفقودة**):
 
+- **تحقق رفع الملفات (`Multipart`):** تأكيد تطابق اسم الحقل `$_FILES['file']` على الخادم مع `'file'` في Flutter لجميع الرفوعات الثلاثة (`auth/me/profile-image`, `bookings/{id}/receipt`, `documents/passport`).
+- **تحقق الأمان وCSRF:** تأكيد أن `auth/token` يشترط `Security::assertCsrf()` وأن `ApiClient` يلتقط `X-CSRF-Token` من الترويسة أو جسم الاستجابة ويرفقه تلقائيًا في الطلبات المعدّلة، مع **منع إعادة إرسال** طلبات إنشاء الحجز `bookings` أو الدفع `/payments/`.
+- **تخزين الجلسات:** `SecureSessionStore` يحفظ Bearer Token و`X-CSRF-Token` والكوكيز و`trust_token` و`device_identifier` مشفرة عبر `flutter_secure_storage` (`encryptedSharedPreferences` على Android و`Keychain` على iOS).
+
+### المسارات المتحقَّق منها:
 - **المصادقة والأمان:** `auth/login`, `auth/register`, `auth/token`, `auth/refresh`, `auth/logout`, `auth/otp/channels`, `auth/otp/resend`, `auth/otp/status`, `auth/otp/verify`, `auth/password/reset`, `auth/registration/identity`, `auth/registration/complete`, `auth/google/settings`, `auth/google/status`, `auth/google/login`, `auth/google/register`, `auth/google/link`.
-- **الحساب والأجهزة:** `auth/me`, `auth/me/customer-profile`, `auth/me/profile-image`, `auth/me/activity`, `auth/me/sessions`, `auth/me/sessions/{id}/revoke`, `auth/me/sessions/revoke-others`, `auth/me/verification/request`, `me/devices`, `me/devices/status`, `me/devices/trust`, `me/devices/untrust`, `me/passengers`, `me/passengers/{id}`, `documents/passport`.
+- **الحساب والأجهزة:** `auth/me`, `auth/me/customer-profile`, `auth/me/profile-image`, `auth/me/activity`, `auth/me/sessions`, `auth/me/sessions/{id}/revoke`, `auth/me/sessions/revoke-others`, `auth/me/verification/request`, `me/devices`, `me/devices/status`, `me/devices/trust`, `me/devices/untrust`, `me/passengers`, `me/passengers/{id}`, `documents/passport`, `me/timezone`.
 - **الرحلات والمقاعد:** `countries`, `cities`, `companies`, `stations`, `currencies`, `timezones`, `trips/upcoming`, `trips/search`, `trips/{tripId}`, `trips/{tripId}/seats`.
 - **الحجوزات والدفع والتذاكر:** `bookings`, `bookings/{bookingId}`, `bookings/{bookingId}/cancel`, `bookings/{bookingId}/receipt`, `bookings/{bookingId}/payments/hosted`, `bookings/{bookingId}/review`, `booking-requests`, `fee-policy`, `payment-options`, `payments/attempts/{attemptId}`, `payments/return`, `tickets`, `tickets/verify/{qrToken}`.
 - **الإشعارات والدعم والإعدادات والـ CMS:** `health`, `app/status`, `app/version`, `app/error-reports`, `notifications`, `notifications/{id}/read`, `language/context`, `language/set`, `cms/menus`, `cms/pages`, `cms/pages/{slug}`, `cms/contact-branches`, `contact-channels`, `contact-messages`, `site-settings`, `trip-display-public`, `settings/android-app`, `settings/android-app/home`, `settings/android-app/layouts`, `settings/android-app/media`, `settings/android-app/sections`, `settings/android-app/sync`, `settings/login-methods`, `settings/passenger-fields`, `settings/passport-rules`, `settings/phone-countries`, `settings/registration`, `settings/ticket-template`, `settings/visa-types`.
