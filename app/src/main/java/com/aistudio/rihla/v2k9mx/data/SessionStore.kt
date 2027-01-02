@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.util.UUID
 
 private val Context.hayyaSessionDataStore by preferencesDataStore(name = "hayya_session")
 
@@ -13,6 +14,18 @@ class SessionStore(private val context: Context) {
     private val csrfKey = stringPreferencesKey("csrf_token")
     private val bearerKey = stringPreferencesKey("bearer_token")
     private val cookiesKey = stringPreferencesKey("session_cookies")
+    private val deviceIdKey = stringPreferencesKey("device_id")
+
+    suspend fun getOrCreateDeviceId(): String {
+        val existing = context.hayyaSessionDataStore.data.map { it[deviceIdKey] ?: "" }.first()
+        if (existing.isNotBlank()) return existing
+        val generated = "and-${UUID.randomUUID()}"
+        context.hayyaSessionDataStore.edit { prefs ->
+            val current = prefs[deviceIdKey]
+            if (current.isNullOrBlank()) prefs[deviceIdKey] = generated
+        }
+        return context.hayyaSessionDataStore.data.map { it[deviceIdKey] ?: generated }.first()
+    }
 
     suspend fun getCsrfToken(): String =
         context.hayyaSessionDataStore.data.map { it[csrfKey] ?: "" }.first()

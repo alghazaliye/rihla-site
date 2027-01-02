@@ -36,9 +36,16 @@ class AppController extends ChangeNotifier {
   UserProfile? currentUser;
   String? sessionNotice;
 
+  static const String appVersionName = '1.1.0';
+  static const int appBuildNumber = 2;
+
   AppStatusInfo appStatus = const AppStatusInfo();
   AppRemoteSettings appSettings = const AppRemoteSettings();
   AppVersionInfo appVersion = const AppVersionInfo();
+  bool get isUpdateRequired => appVersion.requiresForcedUpdate(
+    currentVersion: appVersionName,
+    currentBuildNumber: appBuildNumber,
+  );
   DeviceStatusResult? currentDeviceStatus;
   bool pushNotificationsPref = true;
   List<AppSectionItem> appSections = const [];
@@ -192,7 +199,7 @@ class AppController extends ChangeNotifier {
     }
 
     // Wave 2: version + sections + banners/media
-    final versionRes = await repository.checkAppVersion('1.1');
+    final versionRes = await repository.checkAppVersion(appVersionName);
     if (versionRes.isSuccess) appVersion = versionRes.data!;
     final sectionsRes = await repository.getAppSections();
     if (sectionsRes.isSuccess) appSections = sectionsRes.data!;

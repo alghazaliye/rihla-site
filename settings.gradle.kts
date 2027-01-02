@@ -22,4 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "HayyaNsaffer"
+rootProject.name = "HayyaNsaffer2"
+include(":app")

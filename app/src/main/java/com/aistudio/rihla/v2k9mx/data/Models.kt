@@ -190,9 +190,9 @@ data class LoginMethodsConfig(
 }
 
 data class RegistrationSettings(
-    val minLength: Int = 8,
-    val policyCode: String = "normal",
-    val policyDescription: String = "8 أحرف على الأقل"
+    val minLength: Int = 10,
+    val policyCode: String = "medium",
+    val policyDescription: String = "10 أحرف على الأقل مع حروف وأرقام."
 )
 
 data class PhoneCountry(
@@ -227,9 +227,19 @@ data class NotificationItem(
     val createdAt: String
 )
 
+fun String.toAsciiDigits(): String = buildString(length) {
+    for (ch in this@toAsciiDigits) {
+        when (ch) {
+            in '٠'..'٩' -> append('0' + (ch - '٠'))
+            in '۰'..'۹' -> append('0' + (ch - '۰'))
+            else -> append(ch)
+        }
+    }
+}
+
 fun normalizeE164Phone(dialCode: String, rawLocal: String): String {
-    val cleanDial = dialCode.filter { it.isDigit() }
-    var digits = rawLocal.trim().filter { it.isDigit() }
+    val cleanDial = dialCode.toAsciiDigits().filter { it in '0'..'9' }
+    var digits = rawLocal.trim().toAsciiDigits().filter { it in '0'..'9' }
     if (digits.startsWith("00$cleanDial")) {
         digits = digits.removePrefix("00$cleanDial")
     } else if (cleanDial.isNotEmpty() && digits.startsWith(cleanDial) && digits.length > cleanDial.length + 5) {
@@ -240,28 +250,40 @@ fun normalizeE164Phone(dialCode: String, rawLocal: String): String {
 }
 
 fun validatePasswordPolicy(password: String, settings: RegistrationSettings): String? {
-    val effectiveMin = when (settings.policyCode) {
-        "optional" -> 0
-        "numeric" -> maxOf(settings.minLength, 4)
-        else -> maxOf(settings.minLength, 6)
-    }
-    if (password.isEmpty() && settings.policyCode == "optional") return null
-    if (password.length < effectiveMin) {
-        return "كلمة المرور يجب أن تتكون من $effectiveMin خانات على الأقل."
-    }
-    return when (settings.policyCode) {
-        "numeric" -> if (!password.all { it.isDigit() }) "يجب أن تتكون كلمة المرور من أرقام فقط." else null
-        "medium" -> if (!password.any { it.isLetter() } || !password.any { it.isDigit() }) {
-            "يجب أن تحتوي كلمة المرور على حروف وأرقام."
+    val minLen = settings.minLength.coerceAtLeast(0)
+    return when (settings.policyCode.lowercase(java.util.Locale.US)) {
+        "optional" -> if (password.isEmpty()) {
+            "يرجى إدخال كلمة المرور."
         } else null
-        "complex" -> if (!password.any { it.isUpperCase() } ||
-            !password.any { it.isLowerCase() } ||
-            !password.any { it.isDigit() } ||
-            !password.any { !it.isLetterOrDigit() }
-        ) {
-            "يجب أن تحتوي على حرف كبير وصغير ورقم ورمز."
+        "numeric" -> when {
+            password.isEmpty() || !password.all { it in '0'..'9' } ->
+                "يجب أن تتكون كلمة المرور من أرقام إنجليزية فقط (0-9)."
+            minLen > 0 && password.length < minLen ->
+                "كلمة المرور يجب أن تتكون من $minLen أرقام على الأقل."
+            else -> null
+        }
+        "normal" -> if (minLen > 0 && password.length < minLen) {
+            "كلمة المرور يجب أن تتكون من $minLen أحرف على الأقل."
+        } else if (password.isEmpty()) {
+            "يرجى إدخال كلمة المرور."
         } else null
-        else -> null
+        "complex" -> when {
+            password.length < minLen ->
+                "كلمة المرور لا تطابق سياسة المنصة: ${settings.policyDescription}"
+            !password.any { it in 'a'..'z' } ||
+                !password.any { it in 'A'..'Z' } ||
+                !password.any { it in '0'..'9' } ||
+                !password.any { !it.isLetterOrDigit() } ->
+                "يجب أن تحتوي على حرف إنجليزي كبير وصغير ورقم ورمز."
+            else -> null
+        }
+        else -> when {
+            password.length < minLen ->
+                "كلمة المرور لا تطابق سياسة المنصة: ${settings.policyDescription}"
+            !password.any { it in 'a'..'z' || it in 'A'..'Z' } || !password.any { it in '0'..'9' } ->
+                "يجب أن تحتوي كلمة المرور على حروف إنجليزية وأرقام."
+            else -> null
+        }
     }
 }
 

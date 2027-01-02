@@ -2,8 +2,8 @@
 
 تطبيق جوال متعدد المنصة للمسافر/العميل مبني باستخدام **Flutter** و**Dart** مع دعم افتراضي كامل للغة العربية واتجاه **RTL** (وإمكانية التبديل إلى الإنجليزية LTR من الإعدادات)، ودعم كامل للمظهر **الفاتح / الداكن / حسب النظام**، ومصمم معماريًا بنمط MVVM للربط المباشر بواجهة REST الخاصة بمنصة «رِحلة» المبنية بـ PHP وMariaDB.
 
-> **حالة الربط بعقد API المعتمد:**
-> تم تحديث طبقة الشبكة والـ DTOs والـ Repository وفق الدليل المعتمد لـ `api/v1/index.php?route=...` (بما يشمل تبادل `POST auth/token`، خيارات الدفع `payment-options`، رفع الإيصالات `bookings/{id}/receipt` بحقل `file`، إلغاء الحجز `bookings/{id}/cancel`، استعادة كلمة المرور عبر OTP، والرحلات القادمة `trips/upcoming`). لم يُختبر التشغيل الحي مباشرة على شبكة Tailscale الخاصة بك من داخل بيئة البناء السحابية.
+> **حالة الربط والتحقق (بكل شفافية):**
+> المشروع الرسمي للجوال هو `flutter_app/` (`hayya_nsaffer` — Flutter/Dart)، وقد تمت مطابقة **92 زوج `(method, route)` (85 مسارًا مميزًا)** ساكنًا مع `api/v1/index.php` الموجود داخل هذا المستودع (بما يشمل `POST auth/token`، `GET payment-options`، رفع الإيصالات `POST bookings/{id}/receipt` بحقل `file`، رفع صورة الحساب `POST auth/me/profile-image` بحقل `file`، رفع الجواز `POST documents/passport` بحقل `file`، `POST bookings/{id}/cancel`، `PUT notifications/{id}/read`، و`GET trips/upcoming`). **لم تُشغَّل اختبارات Flutter أو بناء release في بيئة التحليل السحابية** لعدم توفر Flutter SDK. راجع [دليل التحقق المحلي النهائي لمشروع Flutter](docs/LOCAL_FLUTTER_VERIFICATION_GUIDE_AR.md) و[تقرير اعتماد Flutter](docs/FLUTTER_MIGRATION_REPORT_AR.md).
 
 ---
 
@@ -26,8 +26,9 @@
 
 ## 1. المتطلبات ونسخة الأدوات (مشروع Flutter المعتمد)
 
-- **التطبيق الرسمي للجوال**: `flutter_app/` (`hayya_nsaffer` — **Flutter / Dart**). راجع [تقرير اعتماد Flutter ومقارنة المميزات](docs/FLUTTER_MIGRATION_REPORT_AR.md) لتفاصيل النقل والتحقق المحلي قبل إزالة مشروع Kotlin القديم.
-- **Flutter SDK**: `3.22+` (تحقق من النسخة عبر `flutter --version`)
+- **التطبيق الرسمي للجوال**: `flutter_app/` (`hayya_nsaffer` — **Flutter / Dart**). راجع [تقرير اعتماد Flutter ومقارنة المميزات](docs/FLUTTER_MIGRATION_REPORT_AR.md) و[دليل التحقق المحلي النهائي](docs/LOCAL_FLUTTER_VERIFICATION_GUIDE_AR.md).
+- **ملاحظة حول مشروع Kotlin القديم (`app/`)**: محفوظ مؤقتًا ولم يُحذف إلى حين اجتياز اختبارات Flutter وبناء Release والتأكد من التوقيع و`applicationId`.
+- **Flutter SDK**: `3.22+` وفق `flutter_app/pubspec.yaml` (تحقق من النسخة عبر `flutter --version`؛ علمًا أن `.github/workflows/flutter-ci.yml` يذكر `3.50.4`).
 - **Android Min SDK**: `24` | **Java**: `17`
 - **المكتبات الرئيسية (`flutter_app/pubspec.yaml`)**:
   - `dio` للشبكة والتعامل مع `api/v1/index.php?route=...` وCSRF وCookies
@@ -56,7 +57,9 @@
 
 ## 3. ضبط `API_BASE_URL` وبديل `api/v1/index.php?route=`
 
-يتم التحكم في عنوان الخادم من مكان واحد في `app/build.gradle.kts` عبر `BuildConfig.API_BASE_URL`، ويفصل بين نسختي `debug` و`release`:
+> **ملاحظة معمارية:** تفاصيل هذا القسم (`app/build.gradle.kts`, `BuildConfig.API_BASE_URL`, `RihlaAuthCsrfInterceptor`, القسم 4 و5 أدناه) توثّق بنية **مشروع Kotlin المحفوظ مؤقتًا** في جذر المستودع. أما **تطبيق Flutter المعتمد (`flutter_app/`)** فيضبط العنوان عبر `NetworkConfig` (`flutter_app/lib/core/config/network_config.dart`) بالمعامل `--dart-define=HAYYA_API_BASE_URL=https://...` ويستخدم `Dio` و`SecureSessionStore`؛ علمًا بأن `NetworkConfig.sanitizeBaseUrl` **يرفض `http://` والعناوين المحلية** (`localhost`, `127.0.0.1`, `10.0.2.2`, `100.88.166.4`, `:8081`) ويعود تلقائيًا للإنتاج.
+
+يتم التحكم في عنوان الخادم في مشروع Kotlin من `app/build.gradle.kts` عبر `BuildConfig.API_BASE_URL`، ويفصل بين نسختي `debug` و`release`:
 
 - **القيمة الافتراضية التوضيحية**: `https://YOUR_DOMAIN/api/v1/`
 - **تعيين العنوان عبر متغيرات Gradle أو البيئة (دون رفع أسرار إلى Git)**:
@@ -109,7 +112,7 @@
 
 ## 6. جدول التكامل الشامل مع API وأمثلة JSON و cURL
 
-> **حالة التحقق من شيفرة PHP**: تعذّر الوصول إلى `https://github.com/alghazaliye/rihla-site.git` لكونه مستودعًا خاصًا. كافة المسارات التالية مستندة إلى المواصفات المصرّح بها، وتحتاج مطابقة حرفية مع ملفات PHP عند توفرها.
+> **حالة التحقق من شيفرة PHP**: تمت مطابقة **92 زوج `(method, route)` (85 مسارًا مميزًا)** في `flutter_app/lib/data/repositories/hayya_repository.dart` **ساكنًا** مع ملف `api/v1/index.php` الموجود داخل المستودع (**0 مسارات مفقودة**). أما الأمثلة أدناه فهي توضيحية، ولم تُشغَّل ضد خادم حي من بيئة التحليل السحابية. راجع [دليل التحقق المحلي](docs/LOCAL_FLUTTER_VERIFICATION_GUIDE_AR.md) لقائمة الاختبار العملي.
 
 | الشاشة | المسار | Method | الترويسات | الجلسة | الطلب | الاستجابة | الأخطاء | رفع الملفات |
 |---|---|---|---|---|---|---|---|---|
@@ -181,11 +184,12 @@
   "transfer_reference": "TRF-000123"
 }
 
-// POST bookings — Error Response (409 Conflict)
+// POST bookings — Error Response (409 Conflict — وفق includes/Response.php)
 {
   "success": false,
-  "code": "SEAT_CONFLICT",
-  "message": "المقعد المختار لم يعد متاحًا"
+  "message": "المقعد المختار لم يعد متاحًا",
+  "error_code": "SEAT_CONFLICT",
+  "details": {}
 }
 ```
 
@@ -214,11 +218,11 @@ curl -X POST "https://YOUR_DOMAIN/api/v1/bookings" \
   -H "Content-Type: application/json" \
   -d '{"trip_id":"10","segment_id":"1","seats":["s1"],"passengers":[{"seat_id":"s1","full_name_ar":"مسافر تجريبي","gender":"male","phone_country_code":"+966","phone":"500000000","passport_number":"P000000","birth_date":"1995-01-01","birth_place":"الرياض","passport_issue_date":"2023-01-01","passport_issue_place":"الرياض"}]}'
 
-# رفع صورة الحساب الشخصي
-curl -X POST "https://YOUR_DOMAIN/api/v1/auth/me/profile-image" \
+# رفع صورة الحساب الشخصي (الحقل المعتمد في api/v1/index.php:767 هو file)
+curl -X POST "https://YOUR_DOMAIN/api/v1/index.php?route=auth/me/profile-image" \
   -H "Authorization: Bearer <BEARER_TOKEN_PLACEHOLDER>" \
   -H "X-CSRF-Token: <CSRF_TOKEN_PLACEHOLDER>" \
-  -F "image=@/path/to/sample-avatar.jpg"
+  -F "file=@/path/to/sample-avatar.jpg"
 ```
 
 ---
@@ -229,25 +233,31 @@ curl -X POST "https://YOUR_DOMAIN/api/v1/auth/me/profile-image" \
    - `POST auth/password/recovery/request` — يستقبل `{ "identifier": "..." }` ويعيد استجابة عامة محايدة مع `challenge_id` مؤقت دون كشف وجود الحساب، مع حد محاولات وصلاحية 10 دقائق.
    - `POST auth/otp/verify` مع `purpose: "password_recovery"` — يعيد `recovery_token` أحادي الاستخدام قصير الصلاحية.
    - `POST auth/password/reset` — يستقبل `{ "recovery_token": "...", "new_password": "..." }` ويُبطل الجلسات القديمة بعد التعيين.
-2. **إرسال إثبات الدفع المنفصل**:
-   - تحديد المسار الفعلي لرفع الإشصال للحجوزات المعلقة (مثل `POST bookings/{id}/payment-proof` مع `multipart/form-data` واسم الحقل الحرفي للصورة والمرجع).
+2. **إرسال إثبات الدفع (منفّذ فعليًا في الخادم وFlutter)**:
+   - المسار المعتمد في `api/v1/index.php:1157` هو `POST bookings/{id}/receipt` بصيغة `multipart/form-data` وباسم الحقل `file`، وهو مربوط في `flutter_app/lib/presentation/screens/payment_proof_screen.dart`.
 
 ---
 
-## 8. البناء وتشغيل الاختبارات
+## 8. البناء وتشغيل الاختبارات (دليل التحقق المحلي)
+
+راجع الخطوات الكاملة، قائمة التحقق العملي أمام الخادم ولوحة التحكم، وفحص `applicationId` والتوقيع في [docs/LOCAL_FLUTTER_VERIFICATION_GUIDE_AR.md](docs/LOCAL_FLUTTER_VERIFICATION_GUIDE_AR.md).
 
 ```bash
 cd flutter_app
+flutter doctor -v
 flutter pub get
 flutter analyze
 flutter test
-flutter build appbundle --release
+flutter test integration_test/visual_builder_live_test.dart -d <device_id>
+flutter build apk --release
 ```
 
-## 9. ما لم يكتمل بعد بسبب نقص ملفات الخادم وبيئة البناء
+## 9. ما لم يكتمل أو لم يُختبر بعد
 
-- مطابقة أسماء الحقول الحرفية في استجابات PHP (`DTOs`) لكل من المواقع، قنوات الدفع، الإشعارات، وإثبات الدفع.
-- اختبار التكامل الحي على خادم فعلي مصرح به، والتقاط لقطات شاشة حية من جهاز أو محاكي متصل (البيئة الحالية لا تحتوي على ADB أو محاكي متاح للوكيل).
+- لم تُشغَّل أوامر `flutter analyze` أو `flutter test` أو `flutter build apk` في بيئة التحليل السحابية لعدم توفر Flutter SDK.
+- يتطلب بناء `release` إضافة أيقونات `mipmap/ic_launcher` داخل `flutter_app/android/app/src/main/res/` وتجهيز `flutter_app/android/key.properties`.
+- يلزم حسم `applicationId` الموحّد ورفع `versionCode` (حاليًا Flutter: `com.aistudio.rihla.v2k9mx` / `+2` مقابل Kotlin: `com.aistudio.hayyansaffer.q8m4zr` / `3`) قبل التحديث فوق نسخة سابقة.
+- لم يُختبر التكامل الحي على خادم مصرح به أو التقاط لقطات شاشة من جهاز/محاكي.
 
 
 ---
@@ -284,6 +294,8 @@ cp config/config.php.example config/config.php
 ### إعداد قاعدة البيانات
 
 أنشئ قاعدة اختبار جديدة ثم استعد المخطط والبيانات التجريبية:
+
+> **ملاحظة:** ملف `database/rihla.sql` غير موجود داخل لقطة المستودع الحالية (المتوفر فقط 3 ملفات ترحيل في `database/migrations/`). احصل على نسخة التأسيس المعتمدة قبل تنفيذ الأمر أدناه:
 
 ```bash
 mysql -u root -p -e "CREATE DATABASE rihla_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"

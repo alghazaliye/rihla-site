@@ -89,7 +89,7 @@ class _SplashScreenState extends State<SplashScreen> {
 
     if (app.appStatus.maintenanceMode ||
         app.appSettings.maintenanceMode ||
-        app.appVersion.isForced) {
+        app.isUpdateRequired) {
       _slideTimer?.cancel();
       _maxCapTimer?.cancel();
       setState(() {});
@@ -147,7 +147,7 @@ class _SplashScreenState extends State<SplashScreen> {
     final app = widget.app;
     if (app.appStatus.maintenanceMode || app.appSettings.maintenanceMode)
       return;
-    if (app.appVersion.isForced) return;
+    if (app.isUpdateRequired) return;
 
     _navigated = true;
     _slideTimer?.cancel();
@@ -183,7 +183,7 @@ class _SplashScreenState extends State<SplashScreen> {
       );
     }
 
-    if (app.appVersion.isForced) {
+    if (app.isUpdateRequired) {
       return _BlockScaffold(
         icon: Icons.system_update_rounded,
         title: isAr ? 'تحديث إلزامي مطلوب' : 'Update Required',

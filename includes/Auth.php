@@ -53,7 +53,7 @@ final class Auth
         $emailInput = trim((string) ($input['email'] ?? ''));
         $email = $emailInput === '' ? null : filter_var($emailInput, FILTER_VALIDATE_EMAIL);
         $e164 = $this->canonicalPhone($input['phone'] ?? null);
-        $rawPhone = Security::cleanText($input['phone'] ?? null, 32);
+        $rawPhone = Security::optionalText($input['phone'] ?? null, 32);
         $phone = $e164 ?? ($rawPhone !== '' ? $rawPhone : null);
         $password = (string) ($input['password'] ?? '');
         $countryId = filter_var($input['country_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);

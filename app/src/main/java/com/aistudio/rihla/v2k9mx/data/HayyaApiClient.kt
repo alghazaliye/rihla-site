@@ -1,6 +1,8 @@
 package com.aistudio.rihla.v2k9mx.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -18,11 +20,35 @@ class HayyaApiClient(private val sessionStore: SessionStore) {
         const val API_BASE_URL = "https://hayyansaffer.mihosting.site/api/v1/"
         const val SITE_ROOT = "https://hayyansaffer.mihosting.site/"
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
-    }
+        private val sharedCookieMap = ConcurrentHashMap<String, String>()
+        private val cookieMutex = Mutex()
+        private val csrfRegex = Regex(""""csrf_token"\s*:\s*"([^"]+)"""")
+        @Volatile
+        private var cookiesLoaded = false
 
-    private val cookieMap = ConcurrentHashMap<String, String>()
-    @Volatile
-    private var cookiesLoaded = false
+        private fun isSafeForCsrfRetry(method: String, route: String): Boolean {
+            val upper = method.uppercase()
+            if (upper == "GET" || upper == "HEAD") return true
+            val norm = route.trim().trimStart('/').lowercase()
+            if (norm == "bookings") return false
+            if (norm.contains("/payments/")) return false
+            return true
+        }
+
+        private fun jsonBool(obj: JSONObject, key: String, default: Boolean): Boolean {
+            if (!obj.has(key) || obj.isNull(key)) return default
+            return when (val v = obj.opt(key)) {
+                is Boolean -> v
+                is Number -> v.toInt() != 0
+                is String -> when (v.trim().lowercase()) {
+                    "1", "true", "yes", "on" -> true
+                    "0", "false", "no", "off", "" -> false
+                    else -> default
+                }
+                else -> default
+            }
+        }
+    }
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
@@ -32,42 +58,76 @@ class HayyaApiClient(private val sessionStore: SessionStore) {
 
     private suspend fun ensureCookiesLoaded() {
         if (cookiesLoaded) return
-        val saved = sessionStore.getCookieHeader()
-        if (saved.isNotBlank()) {
-            saved.split(";").forEach { part ->
-                val idx = part.indexOf('=')
-                if (idx > 0) {
-                    cookieMap[part.substring(0, idx).trim()] = part.substring(idx + 1).trim()
+        cookieMutex.withLock {
+            if (cookiesLoaded) return
+            val saved = sessionStore.getCookieHeader()
+            if (saved.isNotBlank()) {
+                saved.split(";").forEach { part ->
+                    val idx = part.indexOf('=')
+                    if (idx > 0) {
+                        sharedCookieMap[part.substring(0, idx).trim()] = part.substring(idx + 1).trim()
+                    }
                 }
             }
+            cookiesLoaded = true
         }
-        cookiesLoaded = true
     }
 
     private suspend fun persistCookies(setCookieHeaders: List<String>) {
         if (setCookieHeaders.isEmpty()) return
-        for (raw in setCookieHeaders) {
-            val pair = raw.substringBefore(';').trim()
-            val idx = pair.indexOf('=')
-            if (idx > 0) {
-                val name = pair.substring(0, idx).trim()
-                val value = pair.substring(idx + 1).trim()
-                if (value.isEmpty() || value == "deleted") {
-                    cookieMap.remove(name)
-                } else {
-                    cookieMap[name] = value
+        cookieMutex.withLock {
+            for (raw in setCookieHeaders) {
+                val pair = raw.substringBefore(';').trim()
+                val idx = pair.indexOf('=')
+                if (idx > 0) {
+                    val name = pair.substring(0, idx).trim()
+                    val value = pair.substring(idx + 1).trim()
+                    if (value.isEmpty() || value == "deleted") {
+                        sharedCookieMap.remove(name)
+                    } else {
+                        sharedCookieMap[name] = value
+                    }
                 }
             }
+            val serialized = sharedCookieMap.entries.joinToString("; ") { "${it.key}=${it.value}" }
+            sessionStore.saveCookieHeader(serialized)
         }
-        val serialized = cookieMap.entries.joinToString("; ") { "${it.key}=${it.value}" }
-        sessionStore.saveCookieHeader(serialized)
+    }
+
+    private suspend fun clearCookies() {
+        cookieMutex.withLock {
+            sharedCookieMap.clear()
+        }
+    }
+
+    private suspend fun captureAuthTokens(
+        headerCsrf: String?,
+        rawBody: String,
+        json: JSONObject
+    ) {
+        val dataObj = json.optJSONObject("data")
+        val newCsrf = headerCsrf?.trim().orEmpty()
+            .ifBlank { dataObj?.optString("csrf_token").orEmpty().trim() }
+            .ifBlank { json.optString("csrf_token").trim() }
+            .ifBlank { csrfRegex.find(rawBody)?.groupValues?.getOrNull(1)?.trim().orEmpty() }
+        if (newCsrf.isNotBlank()) {
+            sessionStore.saveCsrfToken(newCsrf)
+        }
+        val newToken = dataObj?.optString("token").orEmpty().trim()
+            .ifBlank { dataObj?.optString("access_token").orEmpty().trim() }
+            .ifBlank { json.optString("token").trim() }
+            .ifBlank { json.optString("access_token").trim() }
+        if (newToken.isNotBlank()) {
+            sessionStore.saveBearerToken(newToken)
+        }
     }
 
     private suspend fun execute(
         method: String,
         route: String,
         query: Map<String, String> = emptyMap(),
-        body: JSONObject? = null
+        body: JSONObject? = null,
+        csrfRetried: Boolean = false
     ): ApiResult<Pair<Int, JSONObject>> = withContext(Dispatchers.IO) {
         try {
             ensureCookiesLoaded()
@@ -79,19 +139,26 @@ class HayyaApiClient(private val sessionStore: SessionStore) {
             val requestBuilder = Request.Builder()
                 .url(urlBuilder.build())
                 .header("Accept", "application/json")
+                .header("Accept-Language", "ar")
+                .header("X-Device-Id", sessionStore.getOrCreateDeviceId())
 
             val bearer = sessionStore.getBearerToken()
             if (bearer.isNotBlank()) {
                 requestBuilder.header("Authorization", "Bearer $bearer")
             }
-            val csrf = sessionStore.getCsrfToken()
-            if (csrf.isNotBlank() && method != "GET") {
+            var csrf = sessionStore.getCsrfToken()
+            if (method != "GET" && method != "HEAD" && csrf.isBlank() && route != "health" && !csrfRetried) {
+                // Ensure PHP session cookie and CSRF token exist before mutating auth requests.
+                execute(method = "GET", route = "health", csrfRetried = true)
+                csrf = sessionStore.getCsrfToken()
+            }
+            if (csrf.isNotBlank() && method != "GET" && method != "HEAD") {
                 requestBuilder.header("X-CSRF-Token", csrf)
             }
-            if (cookieMap.isNotEmpty()) {
+            if (sharedCookieMap.isNotEmpty()) {
                 requestBuilder.header(
                     "Cookie",
-                    cookieMap.entries.joinToString("; ") { "${it.key}=${it.value}" }
+                    sharedCookieMap.entries.joinToString("; ") { "${it.key}=${it.value}" }
                 )
             }
 
@@ -105,6 +172,20 @@ class HayyaApiClient(private val sessionStore: SessionStore) {
             client.newCall(requestBuilder.build()).execute().use { response ->
                 persistCookies(response.headers("Set-Cookie"))
                 val raw = response.body?.string().orEmpty().trim()
+                val contentType = response.header("Content-Type").orEmpty().lowercase()
+                if (contentType.contains("text/html") && (
+                        raw.contains("Security Check Required", ignoreCase = true) ||
+                            raw.contains("405 Not Allowed", ignoreCase = true) ||
+                            raw.contains("nginx", ignoreCase = true)
+                        )
+                ) {
+                    return@withContext ApiResult.Failure(
+                        "يخضع الاتصال حاليًا للتحقق الأمني من الاستضافة. يرجى الانتظار قليلًا ثم إعادة المحاولة.",
+                        "WAF_CHALLENGE",
+                        response.code
+                    )
+                }
+
                 val json = if (raw.startsWith("{")) {
                     JSONObject(raw)
                 } else if (raw.startsWith("[")) {
@@ -113,14 +194,35 @@ class HayyaApiClient(private val sessionStore: SessionStore) {
                     JSONObject()
                 }
 
-                val newCsrf = json.optString("csrf_token")
-                if (newCsrf.isNotBlank()) sessionStore.saveCsrfToken(newCsrf)
-                val newToken = json.optString("token").ifBlank { json.optString("access_token") }
-                if (newToken.isNotBlank()) sessionStore.saveBearerToken(newToken)
+                val isSuccessHttp = response.isSuccessful || response.code == 202
+                if (isSuccessHttp) {
+                    captureAuthTokens(response.header("X-CSRF-Token"), raw, json)
+                } else {
+                    response.header("X-CSRF-Token")?.trim()?.takeIf { it.isNotBlank() }?.let {
+                        sessionStore.saveCsrfToken(it)
+                    }
+                }
 
-                if (!response.isSuccessful && response.code != 202) {
-                    val code = json.optString("code")
+                val logicalFailure = json.has("success") && !jsonBool(json, "success", true)
+                if (!isSuccessHttp || logicalFailure) {
+                    val code = json.optString("error_code")
+                        .ifBlank { json.optString("code") }
                         .ifBlank { json.optJSONObject("error")?.optString("code").orEmpty() }
+                        .ifBlank { json.optJSONObject("data")?.optString("error_code").orEmpty() }
+
+                    if (response.code == 403 &&
+                        route != "health" &&
+                        !csrfRetried &&
+                        (code.equals("CSRF_VALIDATION_FAILED", ignoreCase = true) ||
+                            raw.contains("CSRF_VALIDATION_FAILED", ignoreCase = true)) &&
+                        isSafeForCsrfRetry(method, route)
+                    ) {
+                        val healthRes = execute(method = "GET", route = "health", csrfRetried = true)
+                        if (healthRes is ApiResult.Success && sessionStore.getCsrfToken().isNotBlank()) {
+                            return@withContext execute(method, route, query, body, csrfRetried = true)
+                        }
+                    }
+
                     val serverMsg = json.optString("message")
                         .ifBlank { json.optJSONObject("error")?.optString("message").orEmpty() }
                     val finalMsg = mapFriendlyError(code, serverMsg, response.code)
@@ -138,13 +240,16 @@ class HayyaApiClient(private val sessionStore: SessionStore) {
 
     private fun mapFriendlyError(code: String, serverMsg: String, status: Int): String =
         when (code.uppercase()) {
-            "DUPLICATE_EMAIL" -> "البريد الإلكتروني مسجّل مسبقًا."
-            "DUPLICATE_PHONE" -> "رقم الهاتف مسجّل مسبقًا."
-            "METHOD_REGISTRATION_DISABLED" -> "طريقة التسجيل هذه معطّلة حاليًا من لوحة التحكم."
-            "GOOGLE_REGISTRATION_DISABLED" -> "التسجيل عبر Google معطّل حاليًا من لوحة التحكم."
-            "GOOGLE_EMAIL_EXISTS_SIGN_IN_TO_LINK" -> "هذا البريد مرتبط بحساب حالي. سجّل دخولك أولاً لربط Google."
-            "OTP_DISABLED" -> "التحقق عبر OTP غير مفعّل حاليًا لهذه الطريقة."
+            "DUPLICATE_EMAIL" -> serverMsg.ifBlank { "البريد الإلكتروني مسجّل مسبقًا." }
+            "DUPLICATE_PHONE" -> serverMsg.ifBlank { "رقم الهاتف مسجّل مسبقًا." }
+            "METHOD_REGISTRATION_DISABLED" -> serverMsg.ifBlank { "طريقة التسجيل هذه معطّلة حاليًا من لوحة التحكم." }
+            "GOOGLE_REGISTRATION_DISABLED" -> serverMsg.ifBlank { "التسجيل عبر Google معطّل حاليًا من لوحة التحكم." }
+            "GOOGLE_EMAIL_EXISTS_SIGN_IN_TO_LINK" -> serverMsg.ifBlank { "هذا البريد مرتبط بحساب حالي. سجّل دخولك أولاً لربط Google." }
+            "OTP_DISABLED" -> serverMsg.ifBlank { "التحقق عبر OTP غير مفعّل حاليًا لهذه الطريقة." }
+            "CSRF_VALIDATION_FAILED" -> serverMsg.ifBlank { "انتهت جلسة الحماية. أعد المحاولة الآن." }
             "PASSWORD_POLICY_ERROR" -> serverMsg.ifBlank { "كلمة المرور لا تطابق سياسة الأمان المطلوبة." }
+            "INVALID_CREDENTIALS" -> serverMsg.ifBlank { "بيانات الدخول غير صحيحة." }
+            "RATE_LIMITED" -> serverMsg.ifBlank { "تم تجاوز عدد المحاولات. يرجى الانتظار قليلًا ثم المحاولة مجددًا." }
             else -> serverMsg.ifBlank {
                 if (status == 401) "يرجى تسجيل الدخول للمتابعة."
                 else "تعذّر إتمام الطلب (رمز $status)."
@@ -413,20 +518,21 @@ class HayyaApiClient(private val sessionStore: SessionStore) {
     suspend fun getLoginMethods(): ApiResult<LoginMethodsConfig> {
         val res = execute("GET", "settings/login-methods")
         if (res is ApiResult.Failure) return res
-        val d = unwrapData((res as ApiResult.Success).data.second)
-        val emailLogin = d.optBoolean("email_login_enabled", true)
-        val phoneLogin = d.optBoolean("phone_login_enabled", true)
-        val googleLogin = d.optBoolean("google_login_enabled", false)
+        val raw = unwrapData((res as ApiResult.Success).data.second)
+        val d = raw.optJSONObject("settings") ?: raw
+        val emailLogin = jsonBool(d, "email_login_enabled", true)
+        val phoneLogin = jsonBool(d, "phone_login_enabled", true)
+        val googleLogin = jsonBool(d, "google_login_enabled", false)
         return ApiResult.Success(
             LoginMethodsConfig(
                 emailLoginEnabled = emailLogin,
                 phoneLoginEnabled = phoneLogin,
                 googleLoginEnabled = googleLogin,
-                emailRegisterEnabled = if (d.has("email_register_enabled")) d.optBoolean("email_register_enabled") else emailLogin,
-                phoneRegisterEnabled = if (d.has("phone_register_enabled")) d.optBoolean("phone_register_enabled") else phoneLogin,
-                googleRegisterEnabled = if (d.has("google_register_enabled")) d.optBoolean("google_register_enabled") else googleLogin,
-                emailOtpEnabled = d.optBoolean("email_otp_enabled", true),
-                phoneOtpEnabled = d.optBoolean("phone_otp_enabled", true)
+                emailRegisterEnabled = if (d.has("email_register_enabled")) jsonBool(d, "email_register_enabled", emailLogin) else emailLogin,
+                phoneRegisterEnabled = if (d.has("phone_register_enabled")) jsonBool(d, "phone_register_enabled", phoneLogin) else phoneLogin,
+                googleRegisterEnabled = if (d.has("google_register_enabled")) jsonBool(d, "google_register_enabled", googleLogin) else googleLogin,
+                emailOtpEnabled = jsonBool(d, "email_otp_enabled", true),
+                phoneOtpEnabled = jsonBool(d, "phone_otp_enabled", true)
             )
         )
     }
@@ -434,13 +540,28 @@ class HayyaApiClient(private val sessionStore: SessionStore) {
     suspend fun getRegistrationSettings(): ApiResult<RegistrationSettings> {
         val res = execute("GET", "settings/registration")
         if (res is ApiResult.Failure) return res
-        val d = unwrapData((res as ApiResult.Success).data.second)
+        val raw = unwrapData((res as ApiResult.Success).data.second)
+        val d = raw.optJSONObject("settings") ?: raw
         val policy = d.optJSONObject("password_policy")
+        val policyCode = policy?.optString("code")
+            ?.ifBlank { policy.optString("policy") }
+            ?.ifBlank { "medium" }
+            ?: "medium"
+        val defaultMin = when (policyCode.lowercase()) {
+            "normal" -> 8
+            "complex" -> 12
+            "numeric", "optional" -> 0
+            else -> 10
+        }
+        val minLen = if (policy != null && policy.has("min_length") && !policy.isNull("min_length")) {
+            policy.optInt("min_length", defaultMin)
+        } else defaultMin
         return ApiResult.Success(
             RegistrationSettings(
-                minLength = policy?.optInt("min_length", 8) ?: 8,
-                policyCode = policy?.optString("policy").orEmpty().ifBlank { "normal" },
-                policyDescription = policy?.optString("description").orEmpty().ifBlank { "8 أحرف على الأقل" }
+                minLength = minLen,
+                policyCode = policyCode,
+                policyDescription = policy?.optString("description").orEmpty()
+                    .ifBlank { "10 أحرف على الأقل مع حروف وأرقام." }
             )
         )
     }
@@ -493,24 +614,30 @@ class HayyaApiClient(private val sessionStore: SessionStore) {
     }
 
     suspend fun login(identifier: String, password: String): ApiResult<LoginOutcome> {
+        val cleanIdentifier = identifier.trim().toAsciiDigits()
         val body = JSONObject()
-            .put("identifier", identifier.trim())
+            .put("identifier", cleanIdentifier)
             .put("password", password)
             .put("otp_mode", true)
         val res = execute("POST", "auth/login", body = body)
         if (res is ApiResult.Failure) return res
         val (status, json) = (res as ApiResult.Success).data
         val d = unwrapData(json)
-        val challengeId = d.optString("challenge_id")
-        return if (d.optBoolean("otp_required") || (status == 202 && challengeId.isNotBlank())) {
+        val challengeId = d.optString("challenge_id").trim()
+        val otpRequired = jsonBool(d, "otp_required", false) ||
+            (status == 202 && challengeId.isNotBlank()) ||
+            challengeId.isNotBlank()
+        return if (otpRequired) {
             ApiResult.Success(
                 LoginOutcome.OtpRequired(
                     OtpChallenge(
                         challengeId = challengeId,
                         purpose = d.optString("purpose", "login"),
-                        destinationMasked = d.optString("destination_masked").ifBlank { identifier },
+                        destinationMasked = d.optString("destination_masked")
+                            .ifBlank { d.optString("destination") }
+                            .ifBlank { cleanIdentifier },
                         channel = d.optString("channel", "sms"),
-                        expiresInSeconds = d.optInt("expires_in", 300)
+                        expiresInSeconds = d.optInt("expires_in", d.optInt("resend_after_seconds", 300))
                     )
                 )
             )
@@ -526,7 +653,11 @@ class HayyaApiClient(private val sessionStore: SessionStore) {
     ): ApiResult<OtpChallenge> {
         val normalized = if (method == "phone") "phone" else "email"
         val body = JSONObject().put("method", normalized)
-        if (normalized == "phone") body.put("phone", phone.trim()) else body.put("email", email.trim())
+        if (normalized == "phone") {
+            body.put("phone", phone.trim().toAsciiDigits())
+        } else {
+            body.put("email", email.trim())
+        }
         val res = execute("POST", "auth/registration/identity", body = body)
         if (res is ApiResult.Failure) {
             if (res.code.equals("OTP_DISABLED", ignoreCase = true)) {
@@ -545,20 +676,22 @@ class HayyaApiClient(private val sessionStore: SessionStore) {
         val d = unwrapData((res as ApiResult.Success).data.second)
         return ApiResult.Success(
             OtpChallenge(
-                challengeId = d.optString("challenge_id"),
+                challengeId = d.optString("challenge_id").trim(),
                 purpose = "registration_identity",
-                destinationMasked = d.optString("destination_masked").ifBlank { if (normalized == "phone") phone else email },
+                destinationMasked = d.optString("destination_masked")
+                    .ifBlank { d.optString("destination") }
+                    .ifBlank { if (normalized == "phone") phone else email },
                 channel = d.optString("channel", normalized),
-                expiresInSeconds = d.optInt("expires_in", 300),
-                otpSkipped = d.optBoolean("otp_skipped", false)
+                expiresInSeconds = d.optInt("expires_in", d.optInt("resend_after_seconds", 300)),
+                otpSkipped = jsonBool(d, "otp_skipped", false)
             )
         )
     }
 
     suspend fun verifyOtp(challengeId: String, code: String): ApiResult<UserProfile?> {
         val body = JSONObject()
-            .put("challenge_id", challengeId)
-            .put("code", code.trim())
+            .put("challenge_id", challengeId.trim())
+            .put("code", code.trim().toAsciiDigits())
         val res = execute("POST", "auth/otp/verify", body = body)
         if (res is ApiResult.Failure) return res
         val d = unwrapData((res as ApiResult.Success).data.second)
@@ -575,11 +708,12 @@ class HayyaApiClient(private val sessionStore: SessionStore) {
         passwordConfirmation: String
     ): ApiResult<UserProfile> {
         val isPhone = method == "phone"
+        val cleanOptionalPhone = optionalPhone.trim().toAsciiDigits()
         val body = JSONObject()
             .put("method", method)
             .put("full_name", fullName.trim())
             .put("email", if (isPhone) "" else verifiedIdentity.trim())
-            .put("phone", if (isPhone) verifiedIdentity.trim() else optionalPhone.trim())
+            .put("phone", if (isPhone) verifiedIdentity.trim().toAsciiDigits() else cleanOptionalPhone)
             .put("password", password)
             .put("password_confirmation", passwordConfirmation)
         val res = execute("POST", "auth/registration/complete", body = body)
@@ -589,7 +723,7 @@ class HayyaApiClient(private val sessionStore: SessionStore) {
 
     suspend fun logout() {
         execute("POST", "auth/logout")
-        cookieMap.clear()
+        clearCookies()
         sessionStore.clearSession()
     }
 

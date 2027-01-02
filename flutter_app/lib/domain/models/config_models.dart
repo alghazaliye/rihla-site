@@ -96,7 +96,9 @@ class AppVersionInfo {
   const AppVersionInfo({
     this.updateType = 'none',
     this.latestVersion = '',
+    this.latestBuildNumber = 0,
     this.minSupportedVersion = '',
+    this.minBuildNumber = 0,
     this.updateMessage = '',
     this.updateUrl,
     this.forceUpdate = false,
@@ -104,13 +106,58 @@ class AppVersionInfo {
 
   final String updateType;
   final String latestVersion;
+  final int latestBuildNumber;
   final String minSupportedVersion;
+  final int minBuildNumber;
   final String updateMessage;
   final String? updateUrl;
   final bool forceUpdate;
 
   bool get isForced => forceUpdate || updateType.toLowerCase() == 'forced';
   bool get isOptional => !isForced && updateType.toLowerCase() == 'optional';
+
+  /// Returns true only when the server enforces an update AND the running
+  /// app version/build is actually older than the minimum supported release
+  /// (or when no minimum version/build constraint was specified).
+  bool requiresForcedUpdate({
+    required String currentVersion,
+    required int currentBuildNumber,
+  }) {
+    if (!isForced) return false;
+    final hasMinVersion = minSupportedVersion.trim().isNotEmpty;
+    final hasMinBuild = minBuildNumber > 0;
+    if (!hasMinVersion && !hasMinBuild) {
+      return true;
+    }
+    if (hasMinBuild && currentBuildNumber > 0 && currentBuildNumber < minBuildNumber) {
+      return true;
+    }
+    if (hasMinVersion && currentVersion.trim().isNotEmpty) {
+      final cmp = _compareSemver(currentVersion.trim(), minSupportedVersion.trim());
+      if (cmp < 0) return true;
+    }
+    return false;
+  }
+
+  static int _compareSemver(String a, String b) {
+    final pa = a
+        .split(RegExp(r'[^0-9]+'))
+        .where((s) => s.isNotEmpty)
+        .map((s) => int.tryParse(s) ?? 0)
+        .toList();
+    final pb = b
+        .split(RegExp(r'[^0-9]+'))
+        .where((s) => s.isNotEmpty)
+        .map((s) => int.tryParse(s) ?? 0)
+        .toList();
+    final len = pa.length > pb.length ? pa.length : pb.length;
+    for (var i = 0; i < len; i++) {
+      final va = i < pa.length ? pa[i] : 0;
+      final vb = i < pb.length ? pb[i] : 0;
+      if (va != vb) return va.compareTo(vb);
+    }
+    return 0;
+  }
 
   factory AppVersionInfo.fromJson(Map<String, dynamic> json) {
     final v = json['version'] is Map<String, dynamic>
@@ -119,7 +166,9 @@ class AppVersionInfo {
     return AppVersionInfo(
       updateType: (v['update_type'] ?? 'none').toString(),
       latestVersion: (v['latest_version'] ?? '').toString(),
+      latestBuildNumber: _cfgInt(v['latest_build_number'], 0),
       minSupportedVersion: (v['min_supported_version'] ?? '').toString(),
+      minBuildNumber: _cfgInt(v['min_build_number'], 0),
       updateMessage: (v['update_message'] ?? v['message'] ?? '').toString(),
       updateUrl: _cfgNullableStr(v['update_url']),
       forceUpdate: _cfgBool(v['force_update']),

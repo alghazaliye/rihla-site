@@ -8,14 +8,26 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.aistudio.hayyansaffer.p7x4qm"
+        applicationId = "com.aistudio.hayyansaffer.q8m4zr"
         minSdk = 24
         targetSdk = 36
         versionCode = 3
         versionName = "1.2"
     }
 
+    signingConfigs {
+        create("debugConfig") {
+            storeFile = file("${rootDir}/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debugConfig")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

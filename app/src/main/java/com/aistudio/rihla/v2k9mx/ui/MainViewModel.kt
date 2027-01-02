@@ -20,6 +20,7 @@ import com.aistudio.rihla.v2k9mx.data.SessionStore
 import com.aistudio.rihla.v2k9mx.data.TripItem
 import com.aistudio.rihla.v2k9mx.data.UserProfile
 import com.aistudio.rihla.v2k9mx.data.normalizeE164Phone
+import com.aistudio.rihla.v2k9mx.data.toAsciiDigits
 import com.aistudio.rihla.v2k9mx.data.validatePasswordPolicy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -309,23 +310,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun verifyLoginOtp(code: String) {
         val challenge = _uiState.value.loginOtpChallenge ?: return
-        if (code.length < 4) {
+        val cleanCode = code.trim().toAsciiDigits()
+        if (cleanCode.length !in 4..8 || !cleanCode.all { it in '0'..'9' }) {
             showError("أدخل رمز التحقق كاملًا.")
             return
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isAuthBusy = true) }
-            when (val res = api.verifyOtp(challenge.challengeId, code)) {
+            when (val res = api.verifyOtp(challenge.challengeId, cleanCode)) {
                 is ApiResult.Success -> {
                     val user = res.data ?: (api.getCurrentUser() as? ApiResult.Success)?.data
-                    _uiState.update {
-                        it.copy(isAuthBusy = false, currentUser = user, loginOtpChallenge = null)
+                    if (user != null) {
+                        _uiState.update {
+                            it.copy(isAuthBusy = false, currentUser = user, loginOtpChallenge = null)
+                        }
+                        showInfo("تم التحقق وتسجيل الدخول بنجاح.")
+                        loadBookings()
+                    } else {
+                        _uiState.update { it.copy(isAuthBusy = false) }
+                        showError("تعذّر تحميل بيانات الحساب بعد التحقق. يرجى إعادة المحاولة.")
                     }
-                    showInfo("تم التحقق وتسجيل الدخول بنجاح.")
-                    loadBookings()
                 }
                 is ApiResult.Failure -> {
-                    _uiState.update { it.copy(isAuthBusy = false) }
+                    _uiState.update {
+                        it.copy(
+                            isAuthBusy = false,
+                            loginOtpChallenge = if (res.code == "OTP_LOGIN_SESSION_EXPIRED" || res.code == "OTP_LOGIN_PASSWORD_REQUIRED") {
+                                null
+                            } else {
+                                it.loginOtpChallenge
+                            }
+                        )
+                    }
                     showError(res.message)
                 }
             }
@@ -437,13 +453,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun verifyRegisterOtp(code: String) {
         val challenge = _uiState.value.registerOtpChallenge ?: return
-        if (code.length < 4) {
+        val cleanCode = code.trim().toAsciiDigits()
+        if (cleanCode.length !in 4..8 || !cleanCode.all { it in '0'..'9' }) {
             showError("يرجى إدخال رمز التحقق كاملًا.")
             return
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isAuthBusy = true) }
-            when (val res = api.verifyOtp(challenge.challengeId, code)) {
+            when (val res = api.verifyOtp(challenge.challengeId, cleanCode)) {
                 is ApiResult.Success -> _uiState.update {
                     it.copy(isAuthBusy = false, registerStage = RegisterStage.COMPLETE_PROFILE)
                 }
@@ -501,7 +518,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     loadBookings()
                 }
                 is ApiResult.Failure -> {
-                    _uiState.update { it.copy(isAuthBusy = false) }
+                    _uiState.update {
+                        it.copy(
+                            isAuthBusy = false,
+                            registerStage = if (res.code == "REGISTRATION_VERIFICATION_REQUIRED" ||
+                                res.code == "REGISTRATION_VERIFICATION_MISMATCH"
+                            ) {
+                                RegisterStage.ENTER_IDENTITY
+                            } else {
+                                it.registerStage
+                            }
+                        )
+                    }
                     showError(res.message)
                 }
             }

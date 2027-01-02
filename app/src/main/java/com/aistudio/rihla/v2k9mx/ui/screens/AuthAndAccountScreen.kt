@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.aistudio.rihla.v2k9mx.R
 import com.aistudio.rihla.v2k9mx.data.PhoneCountry
+import com.aistudio.rihla.v2k9mx.data.toAsciiDigits
 import com.aistudio.rihla.v2k9mx.ui.HayyaUiState
 import com.aistudio.rihla.v2k9mx.ui.RegisterStage
 import com.aistudio.rihla.v2k9mx.ui.theme.BrandBlue
@@ -316,7 +317,7 @@ private fun LoginScreen(
                         .testTag("login_password_input")
                 )
                 Button(
-                    onClick = { onLogin(identifier, password) },
+                    onClick = { onLogin(identifier.trim(), password) },
                     enabled = !isBusy,
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = BrandNavy),
@@ -641,7 +642,10 @@ private fun OtpVerifyCardScreen(
         )
         OutlinedTextField(
             value = code,
-            onValueChange = { if (it.length <= 8) code = it.filter(Char::isDigit) },
+            onValueChange = { raw ->
+                val ascii = raw.toAsciiDigits().filter { it in '0'..'9' }
+                if (ascii.length <= 8) code = ascii
+            },
             label = { Text("رمز التحقق OTP") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
